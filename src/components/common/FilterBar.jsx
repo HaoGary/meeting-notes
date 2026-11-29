@@ -38,7 +38,7 @@ export default function FilterBar({ search, filters = [], activeCount = 0, actio
           <Stack gap={1.25}>{filters.map((f, i) => <Box key={i}>{f}</Box>)}</Stack>
         </Collapse>
       )}
-      {action && <Box sx={{ '& > .MuiButton-root': { width: '100%', height: 44 } }}>{action}</Box>}
+      {action && <Box sx={{ '& > .MuiButton-root': { width: '100%' } }}>{action}</Box>}
     </Stack>
   );
 }

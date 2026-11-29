@@ -24,7 +24,9 @@ const theme = createTheme({
     MuiButton: { defaultProps: { disableElevation: true }, styleOverrides: { root: { [MQ.mobile]: { minHeight: 40 } } } },
     // 手機版：確保點擊範圍至少 40px，輸入框字級 16px 避免 iOS 自動放大
     MuiIconButton: { styleOverrides: { root: { [MQ.mobile]: { minWidth: 40, minHeight: 40 } } } },
-    MuiOutlinedInput: { styleOverrides: { root: { [MQ.mobile]: { minHeight: 42 }, '& input, & textarea': { [MQ.mobile]: { fontSize: 16 } } } } },
+    // 依設計稿：輸入框高 40px（桌機 small 尺寸上下 10px；手機字級 16px 維持預設內距，高度同樣約 40px）
+    MuiOutlinedInput: { styleOverrides: { root: { [MQ.mobile]: { minHeight: 40 }, '& input, & textarea': { [MQ.mobile]: { fontSize: 16 } },
+      [`@media (min-width:${BREAKPOINTS.sm}px)`]: { '& .MuiInputBase-inputSizeSmall:not(.MuiInputBase-inputMultiline)': { paddingTop: 10, paddingBottom: 10 } } } } },
     MuiDialogTitle: { styleOverrides: { root: { [MQ.mobile]: { paddingLeft: 20, paddingRight: 48 } } } },
     MuiDialogContent: { styleOverrides: { root: { [MQ.mobile]: { paddingLeft: 20, paddingRight: 20 } } } },
     MuiDialogActions: { styleOverrides: { root: { [MQ.mobile]: { padding: '8px 20px 16px', flexWrap: 'wrap', gap: 8, '& > :not(style) ~ :not(style)': { marginLeft: 0 } } } } },

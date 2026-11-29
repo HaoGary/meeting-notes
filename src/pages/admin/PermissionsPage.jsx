@@ -37,8 +37,8 @@ export default function PermissionsPage({ api, currentUser, onChanged }) {
       <PageHeader crumbs={[{ label: '系統設定' }, { label: '權限管理' }]} title="權限管理"
         subtitle="設定各角色可使用的功能。使用者的角色請於「帳號管理」指派。所有權限皆由後端驗證。" />
       <Box sx={{ px: { xs: 2, md: 3 }, pb: 14 }}>
-        <Paper variant="outlined" sx={{ borderRadius: 2.5, overflow: 'hidden' }}>
-          <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ px: 1.5, borderBottom: 1, borderColor: 'divider', '& .MuiTab-root': { minHeight: 48, px: 1.5, minWidth: 0 } }}>
+        <Paper variant="outlined" sx={{ borderRadius: 1.5, overflow: 'hidden' }}>
+          <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ px: { xs: 1, sm: 1.5 }, borderBottom: 1, borderColor: 'divider', '& .MuiTabs-flexContainer': { gap: 0.5 }, '& .MuiTab-root': { minHeight: 48, px: 1.5, minWidth: 0 } }}>
             <Tab value="roles" label="角色權限" />
             <Tab value="audit" label="異動紀錄" />
           </Tabs>

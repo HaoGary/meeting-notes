@@ -67,21 +67,21 @@ export default function RolesTab({ api, onChanged }) {
 
       {/* 權限矩陣：所有角色欄都保留；空間不足時左右捲動，第一欄（權限項目）固定在左側 */}
       <TableContainer sx={{ borderTop: 1, borderColor: 'divider' }}>
-        <Table sx={{ minWidth: { xs: 160 + roles.length * 108, sm: 720 }, '& td, & th': { borderColor: 'divider' },
+        <Table sx={{ minWidth: { xs: 150 + roles.length * 112, sm: 720 }, '& td, & th': { borderColor: 'divider', px: { xs: 1.5, sm: 2 } },
           '& td:first-of-type:not(.group-cell), & th:first-of-type': { position: 'sticky', left: 0, zIndex: 1, bgcolor: 'background.paper', boxShadow: { xs: 'inset -1px 0 0 #e5e7eb', lg: 'none' } } }}>
           <TableHead>
             <TableRow>
-              <TableCell sx={{ bgcolor: '#f9fafb !important', width: { xs: 160, sm: 280 }, minWidth: { xs: 160, sm: 220 }, fontSize: 12.5, color: 'text.secondary', fontWeight: 600 }}>權限項目</TableCell>
+              <TableCell sx={{ bgcolor: '#f9fafb !important', width: { xs: 150, sm: 342 }, minWidth: { xs: 150, sm: 220 }, fontSize: { xs: 13, sm: 12 }, color: 'text.secondary', fontWeight: 600 }}>權限項目</TableCell>
               {roles.map((r) => (
-                <TableCell key={r.id} align="center" sx={{ bgcolor: '#f9fafb', minWidth: { xs: 108, sm: 120 }, verticalAlign: 'top', py: 1.25, px: 1 }}>
+                <TableCell key={r.id} align="center" sx={{ bgcolor: '#f9fafb', width: { xs: 112, sm: 200 }, minWidth: { xs: 112, sm: 120 }, verticalAlign: 'top', py: 1.25, px: '8px !important' }}>
                   <Stack alignItems="center" gap={0.25}>
                     <Stack direction="row" alignItems="center" gap={0.5}>
-                      <Typography fontWeight={650} fontSize={13.5}>{r.name}</Typography>
+                      <Typography fontWeight={650} fontSize={{ xs: 13, sm: 14 }}>{r.name}</Typography>
                       {!r.locked && !['manager', 'member', 'viewer'].includes(r.id) && (
                         <Tooltip title="刪除角色"><IconButton size="small" onClick={() => setDelRole(r)} sx={{ p: 0.25 }}><DeleteOutline sx={{ fontSize: 15 }} /></IconButton></Tooltip>
                       )}
                     </Stack>
-                    <Typography fontSize={11.5} color="text.disabled">{r.userCount} 位使用者</Typography>
+                    <Typography fontSize={{ xs: 11.5, sm: 12 }} color="text.disabled">{r.userCount} 位使用者</Typography>
                   </Stack>
                 </TableCell>
               ))}
@@ -91,16 +91,16 @@ export default function RolesTab({ api, onChanged }) {
             {GROUPS.map((g) => (
               <Fragment key={g}>
                 <TableRow>
-                  <TableCell className="group-cell" colSpan={roles.length + 1} sx={{ py: 0.75, bgcolor: '#fcfcfd', fontSize: 12, fontWeight: 600, color: 'text.disabled', letterSpacing: '.04em' }}>
+                  <TableCell className="group-cell" colSpan={roles.length + 1} sx={{ py: '6px', bgcolor: '#fcfcfd', fontSize: 12, fontWeight: 600, color: 'text.disabled', letterSpacing: '.04em' }}>
                     {/* 分組標題固定在左側，左右滑動時不會跟著移動 */}
-                    <Box component="span" sx={{ position: 'sticky', left: 16, display: 'inline-block' }}>{g}</Box>
+                    <Box component="span" sx={{ position: 'sticky', left: { xs: 12, sm: 16 }, display: 'inline-block' }}>{g}</Box>
                   </TableCell>
                 </TableRow>
                 {PERMISSIONS.filter((p) => p.group === g).map((p) => (
                   <TableRow key={p.key} hover>
                     <TableCell sx={{ py: 1 }}>
-                      <Typography fontSize={14} fontWeight={500} sx={{ wordBreak: 'break-word' }}>{p.label}</Typography>
-                      <Typography fontSize={12} color="text.disabled">{p.desc}</Typography>
+                      <Typography fontSize={{ xs: 13.5, sm: 14 }} fontWeight={500} sx={{ wordBreak: 'break-word' }}>{p.label}</Typography>
+                      <Typography fontSize={{ xs: 11.5, sm: 12 }} color="text.disabled">{p.desc}</Typography>
                     </TableCell>
                     {roles.map((r) => {
                       const on = permsOf(r).includes(p.key);

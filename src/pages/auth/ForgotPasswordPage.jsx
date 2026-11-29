@@ -36,7 +36,7 @@ export default function ForgotPasswordPage({ api, go }) {
         <Box sx={{ mb: 2.5, px: 2, py: 1.5, borderRadius: '8px', border: 1, borderColor: 'divider', bgcolor: 'background.paper', color: 'text.secondary', fontSize: 14 }}>
           請確認垃圾郵件匣，或確認 Email 是否正確。
         </Box>
-        <Button variant="contained" size="large" fullWidth sx={{ height: 46 }} onClick={() => go({ page: 'login' })}>返回登入</Button>
+        <Button variant="contained" size="large" fullWidth sx={{ height: { xs: 40, sm: 45 }, fontSize: 14 }} onClick={() => go({ page: 'login' })}>返回登入</Button>
         <Stack alignItems="center" gap={1.25} sx={{ mt: 3 }}>
           <Typography fontSize={14} color="text.secondary">
             {left > 0 ? <Box component="span" color="text.disabled">{left} 秒後可重新寄送</Box> : <TextLink onClick={() => send(form.values.email)}>重新寄送</TextLink>}

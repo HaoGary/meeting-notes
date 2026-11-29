@@ -10,13 +10,14 @@ import ShieldOutlined from '@mui/icons-material/ShieldOutlined';
 import ShareOutlined from '@mui/icons-material/ShareOutlined';
 import { PASSWORD_RULES } from '../../utils/validators';
 import brandBg from '../../assets/auth/brand-bg.webp';
-import logo from '../../assets/auth/logo.webp';
-import logoWhite from '../../assets/auth/logo-white.webp';
+import logoMark from '../../assets/brand/logo-mark.svg';
+import logoWhite from '../../assets/brand/logo-white.svg';
 
 // ── 版面：左側品牌區（桌面）＋ 右側表單 ──
-// 品牌區依 Figma 設計稿（會議紀錄系統 › 01–03）：背景插圖、Meeting Notes 標誌（105×40）、主色標語
-function BrandLogo() {
-  return <Box component="img" src={logo} alt="Meeting Notes" sx={{ width: 105, height: 40, display: 'block' }} />;
+// 品牌區依 Figma 設計稿（會議紀錄系統 › 01–03）：背景插圖、Meeting Notes 橫式標誌（192×40）、主色標語
+// 手機版（M01–M03）：表單上方置中的方形標誌（60×60）
+function BrandMark() {
+  return <Box component="img" src={logoMark} alt="Meeting Notes" sx={{ width: 60, height: 60, display: 'block', borderRadius: '12px' }} />;
 }
 
 export function AuthLayout({ children }) {
@@ -31,7 +32,7 @@ export function AuthLayout({ children }) {
         position: 'relative', overflow: 'hidden', bgcolor: 'primary.dark',
         // 背景插圖上疊一層品牌藍紫色遮罩（設計稿：rgba(24,13,204,.4)）
         backgroundImage: `linear-gradient(rgba(24,13,204,.4), rgba(24,13,204,.4)), url(${brandBg})`, backgroundSize: 'cover', backgroundPosition: 'center' }}>
-        <Box component="img" src={logoWhite} alt="Meeting Notes" sx={{ width: 105, height: 40, display: 'block' }} />
+        <Box component="img" src={logoWhite} alt="Meeting Notes" sx={{ width: 192, height: 40, display: 'block' }} />
         <Box sx={{ my: 'auto', pb: '144px', position: 'relative' }}>
           <Typography sx={{ fontSize: 24, fontWeight: 700, lineHeight: '32px', color: '#fff', mb: 4 }}>讓每一場會議<br />都留下清楚紀錄</Typography>
           <Stack gap={2.5}>
@@ -46,9 +47,9 @@ export function AuthLayout({ children }) {
         <Typography fontSize={12} sx={{ color: 'rgba(255,255,255,.6)' }}>© {new Date().getFullYear()} 管理後台</Typography>
       </Box>
 
-      <Stack flex={1} alignItems="center" justifyContent="center" sx={{ px: { xs: 2.5, sm: 4 }, py: { xs: 4, sm: 6 } }}>
+      <Stack flex={1} alignItems="center" justifyContent={{ xs: 'flex-start', sm: 'center' }} sx={{ px: { xs: 2.5, sm: 4 }, pt: { xs: 7, sm: 6 }, pb: { xs: 4, sm: 6 } }}>
         <Box sx={{ width: '100%', maxWidth: 420 }}>
-          <Box sx={{ display: { xs: 'flex', md: 'none' }, mb: 4 }}><BrandLogo /></Box>
+          <Box sx={{ display: { xs: 'flex', md: 'none' }, justifyContent: 'center', mb: 3 }}><BrandMark /></Box>
           {children}
         </Box>
       </Stack>
@@ -59,8 +60,8 @@ export function AuthLayout({ children }) {
 // 標題區不放圖示（依設計稿）
 export function AuthHeader({ title, subtitle }) {
   return (
-    <Box sx={{ mb: 3.5 }}>
-      <Typography component="h1" sx={{ fontSize: 26, fontWeight: 700, mb: 0.75 }}>{title}</Typography>
+    <Box sx={{ mb: { xs: 3, sm: 3.5 } }}>
+      <Typography component="h1" sx={{ fontSize: { xs: 24, sm: 26 }, fontWeight: 700, mb: 0.75 }}>{title}</Typography>
       {subtitle && <Typography color="text.secondary" fontSize={14.5}>{subtitle}</Typography>}
     </Box>
   );
@@ -70,7 +71,7 @@ export function AuthHeader({ title, subtitle }) {
 export function SubmitButton({ loading, children, ...props }) {
   return (
     <Button type="submit" variant="contained" size="large" fullWidth disabled={loading || props.disabled} aria-busy={loading || undefined}
-      sx={{ height: 46, fontSize: 15, mt: 0.5, '&:hover': { bgcolor: 'primary.dark' }, '&.Mui-disabled': { bgcolor: loading ? 'primary.main' : undefined, color: loading ? '#fff' : undefined, opacity: loading ? 0.85 : 1 } }} {...props}>
+      sx={{ height: { xs: 40, sm: 45 }, fontSize: 14, mt: 0.5, '&:hover': { bgcolor: 'primary.dark' }, '&.Mui-disabled': { bgcolor: loading ? 'primary.main' : undefined, color: loading ? '#fff' : undefined, opacity: loading ? 0.85 : 1 } }} {...props}>
       {loading ? <Stack direction="row" alignItems="center" gap={1}><CircularProgress size={18} thickness={5} sx={{ color: '#fff' }} />處理中…</Stack> : children}
     </Button>
   );
@@ -78,17 +79,17 @@ export function SubmitButton({ loading, children, ...props }) {
 
 // 表單容器：欄位之間統一 20px 間距
 export function FormStack({ children, ...props }) {
-  return <Stack component="form" noValidate gap={2.5} {...props}>{children}</Stack>;
+  return <Stack component="form" noValidate gap={{ xs: 2, sm: 2.5 }} {...props}>{children}</Stack>;
 }
 
 // 欄位：標籤 → 輸入框 → 提示／錯誤（有內容才出現）→ 附加內容（如密碼規則）
 export function Field({ label, below, ...props }) {
   return (
     <Box>
-      <Typography component="label" htmlFor={props.id} fontSize={13.5} fontWeight={600} color="text.primary" sx={{ display: 'block', mb: 1 }}>{label}</Typography>
+      <Typography component="label" htmlFor={props.id} fontSize={13} fontWeight={600} color="text.primary" sx={{ display: 'block', mb: 0.75 }}>{label}</Typography>
       <TextField fullWidth size="medium" {...props} label={undefined}
         slotProps={{ ...props.slotProps, formHelperText: { sx: { mx: 0, mt: 0.75, fontSize: 12.5, lineHeight: 1.5 } }, htmlInput: { ...props.slotProps?.htmlInput, id: props.id } }}
-        sx={{ '& .MuiOutlinedInput-root': { bgcolor: '#fff', height: 46 }, ...props.sx }} />
+        sx={{ '& .MuiOutlinedInput-root': { bgcolor: '#fff', height: 40 }, ...props.sx }} />
       {below && <Box sx={{ mt: 1.25 }}>{below}</Box>}
     </Box>
   );

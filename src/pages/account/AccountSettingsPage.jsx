@@ -14,20 +14,20 @@ import { Field, PasswordChecklist, PasswordField } from '../../components/auth/A
 
 function Section({ title, desc, children }) {
   return (
-    <Paper variant="outlined" sx={{ borderRadius: 2.5, overflow: 'hidden' }}>
-      <Box sx={{ px: 3, py: 2, borderBottom: 1, borderColor: 'divider' }}>
-        <Typography fontWeight={650} fontSize={15.5}>{title}</Typography>
-        {desc && <Typography fontSize={13} color="text.secondary" mt={0.25}>{desc}</Typography>}
+    <Paper variant="outlined" sx={{ borderRadius: 1.5, overflow: 'hidden' }}>
+      <Box sx={{ px: { xs: 2.5, sm: 3 }, pt: '18px', pb: { xs: '14px', sm: 2 }, borderBottom: 1, borderColor: 'divider' }}>
+        <Typography fontWeight={650} fontSize={{ xs: 15, sm: 16 }}>{title}</Typography>
+        {desc && <Typography fontSize={{ xs: 12.5, sm: 13 }} color="text.secondary" mt={0.25}>{desc}</Typography>}
       </Box>
-      <Box sx={{ p: 3 }}>{children}</Box>
+      <Box sx={{ px: { xs: 2.5, sm: 3 }, pt: { xs: '18px', sm: 2.5 }, pb: { xs: 2.5, sm: 3 } }}>{children}</Box>
     </Paper>
   );
 }
 const ReadOnly = ({ label, value, hint }) => (
   <Box>
-    <Typography fontSize={13} fontWeight={600} mb={1}>{label}</Typography>
+    <Typography fontSize={13} fontWeight={600} mb={0.75}>{label}</Typography>
     <TextField fullWidth value={value} disabled slotProps={{ input: { sx: { bgcolor: 'grey.50' } } }} />
-    {hint && <Typography fontSize={12.5} color="text.disabled" mt={0.75}>{hint}</Typography>}
+    {hint && <Typography fontSize={12} color="text.disabled" mt={0.75}>{hint}</Typography>}
   </Box>
 );
 
@@ -72,15 +72,15 @@ function ProfileSection({ api, user, onUpdated }) {
   });
   return (
     <Section title="個人資料" desc="其他成員在會議與參與人員中看到的名稱">
-      <Stack direction="row" alignItems="center" gap={2} mb={3}>
+      <Stack direction="row" alignItems="center" gap={1.75} mb={{ xs: 2, sm: 2.25 }}>
         <UserAvatar user={{ ...user, name: form.values.name || user.name }} size={56} />
         <Box>
           <Typography fontWeight={650} fontSize={16}>{form.values.name || user.name}</Typography>
           <Typography fontSize={13} color="text.secondary">{user.roleName}</Typography>
         </Box>
       </Stack>
-      <Stack component="form" noValidate onSubmit={submit} gap={2.5}>
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2.5 }}>
+      <Stack component="form" noValidate onSubmit={submit} gap={{ xs: 2, sm: 2.25 }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: { xs: 2, sm: 2.5 } }}>
           <Box>
             <Typography component="label" htmlFor="acc-name" fontSize={13} fontWeight={600} sx={{ display: 'block', mb: 1 }}>姓名</Typography>
             <TextField fullWidth {...form.field('name')} slotProps={{ htmlInput: { id: 'acc-name' }, formHelperText: { sx: { mx: 0 } } }} />
@@ -123,7 +123,7 @@ function PasswordSection({ api, onChanged }) {
   });
   return (
     <Section title="變更密碼" desc="變更後，除了目前這台裝置以外的所有裝置都會被登出">
-      <Stack component="form" noValidate onSubmit={submit} gap={2.5} sx={{ maxWidth: 440 }}>
+      <Stack component="form" noValidate onSubmit={submit} gap={{ xs: 2, sm: 2.25 }} sx={{ maxWidth: 440 }}>
         <PasswordField id="acc-current" label="目前密碼" autoComplete="current-password" {...form.field('current')} />
         <PasswordField id="acc-new" label="新密碼" autoComplete="new-password" {...form.field('password')} below={<PasswordChecklist value={form.values.password} />} />
         <PasswordField id="acc-confirm" label="確認新密碼" autoComplete="new-password" {...form.field('confirm')} />
@@ -188,7 +188,7 @@ export default function AccountSettingsPage({ api, user, onUpdated }) {
   return (
     <Box sx={{ flex: 1, overflow: 'auto' }}>
       <PageHeader crumbs={[{ label: '帳號設定' }]} title="帳號設定" subtitle="管理您的個人資料、密碼與登入裝置" />
-      <Stack gap={2.5} sx={{ px: { xs: 2, md: 3 }, pb: 12, maxWidth: 820 }}>
+      <Stack gap={{ xs: 2, sm: 2.5 }} sx={{ px: { xs: 1.5, sm: 2, md: 3 }, pb: 12, maxWidth: 820 }}>
         <ProfileSection api={api} user={user} onUpdated={onUpdated} />
         <PasswordSection api={api} onChanged={() => setRefreshKey((k) => k + 1)} />
         <SessionsSection api={api} refreshKey={refreshKey} />

@@ -22,7 +22,7 @@ export function VerifiedView({ go, username }) {
   return (
     <AuthLayout>
       <AuthHeader title="Email 驗證完成" subtitle="您的帳號已啟用，現在可以登入了。" />
-      <Button variant="contained" size="large" fullWidth sx={{ height: 46 }} onClick={() => go({ page: 'login', prefill: username })}>前往登入</Button>
+      <Button variant="contained" size="large" fullWidth sx={{ height: { xs: 40, sm: 45 }, fontSize: 14 }} onClick={() => go({ page: 'login', prefill: username })}>前往登入</Button>
     </AuthLayout>
   );
 }
@@ -67,7 +67,7 @@ export default function VerifyEmailPage({ api, go, email, resend }) {
     return (
       <AuthLayout>
         <AuthHeader title="找不到待驗證的 Email" subtitle="請重新登入，系統會引導您完成驗證。" />
-        <Button variant="contained" size="large" fullWidth sx={{ height: 46 }} onClick={() => go({ page: 'login' })}>返回登入</Button>
+        <Button variant="contained" size="large" fullWidth sx={{ height: { xs: 40, sm: 45 }, fontSize: 14 }} onClick={() => go({ page: 'login' })}>返回登入</Button>
       </AuthLayout>
     );
   }
@@ -107,7 +107,7 @@ export function ConfirmLinkPage({ api, go, token }) {
   return (
     <AuthLayout>
       <AuthHeader title="驗證連結已失效" subtitle={`${netMessage(state.error)}。請登入後依指示重新寄送驗證信。`} />
-      <Button variant="contained" size="large" fullWidth sx={{ height: 46 }} onClick={() => go({ page: 'login' })}>前往登入</Button>
+      <Button variant="contained" size="large" fullWidth sx={{ height: { xs: 40, sm: 45 }, fontSize: 14 }} onClick={() => go({ page: 'login' })}>前往登入</Button>
     </AuthLayout>
   );
 }

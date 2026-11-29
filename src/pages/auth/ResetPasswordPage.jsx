@@ -43,7 +43,7 @@ export default function ResetPasswordPage({ api, go, token }) {
     return (
       <AuthLayout>
         <AuthHeader title="無法確認連結" subtitle={netMessage(state.network)} />
-        <Button variant="contained" size="large" fullWidth sx={{ height: 46 }} onClick={check}>重新整理</Button>
+        <Button variant="contained" size="large" fullWidth sx={{ height: { xs: 40, sm: 45 }, fontSize: 14 }} onClick={check}>重新整理</Button>
       </AuthLayout>
     );
   }
@@ -51,7 +51,7 @@ export default function ResetPasswordPage({ api, go, token }) {
     return (
       <AuthLayout>
         <AuthHeader title="重設密碼連結已失效" subtitle={`${state.invalid.message}。請重新申請一次。`} />
-        <Button variant="contained" size="large" fullWidth sx={{ height: 46 }} onClick={() => go({ page: 'forgot-password' })}>重新申請重設密碼</Button>
+        <Button variant="contained" size="large" fullWidth sx={{ height: { xs: 40, sm: 45 }, fontSize: 14 }} onClick={() => go({ page: 'forgot-password' })}>重新申請重設密碼</Button>
         <Typography textAlign="center" fontSize={14} sx={{ mt: 3 }}><TextLink onClick={() => go({ page: 'login' })}>返回登入</TextLink></Typography>
       </AuthLayout>
     );
@@ -60,7 +60,7 @@ export default function ResetPasswordPage({ api, go, token }) {
     return (
       <AuthLayout>
         <AuthHeader title="密碼已重設" subtitle="為了安全，所有裝置都已登出。請使用新密碼重新登入。" />
-        <Button variant="contained" size="large" fullWidth sx={{ height: 46 }} onClick={() => go({ page: 'login', prefill: state.username })}>返回登入</Button>
+        <Button variant="contained" size="large" fullWidth sx={{ height: { xs: 40, sm: 45 }, fontSize: 14 }} onClick={() => go({ page: 'login', prefill: state.username })}>返回登入</Button>
       </AuthLayout>
     );
   }

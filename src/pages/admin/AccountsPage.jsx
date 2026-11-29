@@ -149,15 +149,15 @@ export default function AccountsPage({ api, currentUser, canSetRole }) {
 
   // ── 各欄位內容（桌面表格與手機卡片共用）──
   const userCell = (u) => (
-    <Stack direction="row" alignItems="center" gap={1.25}>
-      <UserAvatar user={u} size={34} />
+    <Stack direction="row" alignItems="center" gap={1.5}>
+      <UserAvatar user={u} size={isMobile ? 40 : 36} />
       <Box minWidth={0}>
         <Stack direction="row" alignItems="center" gap={0.75} flexWrap="wrap">
-          <Typography fontWeight={600} fontSize={14}>{u.name}</Typography>
+          <Typography fontWeight={600} fontSize={{ xs: 15, sm: 14 }}>{u.name}</Typography>
           <Typography fontSize={12.5} color="text.disabled">@{u.username}</Typography>
           {u.id === currentUser.id && <Chip size="small" label="你" sx={{ height: 18, fontSize: 11 }} />}
         </Stack>
-        <Typography fontSize={12.5} color="text.secondary" noWrap>{u.email}</Typography>
+        <Typography fontSize={13} color="text.secondary" noWrap>{u.email}</Typography>
       </Box>
     </Stack>
   );
@@ -190,7 +190,7 @@ export default function AccountsPage({ api, currentUser, canSetRole }) {
     return (
       <Tooltip title={self ? '無法停用自己的帳號' : ''}>
         <Stack direction="row" alignItems="center" gap={0.5}>
-          <Switch size={isMobile ? 'medium' : 'small'} checked={u.active} disabled={self || busy} onChange={() => toggleActive(u)} slotProps={{ input: { 'aria-label': `${u.name} 帳號狀態` } }} />
+          <Switch size="small" checked={u.active} disabled={self || busy} onChange={() => toggleActive(u)} slotProps={{ input: { 'aria-label': `${u.name} 帳號狀態` } }} />
           <Typography fontSize={12.5} color={u.active ? 'success.main' : 'text.disabled'}>{u.active ? '啟用' : '停用'}</Typography>
         </Stack>
       </Tooltip>
@@ -202,7 +202,7 @@ export default function AccountsPage({ api, currentUser, canSetRole }) {
     <Box sx={{ flex: 1, overflow: 'auto' }}>
       <PageHeader crumbs={[{ label: '系統設定' }, { label: '帳號管理' }]} title="帳號管理" subtitle="管理使用者帳號、密碼與登入狀態。所有操作都會記錄在權限管理的異動紀錄中。" />
       <Box sx={{ px: { xs: 1.5, sm: 2, md: 3 }, pb: 12 }}>
-        <Paper variant="outlined" sx={{ borderRadius: 2.5, overflow: 'hidden' }}>
+        <Paper variant="outlined" sx={{ borderRadius: 1.5, overflow: 'hidden' }}>
           <FilterBar activeCount={(roleFilter ? 1 : 0) + (status ? 1 : 0)}
             search={<TextField fullWidth placeholder="搜尋姓名、帳號或 Email" value={q} onChange={(e) => setQ(e.target.value)}
               slotProps={{ input: { startAdornment: <InputAdornment position="start"><Search fontSize="small" /></InputAdornment> } }} />}
@@ -217,7 +217,7 @@ export default function AccountsPage({ api, currentUser, canSetRole }) {
                 {STATUS.map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
               </TextField>,
             ]}
-            action={<Button variant="contained" startIcon={<Add />} onClick={() => act('create')} sx={{ height: 40 }}>新增帳號</Button>} />
+            action={<Button variant="contained" startIcon={<Add />} onClick={() => act('create')}>新增帳號</Button>} />
 
           {isMobile ? (
             /* 手機版：每個帳號一張卡片，欄位與桌面表格相同 */
@@ -229,7 +229,7 @@ export default function AccountsPage({ api, currentUser, canSetRole }) {
                     <Box sx={{ flex: 1, minWidth: 0, opacity: u.active ? 1 : 0.55 }}>{userCell(u)}</Box>
                     <Box sx={{ flex: 'none', mr: -1, mt: -0.5 }}>{menuBtn(u)}</Box>
                   </Stack>
-                  <Box sx={{ display: 'grid', gridTemplateColumns: '72px 1fr', alignItems: 'center', columnGap: 1.5, rowGap: 1.25, mt: 1.5, fontSize: 13 }}>
+                  <Box sx={{ display: 'grid', gridTemplateColumns: '72px 1fr', alignItems: 'center', columnGap: 1.5, rowGap: 1.25, mt: 1.25, fontSize: 13 }}>
                     <Typography fontSize={12.5} color="text.disabled">角色</Typography><Box sx={{ minWidth: 0 }}>{roleCell(u)}</Box>
                     <Typography fontSize={12.5} color="text.disabled">登入狀態</Typography><Box>{statusCell(u)}</Box>
                     <Typography fontSize={12.5} color="text.disabled">最後登入</Typography><Typography fontSize={13.5} color="text.secondary">{u.lastLoginAt ? fmtRel(u.lastLoginAt) : '尚未登入'}</Typography>
@@ -241,15 +241,15 @@ export default function AccountsPage({ api, currentUser, canSetRole }) {
             </Box>
           ) : (
           <TableContainer>
-            <Table sx={{ minWidth: 820, '& th': { bgcolor: '#f9fafb', color: 'text.secondary', fontSize: 12.5, fontWeight: 600, whiteSpace: 'nowrap' } }}>
+            <Table sx={{ minWidth: 820, '& th': { bgcolor: '#f9fafb', color: 'text.secondary', fontSize: 12, fontWeight: 600, lineHeight: '18px', py: '13px', whiteSpace: 'nowrap' } }}>
               <TableHead>
                 <TableRow>
                   <TableCell>使用者</TableCell>
                   <TableCell sx={{ width: 190 }}>角色</TableCell>
-                  <TableCell>登入狀態</TableCell>
-                  <TableCell>最後登入</TableCell>
-                  <TableCell sx={{ width: 104 }}>帳號</TableCell>
-                  <TableCell sx={{ width: 52 }} />
+                  <TableCell sx={{ width: 210 }}>登入狀態</TableCell>
+                  <TableCell sx={{ width: 190 }}>最後登入</TableCell>
+                  <TableCell sx={{ width: 120 }}>帳號</TableCell>
+                  <TableCell sx={{ width: 72 }} />
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -259,7 +259,7 @@ export default function AccountsPage({ api, currentUser, canSetRole }) {
                     <TableCell>{userCell(u)}</TableCell>
                     <TableCell>{roleCell(u)}</TableCell>
                     <TableCell>{statusCell(u)}</TableCell>
-                    <TableCell sx={{ color: 'text.secondary', whiteSpace: 'nowrap', fontSize: 13.5 }}>{u.lastLoginAt ? fmtRel(u.lastLoginAt) : '尚未登入'}</TableCell>
+                    <TableCell sx={{ color: 'text.secondary', whiteSpace: 'nowrap', fontSize: 14 }}>{u.lastLoginAt ? fmtRel(u.lastLoginAt) : '尚未登入'}</TableCell>
                     <TableCell>{activeCell(u)}</TableCell>
                     <TableCell align="right">{menuBtn(u)}</TableCell>
                   </TableRow>

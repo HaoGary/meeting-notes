@@ -60,11 +60,11 @@ export default function AppShell({ page, onNavigate, badges = {}, user, permissi
           <IconButton onClick={() => setMobileOpen(false)} aria-label="關閉選單"><CloseIcon /></IconButton>
         </Stack>
       )}
-      <Box sx={{ flex: 1, overflowY: 'auto', py: 1.5 }}>
+      <Box sx={{ flex: 1, overflowY: 'auto', py: 2 }}>
         {NAV.map((g) => ({ ...g, items: g.items.filter((it) => !it.perm || permissions.includes(it.perm)) })).filter((g) => g.items.length).map((g) => (
           <List key={g.section} dense
-            subheader={!collapsed && <ListSubheader disableSticky sx={{ bgcolor: 'transparent', lineHeight: '32px', fontSize: 12, fontWeight: 600, color: 'text.disabled', px: 2.5 }}>{g.section}</ListSubheader>}
-            sx={{ px: 1.25 }}>
+            subheader={!collapsed && <ListSubheader disableSticky sx={{ bgcolor: 'transparent', lineHeight: '18px', py: 0.5, mb: 0.5, fontSize: 12, fontWeight: 600, color: 'text.disabled', px: 1.25 }}>{g.section}</ListSubheader>}
+            sx={{ px: 1.25, pt: 0, pb: 2, '&:last-of-type': { pb: 0 } }}>
             {g.items.map((it) => {
               const active = (it.match || [it.key]).includes(page);
               const Icon = it.icon;
@@ -72,10 +72,10 @@ export default function AppShell({ page, onNavigate, badges = {}, user, permissi
               return (
                 <Tooltip key={it.key} title={collapsed ? it.label : ''} placement="right">
                   <ListItemButton selected={active} onClick={() => go(it.key)}
-                    sx={{ mb: collapsed ? 0.75 : 0.25, py: 1, px: collapsed ? 0 : 1.5, minHeight: { xs: 48, sm: 40 }, justifyContent: collapsed ? 'center' : 'flex-start',
+                    sx={{ mb: collapsed ? 0.75 : 0.5, py: 1, px: collapsed ? 0 : 1.75, minHeight: { xs: 48, sm: 40 }, justifyContent: collapsed ? 'center' : 'flex-start',
                       '&.Mui-selected': { bgcolor: 'primary.light', color: 'primary.dark', '& .MuiListItemIcon-root': { color: 'primary.main' } },
                       '&.Mui-selected:hover': { bgcolor: 'primary.light' } }}>
-                    <ListItemIcon sx={{ minWidth: collapsed ? 0 : 36 }}>
+                    <ListItemIcon sx={{ minWidth: collapsed ? 0 : 34 }}>
                       <Badge badgeContent={collapsed ? badge : 0} color="primary"><Icon fontSize="small" /></Badge>
                     </ListItemIcon>
                     {!collapsed && <ListItemText primary={it.label} slotProps={{ primary: { fontSize: 14, fontWeight: active ? 600 : 500 } }} />}
@@ -94,7 +94,7 @@ export default function AppShell({ page, onNavigate, badges = {}, user, permissi
     <Box sx={{ display: 'flex', height: '100vh', overflow: 'hidden', bgcolor: 'background.default' }}>
       <AppBar position="fixed" color="inherit" elevation={0}
         sx={{ zIndex: (t) => t.zIndex.drawer + 1, bgcolor: 'background.paper', borderBottom: 1, borderColor: 'divider' }}>
-        <Toolbar sx={{ minHeight: `${APPBAR_H}px !important`, px: { xs: 1.5, md: 2 }, gap: 1 }}>
+        <Toolbar sx={{ minHeight: `${APPBAR_H}px !important`, pl: { xs: 1, md: 2 }, pr: { xs: 1.5, md: 3 }, gap: { xs: 0.5, md: 1 } }}>
           <Tooltip title={desktop ? (mini ? '展開選單' : '收合選單') : '開啟選單'}>
             <IconButton onClick={() => (desktop ? setMini((x) => !x) : setMobileOpen(true))} aria-label={desktop ? (mini ? '展開選單' : '收合選單') : '開啟選單'}
               aria-expanded={desktop ? !mini : mobileOpen}>
@@ -104,12 +104,12 @@ export default function AppShell({ page, onNavigate, badges = {}, user, permissi
           <Box flex={1} />
           {notifications}
           <Divider orientation="vertical" flexItem sx={{ my: 1.5, mx: 0.5 }} />
-          <Stack direction="row" alignItems="center" gap={1} onClick={(e) => setUserEl(e.currentTarget)}
-            sx={{ cursor: 'pointer', borderRadius: 2, pl: 0.5, pr: 1, py: 0.5, '&:hover': { bgcolor: 'action.hover' } }}>
-            <Avatar sx={{ width: 30, height: 30, fontSize: 13, bgcolor: user.color }}>{user.name.replace(/[A-Za-z]+ /, '').slice(0, 1)}</Avatar>
+          <Stack direction="row" alignItems="center" gap={1.25} onClick={(e) => setUserEl(e.currentTarget)}
+            sx={{ cursor: 'pointer', borderRadius: 2, pl: 0.5, pr: 0.5, py: 0.5, '&:hover': { bgcolor: 'action.hover' } }}>
+            <Avatar sx={{ width: 32, height: 32, fontSize: 13, bgcolor: user.color }}>{user.name.replace(/[A-Za-z]+ /, '').slice(0, 1)}</Avatar>
             <Box sx={{ display: { xs: 'none', sm: 'block' }, lineHeight: 1.2 }}>
-              <Typography fontSize={13.5} fontWeight={600}>{user.name}</Typography>
-              <Typography fontSize={11.5} color="text.disabled">{user.roleName}</Typography>
+              <Typography fontSize={14} fontWeight={600}>{user.name}</Typography>
+              <Typography fontSize={11} color="text.disabled">{user.roleName}</Typography>
             </Box>
             <KeyboardArrowDown fontSize="small" sx={{ color: 'text.disabled', display: { xs: 'none', sm: 'block' } }} />
           </Stack>

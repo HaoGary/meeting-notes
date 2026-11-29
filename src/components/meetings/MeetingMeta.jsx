@@ -210,7 +210,7 @@ export default function MeetingMeta({ meeting, attendees, users, externals = [],
         <Button size="small" color="inherit" endIcon={<ExpandLess />} onClick={onToggle} aria-expanded aria-label="收合會議資料"
           sx={{ position: 'absolute', top: 10, right: { xs: 8, md: 16 }, color: 'text.secondary', fontWeight: 500, zIndex: 1, '&:hover': { color: 'primary.main' } }}>收合</Button>
       )}
-      <Box sx={{ maxWidth: 1040, pr: { xs: 7, lg: 0 }, display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, columnGap: 5, rowGap: 0.25 }}>
+      <Box sx={{ maxWidth: 1040, pr: { xs: 7, lg: 0 }, display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, columnGap: 5, rowGap: { xs: 0, md: 0.25 } }}>
         <Prop icon={EventOutlined} label="日期">
           <DateInput variant="inline" id="meta-date" value={meeting.date} disabled={ro} onChange={(v) => onChange({ date: v })} width={163} />
         </Prop>

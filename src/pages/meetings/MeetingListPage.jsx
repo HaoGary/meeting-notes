@@ -111,9 +111,9 @@ export default function MeetingListPage({ api, onOpenShare, meetings, loading, u
         subtitle="管理所有會議的基本資料與內容" />
 
       <Box sx={{ px: { xs: 1.5, sm: 2, md: 3 }, pb: 12 }}>
-        <Paper variant="outlined" sx={{ borderRadius: 2.5, overflow: 'hidden' }}>
+        <Paper variant="outlined" sx={{ borderRadius: 1.5, overflow: 'hidden' }}>
           <Tabs value={tab} onChange={resetPage((_, v) => setTab(v))} variant="scrollable"
-            sx={{ px: 1.5, borderBottom: 1, borderColor: 'divider', '& .MuiTab-root': { minHeight: 48, px: 1.5, minWidth: 0 } }}>
+            sx={{ px: { xs: 1, sm: 1.5 }, borderBottom: 1, borderColor: 'divider', '& .MuiTabs-flexContainer': { gap: 0.5 }, '& .MuiTab-root': { minHeight: 48, px: 1.5, minWidth: 0 } }}>
             {TABS.map(([k, label]) => (
               <Tab key={k} value={k} label={
                 <Stack direction="row" gap={0.75} alignItems="center">{label}
@@ -143,25 +143,25 @@ export default function MeetingListPage({ api, onOpenShare, meetings, loading, u
                   {SORTS.map(([v, l]) => <MenuItem key={v} value={v}>{l}</MenuItem>)}
                 </TextField>] : []),
             ]}
-            action={canCreate && <Button variant="contained" startIcon={<Add />} onClick={onNew} sx={{ height: 40 }}>新增會議</Button>} />
+            action={canCreate && <Button variant="contained" startIcon={<Add />} onClick={onNew}>新增會議</Button>} />
 
           {isMobile ? (
             <MeetingCards loading={loading} rows={paged} users={users} empty={!rows.length} hasAny={meetings.length > 0} canCreate={canCreate}
               onNew={onNew} onOpen={onOpen} onMenu={(el, m) => setRowMenu({ el, m })} />
           ) : (
           <TableContainer>
-            <Table size="medium" sx={{ minWidth: 880, '& th': { bgcolor: '#f9fafb', color: 'text.secondary', fontSize: 12.5, fontWeight: 600, py: 1.25, whiteSpace: 'nowrap' }, '& td': { fontSize: 13.5 } }}>
+            <Table size="medium" sx={{ minWidth: 880, '& th': { bgcolor: '#f9fafb', color: 'text.secondary', fontSize: 12, fontWeight: 600, lineHeight: '18px', py: '13px', whiteSpace: 'nowrap' }, '& td': { fontSize: 14 } }}>
               <TableHead>
                 <TableRow>
                   <TableCell><TableSortLabel active={sort.key === 'title'} direction={sort.dir} onClick={() => sortBy('title')}>會議名稱</TableSortLabel></TableCell>
-                  <TableCell><TableSortLabel active={sort.key === 'date'} direction={sort.dir} onClick={() => sortBy('date')}>日期時間</TableSortLabel></TableCell>
-                  <TableCell>類型</TableCell>
-                  <TableCell>主持人 / 參與</TableCell>
-                  <TableCell>狀態</TableCell>
-                  <TableCell>
+                  <TableCell sx={{ width: 153 }}><TableSortLabel active={sort.key === 'date'} direction={sort.dir} onClick={() => sortBy('date')}>日期時間</TableSortLabel></TableCell>
+                  <TableCell sx={{ width: 141 }}>類型</TableCell>
+                  <TableCell sx={{ width: 189 }}>主持人 / 參與</TableCell>
+                  <TableCell sx={{ width: 119 }}>狀態</TableCell>
+                  <TableCell sx={{ width: 150 }}>
                     <TableSortLabel active={sort.key === 'updatedAt'} direction={sort.dir} onClick={() => sortBy('updatedAt')}>最後修改</TableSortLabel>
                   </TableCell>
-                  <TableCell align="right" sx={{ width: 56 }} />
+                  <TableCell align="right" sx={{ width: 72 }} />
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -179,12 +179,12 @@ export default function MeetingListPage({ api, onOpenShare, meetings, loading, u
                       <TableCell sx={{ whiteSpace: 'nowrap' }}>
                         {fmtDate(m.date)}<Typography component="div" fontSize={12} color="text.disabled">{m.start}–{m.end}</Typography>
                       </TableCell>
-                      <TableCell><Chip size="small" label={m.type} variant="outlined" sx={{ borderColor: 'divider', height: 24 }} /></TableCell>
+                      <TableCell><Chip size="small" label={m.type} variant="outlined" sx={{ borderColor: 'divider', height: 24, fontSize: 12 }} /></TableCell>
                       <TableCell>
                         <Stack direction="row" alignItems="center" gap={1}>
                           <UserAvatar user={h} size={26} />
                           <Box>
-                            <Typography fontSize={13.5} noWrap>{h?.name}</Typography>
+                            <Typography fontSize={14} noWrap>{h?.name}</Typography>
                             <Typography fontSize={12} color="text.disabled">{m.attendeeCount + (m.guests?.length || 0)} 人參與</Typography>
                           </Box>
                         </Stack>
