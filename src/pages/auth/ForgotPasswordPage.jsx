@@ -49,13 +49,16 @@ export default function ForgotPasswordPage({ api, go }) {
 
   return (
     <AuthLayout>
-      <Button startIcon={<ArrowBack />} color="inherit" onClick={() => go({ page: 'login' })} sx={{ mb: 3, ml: -1, color: 'text.secondary' }}>返回登入</Button>
-      <AuthHeader title="忘記密碼" subtitle="輸入註冊時使用的 Email，我們會寄送重設密碼連結給您。" />
+      {/* 依設計稿（02／M02）：標題下不放說明，返回登入改到按鈕下方置中 */}
+      <AuthHeader title="忘記密碼" />
       {alert && <Alert severity="error" sx={{ mb: 2.5 }} onClose={() => setAlert(null)}>{alert}</Alert>}
       <FormStack onSubmit={submit}>
         <Field id="forgot-email" label="Email" type="email" placeholder="name@company.com" autoComplete="email" autoFocus {...form.field('email')} />
         <SubmitButton loading={form.submitting}>寄送連結</SubmitButton>
       </FormStack>
+      <Stack alignItems="center" sx={{ mt: 2 }}>
+        <Button startIcon={<ArrowBack />} onClick={() => go({ page: 'login' })} sx={{ fontSize: 14, fontWeight: 600, '& .MuiButton-startIcon': { mr: 0.75 } }}>返回登入</Button>
+      </Stack>
     </AuthLayout>
   );
 }
