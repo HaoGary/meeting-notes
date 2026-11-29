@@ -13,23 +13,23 @@ test('新增沒有系統帳號的外部參與人員', async ({ page }) => {
   await expandMeta(page);
   await page.getByRole('button', { name: '新增', exact: true }).click();
   const input = page.getByLabel('搜尋或輸入名字');
-  await input.fill('志中');
+  await input.fill('阿德');
   await input.press('Enter');
-  const chip = page.locator('.MuiChip-root', { hasText: '志中' });
+  const chip = page.locator('.MuiChip-root', { hasText: '阿德' });
   await expect(chip).toBeVisible();
   await expect(chip).toContainText('外部');
   // 重複名字提示
   await page.getByRole('button', { name: '新增', exact: true }).click();
-  await page.getByLabel('搜尋或輸入名字').fill('志中');
-  await expect(page.getByRole('menuitem', { name: /志中/ })).toContainText('已加入');
+  await page.getByLabel('搜尋或輸入名字').fill('阿德');
+  await expect(page.getByRole('menuitem', { name: /阿德/ })).toContainText('已加入');
   await page.getByLabel('搜尋或輸入名字').press('Enter');
   await expect(page.getByText('已在名單中')).toBeVisible();
   await page.keyboard.press('Escape');
   await page.waitForTimeout(800);
   await page.reload();
-  await expect(page.locator('.MuiChip-root', { hasText: '志中' })).toBeVisible();
-  await page.locator('.MuiChip-root', { hasText: '志中' }).locator('.MuiChip-deleteIcon').click();
-  await expect(page.locator('.MuiChip-root', { hasText: '志中' })).toHaveCount(0);
+  await expect(page.locator('.MuiChip-root', { hasText: '阿德' })).toBeVisible();
+  await page.locator('.MuiChip-root', { hasText: '阿德' }).locator('.MuiChip-deleteIcon').click();
+  await expect(page.locator('.MuiChip-root', { hasText: '阿德' })).toHaveCount(0);
   err.assertNone();
 });
 
@@ -59,20 +59,20 @@ test('外部成員統一名單：新增過的人可以在主持人與參與人�
   await login(page, 'meeting-m1');
   await expandMeta(page);
   await page.getByRole('button', { name: '新增', exact: true }).click();
-  await page.getByLabel('搜尋或輸入名字').fill('Annie');
-  await page.getByRole('menuitem', { name: '新增外部成員「Annie」' }).click();
-  await expect(page.locator('.MuiChip-root', { hasText: 'Annie' })).toBeVisible();
-  // 主持人選單可直接選 Annie
+  await page.getByLabel('搜尋或輸入名字').fill('Kevin');
+  await page.getByRole('menuitem', { name: '新增外部成員「Kevin」' }).click();
+  await expect(page.locator('.MuiChip-root', { hasText: 'Kevin' })).toBeVisible();
+  // 主持人選單可直接選 Kevin
   await page.getByRole('button', { name: '主持人' }).click();
-  await page.getByLabel('搜尋或輸入名字').fill('ann');
-  await page.getByRole('menuitem', { name: /Annie/ }).click();
-  await expect(page.getByRole('button', { name: '主持人' })).toContainText('Annie');
+  await page.getByLabel('搜尋或輸入名字').fill('kev');
+  await page.getByRole('menuitem', { name: /Kevin/ }).click();
+  await expect(page.getByRole('button', { name: '主持人' })).toContainText('Kevin');
   // 其他會議也可選
   await page.waitForTimeout(800);
   await page.goto(page.url().replace('meeting-m1', 'meeting-m2'));
   await expandMeta(page);
   await page.getByRole('button', { name: '新增', exact: true }).click();
-  await expect(page.getByRole('menuitem', { name: /Annie/ })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: /Kevin/ })).toBeVisible();
   err.assertNone();
 });
 

@@ -61,7 +61,7 @@ export function buildSeed() {
   const day = 86400000;
   const iso = (d) => new Date(d).toISOString().slice(0, 10);
   const meetings = [
-    { id: 'm1', title: '2027 Q1 日本線產品規劃會議', date: iso(now), start: '10:00', end: '11:30', location: '台北總部 8F 大會議室', onlineUrl: 'https://meet.google.com/abc-defg-hij', hostId: 'u1', type: '專案會議', status: 'draft', createdBy: 'u1', createdAt: now - 3 * 3600e3, updatedAt: now - 600e3 },
+    { id: 'm1', title: '2027 Q1 日本線產品規劃會議', date: iso(now), start: '10:00', end: '11:30', location: '台北總部 8F 大會議室', onlineUrl: 'https://meet.google.com/abc-defg-hij', hostId: 'u1', type: '專案會議', status: 'draft', guests: ['志中', 'Vivian'], createdBy: 'u1', createdAt: now - 3 * 3600e3, updatedAt: now - 600e3 },
     { id: 'm2', title: '每週業務例會', date: iso(now - 2 * day), start: '09:30', end: '10:30', location: '線上', onlineUrl: 'https://teams.microsoft.com/l/meetup', hostId: 'u2', type: '例行會議', status: 'done', createdBy: 'u2', createdAt: now - 2 * day, updatedAt: now - 2 * day + 4000e3 },
     { id: 'm3', title: '北海道包團客戶需求訪談', date: iso(now - 6 * day), start: '14:00', end: '15:00', location: '客戶辦公室', onlineUrl: '', hostId: 'u3', type: '客戶會議', status: 'done', createdBy: 'u3', createdAt: now - 6 * day, updatedAt: now - 5 * day },
     { id: 'm4', title: '10 月營運檢討', date: iso(now - 35 * day), start: '15:00', end: '17:00', location: '台北總部 6F', onlineUrl: '', hostId: 'u1', type: '內部檢討', status: 'archived', createdBy: 'u1', createdAt: now - 35 * day, updatedAt: now - 30 * day },
@@ -124,5 +124,8 @@ export function buildSeed() {
   const shares = [
     { meetingId: 'm2', token: 'demo-weekly-7Kq2Xp', enabled: true, scope: 'org', expiresAt: now + 30 * day, createdBy: 'u2', createdAt: now - 2 * day, viewCount: 5 },
   ];
-  return { meetings, attendees, content, history, users, roles: JSON.parse(JSON.stringify(SEED_ROLES)), auditLogs, shares, sessions: [], authTokens: [], outbox: [] };
+  return { meetings, attendees, content, history, users, roles: JSON.parse(JSON.stringify(SEED_ROLES)), auditLogs, shares,
+    // 外部成員名單（與設計稿一致）
+    externals: ['志中', 'Annie', '千仁', 'Vivian'].map((name, i) => ({ id: `x-${i + 1}`, name })),
+    sessions: [], authTokens: [], outbox: [] };
 }

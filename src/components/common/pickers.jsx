@@ -33,7 +33,8 @@ function fieldProps({ variant, label, error, helperText, id, onOpen, width, icon
     InputProps: inline ? { disableUnderline: true } : undefined,
     InputLabelProps: inline ? undefined : { shrink: true },
     sx: inline ? {
-      width,
+      // 手機版圖示按鈕放大為 40px（觸控範圍），欄位同步加寬，避免日期、時間文字被截掉
+      width: typeof width === 'number' ? { xs: width + 18, sm: width } : width,
       '& .MuiInputBase-root': { fontSize: 14, borderRadius: 1.5, px: 1, height: 32, cursor: 'pointer', transition: 'background .12s',
         '&:hover:not(.Mui-disabled)': { bgcolor: 'action.hover' }, '&.Mui-focused': { bgcolor: 'background.default', boxShadow: (t) => `inset 0 0 0 1px ${t.palette.primary.main}` } },
       '& .MuiInputBase-input': { cursor: 'pointer', py: 0 },
