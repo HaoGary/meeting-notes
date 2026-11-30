@@ -26,6 +26,7 @@ const AccountsPage = lazy(loadAccounts);
 const PermissionsPage = lazy(loadPermissions);
 const AccountSettingsPage = lazy(loadAccountSettings);
 const VectorizePage = lazy(() => import('./pages/tools/VectorizePage'));
+const ConvertPage = lazy(() => import('./pages/tools/ConvertPage'));
 const RegisterPage = lazy(() => import('./pages/auth/RegisterPage'));
 const VerifyEmailPage = lazy(() => import('./pages/auth/VerifyEmailPage'));
 const ConfirmLinkPage = lazy(() => import('./pages/auth/VerifyEmailPage').then((m) => ({ default: m.ConfirmLinkPage })));
@@ -328,6 +329,7 @@ export default function App() {
         ? <AccountsPage key={currentUser.id + reloadKey} api={api} currentUser={currentUser} canSetRole={can('system.permissions')} />
         : noAccess('帳號管理'))}
       {route.page === 'vectorize' && <VectorizePage api={api} canUseAi={can('tools.vectorize_ai')} />}
+      {route.page === 'convert' && <ConvertPage />}
       {route.page === 'account' && <AccountSettingsPage key={currentUser.id} api={api} user={currentUser} onUpdated={() => { loadMe(); }} />}
       </Suspense>
 

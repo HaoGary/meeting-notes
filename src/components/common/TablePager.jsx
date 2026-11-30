@@ -1,5 +1,5 @@
 // 共用表格分頁：左側筆數資訊，右側每頁筆數＋頁碼。所有列表共用，確保一致。
-import { Box, MenuItem, Pagination, Select, Stack, Typography } from '@mui/material';
+import { MenuItem, Pagination, Select, Stack, Typography } from '@mui/material';
 
 export function usePaged(rows, page, size) {
   const pages = Math.max(1, Math.ceil(rows.length / size));
@@ -12,16 +12,17 @@ export default function TablePager({ count, page, size, onPage, onSize, sizes = 
   const from = count ? page * size + 1 : 0;
   const to = Math.min(count, (page + 1) * size);
   return (
-    <Stack direction={{ xs: 'column', sm: 'row' }} alignItems={{ xs: 'stretch', sm: 'center' }} gap={1.5}
-      sx={{ px: 2, py: 1.25, borderTop: 1, borderColor: 'divider', bgcolor: '#fcfcfd' }}>
-      <Typography fontSize={13} color="text.secondary" sx={{ flex: 1, textAlign: { xs: 'center', sm: 'left' } }}>
-        {count ? <>顯示第 <Box component="b" color="text.primary">{from}–{to}</Box> {unit}，共 <Box component="b" color="text.primary">{count}</Box> {unit}</> : `共 0 ${unit}`}
+    // 依設計稿：手機與桌機同一列 —— 左側「第 1–3 筆，共 3 筆」，右側「每頁 [10] 筆」；頁碼多於一頁時接在後面（手機換行置中）
+    <Stack direction="row" alignItems="center" flexWrap="wrap" columnGap={2} rowGap={1.25}
+      sx={{ px: 2, py: 1.25, borderTop: 1, borderColor: 'divider', bgcolor: 'background.paper' }}>
+      <Typography fontSize={13} color="text.secondary" sx={{ flex: 1, minWidth: 'max-content' }}>
+        {count ? `第 ${from}–${to} ${unit}，共 ${count} ${unit}` : `共 0 ${unit}`}
       </Typography>
-      <Stack direction="row" alignItems="center" justifyContent={{ xs: 'center', sm: 'flex-end' }} gap={2} flexWrap="wrap">
+      <Stack direction="row" alignItems="center" justifyContent="flex-end" columnGap={2} rowGap={1.25} flexWrap="wrap" sx={{ flex: { xs: '0 1 auto', sm: 'none' }, '& > nav': { flexBasis: { xs: '100%', sm: 'auto' }, display: 'flex', justifyContent: 'center' } }}>
         <Stack direction="row" alignItems="center" gap={1}>
           <Typography fontSize={13} color="text.secondary">每頁</Typography>
           <Select size="small" value={size} onChange={(e) => { onSize(+e.target.value); onPage(0); }} inputProps={{ 'aria-label': '每頁筆數' }}
-            sx={{ fontSize: 13, height: { xs: 36, sm: 32 }, minHeight: 0, bgcolor: '#fff', '.MuiSelect-select': { py: 0.5, pl: 1.25, pr: '28px !important' } }}>
+            sx={{ fontSize: 14, height: 40, minHeight: 0, minWidth: 72, bgcolor: '#fff', '.MuiSelect-select': { py: 0.5, pl: 1.5, pr: '30px !important' } }}>
             {sizes.map((s) => <MenuItem key={s} value={s} sx={{ fontSize: 13 }}>{s}</MenuItem>)}
           </Select>
           <Typography fontSize={13} color="text.secondary">{unit}</Typography>

@@ -19,6 +19,7 @@
 - 一鍵整理格式（可復原）、語音輸入（zh-TW）、AI 文案潤飾（複製到自己的 AI 再貼回；可依內容分類到各區塊）
 - 唯讀分享頁（顯示日期、參與人等資訊）
 - 後台：帳號管理、權限（角色）管理、個人帳號設定（變更密碼、登出全裝置）
+- 文件工具：圖片向量化（PNG／JPG／WEBP → SVG）、多媒體轉檔（文件、圖片、影片、音訊，瀏覽器內轉換）
 - 響應式版面（手機、平板、桌機）
 - 右下角「預覽控制台」（僅 mock 模式）：快速切換使用者、模擬信箱、模擬網路異常等
 
@@ -174,6 +175,40 @@ npm run test:e2e           # 以模擬後端建置並執行冒煙測試（不會
 - 大圖會先等比例縮小到「最大處理尺寸」（預設 2000 px）再描圖，輸出的 SVG 仍保留原圖寬高與比例（`width`/`height` 為原圖尺寸，`viewBox` 為處理尺寸）。
 - 取消：VTracer 是同步運算，取消時直接終止 Worker，下次轉換再重新建立。
 - 輸出只含 `<path>`（關閉透明背景的黑白模式另有一個白色 `<rect>` 背景），不含內嵌點陣圖，可用 Illustrator、Figma 開啟編輯。
+
+## 文件工具 › 多媒體轉檔
+
+左側選單「文件工具 › 多媒體轉檔」（`#convert`）：文件、圖片、影片、音訊四大類格式轉換，**全部在瀏覽器內完成，檔案不會上傳**，不需要後端或付費服務。所有登入的使用者都可以使用。
+
+流程：選擇類別 → 上傳（拖曳或點擊）→ 自動辨識格式（看檔案內容，不只看副檔名）→ 選擇輸出格式 → 設定參數 → 轉檔（顯示進度、可取消）→ 預覽 → 下載。轉檔前會先檢查格式與檔案大小，失敗時會說明原因。
+
+| 類別 | 支援的轉換 | 使用技術 | 單檔上限 |
+|---|---|---|---|
+| 文件 | DOCX → PDF／TXT、XLSX → CSV／PDF／TXT、CSV → XLSX／PDF、TXT → PDF／DOCX、PDF → TXT | mammoth、ExcelJS、PapaParse、pdf-lib（嵌入中文字型）、PDF.js、fflate | 50 MB |
+| 圖片 | JPG、PNG、WEBP、GIF 互轉（尺寸、品質、壓縮、透明背景） | Canvas（Web Worker）、gifenc、UPNG；Safari 輸出 WEBP 改用 @jsquash/webp | 50 MB |
+| 影片 | MP4、MOV、AVI、WEBM 互轉（解析度、品質、位元率、保留／移除聲音） | Mediabunny + WebCodecs（硬體加速）；AVI 或瀏覽器不支援的編碼改用 FFmpeg.wasm | 500 MB |
+| 音訊 | MP3、WAV、AAC、M4A、OGG 互轉（品質、位元率、取樣率、聲道） | 轉 WAV 用 Web Audio API；其他用 FFmpeg.wasm | 200 MB |
+
+- **DOCX → PDF 是簡易排版**：保留標題、段落、粗體、清單、表格與圖片，頁首頁尾、分欄、文字方塊等複雜版面無法重現（要完全一致需要後端 LibreOffice，目前未採用）。
+- **PDF → TXT** 擷取 PDF 的文字層，掃描檔沒有文字可擷取。
+- **CSV** 自動判斷 UTF-8／Big5；輸出 CSV 預設加 BOM，Excel 開啟中文不會亂碼。
+- **FFmpeg.wasm** 核心約 31 MB，只有轉 AVI 或音訊時才下載（畫面會顯示下載進度），之後由瀏覽器快取。GitHub Pages 無法開啟多執行緒，因此使用單執行緒核心，速度比原生 FFmpeg 慢很多；MP4／MOV／WEBM 之間優先使用 WebCodecs，速度快很多。
+- **中文字型**：產生 PDF 時用的 `public/fonts/noto-sans-tc-subset.ttf`（Noto Sans CJK TC，OFL 授權，約 5 MB，收錄 Big5／GB2312 約 18,000 字），用到時才下載，PDF 只嵌入實際用到的字。
+
+| 檔案 | 說明 |
+|---|---|
+| `features/convert/core/formats.js` | 格式、類別、可轉換組合、檔案上限（UI 與轉檔模組共用） |
+| `features/convert/core/detect.js` | 依檔頭辨識實際格式（PDF、Office、圖片、影音容器…） |
+| `features/convert/core/useConvertJob.js` | 轉檔狀態（尚未上傳／已上傳／準備轉檔／轉檔中／成功／失敗／已取消）、取消、Blob URL 釋放 |
+| `features/convert/converters/document/` | 文件轉檔；`pdfWriter.js` 為簡易 PDF 排版器（換行、分頁、表格、圖片） |
+| `features/convert/converters/image/`、`workers/image.worker.js` | 圖片轉檔（Worker 內解碼、縮放、編碼） |
+| `features/convert/converters/media/` | 影片、音訊轉檔；`ffmpeg.js` 管理 FFmpeg 載入、掛載檔案、取消 |
+| `features/convert/components/` | 參數面板、結果預覽 |
+| `components/common/FileDropzone.jsx` | 共用拖曳上傳元件 |
+| `pages/tools/ConvertPage.jsx` | 頁面（延後載入） |
+| `vite/ffmpegCore.js` | 建置時把 FFmpeg 核心與 PDF.js 字元表從 node_modules 複製到輸出目錄（不進原始碼庫） |
+
+授權：FFmpeg.wasm 外層 MIT、核心 GPL-2.0-or-later（內部系統使用沒問題；若要對外公開，依 GPL 需提供原始碼來源連結）；Mediabunny MPL-2.0；其餘套件為 MIT／Apache-2.0／BSD。試算表改用 ExcelJS（SheetJS 最新版只能從官方 CDN 安裝，npm 上的舊版有已知弱點）。
 
 ## 部署到 GitHub Pages
 

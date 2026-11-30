@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import vtracerWeb from './vite/vtracerWeb.js';
+import ffmpegCore from './vite/ffmpegCore.js';
 
 // 兩種建置方式：
 // - npm run build        → dist/，部署到 GitHub Pages 等網站用（JS 分成多個檔案，利於快取）
@@ -53,9 +54,15 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: { '@backend': fileURLToPath(new URL(`./src/services/backend.${backend === 'supabase' ? 'supabase' : 'mock'}.js`, import.meta.url)) },
     },
-    plugins: [react(), vtracerWeb(), local && inlineIntoHtml()],
+    plugins: [react(), vtracerWeb(), !local && ffmpegCore(), local && inlineIntoHtml()],
     // 圖片向量化的 Web Worker 也需要 vtracer 轉換外掛
     worker: { format: 'iife', plugins: () => [vtracerWeb()] },
+    // FFmpeg.wasm 會自行建立 Worker 並動態載入核心檔，不能被預先打包
+    // 轉檔中心延後載入的套件先預先打包，避免開發時第一次使用才重新整理頁面；WebP 編碼器的 WASM 路徑不能被打包
+    optimizeDeps: {
+      exclude: ['@ffmpeg/ffmpeg', '@ffmpeg/util', '@jsquash/webp'],
+      include: ['exceljs', 'papaparse', 'mammoth/mammoth.browser.js', 'pdf-lib', '@pdf-lib/fontkit', 'pdfjs-dist', 'mediabunny', 'fflate', 'gifenc', 'upng-js'],
+    },
     server: { port: 5173, open: true },
     preview: { port: 4173 },
     build: local
@@ -79,6 +86,8 @@ export default defineConfig(({ mode }) => {
               if (!id.includes('node_modules')) return undefined;
               // 圖片向量化專用套件跟著延後載入的頁面，不放進每頁都會載入的 vendor
               if (/[\\/](svgo|@visioncortex|react-speech-recognition)[\\/]/.test(id)) return undefined;
+              // 多媒體轉檔中心的套件：各轉檔類別用到時才載入
+              if (/[\\/](pdf-lib|@pdf-lib|pdfjs-dist|mammoth|exceljs|papaparse|fflate|gifenc|upng-js|pako|@jsquash|mediabunny|@ffmpeg|jszip|lop|dingbat-to-unicode|bluebird|underscore|xmlbuilder|@xmldom|base64-js|argparse|sax|readable-stream|tslib)[\\/]/.test(id)) return undefined;
               // 日期選擇器只有會議頁、新增會議用到，跟著那些頁面延後載入
               if (/[\\/](@mui[\\/]x-date-pickers|dayjs)[\\/]/.test(id)) return 'vendor-pickers';
               if (/[\\/](@tiptap|prosemirror-[^\\/]+|linkifyjs|orderedmap|rope-sequence|w3c-keyname)[\\/]/.test(id)) return 'vendor-editor';

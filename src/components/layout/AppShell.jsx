@@ -16,6 +16,7 @@ import LogoutOutlined from '@mui/icons-material/LogoutOutlined';
 import ManageAccountsOutlined from '@mui/icons-material/ManageAccountsOutlined';
 import PeopleAltOutlined from '@mui/icons-material/PeopleAltOutlined';
 import PolylineOutlined from '@mui/icons-material/PolylineOutlined';
+import TransformOutlined from '@mui/icons-material/TransformOutlined';
 import { useDevice } from '../../hooks/useDevice';
 
 export const APPBAR_H = 56;
@@ -29,6 +30,7 @@ export const NAV = [
   ] },
   { section: '文件工具', items: [
     { key: 'vectorize', label: '圖片向量化', icon: PolylineOutlined },
+    { key: 'convert', label: '多媒體轉檔', icon: TransformOutlined },
   ] },
   { section: '系統設定', items: [
     { key: 'accounts', label: '帳號管理', icon: PeopleAltOutlined, perm: 'system.accounts' },
