@@ -27,6 +27,7 @@ const PermissionsPage = lazy(loadPermissions);
 const AccountSettingsPage = lazy(loadAccountSettings);
 const VectorizePage = lazy(() => import('./pages/tools/VectorizePage'));
 const ConvertPage = lazy(() => import('./pages/tools/ConvertPage'));
+const CostsPage = lazy(() => import('./pages/admin/CostsPage'));
 const RegisterPage = lazy(() => import('./pages/auth/RegisterPage'));
 const VerifyEmailPage = lazy(() => import('./pages/auth/VerifyEmailPage'));
 const ConfirmLinkPage = lazy(() => import('./pages/auth/VerifyEmailPage').then((m) => ({ default: m.ConfirmLinkPage })));
@@ -300,17 +301,19 @@ export default function App() {
     return <><Suspense fallback={<PageLoading full />}><ForceChangePasswordPage api={api} user={currentUser} onLogout={logout}
       onDone={() => { loadMe({ withList: true }); setRoute(pending && !AUTH_PAGES.includes(pending.page) ? pending : routeRef.current); }} /></Suspense>{demo}</>;
   }
-  const noAccess = (perm) => (
+  // 平台費用管理只開放系統管理員（role = admin）；後端 RLS 與 RPC 會再驗證一次
+  const isSysAdmin = currentUser.roleId === 'admin';
+  const noAccess = (perm, msg) => (
     <Stack flex={1} alignItems="center" justifyContent="center" gap={1.25} p={3} textAlign="center">
       <LockOutlined sx={{ fontSize: 36, color: 'text.disabled' }} />
       <Typography variant="h6">沒有存取權限</Typography>
-      <Typography color="text.secondary">需要「{perm}」權限才能進入此頁面，請聯絡系統管理員。</Typography>
+      <Typography color="text.secondary">{msg || `需要「${perm}」權限才能進入此頁面，請聯絡系統管理員。`}</Typography>
       <Button variant="outlined" onClick={() => navigate(HOME)} sx={{ mt: 1 }}>回到會議紀錄</Button>
     </Stack>
   );
 
   return (
-    <AppShell page={route.page} onNavigate={(key) => navigate({ page: key })} user={currentUser} permissions={me.permissions} onLogout={logout}
+    <AppShell page={route.page} onNavigate={(key) => navigate({ page: key })} user={currentUser} permissions={isSysAdmin ? [...me.permissions, '__sysadmin'] : me.permissions} onLogout={logout}
       notifications={<NotificationBell key={currentUser.id} api={api} onOpenMeeting={openMeeting} />}>
       <Suspense fallback={<PageLoading />}>
       {route.page === 'meetings' && (
@@ -330,6 +333,9 @@ export default function App() {
         : noAccess('帳號管理'))}
       {route.page === 'vectorize' && <VectorizePage api={api} canUseAi={can('tools.vectorize_ai')} />}
       {route.page === 'convert' && <ConvertPage />}
+      {route.page === 'costs' && (isSysAdmin
+        ? <CostsPage key={currentUser.id + reloadKey} api={api} />
+        : noAccess('平台費用管理', '「平台費用管理」僅開放系統管理員使用，如需查看請聯絡系統管理員。'))}
       {route.page === 'account' && <AccountSettingsPage key={currentUser.id} api={api} user={currentUser} onUpdated={() => { loadMe(); }} />}
       </Suspense>
 

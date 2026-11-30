@@ -11,6 +11,7 @@ import { validateAll, registerSchema, resetSchema, passwordIssues, EMAIL_RE, USE
 const KEY = 'meeting-notes-preview-db-v6';
 let db = load();
 import { devFlags } from './devFlags';
+import { createCostsApi } from './mockCosts';
 export { devFlags };
 
 function load() {
@@ -489,6 +490,9 @@ export function createApi(getToken, { onUnauthorized } = {}) {
 
     // ── 個人帳號設定（登入者本人） ─────────────────
     // ── AI 圖片向量化（預覽模式：模擬額度與結果，不會呼叫 Recraft） ──
+    // ── 平台費用管理（僅系統管理員） ──
+    costs: createCostsApi({ getDb: () => db, persist, me: () => me(), delay, ApiError }),
+
     vectorizeAi: {
       async quota() {
         await delay(80);

@@ -253,6 +253,64 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
       };
     },
 
+    // ── 平台費用管理（僅系統管理員；資料表 RLS 與 RPC 都會再驗證） ──
+    costs: {
+      async overview() {
+        const r = await rpc('cost_overview');
+        const n = (o) => ({ total: Number(o?.total || 0), estimated: Number(o?.estimated || 0) });
+        return {
+          today: n(r.today), month: n(r.month), lastMonth: n(r.lastMonth), allTime: n(r.allTime), forecast: n(r.forecast),
+          asOf: r.asOf, daysInMonth: r.daysInMonth, missingRates: r.missingRates || 0, manualUpdatedAt: ms(r.manualUpdatedAt),
+          sources: (r.sources || []).map((x) => ({ ...x, ranAt: ms(x.ranAt) })),
+        };
+      },
+      async list({ from, to, category = null, model = null, status = null }) {
+        const rows = await rpc('list_cost_records', { p_from: from, p_to: to, p_category: category || null, p_model: model || null, p_status: status || null });
+        return rows.map((r) => ({
+          id: r.id, date: r.usage_date, serviceId: r.service_id, serviceName: r.service_name, category: r.category, item: r.item, model: r.model,
+          count: r.usage_count == null ? null : Number(r.usage_count), tokens: r.tokens == null ? null : Number(r.tokens),
+          unitCost: r.unit_cost == null ? null : Number(r.unit_cost), amount: Number(r.amount), currency: r.currency,
+          rate: r.rate == null ? null : Number(r.rate), amountTwd: r.amount_twd == null ? null : Number(r.amount_twd),
+          status: r.status, source: r.source, note: r.note, updatedAt: ms(r.updated_at),
+        }));
+      },
+      async sync() { return rpc('sync_platform_costs'); },
+      async models() {
+        const rows = await run(sb.from('cost_records').select('model').not('model', 'is', null).limit(5000));
+        return [...new Set(rows.map((r) => r.model))].sort();
+      },
+      async services() {
+        const rows = await run(sb.from('cost_services').select('*').order('name'));
+        return rows.map((r) => ({ id: r.id, name: r.name, category: r.category, billing: r.billing, currency: r.currency, unitPrice: r.unit_price == null ? null : Number(r.unit_price), unitLabel: r.unit_label, autoSource: r.auto_source, note: r.note, active: r.active }));
+      },
+      async saveService(svc, { isNew } = {}) {
+        const row = { id: svc.id, name: svc.name, category: svc.category, billing: svc.billing, currency: svc.currency, unit_price: svc.unitPrice ?? null, unit_label: svc.unitLabel || null, note: svc.note || null, active: svc.active !== false };
+        if (isNew) await run(sb.from('cost_services').insert(row));
+        else { const { id, ...rest } = row; await run(sb.from('cost_services').update(rest).eq('id', id)); }
+      },
+      async saveRecord(rec) {
+        const row = { usage_date: rec.date, service_id: rec.serviceId, item: rec.item, model: rec.model || null, usage_count: rec.count ?? null, tokens: rec.tokens ?? null,
+          unit_cost: rec.unitCost ?? null, amount: rec.amount, currency: rec.currency, status: rec.status, source: rec.source === 'import' ? 'import' : 'manual', note: rec.note || null };
+        if (rec.id) await run(sb.from('cost_records').update(row).eq('id', rec.id));
+        else await run(sb.from('cost_records').insert(row));
+      },
+      async importRecords(list) {
+        const rows = list.map((rec) => ({ usage_date: rec.date, service_id: rec.serviceId, item: rec.item, model: rec.model || null, usage_count: rec.count ?? null, tokens: rec.tokens ?? null,
+          unit_cost: rec.unitCost ?? null, amount: rec.amount, currency: rec.currency, status: rec.status, source: 'import', note: rec.note || null }));
+        await run(sb.from('cost_records').insert(rows));
+        return { count: rows.length };
+      },
+      async deleteRecord(id) { await run(sb.from('cost_records').delete().eq('id', id)); },
+      async rates() {
+        const rows = await run(sb.from('exchange_rates').select('*').order('effective_date', { ascending: false }));
+        return rows.map((r) => ({ id: r.id, currency: r.currency, rate: Number(r.rate_to_twd), effectiveDate: r.effective_date, note: r.note, createdAt: ms(r.created_at) }));
+      },
+      async addRate({ currency, rate, effectiveDate, note }) {
+        await run(sb.from('exchange_rates').upsert({ currency, rate_to_twd: rate, effective_date: effectiveDate, note: note || null }, { onConflict: 'currency,effective_date' }));
+      },
+      async deleteRate(id) { await run(sb.from('exchange_rates').delete().eq('id', id)); },
+    },
+
     // ── 個人帳號設定 ──
     // ── AI 圖片向量化（Recraft，經 Edge Function vectorize-ai） ──
     vectorizeAi: {

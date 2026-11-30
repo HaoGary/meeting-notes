@@ -11,6 +11,7 @@ import CloseIcon from '@mui/icons-material/Close';
 import EventNoteOutlined from '@mui/icons-material/EventNoteOutlined';
 import KeyboardArrowDown from '@mui/icons-material/KeyboardArrowDown';
 import AdminPanelSettingsOutlined from '@mui/icons-material/AdminPanelSettingsOutlined';
+import PaidOutlined from '@mui/icons-material/PaidOutlined';
 import ShieldOutlined from '@mui/icons-material/ShieldOutlined';
 import LogoutOutlined from '@mui/icons-material/LogoutOutlined';
 import ManageAccountsOutlined from '@mui/icons-material/ManageAccountsOutlined';
@@ -35,6 +36,7 @@ export const NAV = [
   { section: '系統設定', items: [
     { key: 'accounts', label: '帳號管理', icon: PeopleAltOutlined, perm: 'system.accounts' },
     { key: 'permissions', label: '權限管理', icon: ShieldOutlined, perm: 'system.permissions' },
+    { key: 'costs', label: '平台費用管理', icon: PaidOutlined, perm: '__sysadmin' },
   ] },
 ];
 
