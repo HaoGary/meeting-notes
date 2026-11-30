@@ -11,4 +11,5 @@ export const features = {
   selfSignup: !IS_SUPABASE,    // 開放自行註冊
   loginLock: !IS_SUPABASE,     // 密碼錯誤鎖定
   demoPanel: !IS_SUPABASE,     // 右下角預覽控制台
+  formsCenter: true,           // 表單中心（正式版需先執行 20261202090000_forms_center.sql）
 };

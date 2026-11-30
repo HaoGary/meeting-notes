@@ -28,6 +28,12 @@ const AccountSettingsPage = lazy(loadAccountSettings);
 const VectorizePage = lazy(() => import('./pages/tools/VectorizePage'));
 const ConvertPage = lazy(() => import('./pages/tools/ConvertPage'));
 const CostsPage = lazy(() => import('./pages/admin/CostsPage'));
+const FormsPage = lazy(() => import('./pages/forms/FormsPage'));
+const AttributesPage = lazy(() => import('./pages/forms/AttributesPage'));
+const FormDesignerPage = lazy(() => import('./pages/forms/FormDesignerPage'));
+const FormDataHomePage = lazy(() => import('./pages/forms/FormDataHomePage'));
+const RecordListPage = lazy(() => import('./pages/forms/RecordListPage'));
+const RecordPage = lazy(() => import('./pages/forms/RecordPage'));
 const RegisterPage = lazy(() => import('./pages/auth/RegisterPage'));
 const VerifyEmailPage = lazy(() => import('./pages/auth/VerifyEmailPage'));
 const ConfirmLinkPage = lazy(() => import('./pages/auth/VerifyEmailPage').then((m) => ({ default: m.ConfirmLinkPage })));
@@ -208,6 +214,7 @@ export default function App() {
 
   // 離開編輯頁前先儲存；失敗時詢問
   const guard = async (action, onCancel) => {
+    if (route.page === 'data-record' && pageRef.current?.isDirty()) { setLeaveTarget({ action, onCancel, noSave: true }); return; }
     if (route.page === 'meeting' && pageRef.current?.isDirty()) {
       const ok = await pageRef.current.flush();
       if (!ok) { setLeaveTarget({ action, onCancel }); return; }
@@ -333,6 +340,28 @@ export default function App() {
         : noAccess('帳號管理'))}
       {route.page === 'vectorize' && <VectorizePage api={api} canUseAi={can('tools.vectorize_ai')} />}
       {route.page === 'convert' && <ConvertPage />}
+      {route.page === 'forms' && (features.formsCenter && can('forms.design')
+        ? <FormsPage key={currentUser.id + reloadKey} api={api} onDesign={(id) => navigate({ page: 'form-design', id })} canViewData={can('forms.data_view')} onData={(formId) => navigate({ page: 'data-list', formId })} />
+        : noAccess('表單設計', features.formsCenter ? null : '表單中心將在資料庫串接完成後開放。'))}
+      {route.page === 'form-design' && (features.formsCenter && can('forms.design')
+        ? <FormDesignerPage key={`${currentUser.id}-${route.id}-${reloadKey}`} api={api} formId={route.id} onBack={() => navigate({ page: 'forms' })} />
+        : noAccess('表單設計', features.formsCenter ? null : '表單中心將在資料庫串接完成後開放。'))}
+      {route.page === 'data' && (features.formsCenter && can('forms.data_view')
+        ? <FormDataHomePage key={currentUser.id + reloadKey} api={api} onOpen={(formId) => navigate({ page: 'data-list', formId })} />
+        : noAccess('檢視表單資料', features.formsCenter ? null : '表單中心將在資料庫串接完成後開放。'))}
+      {route.page === 'data-list' && (features.formsCenter && can('forms.data_view')
+        ? <RecordListPage key={`${currentUser.id}-${route.formId}-${reloadKey}`} api={api} formId={route.formId} onHome={() => navigate({ page: 'data' })}
+            onOpenRecord={(id) => navigate({ page: 'data-record', formId: route.formId, id })} onNew={() => navigate({ page: 'data-record', formId: route.formId, id: 'new' })} />
+        : noAccess('檢視表單資料', features.formsCenter ? null : '表單中心將在資料庫串接完成後開放。'))}
+      {route.page === 'data-record' && (features.formsCenter && can('forms.data_view')
+        ? <RecordPage key={`${currentUser.id}-${route.formId}-${route.id}-${reloadKey}`} ref={pageRef} api={api} formId={route.formId} recordId={route.id}
+            onHome={() => navigate({ page: 'data' })} onBack={() => navigate({ page: 'data-list', formId: route.formId })}
+            onSaved={(r, created) => { if (created) { pageRef.current = null; setRoute({ page: 'data-record', formId: route.formId, id: r.id }); } }}
+            onDeleted={() => { pageRef.current = null; setRoute({ page: 'data-list', formId: route.formId }); }} />
+        : noAccess('檢視表單資料', features.formsCenter ? null : '表單中心將在資料庫串接完成後開放。'))}
+      {route.page === 'attributes' && (features.formsCenter && can('forms.design')
+        ? <AttributesPage key={currentUser.id + reloadKey} api={api} />
+        : noAccess('表單設計', features.formsCenter ? null : '表單中心將在資料庫串接完成後開放。'))}
       {route.page === 'costs' && (isSysAdmin
         ? <CostsPage key={currentUser.id + reloadKey} api={api} />
         : noAccess('平台費用管理', '「平台費用管理」僅開放系統管理員使用，如需查看請聯絡系統管理員。'))}
@@ -346,9 +375,9 @@ export default function App() {
         actions={<>
           <Button color="inherit" onClick={() => { leaveTarget.onCancel?.(); setLeaveTarget(null); }}>留在此頁</Button>
           <Button color="error" onClick={() => { const a = leaveTarget.action; setLeaveTarget(null); a(); }}>捨棄並離開</Button>
-          <Button variant="contained" onClick={async () => { const ok = await pageRef.current?.flush(); if (ok) { const a = leaveTarget.action; setLeaveTarget(null); a(); } else toast('仍無法儲存，請檢查網路', 'error'); }}>重新儲存</Button>
+          {!leaveTarget?.noSave && <Button variant="contained" onClick={async () => { const ok = await pageRef.current?.flush(); if (ok) { const a = leaveTarget.action; setLeaveTarget(null); a(); } else toast('仍無法儲存，請檢查網路', 'error'); }}>重新儲存</Button>}
         </>}>
-        <Typography>最近的修改尚未成功儲存到伺服器。離開將會遺失這些內容。</Typography>
+        <Typography>{leaveTarget?.noSave ? '表單內容尚未儲存。離開將會遺失這些內容。' : '最近的修改尚未成功儲存到伺服器。離開將會遺失這些內容。'}</Typography>
       </AppDialog>
 
       {demo}

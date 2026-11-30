@@ -11,6 +11,9 @@ import CloseIcon from '@mui/icons-material/Close';
 import EventNoteOutlined from '@mui/icons-material/EventNoteOutlined';
 import KeyboardArrowDown from '@mui/icons-material/KeyboardArrowDown';
 import AdminPanelSettingsOutlined from '@mui/icons-material/AdminPanelSettingsOutlined';
+import TableViewOutlined from '@mui/icons-material/TableViewOutlined';
+import DynamicFormOutlined from '@mui/icons-material/DynamicFormOutlined';
+import DataObjectOutlined from '@mui/icons-material/DataObjectOutlined';
 import PaidOutlined from '@mui/icons-material/PaidOutlined';
 import ShieldOutlined from '@mui/icons-material/ShieldOutlined';
 import LogoutOutlined from '@mui/icons-material/LogoutOutlined';
@@ -32,6 +35,11 @@ export const NAV = [
   { section: '文件工具', items: [
     { key: 'vectorize', label: '圖片向量化', icon: PolylineOutlined },
     { key: 'convert', label: '多媒體轉檔', icon: TransformOutlined },
+  ] },
+  { section: '表單中心', items: [
+    { key: 'data', label: '表單資料', icon: TableViewOutlined, perm: 'forms.data_view', match: ['data', 'data-list', 'data-record'] },
+    { key: 'forms', label: '表單管理', icon: DynamicFormOutlined, perm: 'forms.design', match: ['forms', 'form-design'] },
+    { key: 'attributes', label: '屬性管理', icon: DataObjectOutlined, perm: 'forms.design' },
   ] },
   { section: '系統設定', items: [
     { key: 'accounts', label: '帳號管理', icon: PeopleAltOutlined, perm: 'system.accounts' },

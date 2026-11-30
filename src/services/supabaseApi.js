@@ -74,7 +74,10 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
     const c = error.code || '';
     if (/^PT\d{3}$/.test(c)) {
       if (c === 'PT401' && error.hint !== 'LOGIN_REQUIRED') return unauthorized(error.message, error.hint);
-      return new ApiError(Number(c.slice(2)), error.message, { code: error.hint || undefined });
+      // 表單中心的錯誤在 detail 帶 JSON（欄位錯誤、使用情形），合併到錯誤資料
+      let extra = {};
+      if (error.details && error.details.startsWith('{')) { try { extra = JSON.parse(error.details); } catch { /* 非 JSON */ } }
+      return new ApiError(Number(c.slice(2)), error.message, { ...extra, code: error.hint || undefined });
     }
     if (c === 'PGRST301' || c === 'PGRST303' || /jwt expired/i.test(error.message)) return unauthorized();
     if (c === '42501') return new ApiError(403, '您沒有執行此操作的權限', { code: 'FORBIDDEN' });
@@ -252,6 +255,99 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
         host: r.host, attendees: r.attendees, guests: r.guests || [], doc: r.doc, updatedAt: ms(r.updated_at), scope: r.scope, expiresAt: ms(r.expires_at),
       };
     },
+
+    // ── 表單中心：資料庫串接於第 4 輪完成；在此之前頁面不會開放（features.formsCenter） ──
+    // ── 表單中心（RPC 在 20261202090000_forms_center.sql；權限與驗證都在資料庫執行） ──
+    forms: (() => {
+      const FILES = 'form-files';
+      const bucket = () => sb.storage.from(FILES);
+      // 新選的檔案（含 file）先上傳到 {formId}/{uuid}-{檔名}，資料只存 name、size、type、path
+      const isNewFile = (x) => x && typeof x === 'object' && x.file instanceof Blob;
+      const safeName = (n) => (String(n || 'file').normalize('NFKD').replace(/[^\w.-]+/g, '_').replace(/_+/g, '_').slice(-80) || 'file');
+      async function uploadFiles(formId, data) {
+        const uploaded = [];
+        const conv = async (x) => {
+          if (isNewFile(x)) {
+            const path = `${formId}/${crypto.randomUUID()}-${safeName(x.name)}`;
+            const { error } = await bucket().upload(path, x.file, { contentType: x.type || 'application/octet-stream', upsert: false });
+            if (error) throw new ApiError(error.statusCode === '403' ? 403 : 400, error.statusCode === '403' ? '沒有上傳檔案的權限' : `「${x.name}」上傳失敗：${error.message}`);
+            uploaded.push(path);
+            return { name: x.name, size: x.size, type: x.type, path };
+          }
+          if (x && typeof x === 'object' && 'path' in x && 'size' in x) return { name: x.name, size: x.size, type: x.type, path: x.path };
+          return x;
+        };
+        const out = {};
+        try {
+          for (const [k, v] of Object.entries(data || {})) out[k] = Array.isArray(v) ? await Promise.all(v.map(conv)) : v;
+        } catch (e) { if (uploaded.length) await bucket().remove(uploaded); throw e; }
+        return { data: out, uploaded };
+      }
+      const removeFiles = async (paths) => { if (paths?.length) await bucket().remove(paths).catch(() => {}); };
+      // 讀取時替檔案加上短期簽章網址（私有 bucket）
+      async function signRecords(records) {
+        const items = [];
+        const walk = (v) => { if (Array.isArray(v)) for (const x of v) { if (x && typeof x === 'object' && x.path && 'size' in x) items.push(x); else if (x && typeof x === 'object') Object.values(x).forEach(walk); } };
+        for (const r of records) Object.values(r.data || {}).forEach(walk);
+        const paths = [...new Set(items.map((x) => x.path))];
+        if (!paths.length) return records;
+        const { data } = await bucket().createSignedUrls(paths, 3600);
+        const map = Object.fromEntries((data || []).filter((x) => x.signedUrl).map((x) => [x.path, x.signedUrl]));
+        for (const x of items) x.url = map[x.path] || null;
+        return records;
+      }
+      const attributes = {
+        list: () => rpc('form_attrs_list'),
+        usage: (id) => rpc('form_attr_usage', { p_id: id }),
+        save: (attr) => rpc('form_attr_save', { p_attr: attr }),
+        duplicate: (id) => rpc('form_attr_duplicate', { p_id: id }),
+        setStatus: (id, status) => rpc('form_attr_set_status', { p_id: id, p_status: status }),
+        remove: (id) => rpc('form_attr_delete', { p_id: id }),
+      };
+      const records = {
+        forms: () => rpc('form_records_forms'),
+        context: (formId) => rpc('form_records_context', { p_form: formId }),
+        async list(formId, { q = '', filters = [], sort = null, page = 0, size = 20 } = {}) {
+          const r = await rpc('form_records_list', { p_form: formId, p_q: q, p_filters: filters, p_sort: sort, p_page: page, p_size: size });
+          await signRecords(r.rows); return r;
+        },
+        async get(formId, id) { const r = await rpc('form_record_get', { p_form: formId, p_id: id }); await signRecords([r]); return r; },
+        async create(formId, data) {
+          const up = await uploadFiles(formId, data);
+          try { const r = await rpc('form_record_create', { p_form: formId, p_data: up.data }); await signRecords([r]); return r; }
+          catch (e) { await removeFiles(up.uploaded); throw e; }
+        },
+        async update(formId, id, data, { baseUpdatedAt } = {}) {
+          const up = await uploadFiles(formId, data);
+          let r;
+          try { r = await rpc('form_record_update', { p_form: formId, p_id: id, p_data: up.data, p_base: baseUpdatedAt ?? null }); }
+          catch (e) { await removeFiles(up.uploaded); throw e; }
+          await removeFiles(r.removedFiles);
+          await signRecords([r]); return r;
+        },
+        async remove(formId, id) { const r = await rpc('form_record_delete', { p_form: formId, p_id: id }); await removeFiles(r.removedFiles); },
+        saveView: (formId, view, { asDefault = false } = {}) => rpc('form_records_save_view', { p_form: formId, p_view: view, p_default: asDefault }),
+      };
+      return {
+        tabs: () => rpc('forms_tabs'),
+        saveTab: ({ id, name }) => rpc('forms_save_tab', { p_id: id || null, p_name: name }),
+        reorderTabs: (ids) => rpc('forms_reorder_tabs', { p_ids: ids }),
+        deleteTab: (id) => rpc('forms_delete_tab', { p_id: id }),
+        list: () => rpc('forms_list'),
+        create: ({ tabId, name, code, description }) => rpc('forms_create', { p_tab: tabId, p_name: name, p_code: code, p_description: description || '' }),
+        update: (id, patch) => rpc('forms_update', { p_id: id, p_patch: patch }),
+        duplicate: (id, { name, code, tabId }) => rpc('forms_duplicate', { p_id: id, p_name: name, p_code: code, p_tab: tabId }),
+        setStatus: (id, status) => rpc('forms_set_status', { p_id: id, p_status: status }),
+        remove: (id) => rpc('forms_delete', { p_id: id }),
+        versions: (id) => rpc('forms_versions', { p_id: id }),
+        getDesign: (id) => rpc('forms_get_design', { p_id: id }),
+        saveDraft: (id, schema, { baseUpdatedAt } = {}) => rpc('forms_save_draft', { p_id: id, p_schema: schema, p_base: baseUpdatedAt ?? null }),
+        discardDraft: (id) => rpc('forms_discard_draft', { p_id: id }),
+        publish: (id, { note } = {}) => rpc('forms_publish', { p_id: id, p_note: note || '' }),
+        restoreVersion: (id, versionId) => rpc('forms_restore_version', { p_id: id, p_version: versionId }),
+        attributes, records,
+      };
+    })(),
 
     // ── 平台費用管理（僅系統管理員；資料表 RLS 與 RPC 都會再驗證） ──
     costs: {

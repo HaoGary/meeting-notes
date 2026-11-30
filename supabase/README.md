@@ -34,6 +34,7 @@
 | 20261128090000_ai_vectorize | AI 圖片向量化：權限 tools.vectorize_ai、每日上限 app_settings、使用紀錄 ai_vectorize_usage | SQL Editor 手動 |
 | 20261128120000_perf_list_meetings_rls | 效能：list_meetings 整批計算權限；profiles、audit_logs 的 RLS 函式每次查詢只算一次 | SQL Editor 手動 |
 | 20261201090000_platform_costs | 平台費用管理：cost_services／cost_records／exchange_rates／cost_sync_runs，僅系統管理員（RLS + RPC 驗證）；Recraft 依使用紀錄自動估算 | SQL Editor 手動 |
+| 20261202090000_forms_center | 表單中心：頁籤、表單、版本、屬性、表單資料、列表檢視；權限 forms.design／forms.data_view／forms.data_edit；所有讀寫經 RPC（權限檢查＋後端驗證）；私有 bucket form-files | SQL Editor 手動 |
 
 標示「SQL Editor 手動」的兩筆含 delete 語句，是在後台手動執行的，遠端沒有它們的版本紀錄。第一次用 CLI 連結專案時，請先補記錄，避免 `db push` 重複套用：
 
