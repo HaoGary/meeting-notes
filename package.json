@@ -48,6 +48,7 @@
     "exceljs": "^4.4.0",
     "fflate": "^0.8.3",
     "gifenc": "^1.0.3",
+    "gifuct-js": "^2.1.2",
     "mammoth": "^1.13.0",
     "mediabunny": "^1.66.5",
     "papaparse": "^5.7.1",

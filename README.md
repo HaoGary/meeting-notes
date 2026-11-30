@@ -189,6 +189,7 @@ npm run test:e2e           # 以模擬後端建置並執行冒煙測試（不會
 | 影片 | MP4、MOV、AVI、WEBM 互轉（解析度、品質、位元率、保留／移除聲音） | Mediabunny + WebCodecs（硬體加速）；AVI 或瀏覽器不支援的編碼改用 FFmpeg.wasm | 500 MB |
 | 音訊 | MP3、WAV、AAC、M4A、OGG 互轉（品質、位元率、取樣率、聲道） | 轉 WAV 用 Web Audio API；其他用 FFmpeg.wasm | 200 MB |
 
+- **GIF 拆影格**（「GIF 拆影格」分頁）：把 GIF 動畫依播放順序拆成一張張 PNG／JPG／WebP（命名 `frame_001` 起），可預覽縮圖、放大檢視、單張／勾選／全部打包 ZIP 下載，ZIP 可附 `frames.json`、`frames.csv` 記錄每格播放時間。使用 gifuct-js（MIT）解析，依 GIF 的處置方式逐格合成完整畫面（只存差異區域的影格也能正確還原）；上限 50 MB、2,000 格、4096×4096。
 - **DOCX → PDF 是簡易排版**：保留標題、段落、粗體、清單、表格與圖片，頁首頁尾、分欄、文字方塊等複雜版面無法重現（要完全一致需要後端 LibreOffice，目前未採用）。
 - **PDF → TXT** 擷取 PDF 的文字層，掃描檔沒有文字可擷取。
 - **CSV** 自動判斷 UTF-8／Big5；輸出 CSV 預設加 BOM，Excel 開啟中文不會亂碼。
@@ -203,7 +204,8 @@ npm run test:e2e           # 以模擬後端建置並執行冒煙測試（不會
 | `features/convert/converters/document/` | 文件轉檔；`pdfWriter.js` 為簡易 PDF 排版器（換行、分頁、表格、圖片） |
 | `features/convert/converters/image/`、`workers/image.worker.js` | 圖片轉檔（Worker 內解碼、縮放、編碼） |
 | `features/convert/converters/media/` | 影片、音訊轉檔；`ffmpeg.js` 管理 FFmpeg 載入、掛載檔案、取消 |
-| `features/convert/components/` | 參數面板、結果預覽 |
+| `features/convert/components/` | 參數面板、結果預覽；`GifFramesTool.jsx` 為 GIF 拆影格 |
+| `features/convert/converters/gifFrames.js`、`workers/gifFrames.worker.js` | GIF 解析、逐格合成與編碼、ZIP 打包 |
 | `components/common/FileDropzone.jsx` | 共用拖曳上傳元件 |
 | `pages/tools/ConvertPage.jsx` | 頁面（延後載入） |
 | `vite/ffmpegCore.js` | 建置時把 FFmpeg 核心與 PDF.js 字元表從 node_modules 複製到輸出目錄（不進原始碼庫） |

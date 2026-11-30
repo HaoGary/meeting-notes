@@ -19,6 +19,9 @@ import { STATUS, useConvertJob } from '../../features/convert/core/useConvertJob
 import { ENCODING_LABEL } from '../../features/convert/core/text';
 import ParamsPanel, { DEFAULT_PARAMS, normalizeParams } from '../../features/convert/components/ParamsPanel';
 import ResultPreview from '../../features/convert/components/Previews';
+import Section from '../../features/convert/components/Section';
+import GifFramesTool from '../../features/convert/components/GifFramesTool';
+import BurstModeOutlined from '@mui/icons-material/BurstModeOutlined';
 
 const ICONS = { document: DescriptionOutlined, image: ImageOutlined, video: MovieOutlined, audio: AudiotrackOutlined };
 const STATUS_COLOR = { empty: 'default', analyzing: 'default', uploaded: 'info', ready: 'primary', running: 'primary', success: 'success', error: 'error', fileError: 'error', cancelled: 'warning' };
@@ -40,19 +43,6 @@ function infoLine(category, info = {}, src) {
   if (src === 'txt' && info.lines != null) out.push(`${info.lines.toLocaleString()} 行`);
   if (info.encoding) out.push(ENCODING_LABEL[info.encoding] || info.encoding);
   return out.join('・');
-}
-
-function Section({ step, title, disabled, children, action }) {
-  return (
-    <Box sx={{ opacity: disabled ? 0.45 : 1, pointerEvents: disabled ? 'none' : undefined, transition: 'opacity .15s' }} aria-disabled={disabled || undefined}>
-      <Stack direction="row" alignItems="center" gap={1} mb={1.25}>
-        <Box sx={{ width: 22, height: 22, borderRadius: '50%', bgcolor: disabled ? 'grey.300' : 'primary.main', color: '#fff', fontSize: 12, fontWeight: 700, display: 'grid', placeItems: 'center', flex: 'none' }}>{step}</Box>
-        <Typography fontWeight={650} fontSize={15} flex={1}>{title}</Typography>
-        {action}
-      </Stack>
-      {children}
-    </Box>
-  );
 }
 
 function FileCard({ job, category, onReplace }) {
@@ -183,10 +173,11 @@ export default function ConvertPage() {
   const [target, setTarget] = useState(null);
   const [params, setParams] = useState(DEFAULT_PARAMS.document);
   const pending = useRef(null);
+  const [framesFile, setFramesFile] = useState(null);
   const replaceInput = useRef(null);
-  const cat = categoryOf(category);
+  const cat = categoryOf(category) || { inputs: [], targets: {}, label: '', maxSize: 0 };
 
-  useEffect(() => { setParams(DEFAULT_PARAMS[category]); setTarget(null); if (pending.current) { const f = pending.current; pending.current = null; job.setFile(f); } }, [category]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setParams(DEFAULT_PARAMS[category] || {}); setTarget(null); if (category !== 'frames') setFramesFile(null); if (pending.current) { const f = pending.current; pending.current = null; job.setFile(f); } }, [category]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setTarget(null); }, [job.file]);
 
   const targets = useMemo(() => {
@@ -212,8 +203,10 @@ export default function ConvertPage() {
               const I = ICONS[c.key];
               return <Tab key={c.key} value={c.key} disabled={running && c.key !== category} iconPosition="start" icon={<I sx={{ fontSize: 19 }} />} label={<span>{c.label}<Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>轉檔</Box></span>} />;
             })}
+            <Tab value="frames" disabled={running} iconPosition="start" icon={<BurstModeOutlined sx={{ fontSize: 19 }} />} label="GIF 拆影格" />
           </Tabs>
 
+          {category === 'frames' ? <GifFramesTool initialFile={framesFile} /> : (
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1fr) minmax(0, 1fr)' } }}>
             <Stack gap={3} sx={{ p: { xs: 2, sm: 3 } }}>
               <Section step={1} title="來源檔案">
@@ -247,6 +240,13 @@ export default function ConvertPage() {
                       {targets.map((t) => <ToggleButton key={t} value={t}>{FORMATS[t].label}</ToggleButton>)}
                     </ToggleButtonGroup>
                     {note && <Typography fontSize={12.5} color="text.secondary" mt={1}>{note}</Typography>}
+                    {job.src === 'gif' && (
+                      <Typography fontSize={12.5} color="text.secondary" mt={1}>
+                        想把 GIF 拆成一張張圖片？
+                        <Box component="button" type="button" onClick={() => { setFramesFile(job.file); setCategory('frames'); }}
+                          sx={{ border: 0, p: 0, bgcolor: 'transparent', color: 'primary.main', fontWeight: 600, cursor: 'pointer', font: 'inherit', '&:hover': { textDecoration: 'underline' } }}>改用「GIF 拆影格」</Box>
+                      </Typography>
+                    )}
                     {target && usesFfmpeg(category, job.src, target) && !(category === 'audio' && target === 'wav') && (
                       <Typography fontSize={12.5} color="text.secondary" mt={1}>這個轉換使用 FFmpeg 引擎，第一次使用會先下載約 31 MB。</Typography>
                     )}
@@ -272,6 +272,7 @@ export default function ConvertPage() {
               <ResultPanel job={job} category={category} onRetry={run} canRun={canRun} />
             </Box>
           </Box>
+          )}
         </Paper>
       </Box>
     </Box>
