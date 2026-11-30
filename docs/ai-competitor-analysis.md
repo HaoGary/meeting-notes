@@ -1,7 +1,7 @@
 # AI工具 › 競品分析：系統架構（Phase 1）
 
-> 狀態：Phase 1 規格、Phase 2 後台介面（預覽模式可完整操作）。
-> 正式版在 Phase 3（資料表）完成前不顯示此選單（`features.aiCompetitor`）。
+> 狀態：Phase 1 規格、Phase 2 後台介面、Phase 3 資料表與 RPC（`supabase/migrations/20261203090000_ai_competitor.sql`，
+> 測試 `supabase/tests/ai_competitor_test.sql`）。正式版執行 migration 後，系統管理員即可看到選單；Worker 部署前任務會留在佇列。
 
 ## 1. 範圍
 
@@ -52,7 +52,7 @@ Google Cloud Run Jobs（worker/，Node.js 22 + Playwright + @openai/agents）
 
 失敗處理：頁面層級失敗只記錄、不中斷；網站全部失敗標記 `failed`。「重新執行失敗項目」只重跑失敗的頁面或 Agent，不重爬成功頁面。
 
-## 4. 資料模型（Phase 3 建立）
+## 4. 資料模型（Phase 3）
 
 | 資料表 | 重點欄位 |
 |---|---|
@@ -102,3 +102,19 @@ Google Cloud Run Jobs（worker/，Node.js 22 + Playwright + @openai/agents）
 - 設定（系統管理員）：Worker 與 OpenAI 狀態、預設範圍、預算、保留天數
 
 預覽模式（mock）：擷取與 AI 為模擬流程，頁面上明確標示「預覽模式・模擬資料」；示範專案的分析結果同樣標示「示範資料」。正式版不會產生任何模擬結果。
+
+## 8. RPC 一覽（Phase 3）
+
+| 前端（authenticated） | 說明 |
+|---|---|
+| `ca_config` / `ca_save_config` | 設定與 Worker、AI 狀態；修改需要 `system.permissions` |
+| `ca_list` / `ca_get` / `ca_pages` / `ca_results` / `ca_history` | 讀取（`ai.competitor_view`） |
+| `ca_create` / `ca_update` / `ca_delete` | 建立、修改範圍、刪除（`ai.competitor_manage`）；刪除後檔案由 Worker 清除 |
+| `ca_start_crawl` / `ca_cancel` / `ca_start_analysis` / `ca_request_pdf` | 建立任務；回傳 `dispatch: true` 時前端呼叫 Edge Function `competitor-dispatch` |
+
+| Worker（service_role） | 說明 |
+|---|---|
+| `ca_worker_heartbeat` | 回報版本、是否有 OpenAI Key（決定前端「AI 是否啟用」） |
+| `ca_worker_claim` | 領取任務（SKIP LOCKED；15 分鐘無心跳重新排隊，超過次數標記失敗） |
+| `ca_worker_touch` | 任務心跳，回傳是否被要求取消 |
+| `ca_worker_site_counts` / `ca_worker_finish` | 更新網站頁數、結束任務並計算網站與專案狀態 |

@@ -1,5 +1,5 @@
 // 專案總覽：流程進度、網站擷取卡片、Agent 執行狀態、分析範圍
-import { Box, Chip, LinearProgress, Paper, Stack, Step, StepLabel, Stepper, Table, TableBody, TableCell, TableHead, TableRow, Tooltip, Typography } from '@mui/material';
+import { Alert, Box, Chip, LinearProgress, Paper, Stack, Step, StepLabel, Stepper, Table, TableBody, TableCell, TableHead, TableRow, Tooltip, Typography } from '@mui/material';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
 import { useDevice } from '../../hooks/useDevice';
 import { AGENTS, FOCUS, fmtUsd } from './constants';
@@ -37,6 +37,11 @@ export default function OverviewTab({ project: p, config, hasReport }) {
   const budget = p.settings.budgetUsd;
   return (
     <Stack gap={2}>
+      {p.queued && !p.running && (
+        <Alert severity="info" sx={{ '& .MuiAlert-message': { fontSize: 13 } }}>
+          任務已排入佇列，等待 Worker 開始執行{config?.worker?.online ? '。' : '。Worker 尚未部署或尚未回報狀態，部署完成後會自動接手。'}
+        </Alert>
+      )}
       <Section>
         <Box sx={{ px: { xs: 1, sm: 2 }, py: 2.5, overflowX: 'auto' }}>
           <Stepper activeStep={step} alternativeLabel sx={{ minWidth: 560 }}>

@@ -407,6 +407,53 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
       async deleteRate(id) { await run(sb.from('exchange_rates').delete().eq('id', id)); },
     },
 
+    // ── AI工具 › 競品分析（RPC：ca_*；截圖在私有 bucket competitor-assets，以 signed URL 讀取）──
+    // 啟動任務後呼叫 Edge Function competitor-dispatch 喚醒 Worker（Cloud Run Job）；
+    // 尚未部署時任務保留在佇列中，畫面顯示「等待 Worker」，不影響資料。
+    competitor: (() => {
+      const ASSETS = 'competitor-assets';
+      const dispatch = async (res) => {
+        if (res?.dispatch) { try { await sb.functions.invoke('competitor-dispatch', { body: {} }); } catch { /* Worker 尚未部署：任務留在佇列 */ } }
+        return res;
+      };
+      return {
+        config: () => rpc('ca_config'),
+        saveConfig: (v) => rpc('ca_save_config', { p: v }),
+        list: () => rpc('ca_list'),
+        get: (id) => rpc('ca_get', { p_id: id }),
+        create: ({ name, description, urls, settings }) => rpc('ca_create', { p: { name, description, urls, settings } }),
+        update: (id, patch) => rpc('ca_update', { p_id: id, p: patch }),
+        remove: (id) => rpc('ca_delete', { p_id: id }),
+        startCrawl: async (id, { retryFailed = false } = {}) => dispatch(await rpc('ca_start_crawl', { p_id: id, p_retry_failed: retryFailed })),
+        cancel: (id) => rpc('ca_cancel', { p_id: id }),
+        startAnalysis: async (id) => dispatch(await rpc('ca_start_analysis', { p_id: id })),
+        async pages(id, { siteId } = {}) {
+          const list = await rpc('ca_pages', { p_id: id, p_site: siteId || null });
+          const paths = [...new Set(list.flatMap((x) => Object.values(x.shotPaths || {})))];
+          if (paths.length) {
+            const urls = {};
+            for (let i = 0; i < paths.length; i += 200) {
+              const { data } = await sb.storage.from(ASSETS).createSignedUrls(paths.slice(i, i + 200), 3600);
+              for (const d of data || []) if (d.signedUrl) urls[d.path] = d.signedUrl;
+            }
+            for (const x of list) x.shotUrls = Object.fromEntries(Object.entries(x.shotPaths || {}).map(([k, v]) => [k, urls[v]]).filter(([, v]) => v));
+          }
+          return list;
+        },
+        results: (id, { runNo } = {}) => rpc('ca_results', { p_id: id, p_run: runNo || null }),
+        history: (id) => rpc('ca_history', { p_id: id }),
+        async exportPdf(id, runNo) {
+          const res = await dispatch(await rpc('ca_request_pdf', { p_id: id, p_run: runNo || null }));
+          if (res.path) {
+            const { data, error } = await sb.storage.from(ASSETS).createSignedUrl(res.path, 600, { download: true });
+            if (error) throw new ApiError(400, '無法下載 PDF，請稍後再試');
+            return { url: data.signedUrl };
+          }
+          return { queued: true };
+        },
+      };
+    })(),
+
     // ── 個人帳號設定 ──
     // ── AI 圖片向量化（Recraft，經 Edge Function vectorize-ai） ──
     vectorizeAi: {

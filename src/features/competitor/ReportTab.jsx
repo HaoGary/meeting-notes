@@ -19,7 +19,11 @@ export default function ReportTab({ api, project: p, results }) {
   const items = results.optimize?.project?.items || [];
   const summary = results.master?.project?.summary;
   const exportPdf = async () => {
-    try { const res = await api.competitor.exportPdf(p.id, r.runNo); if (res?.url) window.open(res.url, '_blank', 'noopener'); } catch (e) { toast(e.message, 'error'); }
+    try {
+      const res = await api.competitor.exportPdf(p.id, r.runNo);
+      if (res?.url) window.open(res.url, '_blank', 'noopener');
+      else if (res?.queued) toast('PDF 產生中，完成後再按一次「匯出 PDF」即可下載', 'info');
+    } catch (e) { toast(e.message, 'error'); }
   };
   return (
     <Stack gap={1.5}>
