@@ -1,0 +1,117 @@
+// AI工具 › 競品分析（預覽模式）：建立專案、驗證、模擬擷取、AI 尚未啟用、示範結果、權限
+import { test, expect } from '@playwright/test';
+import { ADMIN, login, trackErrors } from './helpers';
+
+const SHOT = process.env.SHOT_DIR;
+const shot = async (page, name) => { if (SHOT) await page.screenshot({ path: `${SHOT}/${name}.png` }); };
+
+test('選單與示範專案：各分析頁籤都有內容與依據', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, 'competitor');
+  const nav = page.getByRole('navigation');
+  await expect(page.getByText('AI工具', { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: '競品分析' })).toBeVisible();
+  await expect(page.getByText('預覽模式').first()).toBeVisible();
+  await shot(page, 'd-list');
+  await page.getByRole('button', { name: '示範：旅遊網站比較', exact: true }).click();
+  await expect(page.getByText('示範資料').first()).toBeVisible();
+  await expect(page.getByText('Competitor Comparison Agent')).toBeVisible();
+  await shot(page, 'd-overview');
+  for (const [tab, text] of [['網站與截圖', '模擬截圖（預覽模式）'], ['UI/UX', '體驗評分'], ['功能與流程', '操作流程'], ['Design System', 'Core Colors'], ['競品比較', '功能比較矩陣'], ['優化建議', '行動版首屏加入行程搜尋'], ['報告', '競品網站分析報告']]) {
+    await page.getByRole('tab', { name: tab, exact: true }).click();
+    await expect(page.getByText(text).first()).toBeVisible();
+    await shot(page, `d-${tab.replace(/\W+/g, '') || tab}`);
+  }
+  // 依據：點擊開啟截圖
+  await page.getByRole('tab', { name: 'UI/UX', exact: true }).click();
+  await page.getByText('行動版首屏看不到行程搜尋').click();
+  await page.getByRole('button', { name: /^\/・Mobile$/ }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await shot(page, 'd-evidence');
+  await page.getByRole('dialog').getByRole('button', { name: '關閉' }).click();
+  // 網址記住頁籤
+  await expect(page).toHaveURL(/#competitor-cp_demo~uiux$/);
+  expect(nav).toBeTruthy();
+  errors.assertNone();
+});
+
+test('建立專案：驗證、模擬擷取、失敗網站、AI 尚未啟用', async ({ page }) => {
+  test.setTimeout(90_000);
+  const errors = trackErrors(page);
+  await login(page, 'competitor');
+  await page.getByRole('button', { name: '新增分析專案' }).first().click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByRole('button', { name: '下一步' }).click();
+  await expect(dlg.getByText('請輸入專案名稱')).toBeVisible();
+  await dlg.getByLabel('專案名稱').fill('E2E 競品測試');
+  await dlg.getByRole('button', { name: '下一步' }).click();
+  // 網址驗證：格式錯誤、重複網站、數量不足
+  await dlg.getByLabel('第 1 個網址', { exact: true }).fill('not a url');
+  await dlg.getByLabel('第 2 個網址', { exact: true }).fill('https://www.alpha-travel.example/');
+  await dlg.getByRole('button', { name: '下一步' }).click();
+  await expect(dlg.getByText('網址格式不正確', { exact: false })).toBeVisible();
+  await expect(dlg.getByText('請輸入至少 3 個網站')).toBeVisible();
+  await dlg.getByLabel('第 1 個網址', { exact: true }).fill('alpha-travel.example/about?utm_source=x');
+  await dlg.getByLabel('第 3 個網址', { exact: true }).fill('https://blocked-tour.example');
+  await dlg.getByRole('button', { name: '下一步' }).click();
+  await expect(dlg.getByText('與第 1 個網址是同一個網站')).toBeVisible();
+  await dlg.getByLabel('第 2 個網址', { exact: true }).fill('https://beta-trip.example');
+  await dlg.getByRole('checkbox', { name: '我方網站' }).first().check();
+  await shot(page, 'd-wizard-urls');
+  await dlg.getByRole('button', { name: '下一步' }).click();
+  await dlg.getByRole('combobox', { name: '頁數上限' }).click();
+  await page.getByRole('option', { name: '10 頁' }).click();
+  await expect(dlg.getByText('預估')).toBeVisible();
+  await shot(page, 'd-wizard-scope');
+  await dlg.getByRole('button', { name: '建立專案' }).click();
+  await expect(page.getByText('已建立「E2E 競品測試」並開始擷取')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'E2E 競品測試' })).toBeVisible();
+  await expect(page.getByText('擷取中').first()).toBeVisible();
+  await shot(page, 'd-crawling');
+  // 被防爬擋下的網站：標記無法擷取；整體為部分擷取失敗
+  await expect(page.getByText('部分擷取失敗')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('網站啟用防機器人驗證', { exact: false })).toBeVisible();
+  await shot(page, 'd-crawled');
+  // AI 尚未啟用：按鈕停用、結果頁籤不顯示假資料
+  await expect(page.getByRole('button', { name: '啟動 AI 分析' })).toBeDisabled();
+  await page.getByRole('tab', { name: 'UI/UX', exact: true }).click();
+  await expect(page.getByText('AI 分析尚未啟用').first()).toBeVisible();
+  await expect(page.getByText('系統不會用模擬資料代替分析結果', { exact: false })).toBeVisible();
+  // 頁面清單：網址正規化（去掉追蹤參數）
+  await page.getByRole('tab', { name: '網站與截圖' }).click();
+  await expect(page.getByText('alpha-travel.example').first()).toBeVisible();
+  await shot(page, 'd-sites');
+  // 重新擷取失敗頁面 → 仍被擋（不嘗試繞過）
+  await page.getByRole('button', { name: '更多操作' }).click();
+  await page.getByRole('menuitem', { name: /重新擷取失敗頁面/ }).click();
+  await expect(page.getByText('已開始重新擷取失敗的頁面')).toBeVisible();
+  await expect(page.getByText('部分擷取失敗')).toBeVisible({ timeout: 20_000 });
+  // 刪除
+  await page.getByRole('button', { name: '更多操作' }).click();
+  await page.getByRole('menuitem', { name: '刪除專案' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '刪除' }).click();
+  await expect(page.getByText('已刪除「E2E 競品測試」')).toBeVisible();
+  await expect(page.getByRole('heading', { name: '競品分析' })).toBeVisible();
+  errors.assertNone();
+});
+
+test('沒有權限的成員看不到 AI工具', async ({ page }) => {
+  await login(page, '', { id: 'daming', password: ADMIN.password });
+  await expect(page.getByRole('banner')).toBeVisible();
+  await expect(page.getByText('競品分析')).toHaveCount(0);
+  await page.goto('./#competitor');
+  await expect(page.getByText('沒有存取權限')).toBeVisible();
+});
+
+test('手機版：列表與專案頁', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page, 'competitor');
+  await expect(page.getByRole('heading', { name: '競品分析' })).toBeVisible();
+  await shot(page, 'm-list');
+  await page.getByRole('button', { name: '示範：旅遊網站比較', exact: true }).click();
+  await expect(page.getByText('AI Agent 執行狀態')).toBeVisible();
+  await shot(page, 'm-overview');
+  await page.goto('./#competitor-cp_demo~compare');
+  await expect(page.getByText('功能比較矩陣')).toBeVisible();
+  await shot(page, 'm-compare');
+});

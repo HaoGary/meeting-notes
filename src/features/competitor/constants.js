@@ -1,0 +1,141 @@
+// AI 工具 › 競品分析：共用常數、狀態、驗證
+export const MIN_SITES = 3;
+export const MAX_SITES = 5;
+export const PAGE_LIMITS = [10, 20, 30, 50];
+export const DEPTH_LIMITS = [1, 2, 3, 4];
+
+export const DEFAULT_SETTINGS = {
+  maxPages: 20,
+  maxDepth: 3,
+  devices: ['desktop', 'mobile'],
+  exclude: '',      // 每行一個路徑前綴，例如 /blog
+  focus: ['uiux', 'function', 'design', 'rwd'],
+  budgetUsd: 2,
+};
+
+export const FOCUS = [
+  { key: 'uiux', label: 'UI/UX', desc: '版面、資訊層級、可讀性、行動呼籲' },
+  { key: 'function', label: '功能與流程', desc: '功能清單、操作流程、表單與互動' },
+  { key: 'design', label: 'Design System', desc: '色彩、字體、間距、圓角與元件樣式' },
+  { key: 'rwd', label: '響應式設計', desc: 'Desktop 與 Mobile 版面差異' },
+];
+
+// 專案狀態
+export const PROJECT_STATUS = {
+  draft: { label: '尚未開始', color: '#6b7280', bg: '#f3f4f6' },
+  crawling: { label: '擷取中', color: '#0369a1', bg: '#e0f2fe', busy: true },
+  crawled: { label: '擷取完成', color: '#4338ca', bg: '#eef2ff' },
+  partial: { label: '部分擷取失敗', color: '#b45309', bg: '#fffbeb' },
+  analyzing: { label: 'AI 分析中', color: '#7c3aed', bg: '#f5f3ff', busy: true },
+  completed: { label: '分析完成', color: '#047857', bg: '#ecfdf5' },
+  failed: { label: '失敗', color: '#b91c1c', bg: '#fef2f2' },
+  cancelled: { label: '已取消', color: '#6b7280', bg: '#f3f4f6' },
+};
+
+export const SITE_STATUS = {
+  pending: { label: '等待開始', color: '#6b7280' },
+  queued: { label: '排隊中', color: '#6b7280' },
+  crawling: { label: '擷取中', color: '#0369a1' },
+  done: { label: '完成', color: '#047857' },
+  partial: { label: '部分失敗', color: '#b45309' },
+  failed: { label: '無法擷取', color: '#b91c1c' },
+  cancelled: { label: '已取消', color: '#6b7280' },
+};
+
+export const PAGE_CATEGORIES = {
+  home: '首頁', listing: '列表頁', detail: '內容／商品頁', article: '文章', about: '關於我們',
+  contact: '聯絡我們', form: '表單', search: '搜尋', auth: '登入／會員', other: '其他',
+};
+
+export const AGENTS = [
+  { key: 'master', label: 'Master Agent', desc: '統籌任務、分配工作、整合報告', scope: 'project' },
+  { key: 'research', label: 'Website Research Agent', desc: '網站架構、頁面分類與導覽', scope: 'site' },
+  { key: 'uiux', label: 'UI/UX Agent', desc: '版面與使用者體驗（含截圖判讀）', scope: 'site', focus: 'uiux' },
+  { key: 'function', label: 'Function Analysis Agent', desc: '功能清單、操作流程、表單與互動', scope: 'site', focus: 'function' },
+  { key: 'design', label: 'Design System Agent', desc: '色彩、字體、間距、圓角與元件', scope: 'site', focus: 'design' },
+  { key: 'rwd', label: 'RWD Agent', desc: 'Desktop／Mobile 響應式差異', scope: 'site', focus: 'rwd' },
+  { key: 'compare', label: 'Competitor Comparison Agent', desc: '多網站比較矩陣', scope: 'project' },
+  { key: 'optimize', label: 'Optimization Agent', desc: '改善建議與優先級', scope: 'project' },
+];
+export const AGENT = Object.fromEntries(AGENTS.map((a) => [a.key, a]));
+
+export const AGENT_STATUS = {
+  pending: { label: '等待中', color: '#6b7280' },
+  running: { label: '執行中', color: '#0369a1' },
+  done: { label: '完成', color: '#047857' },
+  failed: { label: '失敗', color: '#b91c1c' },
+  skipped: { label: '已略過', color: '#9ca3af' },
+  disabled: { label: '尚未啟用', color: '#b45309' },
+};
+
+export const PRIORITY = {
+  P0: { label: 'P0・立即處理', color: '#b91c1c', bg: '#fef2f2', desc: '明顯影響轉換或造成使用障礙' },
+  P1: { label: 'P1・近期改善', color: '#b45309', bg: '#fffbeb', desc: '對體驗與競爭力有明顯幫助' },
+  P2: { label: 'P2・持續優化', color: '#0369a1', bg: '#f0f9ff', desc: '細節提升或長期規劃' },
+};
+export const SEVERITY = {
+  high: { label: '高', color: '#b91c1c', bg: '#fef2f2' },
+  medium: { label: '中', color: '#b45309', bg: '#fffbeb' },
+  low: { label: '低', color: '#4b5563', bg: '#f3f4f6' },
+};
+
+// 網址正規化：小寫主機、去掉 fragment 與追蹤參數、去掉結尾斜線（根目錄除外）
+const TRACKING = /^(utm_|fbclid$|gclid$|mc_|_ga$)/i;
+export function normalizeUrl(input) {
+  let s = String(input || '').trim();
+  if (!s) return null;
+  if (!/^https?:\/\//i.test(s)) s = `https://${s}`;
+  let u;
+  try { u = new URL(s); } catch { return null; }
+  if (!['http:', 'https:'].includes(u.protocol) || !u.hostname.includes('.') || /\s/.test(u.hostname)) return null;
+  u.hash = '';
+  u.hostname = u.hostname.toLowerCase();
+  for (const k of [...u.searchParams.keys()]) if (TRACKING.test(k)) u.searchParams.delete(k);
+  let out = u.toString();
+  if (u.pathname !== '/' && out.endsWith('/') && !u.search) out = out.slice(0, -1);
+  return out;
+}
+export const originOf = (url) => { try { return new URL(url).origin; } catch { return ''; } };
+export const hostOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; } };
+
+// 建立專案的驗證（前後端共用）；回傳 { name, urls: [{ url, name, isOwn }] } 或 errors
+export function validateProject({ name, urls }) {
+  const errors = { urls: [] };
+  if (!String(name || '').trim()) errors.name = '請輸入專案名稱';
+  else if (name.trim().length > 60) errors.name = '專案名稱最多 60 字';
+  const rows = (urls || []).filter((r) => String(r.url || '').trim() || String(r.name || '').trim());
+  const seen = new Map();
+  const clean = rows.map((r, i) => {
+    const url = normalizeUrl(r.url);
+    if (!String(r.url || '').trim()) errors.urls[i] = '請輸入網址';
+    else if (!url) errors.urls[i] = '網址格式不正確，例如 https://www.example.com';
+    else if (/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(new URL(url).hostname)) errors.urls[i] = '不支援內部網路位址';
+    else {
+      const host = hostOf(url);
+      if (seen.has(host)) errors.urls[i] = `與第 ${seen.get(host) + 1} 個網址是同一個網站`;
+      else seen.set(host, i);
+    }
+    return { url, name: String(r.name || '').trim().slice(0, 40) || (url ? hostOf(url) : ''), isOwn: !!r.isOwn };
+  });
+  if (clean.length < MIN_SITES) errors.count = `請輸入至少 ${MIN_SITES} 個網站`;
+  if (clean.length > MAX_SITES) errors.count = `最多 ${MAX_SITES} 個網站`;
+  if (clean.filter((r) => r.isOwn).length > 1) errors.count = '只能標記一個「我方網站」';
+  const ok = !errors.name && !errors.count && !errors.urls.some(Boolean);
+  return ok ? { ok, value: { name: name.trim(), urls: clean } } : { ok, errors };
+}
+
+export function validateSettings(s) {
+  const errors = {};
+  if (!PAGE_LIMITS.includes(Number(s.maxPages))) errors.maxPages = '請選擇頁數上限';
+  if (!DEPTH_LIMITS.includes(Number(s.maxDepth))) errors.maxDepth = '請選擇探索深度';
+  if (!s.devices?.length) errors.devices = '至少選擇一種裝置';
+  if (!s.focus?.length) errors.focus = '至少選擇一個分析重點';
+  const b = Number(s.budgetUsd);
+  if (!Number.isFinite(b) || b < 0.5 || b > 20) errors.budgetUsd = '預算需介於 US$0.5～20';
+  const bad = String(s.exclude || '').split('\n').map((x) => x.trim()).filter(Boolean).find((x) => !x.startsWith('/'));
+  if (bad) errors.exclude = `「${bad}」需以 / 開頭`;
+  return errors;
+}
+
+export const isBusy = (status) => !!PROJECT_STATUS[status]?.busy;
+export const fmtUsd = (n) => `US$${Number(n || 0).toFixed(2)}`;

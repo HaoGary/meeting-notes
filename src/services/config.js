@@ -12,4 +12,5 @@ export const features = {
   loginLock: !IS_SUPABASE,     // 密碼錯誤鎖定
   demoPanel: !IS_SUPABASE,     // 右下角預覽控制台
   formsCenter: true,           // 表單中心（正式版需先執行 20261202090000_forms_center.sql）
+  aiCompetitor: !IS_SUPABASE,  // AI 工具 › 競品分析（正式版在資料表與 Worker 建立後開啟）
 };

@@ -1,0 +1,402 @@
+// AI 工具 › 競品分析（預覽模式）
+// - 不會真的連線到外部網站：擷取為「模擬流程」，依時間推進進度，頁面清單依網址產生
+// - AI 分析在預覽模式一律「尚未啟用」（沒有 Worker 與 OpenAI Key），不會產生分析結果
+// - 唯一有分析結果的是「示範專案」（demo: true），使用虛構網域，畫面會標示「示範資料」
+// 規則（驗證、狀態轉換、權限）與正式版 RPC 相同，見 docs/ai-competitor-analysis.md
+import { AGENTS, DEFAULT_SETTINGS, originOf, validateProject, validateSettings } from '../features/competitor/constants';
+
+const uid = (p = 'ca') => `${p}${Math.random().toString(36).slice(2, 10)}`;
+const PAGE_MS = 650;     // 模擬：每頁擷取時間
+const SITEMAP_MS = 900;  // 模擬：讀取 robots.txt / sitemap
+
+// 依網址產生「模擬」的網站頁面（同一網址每次結果相同）
+const TEMPLATE = [
+  ['/', 'home', 'sitemap'], ['/about', 'about', 'sitemap'], ['/products', 'listing', 'sitemap'], ['/products/featured', 'detail', 'link'],
+  ['/products/new', 'detail', 'link'], ['/contact', 'contact', 'sitemap'], ['/blog', 'listing', 'sitemap'], ['/blog/guide', 'article', 'link'],
+  ['/search', 'search', 'link'], ['/login', 'auth', 'link'], ['/faq', 'article', 'sitemap'], ['/booking', 'form', 'link'],
+  ['/news', 'listing', 'sitemap'], ['/news/latest', 'article', 'link'], ['/old-campaign', 'other', 'sitemap'], ['/careers', 'about', 'link'],
+  ['/privacy', 'other', 'sitemap'], ['/terms', 'other', 'sitemap'], ['/products/compare', 'detail', 'link'], ['/support', 'contact', 'link'],
+  ['/blog/tips', 'article', 'link'], ['/stores', 'listing', 'link'], ['/members', 'auth', 'link'], ['/gift', 'detail', 'link'],
+  ['/events', 'listing', 'sitemap'], ['/events/winter', 'detail', 'link'], ['/partners', 'about', 'link'], ['/sitemap', 'other', 'link'],
+  ['/accessibility', 'other', 'link'], ['/press', 'article', 'link'],
+];
+const TITLES = { '/': '首頁', '/about': '關於我們', '/products': '產品列表', '/contact': '聯絡我們', '/blog': '部落格', '/search': '搜尋', '/login': '會員登入', '/faq': '常見問題', '/booking': '線上預約', '/news': '最新消息', '/privacy': '隱私權政策', '/terms': '服務條款' };
+function planPages(site, settings) {
+  const exclude = String(settings.exclude || '').split('\n').map((x) => x.trim()).filter(Boolean);
+  const list = TEMPLATE.filter(([p]) => !exclude.some((e) => p === e || p.startsWith(`${e}/`)))
+    .filter(([p]) => p.split('/').length - 1 <= settings.maxDepth)
+    .slice(0, settings.maxPages);
+  return list.map(([path, category, source]) => ({
+    path, category, source,
+    url: site.origin + (path === '/' ? '/' : path),
+    title: `${TITLES[path] || path.split('/').pop().replace(/-/g, ' ')}｜${site.name}`,
+    depth: path === '/' ? 0 : path.split('/').length - 1,
+    // 模擬失敗：過期活動頁 404；網址含 blocked 的網站整站被防爬擋下
+    fail: site.origin.includes('blocked') ? { http: 403, error: '網站啟用防機器人驗證，已停止擷取（不嘗試繞過）' }
+      : path === '/old-campaign' ? { http: 404, error: '頁面不存在（404）' } : null,
+  }));
+}
+
+export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }) {
+  const store = () => {
+    const db = getDb();
+    if (!db.competitor) { db.competitor = buildCompetitorSeed(); persist(); }
+    return db.competitor;
+  };
+  const userName = (id) => getDb().users?.find((u) => u.id === id)?.name || null;
+  const guard = async (perm = 'ai.competitor_view') => {
+    const u = await me();
+    if (!can(u, perm)) throw new ApiError(403, perm === 'ai.competitor_manage' ? '沒有「建立與執行競品分析」權限' : '沒有「檢視競品分析」權限', { code: 'FORBIDDEN' });
+    return u;
+  };
+  const find = (s, id) => {
+    const p = s.projects.find((x) => x.id === id);
+    if (!p) throw new ApiError(404, '找不到這個分析專案', { code: 'NOT_FOUND' });
+    return p;
+  };
+  const sitesOf = (s, pid) => s.sites.filter((x) => x.projectId === pid).sort((a, b) => a.sort - b.sort);
+
+  // ── 模擬擷取：依經過時間推進，完成的頁面寫入 pages ──
+  function tick(s, p) {
+    if (p.status !== 'crawling' || !p.crawl) return;
+    const now = Date.now();
+    let allDone = true;
+    for (const site of sitesOf(s, p.id)) {
+      const plan = p.crawl.plans[site.id];
+      if (!plan) continue;
+      const start = p.crawl.startedAt + plan.offset;
+      if (now < start) { site.status = 'queued'; allDone = false; continue; }
+      if (now < start + SITEMAP_MS) { site.status = 'crawling'; allDone = false; continue; }
+      site.status = 'crawling';
+      site.pagesFound = Math.max(site.pagesFound, plan.items.length + plan.keep);
+      const done = Math.min(plan.items.length, Math.floor((now - start - SITEMAP_MS) / PAGE_MS));
+      for (let i = plan.cursor; i < done; i++) {
+        const it = plan.items[i];
+        const ex = s.pages.find((x) => x.siteId === site.id && x.url === it.url);
+        const pg = ex || { id: uid('pg'), siteId: site.id, projectId: p.id, url: it.url };
+        Object.assign(pg, {
+          path: it.path, title: it.fail ? null : it.title, category: it.category, depth: it.depth, source: it.source,
+          status: it.fail ? 'failed' : 'done', httpStatus: it.fail?.http || 200, error: it.fail?.error || null,
+          textLength: it.fail ? 0 : 1200 + ((it.path.length * 397) % 4800), links: it.fail ? 0 : 18 + (it.path.length % 30), images: it.fail ? 0 : 4 + (it.path.length % 12),
+          forms: it.category === 'form' || it.category === 'contact' || it.category === 'auth' ? 1 : 0,
+          shots: it.fail ? null : p.settings.devices, crawledAt: start + SITEMAP_MS + (i + 1) * PAGE_MS, simulated: true,
+        });
+        if (!ex) s.pages.push(pg);
+        // 403 防爬：第一頁就失敗並停止這個網站
+        if (it.fail?.http === 403) { plan.cursor = plan.items.length; plan.items = plan.items.slice(0, i + 1); break; }
+      }
+      plan.cursor = Math.max(plan.cursor, done);
+      const pages = s.pages.filter((x) => x.siteId === site.id);
+      site.pagesDone = pages.filter((x) => x.status === 'done').length;
+      site.pagesFailed = pages.filter((x) => x.status === 'failed').length;
+      if (plan.cursor >= plan.items.length) {
+        site.status = site.pagesDone === 0 ? 'failed' : site.pagesFailed ? 'partial' : 'done';
+        site.error = site.pagesDone === 0 ? (pages[0]?.error || '無法擷取任何頁面') : null;
+        site.pagesFound = pages.length;
+        delete p.crawl.plans[site.id];
+      } else allDone = false;
+    }
+    if (allDone) {
+      const sites = sitesOf(s, p.id);
+      p.status = sites.every((x) => x.status === 'failed') ? 'failed' : sites.some((x) => x.status !== 'done') ? 'partial' : 'crawled';
+      p.crawl = null;
+      p.updatedAt = now;
+    }
+    persist();
+  }
+
+  const summary = (s, p) => {
+    tick(s, p);
+    const sites = sitesOf(s, p.id);
+    return {
+      id: p.id, name: p.name, description: p.description, status: p.status, demo: !!p.demo, runNo: p.runNo || 0,
+      sites: sites.map((x) => ({ id: x.id, name: x.name, origin: x.origin, isOwn: x.isOwn, status: x.status })),
+      progress: { found: sites.reduce((n, x) => n + x.pagesFound, 0), done: sites.reduce((n, x) => n + x.pagesDone, 0), failed: sites.reduce((n, x) => n + x.pagesFailed, 0) },
+      createdByName: userName(p.createdBy), createdAt: p.createdAt, updatedAt: p.updatedAt,
+    };
+  };
+
+  const config = () => {
+    const s = store();
+    return { ...s.config };
+  };
+
+  return {
+    async config() {
+      const u = await guard(); await delay(60);
+      return structuredClone({
+        ...config(),
+        // 預覽模式沒有 Worker 與 OpenAI Key：如實回報「尚未啟用」
+        worker: { online: false, lastSeen: null, version: null, mode: 'preview' },
+        ai: { enabled: false, reason: '預覽模式沒有 Worker 與 OpenAI API Key，AI 分析不會執行。', models: { fast: 'gpt-5-mini', strong: 'gpt-5.5' } },
+        canConfigure: can(u, 'system.permissions'),
+        canManage: can(u, 'ai.competitor_manage'),
+      });
+    },
+    async saveConfig(defaults) {
+      const u = await guard();
+      if (!can(u, 'system.permissions')) throw new ApiError(403, '只有系統管理員可以修改設定', { code: 'FORBIDDEN' });
+      await delay(120);
+      const errors = validateSettings({ ...DEFAULT_SETTINGS, ...defaults, focus: DEFAULT_SETTINGS.focus, devices: DEFAULT_SETTINGS.devices });
+      const r = Number(defaults.retentionDays);
+      if (![30, 60, 90, 180].includes(r)) errors.retentionDays = '請選擇保留天數';
+      if (Object.keys(errors).length) throw new ApiError(422, Object.values(errors)[0], { code: 'VALIDATION', errors });
+      const s = store();
+      s.config.defaults = { maxPages: Number(defaults.maxPages), maxDepth: Number(defaults.maxDepth), budgetUsd: Number(defaults.budgetUsd) };
+      s.config.retentionDays = r;
+      persist();
+      return structuredClone(config());
+    },
+    async list() {
+      await guard(); await delay(120);
+      const s = store();
+      return structuredClone(s.projects.map((p) => summary(s, p)).sort((a, b) => b.updatedAt - a.updatedAt));
+    },
+    async get(id) {
+      await guard(); await delay(80);
+      const s = store(); const p = find(s, id);
+      const base = summary(s, p);
+      const runs = s.agentRuns.filter((r) => r.projectId === id && r.runNo === p.runNo);
+      return structuredClone({
+        ...base, settings: p.settings,
+        sites: sitesOf(s, id).map((x) => ({ ...x })),
+        agentRuns: runs,
+        crawlStartedAt: p.crawlStartedAt || null,
+        costUsd: runs.reduce((n, r) => n + (r.costUsd || 0), 0),
+      });
+    },
+    async create({ name, description, urls, settings }) {
+      const u = await guard('ai.competitor_manage'); await delay(200);
+      const v = validateProject({ name, urls });
+      if (!v.ok) throw new ApiError(422, v.errors.name || v.errors.count || '請修正網址欄位', { code: 'VALIDATION', errors: v.errors });
+      const st = { ...DEFAULT_SETTINGS, ...settings };
+      const se = validateSettings(st);
+      if (Object.keys(se).length) throw new ApiError(422, Object.values(se)[0], { code: 'VALIDATION', errors: { settings: se } });
+      const s = store(); const now = Date.now();
+      const p = { id: uid('cp'), name: v.value.name, description: String(description || '').trim().slice(0, 200), status: 'draft', settings: { ...st, maxPages: Number(st.maxPages), maxDepth: Number(st.maxDepth), budgetUsd: Number(st.budgetUsd) }, runNo: 0, createdBy: u.id, createdAt: now, updatedAt: now };
+      s.projects.push(p);
+      v.value.urls.forEach((x, i) => s.sites.push({ id: uid('cs'), projectId: p.id, sort: i, url: x.url, origin: originOf(x.url), name: x.name, isOwn: x.isOwn, status: 'pending', pagesFound: 0, pagesDone: 0, pagesFailed: 0, error: null }));
+      persist();
+      return structuredClone(summary(s, p));
+    },
+    async update(id, { name, description, settings }) {
+      await guard('ai.competitor_manage'); await delay(150);
+      const s = store(); const p = find(s, id);
+      if (p.demo) throw new ApiError(409, '示範專案不能修改');
+      if (['crawling', 'analyzing'].includes(p.status)) throw new ApiError(409, '執行中的專案不能修改設定，請先取消');
+      if (name !== undefined) {
+        if (!String(name).trim()) throw new ApiError(422, '請輸入專案名稱', { code: 'VALIDATION', errors: { name: '請輸入專案名稱' } });
+        p.name = String(name).trim().slice(0, 60);
+      }
+      if (description !== undefined) p.description = String(description || '').trim().slice(0, 200);
+      if (settings) {
+        const st = { ...p.settings, ...settings };
+        const se = validateSettings(st);
+        if (Object.keys(se).length) throw new ApiError(422, Object.values(se)[0], { code: 'VALIDATION', errors: { settings: se } });
+        p.settings = { ...st, maxPages: Number(st.maxPages), maxDepth: Number(st.maxDepth), budgetUsd: Number(st.budgetUsd) };
+      }
+      p.updatedAt = Date.now(); persist();
+      return structuredClone(summary(s, p));
+    },
+    async remove(id) {
+      await guard('ai.competitor_manage'); await delay(150);
+      const s = store(); const p = find(s, id);
+      if (['crawling', 'analyzing'].includes(p.status)) throw new ApiError(409, '執行中的專案不能刪除，請先取消');
+      const siteIds = new Set(sitesOf(s, id).map((x) => x.id));
+      s.projects = s.projects.filter((x) => x.id !== id);
+      s.sites = s.sites.filter((x) => x.projectId !== id);
+      s.pages = s.pages.filter((x) => !siteIds.has(x.siteId));
+      s.agentRuns = s.agentRuns.filter((x) => x.projectId !== id);
+      s.results = s.results.filter((x) => x.projectId !== id);
+      s.reports = s.reports.filter((x) => x.projectId !== id);
+      persist();
+      return { ok: true };
+    },
+    // 啟動擷取；retryFailed：只重新擷取失敗的頁面與網站，成功的頁面保留
+    async startCrawl(id, { retryFailed = false } = {}) {
+      await guard('ai.competitor_manage'); await delay(200);
+      const s = store(); const p = find(s, id);
+      if (p.demo) throw new ApiError(409, '示範專案不能重新擷取');
+      if (['crawling', 'analyzing'].includes(p.status)) throw new ApiError(409, '專案正在執行中');
+      const sites = sitesOf(s, id);
+      const plans = {};
+      let offset = 0;
+      for (const site of sites) {
+        const all = planPages(site, p.settings);
+        let items = all;
+        if (retryFailed) {
+          const ok = new Set(s.pages.filter((x) => x.siteId === site.id && x.status === 'done').map((x) => x.url));
+          items = all.filter((x) => !ok.has(x.url));
+          if (!items.length) continue;
+        } else {
+          s.pages = s.pages.filter((x) => x.siteId !== site.id);
+          Object.assign(site, { pagesFound: 0, pagesDone: 0, pagesFailed: 0, error: null });
+        }
+        site.status = 'queued';
+        plans[site.id] = { items, cursor: 0, offset, keep: retryFailed ? site.pagesDone : 0 };
+        offset += 300;
+      }
+      if (!Object.keys(plans).length) throw new ApiError(409, '沒有需要重新擷取的頁面');
+      p.status = 'crawling'; p.crawl = { startedAt: Date.now(), plans }; p.crawlStartedAt = p.crawl.startedAt; p.updatedAt = Date.now();
+      persist();
+      return structuredClone(summary(s, p));
+    },
+    async cancel(id) {
+      await guard('ai.competitor_manage'); await delay(120);
+      const s = store(); const p = find(s, id);
+      tick(s, p);
+      if (p.status !== 'crawling') throw new ApiError(409, '專案目前沒有執行中的任務');
+      for (const site of sitesOf(s, id)) if (['queued', 'crawling'].includes(site.status)) site.status = 'cancelled';
+      p.status = 'cancelled'; p.crawl = null; p.updatedAt = Date.now();
+      persist();
+      return structuredClone(summary(s, p));
+    },
+    async startAnalysis(id) {
+      await guard('ai.competitor_manage'); await delay(150);
+      const s = store(); const p = find(s, id);
+      tick(s, p);
+      if (p.demo) throw new ApiError(409, '示範專案不能重新分析');
+      if (!['crawled', 'partial', 'completed'].includes(p.status)) throw new ApiError(409, '請先完成網站擷取');
+      // 預覽模式：沒有 Worker 與 OpenAI Key，如實拒絕，不產生任何分析結果
+      throw new ApiError(409, 'AI 分析尚未啟用：需要部署 Worker 並設定 OpenAI API Key。', { code: 'AI_DISABLED' });
+    },
+    async pages(id, { siteId } = {}) {
+      await guard(); await delay(100);
+      const s = store(); const p = find(s, id); tick(s, p);
+      const ids = new Set(sitesOf(s, id).filter((x) => !siteId || x.id === siteId).map((x) => x.id));
+      return structuredClone(s.pages.filter((x) => ids.has(x.siteId)).sort((a, b) => (a.depth - b.depth) || a.path.localeCompare(b.path)));
+    },
+    async results(id, { runNo } = {}) {
+      await guard(); await delay(120);
+      const s = store(); const p = find(s, id);
+      const n = runNo || p.runNo;
+      const rows = s.results.filter((x) => x.projectId === id && x.runNo === n);
+      const out = {};
+      for (const r of rows) { out[r.agent] = out[r.agent] || {}; out[r.agent][r.siteId || 'project'] = r.data; }
+      return structuredClone({ runNo: n, demo: !!p.demo, agents: out, report: s.reports.find((x) => x.projectId === id && x.runNo === n) || null });
+    },
+    async history(id) {
+      await guard(); await delay(80);
+      const s = store(); find(s, id);
+      return structuredClone(s.reports.filter((x) => x.projectId === id).sort((a, b) => b.runNo - a.runNo)
+        .map((r) => ({ runNo: r.runNo, createdAt: r.createdAt, costUsd: r.costUsd, sites: r.siteCount, findings: r.findingCount, pdf: !!r.pdfPath })));
+    },
+    async exportPdf(id) {
+      await guard(); await delay(100);
+      const s = store(); find(s, id);
+      throw new ApiError(409, 'PDF 匯出由 Worker 產生，預覽模式無法使用。可以先用「列印」另存 PDF。', { code: 'WORKER_REQUIRED' });
+    },
+  };
+}
+
+// ── 示範專案（只在預覽模式出現，虛構網域，畫面標示「示範資料」）──
+export function buildCompetitorSeed(now = Date.now()) {
+  const pid = 'cp_demo';
+  const created = now - 3 * 864e5;
+  const sites = [
+    { id: 'cs_a', name: '示範旅行社 A（我方）', origin: 'https://tour-a.example', isOwn: true },
+    { id: 'cs_b', name: '示範旅行社 B', origin: 'https://tour-b.example' },
+    { id: 'cs_c', name: '示範旅行社 C', origin: 'https://tour-c.example' },
+  ].map((x, i) => ({ ...x, projectId: pid, sort: i, url: `${x.origin}/`, isOwn: !!x.isOwn, status: 'done', pagesFound: 0, pagesDone: 0, pagesFailed: 0, error: null }));
+  const settings = { ...DEFAULT_SETTINGS, maxPages: 12 };
+  const pages = [];
+  for (const site of sites) {
+    for (const it of planPages(site, settings)) {
+      pages.push({ id: `pg_${site.id}_${it.path.replace(/\W+/g, '_') || 'home'}`, siteId: site.id, projectId: pid, url: it.url, path: it.path, title: it.fail ? null : it.title, category: it.category, depth: it.depth, source: it.source,
+        status: it.fail ? 'failed' : 'done', httpStatus: it.fail?.http || 200, error: it.fail?.error || null, textLength: 1800, links: 24, images: 8, forms: ['form', 'contact', 'auth'].includes(it.category) ? 1 : 0,
+        shots: it.fail ? null : ['desktop', 'mobile'], crawledAt: created + 3600e3, simulated: true });
+    }
+    const mine = pages.filter((x) => x.siteId === site.id);
+    site.pagesFound = mine.length; site.pagesDone = mine.filter((x) => x.status === 'done').length; site.pagesFailed = mine.filter((x) => x.status === 'failed').length;
+    site.status = site.pagesFailed ? 'partial' : 'done';
+  }
+  const pg = (siteId, path) => `pg_${siteId}_${path.replace(/\W+/g, '_') || 'home'}`;
+  const runAt = created + 2 * 3600e3;
+  const agentRuns = [];
+  let k = 0;
+  for (const a of AGENTS) {
+    const targets = a.scope === 'site' ? sites.map((x) => x.id) : [null];
+    for (const siteId of targets) {
+      const tin = a.scope === 'site' ? 9000 + (k * 1300) % 7000 : 22000; const tout = a.scope === 'site' ? 1800 : 5200;
+      const strong = a.scope === 'project';
+      agentRuns.push({ id: `ar${k++}`, projectId: pid, runNo: 1, agent: a.key, siteId, status: 'done', model: strong ? 'gpt-5.5' : 'gpt-5-mini',
+        tokensIn: tin, tokensOut: tout, costUsd: +(strong ? tin / 1e6 * 2.5 + tout / 1e6 * 15 : tin / 1e6 * 0.25 + tout / 1e6 * 2).toFixed(4),
+        startedAt: runAt + k * 20e3, finishedAt: runAt + k * 20e3 + 45e3, error: null });
+    }
+  }
+  const R = (agent, siteId, data) => ({ projectId: pid, runNo: 1, agent, siteId, data });
+  const results = [];
+  const ux = {
+    cs_a: { scores: { firstImpression: 72, navigation: 64, readability: 70, cta: 58, trust: 75, accessibility: 61 }, summary: '首頁主視覺清楚，但行程搜尋入口不夠明顯，行動版的主要按鈕被輪播圖擠到第二屏。',
+      strengths: ['品牌識別一致', '行程卡片資訊完整（天數、價格、出發日）'],
+      issues: [
+        { id: 'a1', title: '行動版首屏看不到行程搜尋', severity: 'high', detail: '390 寬時輪播圖高度 520px，搜尋框落在第二屏。', recommendation: '行動版把搜尋框移到輪播上方或縮小輪播高度至 240px。', evidence: [{ pageId: pg('cs_a', '/'), device: 'mobile' }] },
+        { id: 'a2', title: '線上預約表單欄位過多', severity: 'medium', detail: '預約頁一次顯示 14 個欄位，沒有分組。', recommendation: '分成「行程」「聯絡人」「備註」三步。', evidence: [{ pageId: pg('cs_a', '/booking'), device: 'desktop' }] },
+        { id: 'a3', title: '內文對比不足', severity: 'low', detail: '灰色內文 #9ca3af 在白底對比 2.5:1。', recommendation: '內文改用 #4b5563 以上深度。', evidence: [{ pageId: pg('cs_a', '/blog/guide'), device: 'desktop' }] },
+      ] },
+    cs_b: { scores: { firstImpression: 81, navigation: 78, readability: 74, cta: 83, trust: 70, accessibility: 66 }, summary: '首屏即有目的地搜尋與熱門行程，CTA 明確；價格標示一致。',
+      strengths: ['首屏搜尋 + 熱門目的地快捷', '行程頁固定底部「立即預訂」'],
+      issues: [{ id: 'b1', title: '頁尾連結過多', severity: 'low', detail: '頁尾 60+ 連結，行動版需大量捲動。', recommendation: '行動版改為摺疊分組。', evidence: [{ pageId: pg('cs_b', '/'), device: 'mobile' }] }] },
+    cs_c: { scores: { firstImpression: 68, navigation: 71, readability: 80, cta: 62, trust: 84, accessibility: 72 }, summary: '內容型網站風格，評價與保證資訊完整，轉換入口較弱。',
+      strengths: ['旅客評價與保障說明清楚', '文章排版易讀'],
+      issues: [{ id: 'c1', title: '行程頁缺少價格摘要', severity: 'medium', detail: '價格在頁面下方表格內。', recommendation: '在標題區顯示起價與可出發日期。', evidence: [{ pageId: pg('cs_c', '/products/featured'), device: 'desktop' }] }] },
+  };
+  for (const [sid, d] of Object.entries(ux)) results.push(R('uiux', sid, d));
+  const research = {
+    cs_a: { summary: '12 頁，主導覽 6 項，以行程列表為核心。', navigation: ['國外旅遊', '國內旅遊', '主題行程', '最新消息', '關於我們', '聯絡我們'], sitemap: true },
+    cs_b: { summary: '12 頁，主導覽 5 項，首頁即提供搜尋。', navigation: ['找行程', '目的地', '優惠', '會員', '客服'], sitemap: true },
+    cs_c: { summary: '12 頁，內容與文章比重高。', navigation: ['行程', '旅遊誌', '評價', '關於', '聯絡'], sitemap: true },
+  };
+  for (const [sid, d] of Object.entries(research)) results.push(R('research', sid, d));
+  const fn = {
+    cs_a: { features: [['行程搜尋', '搜尋', 'partial'], ['線上預約', '轉換', 'yes'], ['會員登入', '會員', 'yes'], ['線上付款', '轉換', 'no'], ['即時客服', '服務', 'no'], ['旅客評價', '信任', 'no']],
+      flows: [{ name: '預約行程', steps: ['首頁', '行程列表', '行程頁', '預約表單', '送出'], frictions: ['表單 14 欄一次填寫', '送出後無確認信說明'], evidence: [pg('cs_a', '/booking')] }],
+      forms: [{ name: '線上預約', pageId: pg('cs_a', '/booking'), fields: 14, required: 9, issues: ['沒有欄位分組', '錯誤訊息只在送出後顯示'] }] },
+    cs_b: { features: [['行程搜尋', '搜尋', 'yes'], ['線上預約', '轉換', 'yes'], ['會員登入', '會員', 'yes'], ['線上付款', '轉換', 'yes'], ['即時客服', '服務', 'yes'], ['旅客評價', '信任', 'partial']],
+      flows: [{ name: '預約行程', steps: ['首頁搜尋', '結果列表', '行程頁', '選日期與人數', '付款'], frictions: ['付款前強制登入'], evidence: [pg('cs_b', '/booking')] }],
+      forms: [{ name: '預約與付款', pageId: pg('cs_b', '/booking'), fields: 8, required: 6, issues: [] }] },
+    cs_c: { features: [['行程搜尋', '搜尋', 'yes'], ['線上預約', '轉換', 'partial'], ['會員登入', '會員', 'no'], ['線上付款', '轉換', 'no'], ['即時客服', '服務', 'partial'], ['旅客評價', '信任', 'yes']],
+      flows: [{ name: '詢問行程', steps: ['行程頁', '聯絡表單', '專人回覆'], frictions: ['無法直接預訂'], evidence: [pg('cs_c', '/contact')] }],
+      forms: [{ name: '行程詢問', pageId: pg('cs_c', '/contact'), fields: 6, required: 4, issues: ['沒有預估回覆時間'] }] },
+  };
+  for (const [sid, d] of Object.entries(fn)) results.push(R('function', sid, { ...d, features: d.features.map(([name, category, value]) => ({ name, category, value })) }));
+  const ds = (primary, accent, font, radius) => ({
+    colors: [{ hex: primary, role: '主色', usage: 128 }, { hex: accent, role: '強調色', usage: 46 }, { hex: '#111827', role: '文字', usage: 412 }, { hex: '#6b7280', role: '次要文字', usage: 188 }, { hex: '#f3f4f6', role: '背景', usage: 64 }, { hex: '#e5e7eb', role: '框線', usage: 97 }],
+    typography: { families: [{ name: font, usage: '標題與內文' }], scale: [{ token: 'H1', size: 36, weight: 700, lineHeight: 1.3 }, { token: 'H2', size: 28, weight: 700, lineHeight: 1.35 }, { token: 'H3', size: 20, weight: 600, lineHeight: 1.4 }, { token: 'Body', size: 16, weight: 400, lineHeight: 1.7 }, { token: 'Caption', size: 13, weight: 400, lineHeight: 1.5 }] },
+    spacing: [4, 8, 12, 16, 24, 32, 48, 64], radius: [radius / 2, radius, radius * 2, 999],
+    components: { buttons: [{ variant: '主要', bg: primary, color: '#ffffff', radius, paddingY: 12, paddingX: 24, fontSize: 15 }, { variant: '次要', bg: '#ffffff', color: primary, border: primary, radius, paddingY: 12, paddingX: 24, fontSize: 15 }],
+      cards: [{ bg: '#ffffff', border: '#e5e7eb', radius: radius * 2, shadow: '0 2px 8px rgba(0,0,0,.08)', padding: 16 }], inputs: [{ height: 44, border: '#d1d5db', radius, bg: '#ffffff' }] },
+    notes: '色彩與尺寸取自瀏覽器計算後的樣式統計。',
+  });
+  results.push(R('design', 'cs_a', ds('#0e7490', '#f59e0b', 'Noto Sans TC', 6)));
+  results.push(R('design', 'cs_b', ds('#e11d48', '#0ea5e9', 'PingFang TC', 10)));
+  results.push(R('design', 'cs_c', ds('#166534', '#ca8a04', 'Noto Serif TC', 4)));
+  for (const [sid, sc, issue] of [['cs_a', 62, '輪播在行動版佔滿首屏'], ['cs_b', 84, '頁尾連結未摺疊'], ['cs_c', 76, '表格在行動版需要橫向捲動']]) {
+    results.push(R('rwd', sid, { score: sc, breakpoints: [390, 768, 1024, 1440], issues: [{ title: issue, severity: sc < 70 ? 'high' : 'low', evidence: [{ pageId: pg(sid, '/'), device: 'mobile' }] }] }));
+  }
+  const ids = sites.map((x) => x.id);
+  const scoreOf = (key) => Object.fromEntries(ids.map((id) => [id, ux[id].scores[key]]));
+  results.push(R('compare', null, {
+    summary: 'B 在轉換流程（搜尋、付款、客服）最完整；C 在信任與內容領先；我方（A）品牌一致但轉換入口與行動版體驗落後。',
+    dimensions: [['firstImpression', '第一印象'], ['navigation', '導覽'], ['readability', '可讀性'], ['cta', '行動呼籲'], ['trust', '信任感'], ['accessibility', '無障礙']].map(([key, label]) => ({ key, label, scores: scoreOf(key) }))
+      .concat([{ key: 'rwd', label: '響應式', scores: { cs_a: 62, cs_b: 84, cs_c: 76 } }]),
+    matrix: fn.cs_a.features.map(([name, group], i) => ({ group, feature: name, values: Object.fromEntries(ids.map((id) => [id, fn[id].features[i][2]])) })),
+    perSite: { cs_a: { strengths: ux.cs_a.strengths, weaknesses: ['行動版首屏缺搜尋', '沒有線上付款'] }, cs_b: { strengths: ux.cs_b.strengths, weaknesses: ['付款前強制登入'] }, cs_c: { strengths: ux.cs_c.strengths, weaknesses: ['無法直接預訂'] } },
+  }));
+  results.push(R('optimize', null, { items: [
+    { id: 'o1', priority: 'P0', area: 'UI/UX', title: '行動版首屏加入行程搜尋', problem: '行動版首屏只有輪播，搜尋入口在第二屏。', solution: '輪播縮為 240px，搜尋框置於首屏，參考 B 的首屏搜尋 + 熱門目的地。', benefit: '提升搜尋使用率與進入行程頁的比例。', cost: '低', evidence: [{ siteId: 'cs_a', pageId: pg('cs_a', '/') }, { siteId: 'cs_b', pageId: pg('cs_b', '/') }] },
+    { id: 'o2', priority: 'P0', area: '功能', title: '預約表單分步驟並即時驗證', problem: '14 個欄位一次填寫，錯誤訊息送出後才出現。', solution: '分三步，欄位離開時即時驗證。', benefit: '降低放棄率。', cost: '中', evidence: [{ siteId: 'cs_a', pageId: pg('cs_a', '/booking') }] },
+    { id: 'o3', priority: 'P1', area: '功能', title: '加入線上付款', problem: '只能送出預約，需等客服聯繫。', solution: '提供訂金線上付款，保留專人服務選項。', benefit: '縮短成交時間，與 B 拉近差距。', cost: '高', evidence: [{ siteId: 'cs_b', pageId: pg('cs_b', '/booking') }] },
+    { id: 'o4', priority: 'P1', area: '信任', title: '行程頁加入旅客評價', problem: '沒有評價或保障說明。', solution: '參考 C，於行程頁顯示評價摘要與保障條款。', benefit: '提升信任感。', cost: '中', evidence: [{ siteId: 'cs_c', pageId: pg('cs_c', '/products/featured') }] },
+    { id: 'o5', priority: 'P2', area: 'Design System', title: '統一內文顏色與對比', problem: '內文灰色對比不足 4.5:1。', solution: '定義文字色階並套用。', benefit: '可讀性與無障礙。', cost: '低', evidence: [{ siteId: 'cs_a', pageId: pg('cs_a', '/blog/guide') }] },
+  ] }));
+  results.push(R('master', null, { summary: '本次比較 3 個網站、36 頁。建議優先處理行動版首屏搜尋與預約表單（P0），再評估線上付款與評價機制（P1）。' }));
+  const costUsd = agentRuns.reduce((n, r) => n + r.costUsd, 0);
+  const reports = [{ id: 'rp_demo_1', projectId: pid, runNo: 1, createdAt: runAt + 10 * 60e3, costUsd, siteCount: 3, findingCount: 5 + 5, pdfPath: null }];
+  return {
+    config: { defaults: { maxPages: DEFAULT_SETTINGS.maxPages, maxDepth: DEFAULT_SETTINGS.maxDepth, budgetUsd: DEFAULT_SETTINGS.budgetUsd }, retentionDays: 90 },
+    projects: [{ id: pid, demo: true, name: '示範：旅遊網站比較', description: '示範資料（虛構網站），用來預覽分析結果畫面。', status: 'completed', settings, runNo: 1, createdBy: 'u1', createdAt: created, updatedAt: runAt + 10 * 60e3, crawlStartedAt: created + 1800e3 }],
+    sites, pages, agentRuns, results, reports,
+  };
+}
+

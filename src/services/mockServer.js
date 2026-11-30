@@ -13,6 +13,7 @@ let db = load();
 import { devFlags } from './devFlags';
 import { createFormsApi } from './mockForms';
 import { createCostsApi } from './mockCosts';
+import { createCompetitorApi } from './mockCompetitor';
 export { devFlags };
 
 function load() {
@@ -494,6 +495,7 @@ export function createApi(getToken, { onUnauthorized } = {}) {
     // ── 平台費用管理（僅系統管理員） ──
     forms: createFormsApi({ getDb: () => db, persist, me: () => me(), can: (u, key) => permsOf(u).has(key), delay, ApiError }),
     costs: createCostsApi({ getDb: () => db, persist, me: () => me(), delay, ApiError }),
+    competitor: createCompetitorApi({ getDb: () => db, persist, me: () => me(), can: (u, key) => permsOf(u).has(key), delay, ApiError }),
 
     vectorizeAi: {
       async quota() {

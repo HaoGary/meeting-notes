@@ -21,6 +21,8 @@ import ManageAccountsOutlined from '@mui/icons-material/ManageAccountsOutlined';
 import PeopleAltOutlined from '@mui/icons-material/PeopleAltOutlined';
 import PolylineOutlined from '@mui/icons-material/PolylineOutlined';
 import TransformOutlined from '@mui/icons-material/TransformOutlined';
+import TravelExploreOutlined from '@mui/icons-material/TravelExploreOutlined';
+import { features } from '../../services/config';
 import { useDevice } from '../../hooks/useDevice';
 
 export const APPBAR_H = 56;
@@ -40,6 +42,9 @@ export const NAV = [
     { key: 'data', label: '表單資料', icon: TableViewOutlined, perm: 'forms.data_view', match: ['data', 'data-list', 'data-record'] },
     { key: 'forms', label: '表單管理', icon: DynamicFormOutlined, perm: 'forms.design', match: ['forms', 'form-design'] },
     { key: 'attributes', label: '屬性管理', icon: DataObjectOutlined, perm: 'forms.design' },
+  ] },
+  { section: 'AI工具', items: [
+    { key: 'competitor', label: '競品分析', icon: TravelExploreOutlined, perm: 'ai.competitor_view', match: ['competitor', 'competitor-project'], hidden: !features.aiCompetitor },
   ] },
   { section: '系統設定', items: [
     { key: 'accounts', label: '帳號管理', icon: PeopleAltOutlined, perm: 'system.accounts' },
@@ -73,7 +78,7 @@ export default function AppShell({ page, onNavigate, badges = {}, user, permissi
         </Stack>
       )}
       <Box sx={{ flex: 1, overflowY: 'auto', py: 2 }}>
-        {NAV.map((g) => ({ ...g, items: g.items.filter((it) => !it.perm || permissions.includes(it.perm)) })).filter((g) => g.items.length).map((g) => (
+        {NAV.map((g) => ({ ...g, items: g.items.filter((it) => !it.hidden && (!it.perm || permissions.includes(it.perm))) })).filter((g) => g.items.length).map((g) => (
           <List key={g.section} dense
             subheader={!collapsed && <ListSubheader disableSticky sx={{ bgcolor: 'transparent', lineHeight: '18px', py: 0.5, mb: 0.5, fontSize: 12, fontWeight: 600, color: 'text.disabled', px: 1.25 }}>{g.section}</ListSubheader>}
             sx={{ px: 1.25, pt: 0, pb: 2, '&:last-of-type': { pb: 0 } }}>

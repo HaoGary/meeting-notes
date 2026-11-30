@@ -1,0 +1,242 @@
+// 競品分析：新增專案精靈（專案資訊 → 競品網址 → 分析範圍）、設定
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Alert, Box, Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, FormHelperText, IconButton, InputAdornment,
+  MenuItem, Stack, Step, StepLabel, Stepper, TextField, Tooltip, Typography,
+} from '@mui/material';
+import CloseIcon from '@mui/icons-material/Close';
+import Add from '@mui/icons-material/Add';
+import DeleteOutline from '@mui/icons-material/DeleteOutline';
+import LanguageOutlined from '@mui/icons-material/LanguageOutlined';
+import Field from '../../components/common/Field';
+import { AppDialog, useToast } from '../../components/common/ui';
+import { useDevice } from '../../hooks/useDevice';
+import { DEFAULT_SETTINGS, DEPTH_LIMITS, FOCUS, MAX_SITES, MIN_SITES, PAGE_LIMITS, fmtUsd, validateProject, validateSettings } from './constants';
+import { Dot } from './common';
+
+const STEPS = ['專案資訊', '競品網址', '分析範圍'];
+const blankRow = () => ({ url: '', name: '', isOwn: false });
+
+// 成本與時間粗估（實際以 Worker 回報為準）
+export function estimate(siteCount, s) {
+  const pages = siteCount * Number(s.maxPages || 0);
+  const shots = pages * (s.devices?.length || 0);
+  const minutes = Math.max(1, Math.round((pages * 5) / 60 / 2)); // 每頁約 5 秒、同時 2 個網站
+  const focus = s.focus?.length || 0;
+  const low = 0.08 + siteCount * (0.04 + focus * 0.02);
+  const high = Math.min(Number(s.budgetUsd || 0), 0.25 + siteCount * (0.1 + focus * 0.06));
+  return { pages, shots, minutes, low, high: Math.max(low, high) };
+}
+
+export function SettingsFields({ value: s, onChange, errors = {} }) {
+  const set = (patch) => onChange({ ...s, ...patch });
+  const toggle = (key, k) => set({ [key]: s[key].includes(k) ? s[key].filter((x) => x !== k) : [...s[key], k] });
+  return (
+    <Stack gap={2.25}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
+        <Field label="每個網站最多擷取" error={errors.maxPages} hint="依 Sitemap 與連結探索，超過即停止">
+          <TextField select fullWidth value={s.maxPages} onChange={(e) => set({ maxPages: e.target.value })} slotProps={{ select: { SelectDisplayProps: { 'aria-label': '頁數上限' } } }}>
+            {PAGE_LIMITS.map((n) => <MenuItem key={n} value={n}>{n} 頁</MenuItem>)}
+          </TextField>
+        </Field>
+        <Field label="探索深度" error={errors.maxDepth} hint="從首頁算起的連結層數">
+          <TextField select fullWidth value={s.maxDepth} onChange={(e) => set({ maxDepth: e.target.value })} slotProps={{ select: { SelectDisplayProps: { 'aria-label': '探索深度' } } }}>
+            {DEPTH_LIMITS.map((n) => <MenuItem key={n} value={n}>{n} 層</MenuItem>)}
+          </TextField>
+        </Field>
+      </Box>
+      <Field label="截圖裝置" error={errors.devices}>
+        <Stack direction="row" gap={2}>
+          {[['desktop', 'Desktop（1440）'], ['mobile', 'Mobile（390）']].map(([k, l]) => (
+            <FormControlLabel key={k} control={<Checkbox size="small" checked={s.devices.includes(k)} onChange={() => toggle('devices', k)} />} label={<Typography fontSize={14}>{l}</Typography>} />
+          ))}
+        </Stack>
+      </Field>
+      <Field label="分析重點" error={errors.focus} hint="網站架構分析、競品比較與改善建議一律會執行">
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1 }}>
+          {FOCUS.map((f) => (
+            <Box key={f.key} component="label" sx={{ display: 'flex', gap: 1, alignItems: 'flex-start', p: 1.25, border: 1, borderColor: s.focus.includes(f.key) ? 'primary.main' : 'divider', borderRadius: 2, cursor: 'pointer', bgcolor: s.focus.includes(f.key) ? '#f8f8ff' : 'transparent' }}>
+              <Checkbox size="small" checked={s.focus.includes(f.key)} onChange={() => toggle('focus', f.key)} sx={{ p: 0.25 }} />
+              <Box><Typography fontSize={14} fontWeight={600}>{f.label}</Typography><Typography fontSize={12} color="text.secondary">{f.desc}</Typography></Box>
+            </Box>
+          ))}
+        </Box>
+      </Field>
+      <Field label="排除路徑（選填）" error={errors.exclude} hint="每行一個，以 / 開頭，例如 /blog、/en">
+        <TextField fullWidth multiline minRows={2} value={s.exclude} onChange={(e) => set({ exclude: e.target.value })} placeholder={'/blog\n/en'} slotProps={{ htmlInput: { 'aria-label': '排除路徑', style: { fontFamily: 'ui-monospace, monospace', fontSize: 13 } } }} />
+      </Field>
+      <Field label="AI 分析預算上限" error={errors.budgetUsd} hint="超過即停止分析並標記，不會繼續產生費用">
+        <TextField type="number" value={s.budgetUsd} onChange={(e) => set({ budgetUsd: e.target.value })} sx={{ width: 180 }}
+          slotProps={{ input: { startAdornment: <InputAdornment position="start">US$</InputAdornment> }, htmlInput: { min: 0.5, max: 20, step: 0.5, 'aria-label': '預算上限' } }} />
+      </Field>
+    </Stack>
+  );
+}
+
+export function NewProjectDialog({ open, api, defaults, aiEnabled, onClose, onCreated }) {
+  const toast = useToast();
+  const { isMobile } = useDevice();
+  const [step, setStep] = useState(0);
+  const [v, setV] = useState({ name: '', description: '' });
+  const [rows, setRows] = useState([blankRow(), blankRow(), blankRow()]);
+  const [settings, setSettings] = useState({ ...DEFAULT_SETTINGS });
+  const [startNow, setStartNow] = useState(true);
+  const [errors, setErrors] = useState({});
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    setStep(0); setV({ name: '', description: '' }); setRows([blankRow(), blankRow(), blankRow()]); setErrors({}); setStartNow(true);
+    setSettings({ ...DEFAULT_SETTINGS, ...(defaults || {}) });
+  }, [open, defaults]);
+
+  const filled = rows.filter((r) => r.url.trim() || r.name.trim()).length;
+  const est = useMemo(() => estimate(Math.max(filled, MIN_SITES), settings), [filled, settings]);
+
+  const check = (i) => {
+    if (i === 0) {
+      const name = v.name.trim() ? (v.name.trim().length > 60 ? '專案名稱最多 60 字' : null) : '請輸入專案名稱';
+      setErrors(name ? { name } : {}); return !name;
+    }
+    if (i === 1) {
+      const r = validateProject({ name: v.name, urls: rows });
+      if (r.ok) { setErrors({}); return true; }
+      // 只顯示網址相關錯誤；空白列不算錯
+      setErrors({ urls: rows.map((x, k) => (x.url.trim() || x.name.trim() ? r.errors.urls[rows.slice(0, k + 1).filter((y) => y.url.trim() || y.name.trim()).length - 1] : null)), count: r.errors.count });
+      return false;
+    }
+    const se = validateSettings(settings);
+    setErrors({ settings: se }); return !Object.keys(se).length;
+  };
+  const next = () => { if (check(step)) setStep(step + 1); };
+  const submit = async () => {
+    if (!check(0)) { setStep(0); return; }
+    if (!check(1)) { setStep(1); return; }
+    if (!check(2)) return;
+    setBusy(true);
+    try {
+      const p = await api.competitor.create({ name: v.name, description: v.description, urls: rows.filter((r) => r.url.trim() || r.name.trim()), settings });
+      let started = false;
+      if (startNow) { try { await api.competitor.startCrawl(p.id); started = true; } catch (e) { toast(e.message, 'error'); } }
+      toast(started ? `已建立「${p.name}」並開始擷取` : `已建立「${p.name}」`);
+      onCreated(p);
+    } catch (e) {
+      if (e.data?.errors?.urls) { setErrors({ urls: e.data.errors.urls, count: e.data.errors.count }); setStep(1); }
+      toast(e.message, 'error');
+    } finally { setBusy(false); }
+  };
+  const setRow = (i, patch) => {
+    if (errors.urls?.[i] && 'url' in patch) setErrors({ ...errors, urls: errors.urls.map((x, k) => (k === i ? null : x)) });
+    setRows(rows.map((r, k) => (k === i ? { ...r, ...patch } : patch.isOwn ? { ...r, isOwn: false } : r)));
+  };
+
+  return (
+    <Dialog open={!!open} onClose={busy ? undefined : onClose} maxWidth="md" fullWidth fullScreen={isMobile} aria-labelledby="ca-new-title">
+      <DialogTitle id="ca-new-title" sx={{ pr: 6, fontSize: 17 }}>
+        新增分析專案
+        <IconButton aria-label="關閉" onClick={onClose} disabled={busy} sx={{ position: 'absolute', right: 10, top: 10 }}><CloseIcon fontSize="small" /></IconButton>
+      </DialogTitle>
+      <Box sx={{ px: 3, pb: 1 }}>
+        <Stepper activeStep={step} alternativeLabel={isMobile}>
+          {STEPS.map((l) => <Step key={l}><StepLabel>{l}</StepLabel></Step>)}
+        </Stepper>
+      </Box>
+      <DialogContent sx={{ pt: '12px !important', minHeight: { sm: 420 } }}>
+        {step === 0 && (
+          <Stack gap={2}>
+            <Field label="專案名稱" htmlFor="ca-name" error={errors.name}>
+              <TextField id="ca-name" fullWidth autoFocus value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} error={!!errors.name} placeholder="例如：2027 春季旅遊官網改版競品分析" slotProps={{ htmlInput: { maxLength: 60 } }} />
+            </Field>
+            <Field label="說明（選填）" htmlFor="ca-desc">
+              <TextField id="ca-desc" fullWidth multiline minRows={3} value={v.description} onChange={(e) => setV({ ...v, description: e.target.value })} placeholder="分析目的、想特別注意的地方" slotProps={{ htmlInput: { maxLength: 200 } }} />
+            </Field>
+          </Stack>
+        )}
+        {step === 1 && (
+          <Stack gap={1.5}>
+            <Typography fontSize={13} color="text.secondary">輸入 {MIN_SITES}～{MAX_SITES} 個網站首頁網址。可以把其中一個標記為「我方網站」，改善建議會以它為對象。</Typography>
+            {errors.count && <Alert severity="error" sx={{ py: 0 }}>{errors.count}</Alert>}
+            {rows.map((r, i) => (
+              <Stack key={i} direction={{ xs: 'column', sm: 'row' }} gap={1} alignItems={{ sm: 'flex-start' }} sx={{ p: { xs: 1.5, sm: 0 }, border: { xs: 1, sm: 0 }, borderColor: 'divider', borderRadius: 2 }}>
+                <TextField fullWidth value={r.url} onChange={(e) => setRow(i, { url: e.target.value })} error={!!errors.urls?.[i]} helperText={errors.urls?.[i] || ' '} placeholder="https://www.example.com"
+                  sx={{ flex: 2 }} slotProps={{ input: { startAdornment: <InputAdornment position="start"><LanguageOutlined fontSize="small" /></InputAdornment> }, htmlInput: { 'aria-label': `第 ${i + 1} 個網址`, inputMode: 'url', spellCheck: false } }} />
+                <TextField fullWidth value={r.name} onChange={(e) => setRow(i, { name: e.target.value })} placeholder="顯示名稱（選填）" sx={{ flex: 1 }} slotProps={{ htmlInput: { maxLength: 40, 'aria-label': `第 ${i + 1} 個網站名稱` } }} />
+                <Stack direction="row" alignItems="center" sx={{ height: 40, flex: 'none' }}>
+                  <FormControlLabel control={<Checkbox size="small" checked={r.isOwn} onChange={(e) => setRow(i, { isOwn: e.target.checked })} />} label={<Typography fontSize={13.5} noWrap>我方網站</Typography>} sx={{ mr: 0.5 }} />
+                  <Tooltip title={rows.length <= MIN_SITES ? `至少 ${MIN_SITES} 個` : '移除'}>
+                    <span><IconButton aria-label={`移除第 ${i + 1} 個網址`} disabled={rows.length <= MIN_SITES} onClick={() => setRows(rows.filter((_, k) => k !== i))}><DeleteOutline fontSize="small" /></IconButton></span>
+                  </Tooltip>
+                </Stack>
+              </Stack>
+            ))}
+            <Box><Button startIcon={<Add />} disabled={rows.length >= MAX_SITES} onClick={() => setRows([...rows, blankRow()])}>新增網址（{rows.length}／{MAX_SITES}）</Button></Box>
+          </Stack>
+        )}
+        {step === 2 && (
+          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 1fr) 260px' }, gap: 3 }}>
+            <SettingsFields value={settings} onChange={setSettings} errors={errors.settings} />
+            <Box sx={{ bgcolor: '#f9fafb', borderRadius: 2, p: 2, alignSelf: 'start' }}>
+              <Typography fontSize={13} fontWeight={700} mb={1}>預估</Typography>
+              {[['網站', `${filled} 個`], ['頁面上限', `${est.pages} 頁`], ['截圖', `最多 ${est.shots} 張`], ['擷取時間', `約 ${est.minutes}–${est.minutes * 2} 分鐘`], ['AI 費用', `${fmtUsd(est.low)}–${fmtUsd(est.high)}`]].map(([k, val]) => (
+                <Stack key={k} direction="row" justifyContent="space-between" py={0.5}><Typography fontSize={13} color="text.secondary">{k}</Typography><Typography fontSize={13} fontWeight={600}>{val}</Typography></Stack>
+              ))}
+              <Typography fontSize={12} color="text.disabled" mt={1}>實際費用依頁面內容而定，由 Worker 回報後記錄在平台費用管理。</Typography>
+              {!aiEnabled && <Stack direction="row" gap={0.75} alignItems="center" mt={1.5}><Dot color="#b45309" /><Typography fontSize={12.5} color="warning.dark">AI 分析尚未啟用，可以先完成擷取</Typography></Stack>}
+            </Box>
+          </Box>
+        )}
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2, gap: 1, flexWrap: 'wrap' }}>
+        {step === 2 && <FormControlLabel control={<Checkbox size="small" checked={startNow} onChange={(e) => setStartNow(e.target.checked)} />} label={<Typography fontSize={13.5}>建立後立即開始擷取</Typography>} sx={{ mr: 'auto' }} />}
+        {step > 0 ? <Button color="inherit" onClick={() => setStep(step - 1)} disabled={busy}>上一步</Button> : <Button color="inherit" onClick={onClose}>取消</Button>}
+        {step < 2 ? <Button variant="contained" onClick={next}>下一步</Button> : <Button variant="contained" onClick={submit} disabled={busy}>{busy ? '建立中…' : '建立專案'}</Button>}
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+const RETENTION = [30, 60, 90, 180];
+export function SettingsDialog({ open, api, config, onClose, onSaved }) {
+  const toast = useToast();
+  const [v, setV] = useState(null);
+  const [err, setErr] = useState({});
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (open && config) { setV({ ...config.defaults, retentionDays: config.retentionDays }); setErr({}); } }, [open, config]);
+  if (!config || !v) return null;
+  const save = async () => {
+    setBusy(true);
+    try { await api.competitor.saveConfig(v); toast('已儲存設定'); onSaved(); } catch (e) { setErr(e.data?.errors || {}); toast(e.message, 'error'); } finally { setBusy(false); }
+  };
+  const w = config.worker; const ai = config.ai;
+  const row = (label, ok, text) => (
+    <Stack direction="row" alignItems="center" gap={1.5} sx={{ py: 1.25, borderBottom: 1, borderColor: 'divider' }}>
+      <Typography fontSize={13.5} color="text.secondary" sx={{ width: 110, flex: 'none' }}>{label}</Typography>
+      <Dot color={ok ? '#059669' : '#b45309'} />
+      <Typography fontSize={13.5} color={ok ? 'text.primary' : 'warning.dark'}>{text}</Typography>
+    </Stack>
+  );
+  return (
+    <AppDialog open={open} title="競品分析設定" onClose={onClose} maxWidth="sm"
+      actions={config.canConfigure ? <><Button color="inherit" onClick={onClose}>取消</Button><Button variant="contained" onClick={save} disabled={busy}>{busy ? '儲存中…' : '儲存'}</Button></> : <Button variant="contained" onClick={onClose}>關閉</Button>}>
+      <Typography fontSize={13} fontWeight={700} color="text.primary" mb={0.5}>執行環境</Typography>
+      {row('Worker', w.online, w.online ? `連線中・${w.version || ''}` : w.mode === 'preview' ? '預覽模式（未部署）' : w.lastSeen ? `離線・最後回報 ${new Date(w.lastSeen).toLocaleString()}` : '尚未部署')}
+      {row('OpenAI', ai.enabled, ai.enabled ? `已設定・${ai.models?.fast} / ${ai.models?.strong}` : '尚未啟用')}
+      {!ai.enabled && <Typography fontSize={12.5} color="text.secondary" mt={1}>{ai.reason} API Key 只設定在 Worker 的環境變數，不會經過瀏覽器。</Typography>}
+      <Typography fontSize={13} fontWeight={700} color="text.primary" mt={2.5} mb={1.5}>新專案預設值</Typography>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
+        <Field label="每個網站頁數上限" error={err.maxPages}>
+          <TextField select fullWidth disabled={!config.canConfigure} value={v.maxPages} onChange={(e) => setV({ ...v, maxPages: e.target.value })}>{PAGE_LIMITS.map((n) => <MenuItem key={n} value={n}>{n} 頁</MenuItem>)}</TextField>
+        </Field>
+        <Field label="探索深度" error={err.maxDepth}>
+          <TextField select fullWidth disabled={!config.canConfigure} value={v.maxDepth} onChange={(e) => setV({ ...v, maxDepth: e.target.value })}>{DEPTH_LIMITS.map((n) => <MenuItem key={n} value={n}>{n} 層</MenuItem>)}</TextField>
+        </Field>
+        <Field label="每個專案預算上限" error={err.budgetUsd}>
+          <TextField type="number" fullWidth disabled={!config.canConfigure} value={v.budgetUsd} onChange={(e) => setV({ ...v, budgetUsd: e.target.value })} slotProps={{ input: { startAdornment: <InputAdornment position="start">US$</InputAdornment> }, htmlInput: { min: 0.5, max: 20, step: 0.5 } }} />
+        </Field>
+        <Field label="截圖保留天數" error={err.retentionDays} hint="到期刪除截圖與 HTML，保留分析報告">
+          <TextField select fullWidth disabled={!config.canConfigure} value={v.retentionDays} onChange={(e) => setV({ ...v, retentionDays: e.target.value })}>{RETENTION.map((n) => <MenuItem key={n} value={n}>{n} 天</MenuItem>)}</TextField>
+        </Field>
+      </Box>
+      {!config.canConfigure && <FormHelperText sx={{ mt: 1.5 }}>只有系統管理員可以修改設定。</FormHelperText>}
+    </AppDialog>
+  );
+}

@@ -1,0 +1,135 @@
+// 專案總覽：流程進度、網站擷取卡片、Agent 執行狀態、分析範圍
+import { Box, Chip, LinearProgress, Paper, Stack, Step, StepLabel, Stepper, Table, TableBody, TableCell, TableHead, TableRow, Tooltip, Typography } from '@mui/material';
+import { tableHeadCellSx } from '../../components/common/tableStyles';
+import { useDevice } from '../../hooks/useDevice';
+import { AGENTS, FOCUS, fmtUsd } from './constants';
+import { AgentStatus, Progress, SiteLabel, SiteStatus } from './common';
+
+// 10 步驟對應：設定（1-3）→ 擷取（4-5）→ AI 分析（6-7）→ 比較（8）→ 報告（9-10）
+const FLOW = ['建立專案與設定', '網站探索與擷取', 'AI Agent 分析', '競品比較', '產生報告'];
+function flowStep(p, hasReport) {
+  if (hasReport) return 5;
+  if (p.status === 'analyzing') return 2;
+  if (['crawled', 'partial', 'completed'].includes(p.status)) return 2;
+  if (p.status === 'crawling') return 1;
+  return 1;
+}
+
+export const Section = ({ title, extra, children, sx }) => (
+  <Paper variant="outlined" sx={{ borderRadius: 1.5, overflow: 'hidden', ...sx }}>
+    {title && <Stack direction="row" alignItems="center" gap={1} sx={{ px: 2, py: 1.5, borderBottom: 1, borderColor: 'divider' }}><Typography fontWeight={700} fontSize={15} flex={1}>{title}</Typography>{extra}</Stack>}
+    {children}
+  </Paper>
+);
+
+export default function OverviewTab({ project: p, config, hasReport }) {
+  const { isMobile } = useDevice();
+  const step = flowStep(p, hasReport);
+  const aiOn = !!config?.ai.enabled;
+  const runs = p.agentRuns || [];
+  const siteName = (id) => p.sites.find((s) => s.id === id)?.name;
+  const agentRows = AGENTS.filter((a) => !a.focus || p.settings.focus.includes(a.focus)).map((a) => {
+    const rs = runs.filter((r) => r.agent === a.key);
+    const status = rs.length ? (rs.some((r) => r.status === 'failed') ? 'failed' : rs.some((r) => r.status === 'running') ? 'running' : rs.every((r) => ['done', 'skipped'].includes(r.status)) ? 'done' : 'pending')
+      : (p.demo || aiOn ? 'pending' : 'disabled');
+    return { ...a, rs, status, cost: rs.reduce((n, r) => n + (r.costUsd || 0), 0), tokens: rs.reduce((n, r) => n + (r.tokensIn || 0) + (r.tokensOut || 0), 0), done: rs.filter((r) => r.status === 'done').length };
+  });
+  const budget = p.settings.budgetUsd;
+  return (
+    <Stack gap={2}>
+      <Section>
+        <Box sx={{ px: { xs: 1, sm: 2 }, py: 2.5, overflowX: 'auto' }}>
+          <Stepper activeStep={step} alternativeLabel sx={{ minWidth: 560 }}>
+            {FLOW.map((l, i) => (
+              <Step key={l} completed={i < step}>
+                <StepLabel error={i === 1 && p.status === 'failed'} optional={i === 2 && !aiOn && !p.demo ? <Typography fontSize={11.5} color="warning.dark" textAlign="center">尚未啟用</Typography> : null}>{l}</StepLabel>
+              </Step>
+            ))}
+          </Stepper>
+        </Box>
+      </Section>
+
+      <Section title="網站擷取" extra={<Typography fontSize={12.5} color="text.secondary">每個網站最多 {p.settings.maxPages} 頁・深度 {p.settings.maxDepth} 層</Typography>}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', lg: `repeat(${Math.min(p.sites.length, 3)}, 1fr)` }, gap: 1.5, p: 1.5 }}>
+          {p.sites.map((s) => (
+            <Paper key={s.id} variant="outlined" sx={{ p: 1.75, borderRadius: 1.5, borderColor: s.status === 'failed' ? '#fecaca' : 'divider' }}>
+              <Stack direction="row" alignItems="flex-start" gap={1}><Box flex={1} minWidth={0}><SiteLabel site={s} /></Box><SiteStatus status={s.status} /></Stack>
+              <Box mt={1.5}>
+                {s.status === 'crawling' || s.status === 'queued' ? <Progress done={s.pagesDone} found={s.pagesFound} failed={s.pagesFailed} />
+                  : (
+                    <Stack direction="row" gap={2}>
+                      {[['已擷取', s.pagesDone, 'text.primary'], ['失敗', s.pagesFailed, s.pagesFailed ? 'warning.dark' : 'text.disabled'], ['發現', s.pagesFound, 'text.secondary']].map(([k, n, c]) => (
+                        <Box key={k}><Typography fontSize={20} fontWeight={700} color={c} lineHeight={1.2}>{n}</Typography><Typography fontSize={12} color="text.disabled">{k}</Typography></Box>
+                      ))}
+                    </Stack>
+                  )}
+              </Box>
+              {s.error && <Typography fontSize={12.5} color="error.main" mt={1}>{s.error}</Typography>}
+            </Paper>
+          ))}
+        </Box>
+      </Section>
+
+      <Section title="AI Agent 執行狀態" extra={(runs.length > 0) && (
+        <Tooltip title="本次分析已使用／預算上限">
+          <Stack direction="row" alignItems="center" gap={1} sx={{ minWidth: 160 }}>
+            <LinearProgress variant="determinate" value={Math.min(100, (p.costUsd / budget) * 100)} sx={{ flex: 1, height: 6, borderRadius: 3 }} />
+            <Typography fontSize={12.5} color="text.secondary" noWrap>{fmtUsd(p.costUsd)} / {fmtUsd(budget)}</Typography>
+          </Stack>
+        </Tooltip>
+      )}>
+        {!aiOn && !p.demo && (
+          <Box sx={{ px: 2, py: 1.25, bgcolor: '#fffbeb', borderBottom: 1, borderColor: '#fde68a' }}>
+            <Typography fontSize={13} color="warning.dark">AI 分析尚未啟用：{config?.ai.reason || '尚未設定 OpenAI API Key。'}不會產生任何分析結果。</Typography>
+          </Box>
+        )}
+        {isMobile ? (
+          <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+            {agentRows.map((a) => (
+              <Box component="li" key={a.key} sx={{ px: 2, py: 1.25, borderBottom: 1, borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}>
+                <Stack direction="row" justifyContent="space-between" gap={1}><Typography fontSize={14} fontWeight={600}>{a.label}</Typography><AgentStatus status={a.status} /></Stack>
+                <Typography fontSize={12.5} color="text.secondary">{a.desc}</Typography>
+                {a.rs.length > 0 && <Typography fontSize={12} color="text.disabled" mt={0.25}>{a.done}/{a.rs.length} 完成・{a.tokens.toLocaleString()} tokens・{fmtUsd(a.cost)}</Typography>}
+              </Box>
+            ))}
+          </Box>
+        ) : (
+          <Table size="small" sx={{ '& th': tableHeadCellSx, '& td': { py: 1.25 } }}>
+            <TableHead><TableRow><TableCell>Agent</TableCell><TableCell sx={{ width: 120 }}>狀態</TableCell><TableCell sx={{ width: 220 }}>範圍</TableCell><TableCell sx={{ width: 120 }}>模型</TableCell><TableCell sx={{ width: 110 }} align="right">Tokens</TableCell><TableCell sx={{ width: 90 }} align="right">費用</TableCell></TableRow></TableHead>
+            <TableBody>
+              {agentRows.map((a) => (
+                <TableRow key={a.key} sx={{ '&:last-child td': { borderBottom: 0 } }}>
+                  <TableCell><Typography fontSize={14} fontWeight={600}>{a.label}</Typography><Typography fontSize={12} color="text.secondary">{a.desc}</Typography></TableCell>
+                  <TableCell><AgentStatus status={a.status} />{a.rs.find((r) => r.error) && <Typography fontSize={12} color="error.main">{a.rs.find((r) => r.error).error}</Typography>}</TableCell>
+                  <TableCell>
+                    {a.scope === 'site'
+                      ? <Stack direction="row" gap={0.5} flexWrap="wrap">{(a.rs.length ? a.rs : p.sites.map((s) => ({ siteId: s.id, status: a.status }))).map((r) => (
+                        <Tooltip key={r.siteId} title={`${siteName(r.siteId)}：${r.status === 'done' ? '完成' : r.status}`}><Chip size="small" label={siteName(r.siteId)} variant="outlined"
+                          sx={{ height: 20, fontSize: 11, maxWidth: 100, borderColor: r.status === 'done' ? '#a7f3d0' : r.status === 'failed' ? '#fecaca' : 'divider', color: r.status === 'done' ? '#047857' : 'text.secondary' }} /></Tooltip>))}</Stack>
+                      : <Typography fontSize={13} color="text.secondary">全部網站</Typography>}
+                  </TableCell>
+                  <TableCell><Typography fontSize={12.5} color="text.secondary" sx={{ fontFamily: 'ui-monospace, monospace' }}>{a.rs[0]?.model || '—'}</Typography></TableCell>
+                  <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', fontSize: 13 }}>{a.tokens ? a.tokens.toLocaleString() : '—'}</TableCell>
+                  <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', fontSize: 13 }}>{a.rs.length ? fmtUsd(a.cost) : '—'}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </Section>
+
+      <Section title="分析範圍">
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '96px 1fr', sm: '120px 1fr' }, rowGap: 1.25, columnGap: 2, p: 2 }}>
+          {[
+            ['頁數上限', `每個網站 ${p.settings.maxPages} 頁`],
+            ['探索深度', `${p.settings.maxDepth} 層`],
+            ['截圖裝置', p.settings.devices.map((d) => (d === 'desktop' ? 'Desktop' : 'Mobile')).join('、')],
+            ['分析重點', FOCUS.filter((f) => p.settings.focus.includes(f.key)).map((f) => f.label).join('、')],
+            ['排除路徑', p.settings.exclude?.trim() ? p.settings.exclude.split('\n').filter(Boolean).join('、') : '無'],
+            ['預算上限', fmtUsd(p.settings.budgetUsd)],
+          ].map(([k, v]) => [<Typography key={k} fontSize={13} color="text.disabled">{k}</Typography>, <Typography key={`${k}v`} fontSize={13.5}>{v}</Typography>])}
+        </Box>
+      </Section>
+    </Stack>
+  );
+}

@@ -1,0 +1,187 @@
+// AI工具 › 競品分析 › 專案頁：總覽、網站與截圖、各項分析結果、報告
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Box, Button, CircularProgress, IconButton, ListItemIcon, Menu, MenuItem, Stack, Tab, Tabs, Tooltip, Typography } from '@mui/material';
+import PlayArrowRounded from '@mui/icons-material/PlayArrowRounded';
+import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
+import StopCircleOutlined from '@mui/icons-material/StopCircleOutlined';
+import MoreVert from '@mui/icons-material/MoreVert';
+import ReplayOutlined from '@mui/icons-material/ReplayOutlined';
+import RefreshOutlined from '@mui/icons-material/Refresh';
+import TuneOutlined from '@mui/icons-material/TuneOutlined';
+import DeleteOutline from '@mui/icons-material/DeleteOutline';
+import SmartToyOutlined from '@mui/icons-material/SmartToyOutlined';
+import HourglassEmptyOutlined from '@mui/icons-material/HourglassEmptyOutlined';
+import PageHeader from '../../components/common/PageHeader';
+import PageError from '../../components/common/PageError';
+import { AppDialog, ConfirmDialog, loadErrorMessage, useToast } from '../../components/common/ui';
+import { useDevice } from '../../hooks/useDevice';
+import { IS_SUPABASE } from '../../services/config';
+import { isBusy, validateSettings } from '../../features/competitor/constants';
+import { Empty, PreviewNotice, ProjectStatusChip } from '../../features/competitor/common';
+import { SettingsFields } from '../../features/competitor/dialogs';
+import OverviewTab from '../../features/competitor/OverviewTab';
+import SitesTab from '../../features/competitor/SitesTab';
+import { CompareTab, DesignTab, FunctionTab, OptimizeTab, UiuxTab } from '../../features/competitor/ResultTabs';
+import ReportTab from '../../features/competitor/ReportTab';
+
+const TABS = [
+  { key: 'overview', label: '總覽' },
+  { key: 'sites', label: '網站與截圖' },
+  { key: 'uiux', label: 'UI/UX', agent: 'uiux' },
+  { key: 'function', label: '功能與流程', agent: 'function' },
+  { key: 'design', label: 'Design System', agent: 'design' },
+  { key: 'compare', label: '競品比較', agent: 'compare' },
+  { key: 'optimize', label: '優化建議', agent: 'optimize' },
+  { key: 'report', label: '報告', report: true },
+];
+const POLL_MS = 2000;
+
+export default function CompetitorProjectPage({ api, projectId, tab: tabKey, canManage, onTab, onBack }) {
+  const toast = useToast();
+  const { isMobile } = useDevice();
+  const [p, setP] = useState(null);
+  const [config, setConfig] = useState(null);
+  const [pages, setPages] = useState(null);
+  const [results, setResults] = useState(null);
+  const [error, setError] = useState(null);
+  const [menu, setMenu] = useState(null);
+  const [dialog, setDialog] = useState(null); // 'scope' | 'delete' | 'recrawl'
+  const [scope, setScope] = useState(null);
+  const [scopeErr, setScopeErr] = useState({});
+  const [acting, setActing] = useState(false);
+  const tab = TABS.find((t) => t.key === tabKey) ? tabKey : 'overview';
+  const lastStatus = useRef(null);
+
+  const load = useCallback(async () => {
+    const proj = await api.competitor.get(projectId);
+    setP(proj);
+    // 狀態改變或第一次載入時，更新頁面清單與分析結果
+    const changed = lastStatus.current !== `${proj.status}-${proj.runNo}-${proj.progress.done}-${proj.progress.failed}`;
+    lastStatus.current = `${proj.status}-${proj.runNo}-${proj.progress.done}-${proj.progress.failed}`;
+    if (changed) {
+      api.competitor.pages(projectId).then(setPages).catch(() => {});
+      if (proj.runNo) api.competitor.results(projectId).then(setResults).catch(() => {}); else setResults({ agents: {}, report: null });
+    }
+    return proj;
+  }, [api, projectId]);
+  useEffect(() => {
+    Promise.all([load(), api.competitor.config().then(setConfig)])
+      .catch((e) => setError(loadErrorMessage(e, { forbidden: '沒有「檢視競品分析」權限', notFound: '找不到這個分析專案，可能已被刪除。' })));
+  }, [load, api]);
+  const busy = p && isBusy(p.status);
+  useEffect(() => {
+    if (!busy) return undefined;
+    const t = setInterval(() => { load().catch(() => {}); }, POLL_MS);
+    return () => clearInterval(t);
+  }, [busy, load]);
+
+  const crumbs = [{ label: 'AI工具' }, { label: '競品分析', onClick: onBack }, { label: p?.name || '…' }];
+  if (error) return <PageError crumbs={crumbs.slice(0, 2)} title="競品分析" message={error} action={<Button color="inherit" onClick={onBack}>回專案列表</Button>} />;
+  if (!p) return <Stack flex={1} alignItems="center" justifyContent="center"><CircularProgress size={28} /></Stack>;
+
+  const run = async (fn, msg) => {
+    setActing(true);
+    try { await fn(); if (msg) toast(msg); await load(); } catch (e) { toast(e.message, e.data?.code === 'AI_DISABLED' ? 'warning' : 'error'); } finally { setActing(false); }
+  };
+  const aiOn = !!config?.ai.enabled;
+  const canCrawl = canManage && !p.demo && !busy;
+  const crawled = ['crawled', 'partial', 'completed'].includes(p.status);
+  const failedPages = p.sites.reduce((n, s) => n + s.pagesFailed, 0) + p.sites.filter((s) => s.status === 'failed' || s.status === 'cancelled').length;
+
+  let primary = null;
+  if (canManage && !p.demo) {
+    if (busy) primary = <Button variant="outlined" color="inherit" startIcon={<StopCircleOutlined />} disabled={acting || p.status === 'analyzing'} onClick={() => run(() => api.competitor.cancel(p.id), '已取消')}>取消執行</Button>;
+    else if (crawled) {
+      primary = (
+        <Tooltip title={aiOn ? '' : 'AI 分析尚未啟用：需要部署 Worker 並設定 OpenAI API Key'}>
+          <span><Button variant="contained" startIcon={<AutoAwesomeOutlined />} disabled={acting || !aiOn} onClick={() => run(() => api.competitor.startAnalysis(p.id), '已開始 AI 分析')}>{p.runNo ? '重新 AI 分析' : '啟動 AI 分析'}</Button></span>
+        </Tooltip>
+      );
+    } else primary = <Button variant="contained" startIcon={<PlayArrowRounded />} disabled={acting} onClick={() => run(() => api.competitor.startCrawl(p.id), '已開始擷取網站')}>{p.status === 'draft' ? '啟動擷取' : '重新擷取'}</Button>;
+  }
+  const actions = (
+    <>
+      {primary}
+      {canManage && !p.demo && <IconButton onClick={(e) => setMenu(e.currentTarget)} aria-label="更多操作" sx={{ border: 1, borderColor: 'divider', borderRadius: 2 }}><MoreVert /></IconButton>}
+    </>
+  );
+
+  const agents = results?.agents || {};
+  const tabMeta = TABS.find((t) => t.key === tab);
+  const resultEmpty = () => (
+    <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, bgcolor: 'background.paper' }}>
+      {p.status === 'analyzing'
+        ? <Empty icon={HourglassEmptyOutlined} title="AI 分析進行中">完成後會顯示在這裡，可以在「總覽」查看各 Agent 的執行狀態。</Empty>
+        : !aiOn && !p.demo
+          ? <Empty icon={SmartToyOutlined} title="AI 分析尚未啟用">{config?.ai.reason || '尚未設定 OpenAI API Key。'}系統不會用模擬資料代替分析結果。</Empty>
+          : tabMeta.agent && p.runNo && !p.settings.focus.includes(tabMeta.agent) && ['uiux', 'function', 'design'].includes(tabMeta.agent)
+            ? <Empty icon={SmartToyOutlined} title="這次分析沒有包含此項目">可以在「分析範圍」加入後重新分析。</Empty>
+            : <Empty icon={SmartToyOutlined} title="尚未分析">{crawled ? '網站擷取完成後，按「啟動 AI 分析」產生結果。' : '請先完成網站擷取，再啟動 AI 分析。'}</Empty>}
+    </Box>
+  );
+  const hasResult = tabMeta.report ? !!results?.report : tabMeta.agent ? !!agents[tabMeta.agent] : true;
+  const body = () => {
+    if (tab === 'overview') return <OverviewTab project={p} config={config} hasReport={!!results?.report} />;
+    if (tab === 'sites') return pages ? <SitesTab project={p} pages={pages} /> : <CircularProgress size={24} />;
+    if (!results) return <CircularProgress size={24} />;
+    if (!hasResult) return resultEmpty();
+    const props = { project: p, results: agents, pages };
+    if (tab === 'uiux') return <UiuxTab {...props} />;
+    if (tab === 'function') return <FunctionTab {...props} />;
+    if (tab === 'design') return <DesignTab {...props} />;
+    if (tab === 'compare') return <CompareTab {...props} />;
+    if (tab === 'optimize') return <OptimizeTab {...props} />;
+    return <ReportTab api={api} project={p} results={{ ...agents, report: results.report }} />;
+  };
+
+  const saveScope = async () => {
+    const errs = validateSettings(scope);
+    setScopeErr(errs);
+    if (Object.keys(errs).length) return;
+    await run(() => api.competitor.update(p.id, { settings: scope }), '已更新分析範圍');
+    setDialog(null);
+  };
+
+  return (
+    <Box sx={{ flex: 1, overflow: 'auto' }}>
+      <PageHeader crumbs={crumbs} title={p.name} actions={!isMobile && actions}>
+        <Stack direction="row" alignItems="center" gap={1} mt={0.5} flexWrap="wrap">
+          <ProjectStatusChip status={p.status} />
+          <Typography fontSize={12.5} color="text.disabled">{p.sites.length} 個網站・已擷取 {p.progress.done} 頁{p.runNo ? `・第 ${p.runNo} 次分析` : ''}</Typography>
+        </Stack>
+        {p.description && <Typography fontSize={13} color="text.secondary" mt={0.5}>{p.description}</Typography>}
+      </PageHeader>
+      <Box sx={{ px: { xs: 1.5, sm: 2, md: 3 }, pb: 12 }}>
+        {isMobile && canManage && !p.demo && <Stack direction="row" gap={1} mb={1.5} sx={{ '& > span, & > button:first-of-type': { flex: 1 }, '& .MuiButton-root': { width: '100%' } }}>{actions}</Stack>}
+        {(p.demo || !IS_SUPABASE) && <Box mb={1.5}><PreviewNotice demo={p.demo} preview={!IS_SUPABASE} /></Box>}
+        <Tabs value={tab} onChange={(_, v) => onTab(v)} variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile
+          sx={{ mb: 2, borderBottom: 1, borderColor: 'divider', minHeight: 44, '& .MuiTab-root': { minHeight: 44, fontSize: 14, px: 1.75 } }}>
+          {TABS.map((t) => <Tab key={t.key} value={t.key} label={t.label} />)}
+        </Tabs>
+        {body()}
+      </Box>
+
+      <Menu anchorEl={menu} open={!!menu} onClose={() => setMenu(null)}>
+        <MenuItem disabled={!canCrawl || !failedPages} onClick={() => { setMenu(null); run(() => api.competitor.startCrawl(p.id, { retryFailed: true }), '已開始重新擷取失敗的頁面'); }}>
+          <ListItemIcon><ReplayOutlined fontSize="small" /></ListItemIcon>重新擷取失敗頁面{failedPages ? `（${failedPages}）` : ''}
+        </MenuItem>
+        <MenuItem disabled={!canCrawl || p.status === 'draft'} onClick={() => { setMenu(null); setDialog('recrawl'); }}><ListItemIcon><RefreshOutlined fontSize="small" /></ListItemIcon>全部重新擷取</MenuItem>
+        <MenuItem disabled={!canCrawl} onClick={() => { setMenu(null); setScope({ ...p.settings }); setScopeErr({}); setDialog('scope'); }}><ListItemIcon><TuneOutlined fontSize="small" /></ListItemIcon>分析範圍</MenuItem>
+        <MenuItem disabled={busy} onClick={() => { setMenu(null); setDialog('delete'); }} sx={{ color: 'error.main' }}><ListItemIcon><DeleteOutline fontSize="small" color="error" /></ListItemIcon>刪除專案</MenuItem>
+      </Menu>
+      <AppDialog open={dialog === 'scope'} title="分析範圍" onClose={() => setDialog(null)} maxWidth="sm"
+        actions={<><Button color="inherit" onClick={() => setDialog(null)}>取消</Button><Button variant="contained" onClick={saveScope} disabled={acting}>儲存</Button></>}>
+        <Typography fontSize={13} mb={2}>修改後需要重新擷取或重新分析才會套用。</Typography>
+        {scope && <SettingsFields value={scope} onChange={setScope} errors={scopeErr} />}
+      </AppDialog>
+      <ConfirmDialog open={dialog === 'recrawl'} title="全部重新擷取" confirmText="重新擷取" onClose={() => setDialog(null)}
+        onConfirm={() => { setDialog(null); run(() => api.competitor.startCrawl(p.id), '已開始重新擷取'); }}>
+        <Typography fontSize={14}>目前擷取的頁面與截圖會被取代。已產生的分析報告會保留在歷史紀錄。</Typography>
+      </ConfirmDialog>
+      <ConfirmDialog open={dialog === 'delete'} title="刪除分析專案" onClose={() => setDialog(null)}
+        onConfirm={async () => { try { await api.competitor.remove(p.id); toast(`已刪除「${p.name}」`); onBack(); } catch (e) { toast(e.message, 'error'); } }}>
+        <Typography fontSize={14}>確定要刪除「{p.name}」？擷取的頁面、截圖、分析結果與報告都會刪除，無法復原。</Typography>
+      </ConfirmDialog>
+    </Box>
+  );
+}

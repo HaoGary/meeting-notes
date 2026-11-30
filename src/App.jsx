@@ -34,6 +34,8 @@ const FormDesignerPage = lazy(() => import('./pages/forms/FormDesignerPage'));
 const FormDataHomePage = lazy(() => import('./pages/forms/FormDataHomePage'));
 const RecordListPage = lazy(() => import('./pages/forms/RecordListPage'));
 const RecordPage = lazy(() => import('./pages/forms/RecordPage'));
+const CompetitorProjectsPage = lazy(() => import('./pages/ai/CompetitorProjectsPage'));
+const CompetitorProjectPage = lazy(() => import('./pages/ai/CompetitorProjectPage'));
 const RegisterPage = lazy(() => import('./pages/auth/RegisterPage'));
 const VerifyEmailPage = lazy(() => import('./pages/auth/VerifyEmailPage'));
 const ConfirmLinkPage = lazy(() => import('./pages/auth/VerifyEmailPage').then((m) => ({ default: m.ConfirmLinkPage })));
@@ -367,6 +369,13 @@ export default function App() {
       {route.page === 'attributes' && (features.formsCenter && can('forms.design')
         ? <AttributesPage key={currentUser.id + reloadKey} api={api} />
         : noAccess('表單設計', features.formsCenter ? null : '表單中心將在資料庫串接完成後開放。'))}
+      {route.page === 'competitor' && (features.aiCompetitor && can('ai.competitor_view')
+        ? <CompetitorProjectsPage key={currentUser.id + reloadKey} api={api} canManage={can('ai.competitor_manage')} onOpen={(id) => navigate({ page: 'competitor-project', id })} />
+        : noAccess('檢視競品分析', features.aiCompetitor ? null : '競品分析將在資料庫與 Worker 建立完成後開放。'))}
+      {route.page === 'competitor-project' && (features.aiCompetitor && can('ai.competitor_view')
+        ? <CompetitorProjectPage key={`${currentUser.id}-${route.id}-${reloadKey}`} api={api} projectId={route.id} tab={route.tab} canManage={can('ai.competitor_manage')}
+            onTab={(tab) => setRoute({ page: 'competitor-project', id: route.id, tab: tab === 'overview' ? null : tab })} onBack={() => navigate({ page: 'competitor' })} />
+        : noAccess('檢視競品分析', features.aiCompetitor ? null : '競品分析將在資料庫與 Worker 建立完成後開放。'))}
       {route.page === 'costs' && (isSysAdmin
         ? <CostsPage key={currentUser.id + reloadKey} api={api} />
         : noAccess('平台費用管理', '「平台費用管理」僅開放系統管理員使用，如需查看請聯絡系統管理員。'))}

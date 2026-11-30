@@ -10,7 +10,7 @@ import { PERMISSIONS as ALL_PERMISSIONS } from '../../services/seed';
 import { features } from '../../services/config';
 
 // 表單中心的權限在資料庫串接完成前不顯示（正式資料庫還沒有這些權限）
-const PERMISSIONS = ALL_PERMISSIONS.filter((p) => features.formsCenter || !p.key.startsWith('forms.'));
+const PERMISSIONS = ALL_PERMISSIONS.filter((p) => (features.formsCenter || !p.key.startsWith('forms.')) && (features.aiCompetitor || !p.key.startsWith('ai.')));
 import { AppDialog, useToast, ConfirmDialog } from '../../components/common/ui';
 
 const GROUPS = [...new Set(PERMISSIONS.map((p) => p.group))];
