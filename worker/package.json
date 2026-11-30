@@ -1,0 +1,16 @@
+{
+  "name": "competitor-worker",
+  "version": "0.4.0",
+  "private": true,
+  "description": "AI工具 › 競品分析 Worker：網站擷取（Playwright）與 AI Agent 分析，部署為 Google Cloud Run Job",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.119.2",
+    "playwright": "1.63.0"
+  }
+}

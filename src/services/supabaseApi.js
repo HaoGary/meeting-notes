@@ -412,15 +412,19 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
     // 尚未部署時任務保留在佇列中，畫面顯示「等待 Worker」，不影響資料。
     competitor: (() => {
       const ASSETS = 'competitor-assets';
-      const dispatch = async (res) => {
-        if (res?.dispatch) { try { await sb.functions.invoke('competitor-dispatch', { body: {} }); } catch { /* Worker 尚未部署：任務留在佇列 */ } }
-        return res;
-      };
+      let lastWake = 0;
+      const wake = async () => { lastWake = Date.now(); try { await sb.functions.invoke('competitor-dispatch', { body: {} }); } catch { /* Worker 尚未部署：任務留在佇列 */ } };
+      const dispatch = async (res) => { if (res?.dispatch) await wake(); return res; };
       return {
         config: () => rpc('ca_config'),
         saveConfig: (v) => rpc('ca_save_config', { p: v }),
         list: () => rpc('ca_list'),
-        get: (id) => rpc('ca_get', { p_id: id }),
+        // 任務在佇列中但沒有 Worker 執行（例如上一次執行到時間上限）：每分鐘最多再喚醒一次
+        async get(id) {
+          const res = await rpc('ca_get', { p_id: id });
+          if (res.queued && !res.running && Date.now() - lastWake > 60_000) wake();
+          return res;
+        },
         create: ({ name, description, urls, settings }) => rpc('ca_create', { p: { name, description, urls, settings } }),
         update: (id, patch) => rpc('ca_update', { p_id: id, p: patch }),
         remove: (id) => rpc('ca_delete', { p_id: id }),

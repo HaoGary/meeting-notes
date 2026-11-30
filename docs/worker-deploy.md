@@ -1,0 +1,142 @@
+# 競品分析 Worker：部署到 Google Cloud Run Jobs
+
+Worker 程式在 `worker/`（Node.js 22 + Playwright）。它是一個「有任務才啟動、做完就結束」的 Cloud Run Job：
+
+```
+前端建立任務 → Edge Function competitor-dispatch → 啟動 Cloud Run Job
+  → Worker 從 Supabase 領取任務、擷取網站、上傳截圖 → 佇列清空後結束
+```
+
+全部步驟在 **Google Cloud Shell**（Cloud Console 右上角的 `>_` 圖示）執行，不需要在自己電腦安裝任何工具。
+預計 20–30 分鐘。金鑰一律由你自己貼上，不要貼到聊天或程式碼裡。
+
+> 下面的 `PROJECT_ID` 換成你的 Google Cloud 專案 ID（Cloud Console 首頁「專案資訊」可以看到）。
+> 區域使用台灣 `asia-east1`。
+
+---
+
+## 1. 設定專案、啟用服務
+
+```bash
+gcloud config set project PROJECT_ID
+export PROJECT_ID=$(gcloud config get-value project) REGION=asia-east1
+gcloud services enable run.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com secretmanager.googleapis.com iam.googleapis.com
+```
+
+建議同時設定預算警示：Cloud Console → 帳單 → 預算與快訊 → 建立預算（例如每月 US$5，50%／90%／100% 通知）。
+
+## 2. 上傳 Worker 程式
+
+方法 A（程式碼在 GitHub）：
+
+```bash
+git clone https://github.com/你的帳號/你的儲存庫.git app && cd app/worker
+```
+
+方法 B：Cloud Shell 右上角「⋮ → 上傳」把 `meeting-notes.zip` 傳上去：
+
+```bash
+unzip -q meeting-notes.zip && cd meeting-notes/worker
+```
+
+## 3. 建置映像檔
+
+```bash
+gcloud artifacts repositories create ca --repository-format=docker --location=$REGION --description="競品分析 Worker"
+gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.4.0 .
+```
+
+（第一次建置約 5–8 分鐘；之後更新只要重跑 `gcloud builds submit`，版本號改成新的）
+
+## 4. Worker 的執行身分與 Supabase 金鑰
+
+Worker 用一個**沒有任何 Google Cloud 權限**的服務帳號執行，只能讀取自己的那一個密鑰：
+
+```bash
+gcloud iam service-accounts create ca-worker --display-name="競品分析 Worker（執行身分）"
+```
+
+到 Supabase Dashboard → Project Settings → API Keys，複製 **Secret key**（`sb_secret_...`），然後在 Cloud Shell 執行下面指令，**貼上金鑰後按 Enter**（畫面不會顯示，也不會留在指令紀錄）：
+
+```bash
+read -rs SB_KEY && printf '%s' "$SB_KEY" | gcloud secrets create ca-supabase-secret --data-file=- && unset SB_KEY
+gcloud secrets add-iam-policy-binding ca-supabase-secret \
+  --member="serviceAccount:ca-worker@$PROJECT_ID.iam.gserviceaccount.com" --role="roles/secretmanager.secretAccessor"
+```
+
+## 5. 建立 Cloud Run Job
+
+```bash
+gcloud run jobs create ca-worker \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.4.0 --region=$REGION \
+  --service-account=ca-worker@$PROJECT_ID.iam.gserviceaccount.com \
+  --cpu=2 --memory=4Gi --task-timeout=3600 --max-retries=0 --tasks=1 \
+  --set-env-vars=SUPABASE_URL=https://lvfpljcpyajhkdpzxcde.supabase.co,CONCURRENCY=2,MAX_RUNTIME_MIN=50 \
+  --set-secrets=SUPABASE_SECRET_KEY=ca-supabase-secret:latest
+```
+
+先手動執行一次確認連線：
+
+```bash
+gcloud run jobs execute ca-worker --region=$REGION --wait
+```
+
+成功後，後台「AI工具 › 競品分析 → 右上角設定」的 Worker 會顯示「連線中・0.4.0」。
+失敗時到 Cloud Console → Cloud Run → 工作 → ca-worker → 記錄 查看原因。
+
+## 6. 讓後台可以自動喚醒 Worker
+
+建立一個只能「執行這個 Job」的服務帳號，並產生金鑰給 Supabase Edge Function 使用：
+
+```bash
+gcloud iam service-accounts create ca-dispatcher --display-name="競品分析 喚醒 Worker"
+gcloud run jobs add-iam-policy-binding ca-worker --region=$REGION \
+  --member="serviceAccount:ca-dispatcher@$PROJECT_ID.iam.gserviceaccount.com" --role="roles/run.invoker"
+gcloud iam service-accounts keys create ca-dispatcher-key.json --iam-account=ca-dispatcher@$PROJECT_ID.iam.gserviceaccount.com
+cat ca-dispatcher-key.json
+```
+
+到 Supabase Dashboard → Edge Functions → Secrets，新增三個：
+
+| 名稱 | 值 |
+|---|---|
+| `GCP_SA_KEY` | 上面 `cat` 印出的整段 JSON（從 `{` 到 `}`） |
+| `GCP_REGION` | `asia-east1` |
+| `CA_JOB_NAME` | `ca-worker` |
+
+貼完後刪掉 Cloud Shell 裡的金鑰檔：
+
+```bash
+rm ca-dispatcher-key.json
+```
+
+> 如果 `keys create` 出現 `iam.disableServiceAccountKeyCreation` 錯誤，代表組織政策禁止建立金鑰。
+> 可改用排程：`gcloud scheduler jobs create http ca-worker-tick --location=$REGION --schedule="*/10 * * * *" --uri="https://run.googleapis.com/v2/projects/$PROJECT_ID/locations/$REGION/jobs/ca-worker:run" --http-method=POST --oauth-service-account-email=ca-dispatcher@$PROJECT_ID.iam.gserviceaccount.com`
+> （每 10 分鐘檢查一次佇列；沒有任務時 Worker 幾秒內結束。）
+
+## 7. 測試
+
+1. 後台新增一個分析專案（3 個網址、每站 10 頁），勾選「建立後立即開始擷取」。
+2. 約 30–60 秒後 Worker 啟動，網站卡片開始顯示進度。
+3. 完成後到「網站與截圖」確認頁面清單與 Desktop／Mobile 截圖。
+
+## 更新 Worker
+
+```bash
+cd worker
+gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:新版本 .
+gcloud run jobs update ca-worker --region=$REGION --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:新版本
+```
+
+## 安全設計摘要
+
+- Worker 只會連到公開網際網路：網址或任何頁面請求解析到內部位址（含 Cloud Run metadata server）都會被擋下。
+- Worker 執行身分沒有任何 Google Cloud 權限；Supabase 金鑰放在 Secret Manager，OpenAI Key（Phase 5）也一樣。
+- 遵守 robots.txt 與 Crawl-delay；遇到防機器人驗證頁就停止該網站，不嘗試繞過。
+- 喚醒用的服務帳號只能執行 `ca-worker` 這一個 Job。
+
+## 費用估算
+
+每個專案（3–5 站、每站 20 頁、Desktop＋Mobile）約 10–20 分鐘 × 2 vCPU／4 GiB。
+Cloud Run Jobs 免費額度每月 24 萬 vCPU‑秒、45 萬 GiB‑秒，大約可以跑 50–100 個專案；
+Artifact Registry 映像約 1 GB（每月約 US$0.1）。

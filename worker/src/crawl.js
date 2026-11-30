@@ -1,0 +1,203 @@
+// 網站探索與擷取（一個 crawl 任務 = 一個網站）
+// 流程：robots.txt → Sitemap → 首頁與內部連結（廣度優先）→ 每頁擷取文字／結構／樣式 → Desktop／Mobile 截圖 → 寫入 ca_pages
+import { randomUUID } from 'node:crypto';
+import { classify, crawlable, depthOf, diversify, normalizeUrl, parseExclude, parseRobots, parseSitemap, pathOf } from './discover.js';
+import { extractInPage, looksLikeChallenge } from './extract.js';
+
+export const USER_AGENT_TOKEN = 'BesttourCompetitorBot';
+const UA = (mobile) => mobile
+  ? `Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1 ${USER_AGENT_TOKEN}/1.0`
+  : `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 ${USER_AGENT_TOKEN}/1.0`;
+const VIEWPORT = { desktop: { width: 1440, height: 900 }, mobile: { width: 390, height: 844 } };
+const MAX_SHOT_HEIGHT = { desktop: 5000, mobile: 7000 };
+const NAV_TIMEOUT = 30_000;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function fetchText(url, guard, { timeout = 10_000, maxBytes = 5_000_000 } = {}) {
+  if (!(await guard.allowedUrl(url))) return null;
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), timeout);
+  try {
+    const res = await fetch(url, { signal: ctl.signal, redirect: 'follow', headers: { 'User-Agent': UA(false), Accept: 'text/plain, application/xml, text/xml, */*' } });
+    if (!res.ok) return null;
+    if (!(await guard.allowedUrl(res.url))) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > maxBytes) return null;
+    // .xml.gz：Node 內建 zlib 解壓
+    if (/\.gz$/i.test(new URL(res.url).pathname) || buf[0] === 0x1f) { const { gunzipSync } = await import('node:zlib'); try { return gunzipSync(buf).toString('utf8'); } catch { return null; } }
+    return buf.toString('utf8');
+  } catch { return null; } finally { clearTimeout(t); }
+}
+
+async function readSitemaps(origin, robots, guard, ctx, limit) {
+  const queue = [...new Set([...robots.sitemaps, `${origin}/sitemap.xml`, `${origin}/sitemap_index.xml`])];
+  const seen = new Set(); const urls = [];
+  while (queue.length && seen.size < 8 && urls.length < limit * 20) {
+    const sm = queue.shift(); if (seen.has(sm)) continue; seen.add(sm);
+    const xml = await fetchText(sm, guard);
+    if (!xml) continue;
+    const { isIndex, locs } = parseSitemap(xml);
+    if (isIndex) queue.push(...locs.slice(0, 20));
+    else for (const l of locs) { const n = normalizeUrl(l); if (n && crawlable(n, ctx) && robots.allowed(n)) urls.push(n); }
+  }
+  return { urls: [...new Set(urls)], found: seen.size > 0 && urls.length > 0 };
+}
+
+// 開啟頁面並等待穩定（networkidle 逾時不視為失敗）
+async function openPage(context, url) {
+  const page = await context.newPage();
+  page.setDefaultTimeout(NAV_TIMEOUT);
+  let res = null; let error = null;
+  try {
+    res = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: NAV_TIMEOUT });
+    await page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {});
+    // 觸發延遲載入：捲到底再回頂端
+    await page.evaluate(async () => {
+      const h = Math.min(document.documentElement.scrollHeight, 12000);
+      for (let y = 0; y < h; y += 900) { window.scrollTo(0, y); await new Promise((r) => setTimeout(r, 120)); }
+      window.scrollTo(0, 0);
+    }).catch(() => {});
+    await page.waitForTimeout(400);
+  } catch (e) { error = e; }
+  return { page, res, error };
+}
+
+async function screenshot(page, device) {
+  const height = await page.evaluate(() => document.documentElement.scrollHeight).catch(() => VIEWPORT[device].height);
+  const clipH = Math.min(Math.max(height, VIEWPORT[device].height), MAX_SHOT_HEIGHT[device]);
+  return page.screenshot({ type: 'jpeg', quality: 70, fullPage: true, clip: { x: 0, y: 0, width: VIEWPORT[device].width, height: clipH }, animations: 'disabled', timeout: 30_000 });
+}
+
+const errorText = (e, status) => {
+  if (status === 404) return '頁面不存在（404）';
+  if (status === 401 || status === 403) return `沒有存取權限（${status}）`;
+  if (status === 429) return '請求太頻繁，網站拒絕存取（429）';
+  if (status >= 500) return `網站錯誤（${status}）`;
+  const m = String(e?.message || e || '');
+  if (/timeout/i.test(m)) return '頁面載入逾時';
+  if (/ERR_NAME_NOT_RESOLVED|ENOTFOUND/i.test(m)) return '找不到網站（網域無法解析）';
+  if (/ERR_CERT|SSL/i.test(m)) return '網站憑證錯誤';
+  if (/blockedbyclient|ERR_BLOCKED/i.test(m)) return '網址指向非公開位址，已略過';
+  if (/ERR_CONNECTION|ECONNREFUSED/i.test(m)) return '無法連線到網站';
+  return m.split('\n')[0].slice(0, 200) || '擷取失敗';
+};
+
+/**
+ * 擷取一個網站
+ * @param {object} job ca_jobs 列（kind=crawl）
+ * @param {object} deps { store, browser, guard, log, now }
+ */
+export async function crawlSite(job, { store, browser, guard, log = console.log, politeMs = 800 }) {
+  const project = await store.getProject(job.project_id);
+  const site = await store.getSite(job.site_id);
+  const s = project.settings;
+  const devices = s.devices?.length ? s.devices : ['desktop'];
+  const ctx = { origin: site.origin, exclude: parseExclude(s.exclude) };
+  const maxPages = Number(s.maxPages) || 20;
+  const maxDepth = Number(s.maxDepth) || 3;
+  const retry = !!job.payload?.retryFailed;
+  const existing = new Map((await store.listPages(site.id)).map((p) => [p.url, p]));
+  const doneUrls = new Set([...existing.values()].filter((p) => p.status === 'done').map((p) => p.url));
+
+  // 起始網址先確認是公開位址
+  if (!(await guard.allowedUrl(site.url))) {
+    await store.updateSite(site.id, { error: '網址指向非公開位址，無法擷取' });
+    return { status: 'failed', error: '網址指向非公開位址，無法擷取' };
+  }
+
+  // robots.txt
+  const robotsText = await fetchText(`${site.origin}/robots.txt`, guard);
+  const robots = parseRobots(robotsText || '', USER_AGENT_TOKEN);
+  const delay = Math.max(politeMs, robots.crawlDelay * 1000);
+  const startUrl = normalizeUrl(site.url);
+  if (!robots.allowed(startUrl)) {
+    const msg = '網站的 robots.txt 不允許擷取，依規則略過';
+    await store.updateSite(site.id, { robots: { found: !!robotsText, disallowedStart: true }, error: msg });
+    return { status: 'failed', error: msg };
+  }
+  const sm = await readSitemaps(site.origin, robots, guard, ctx, maxPages);
+  await store.updateSite(site.id, { robots: { found: !!robotsText, sitemaps: robots.sitemaps.length, sitemapUrls: sm.urls.length, crawlDelay: robots.crawlDelay } });
+  log(`[crawl] ${site.origin} robots=${!!robotsText} sitemapUrls=${sm.urls.length}`);
+
+  // 探索佇列：首頁 → Sitemap（依區塊輪流）→ 連結；重新擷取時略過已成功的頁面
+  const seen = new Set(); const queue = [];
+  const push = (url, depth, source) => {
+    if (!url || seen.has(url) || depth > maxDepth || !crawlable(url, ctx) || !robots.allowed(url)) return;
+    seen.add(url); queue.push({ url, depth, source });
+  };
+  push(startUrl, 0, 'start');
+  for (const u of diversify(sm.urls)) push(u, Math.min(depthOf(u), maxDepth), 'sitemap');
+  const budget = retry ? Math.max(0, maxPages - doneUrls.size) : maxPages;
+  await store.updateSite(site.id, { pages_found: Math.min(maxPages, (retry ? doneUrls.size : 0) + queue.filter((q) => !doneUrls.has(q.url)).length) });
+
+  const contexts = {};
+  for (const d of devices) {
+    contexts[d] = await browser.newContext({ viewport: VIEWPORT[d], userAgent: UA(d === 'mobile'), isMobile: d === 'mobile', hasTouch: d === 'mobile', deviceScaleFactor: 1, locale: 'zh-TW', ignoreHTTPSErrors: false, serviceWorkers: 'block' });
+    await guard.attach(contexts[d]);
+    await contexts[d].route(/\.(mp4|webm|mov|m3u8|mp3)(\?|$)/i, (r) => r.abort());
+  }
+
+  let processed = 0; let ok = 0; let blocked = null;
+  try {
+    for (let i = 0; i < queue.length && processed < budget; i++) {
+      if (await store.touch(job.id)) { log('[crawl] 已取消'); return { status: 'cancelled' }; }
+      const item = queue[i];
+      if (retry && doneUrls.has(item.url)) continue;
+      processed++;
+      const pageId = existing.get(item.url)?.id || randomUUID();
+      const row = { id: pageId, site_id: site.id, project_id: project.id, url: item.url, path: pathOf(item.url), depth: item.depth, source: item.source, crawled_at: new Date().toISOString() };
+      const primary = devices.includes('desktop') ? 'desktop' : devices[0];
+      const { page, res, error } = await openPage(contexts[primary], item.url);
+      try {
+        const status = res?.status() ?? null;
+        const finalUrl = normalizeUrl(page.url());
+        let data = null;
+        if (!error) data = await page.evaluate(extractInPage, { maxText: 8000 }).catch(() => null);
+        if (data && looksLikeChallenge({ status, title: data.title, text: data.text })) {
+          blocked = '網站啟用防機器人驗證，已停止擷取（不嘗試繞過）';
+          await store.upsertPage({ ...row, status: 'failed', http_status: status, error: blocked, category: 'other', meta: {}, shots: {} });
+          break;
+        }
+        if (error || !data || (status && status >= 400)) {
+          await store.upsertPage({ ...row, status: 'failed', http_status: status, error: errorText(error, status), category: 'other', meta: {}, shots: {} });
+        } else if (finalUrl && finalUrl !== item.url && !crawlable(finalUrl, ctx)) {
+          await store.upsertPage({ ...row, status: 'skipped', http_status: status, error: '重新導向到其他網站，已略過', category: 'other', meta: { redirectTo: finalUrl }, shots: {} });
+          processed--;
+        } else {
+          // 截圖：主要裝置用同一個頁面；其他裝置另開
+          const shots = {};
+          const base = `${project.id}/pages/${site.id}/${pageId}`;
+          shots[primary] = await store.upload(`${base}-${primary}.jpg`, await screenshot(page, primary), 'image/jpeg');
+          for (const d of devices.filter((x) => x !== primary)) {
+            const o = await openPage(contexts[d], item.url);
+            try { if (!o.error) shots[d] = await store.upload(`${base}-${d}.jpg`, await screenshot(o.page, d), 'image/jpeg'); } catch (e) { log(`[crawl] ${d} 截圖失敗 ${item.url}: ${e.message}`); } finally { await o.page.close().catch(() => {}); }
+          }
+          const html = await page.content().catch(() => null);
+          const htmlPath = html && html.length < 3_000_000 ? await store.upload(`${base}.html`, Buffer.from(html, 'utf8'), 'text/html') : null;
+          const sameLinks = [...new Set(data.links.map((l) => normalizeUrl(l)).filter((l) => l && crawlable(l, ctx)))];
+          await store.upsertPage({
+            ...row, status: 'done', http_status: status, error: null, title: data.title || null,
+            category: classify(item.url, data.features),
+            text_excerpt: data.text,
+            meta: { description: data.description, lang: data.lang, headings: data.headings, nav: data.nav, forms: data.forms.length, formsDetail: data.forms, ctas: data.ctas,
+              links: data.links.length, internalLinks: sameLinks.length, images: data.images, imagesNoAlt: data.imagesNoAlt, textLength: data.text.length,
+              viewportMeta: data.viewportMeta, scrollHeight: data.scrollHeight, finalUrl: finalUrl !== item.url ? finalUrl : undefined },
+            style: data.style, shots, html_path: htmlPath,
+          });
+          ok++;
+          for (const l of sameLinks) push(l, item.depth + 1, 'link');
+          const found = Math.min(maxPages, (retry ? doneUrls.size : 0) + queue.filter((q) => !doneUrls.has(q.url)).length);
+          await store.updateSite(site.id, { pages_found: found });
+        }
+      } finally { await page.close().catch(() => {}); }
+      await store.siteCounts(site.id);
+      log(`[crawl] ${processed}/${budget} ${item.url}`);
+      await sleep(delay);
+    }
+  } finally {
+    for (const c of Object.values(contexts)) await c.close().catch(() => {});
+  }
+  await store.siteCounts(site.id);
+  if (blocked) return { status: ok ? 'done' : 'failed', error: blocked };
+  if (!ok && !doneUrls.size) return { status: 'failed', error: '無法擷取任何頁面' };
+  return { status: 'done' };
+}

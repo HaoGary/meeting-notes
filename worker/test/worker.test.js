@@ -1,0 +1,161 @@
+// Worker 測試：node --test test/（需要 Playwright Chromium）
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import { classify, crawlable, normalizeUrl, parseRobots, parseSitemap } from '../src/discover.js';
+import { createNetGuard, isPrivateIp } from '../src/netguard.js';
+import { runWorker } from '../src/index.js';
+import { runCleanup } from '../src/cleanup.js';
+import { memoryStore, startSite } from './fixtures.js';
+
+let browser;
+before(async () => { browser = await chromium.launch(); });
+after(async () => { await browser?.close(); });
+
+test('網址正規化與可擷取判斷', () => {
+  assert.equal(normalizeUrl('https://WWW.Example.com/a/?utm_source=x&b=2#top'), 'https://www.example.com/a/?b=2');
+  assert.equal(normalizeUrl('https://example.com/a/'), 'https://example.com/a');
+  assert.equal(normalizeUrl('/x', 'https://example.com/y'), 'https://example.com/x');
+  assert.equal(normalizeUrl('mailto:a@b.c'), null);
+  const ctx = { origin: 'https://www.example.com', exclude: ['/blog'] };
+  assert.ok(crawlable('https://example.com/tours', ctx));
+  assert.ok(!crawlable('https://other.com/', ctx));
+  assert.ok(!crawlable('https://example.com/blog/a', ctx));
+  assert.ok(!crawlable('https://example.com/file.pdf', ctx));
+  assert.ok(crawlable('https://example.com/blogger', ctx));
+});
+
+test('robots.txt：最長規則優先、Allow 例外、指定 user-agent', () => {
+  const r = parseRobots('User-agent: *\nDisallow: /private\nAllow: /private/ok\nDisallow: /*.json$\nCrawl-delay: 2\nSitemap: https://e.com/s.xml', 'BesttourCompetitorBot');
+  assert.ok(r.allowed('https://e.com/'));
+  assert.ok(!r.allowed('https://e.com/private/x'));
+  assert.ok(r.allowed('https://e.com/private/ok/1'));
+  assert.ok(!r.allowed('https://e.com/data.json'));
+  assert.ok(r.allowed('https://e.com/data.json?x=1'));
+  assert.equal(r.crawlDelay, 2);
+  assert.deepEqual(r.sitemaps, ['https://e.com/s.xml']);
+  const mine = parseRobots('User-agent: *\nDisallow:\n\nUser-agent: besttourcompetitorbot\nDisallow: /', 'BesttourCompetitorBot');
+  assert.ok(!mine.allowed('https://e.com/'));
+  assert.ok(parseRobots('User-agent: *\nDisallow:', 'X').allowed('https://e.com/a'));
+});
+
+test('Sitemap 與分類', () => {
+  assert.deepEqual(parseSitemap('<urlset><url><loc> https://a.com/x?a=1&amp;b=2 </loc></url></urlset>').locs, ['https://a.com/x?a=1&b=2']);
+  assert.ok(parseSitemap('<sitemapindex><sitemap><loc>https://a.com/s1.xml</loc></sitemap></sitemapindex>').isIndex);
+  assert.equal(classify('https://a.com/'), 'home');
+  assert.equal(classify('https://a.com/zh-tw/'), 'home');
+  assert.equal(classify('https://a.com/contact'), 'contact');
+  assert.equal(classify('https://a.com/tours'), 'listing');
+  assert.equal(classify('https://a.com/tours/japan-5d'), 'detail');
+  assert.equal(classify('https://a.com/blog/how-to'), 'article');
+  assert.equal(classify('https://a.com/x', { passwordInput: true }), 'auth');
+});
+
+test('網路防護：擋下內部位址', async () => {
+  for (const ip of ['127.0.0.1', '10.1.2.3', '169.254.169.254', '192.168.1.1', '172.20.0.1', '::1', 'fd00::1', '::ffff:10.0.0.1']) assert.ok(isPrivateIp(ip), ip);
+  for (const ip of ['8.8.8.8', '1.1.1.1', '2606:4700::1111']) assert.ok(!isPrivateIp(ip), ip);
+  const g = createNetGuard({ allowPrivate: false });
+  assert.equal(await g.allowedUrl('http://169.254.169.254/computeMetadata/v1/'), false);
+  assert.equal(await g.allowedUrl('http://metadata.google.internal/'), false);
+  assert.equal(await g.allowedUrl('http://localhost:3000/'), false);
+  assert.equal(await g.allowedUrl('file:///etc/passwd'), false);
+});
+
+const setup = (origin, settings = {}, extraSites = []) => {
+  const project = { id: 'p1', status: 'crawling', settings: { maxPages: 10, maxDepth: 3, devices: ['desktop', 'mobile'], exclude: '', focus: ['uiux'], budgetUsd: 2, ...settings } };
+  const sites = [{ id: 's1', project_id: 'p1', url: `${origin}/`, origin, name: 'A' }, ...extraSites];
+  const store = memoryStore({ project, sites });
+  store.db.jobs = sites.map((s, i) => ({ id: `j${i + 1}`, project_id: 'p1', site_id: s.id, kind: 'crawl', status: 'queued', payload: {} }));
+  return store;
+};
+const run = (store, opts = {}) => runWorker({ store, browser, guard: createNetGuard({ allowPrivate: true }), concurrency: 2, deadline: Date.now() + 120_000, workerId: 't', log: () => {}, ...opts });
+
+test('擷取網站：Sitemap、robots、去重、失敗頁、截圖與樣式', { timeout: 180_000 }, async () => {
+  const site = await startSite();
+  try {
+    const store = setup(site.origin, { maxPages: 12 });
+    // 測試時不需要等待間隔
+    const n = await runWorker({ store, browser, guard: createNetGuard({ allowPrivate: true }), concurrency: 1, deadline: Date.now() + 170_000, workerId: 't', log: () => {} });
+    assert.equal(n, 1);
+    assert.deepEqual(store.db.finished, [{ id: 'j1', status: 'done', error: null }]);
+    const pages = store.db.pages;
+    const paths = pages.map((p) => p.path).sort();
+    // robots 禁止的 /private、檔案下載、外部網站都不會擷取；追蹤參數去除後與連結合併為同一頁
+    assert.ok(!paths.some((p) => p.startsWith('/private')), paths.join(','));
+    assert.ok(!paths.some((p) => p.endsWith('.pdf')));
+    assert.equal(new Set(pages.map((p) => p.url)).size, pages.length);
+    assert.ok(paths.includes('/tours/japan'));
+    assert.ok(!site.hits.includes('/private/secret'), '不應請求被 robots 禁止的頁面');
+    assert.ok(pages.length <= 12);
+    const old = pages.find((p) => p.path === '/old-page');
+    assert.equal(old.status, 'failed'); assert.equal(old.http_status, 404); assert.equal(old.error, '頁面不存在（404）');
+    const home = pages.find((p) => p.path === '/');
+    assert.equal(home.status, 'done'); assert.equal(home.category, 'home'); assert.equal(home.source, 'start');
+    assert.ok(home.shots.desktop && home.shots.mobile);
+    assert.ok(store.db.files[home.shots.desktop].size > 5000, 'desktop screenshot');
+    assert.equal(store.db.files[home.shots.mobile].type, 'image/jpeg');
+    assert.ok(home.html_path.endsWith('.html'));
+    assert.ok(home.text_excerpt.includes('精選旅遊行程'));
+    assert.deepEqual(home.meta.nav.slice(0, 4), ['首頁', '行程', '關於', '聯絡']);
+    assert.ok(home.style.colors.length > 0 && home.style.fonts[0].value === 'Arial');
+    assert.ok(home.style.buttons.some((b) => b.bg === '#f59e0b' && b.radius === 6), JSON.stringify(home.style.buttons));
+    const contact = pages.find((p) => p.path === '/contact');
+    assert.equal(contact.category, 'contact'); assert.equal(contact.meta.formsDetail[0].fields, 3); assert.equal(contact.meta.formsDetail[0].required, 2);
+    assert.equal(store.db.sites.s1.pages_failed, 1);
+    assert.equal(store.db.sites.s1.pages_done, pages.filter((p) => p.status === 'done').length);
+    assert.ok(store.db.sites.s1.robots.found);
+
+    // 重新擷取失敗頁：成功的頁面不重抓
+    const before = site.hits.length; const doneBefore = store.db.sites.s1.pages_done;
+    store.db.jobs.push({ id: 'j9', project_id: 'p1', site_id: 's1', kind: 'crawl', status: 'queued', payload: { retryFailed: true } });
+    await run(store, { concurrency: 1 });
+    const again = site.hits.slice(before).filter((h) => !/robots|sitemap/.test(h));
+    assert.ok(again.includes('/old-page'));
+    assert.ok(!again.includes('/about'), again.join(','));
+    assert.ok(store.db.sites.s1.pages_done >= doneBefore);
+  } finally { await site.close(); }
+});
+
+test('防機器人驗證：停止擷取、不重試繞過', { timeout: 60_000 }, async () => {
+  const site = await startSite({ blocked: true });
+  try {
+    const store = setup(site.origin);
+    await run(store);
+    assert.equal(store.db.finished[0].status, 'failed');
+    assert.match(store.db.finished[0].error, /防機器人驗證/);
+    assert.equal(store.db.pages.length, 1);
+    assert.ok(site.hits.filter((h) => h === '/').length <= 1, '只嘗試一次');
+  } finally { await site.close(); }
+});
+
+test('取消：下一頁開始前停止', { timeout: 60_000 }, async () => {
+  const site = await startSite();
+  try {
+    const store = setup(site.origin, { devices: ['desktop'] });
+    store.db.cancelAt = 3;
+    await run(store);
+    assert.equal(store.db.finished[0].status, 'cancelled');
+    assert.equal(store.db.pages.length, 2);
+  } finally { await site.close(); }
+});
+
+test('排除路徑與深度', { timeout: 90_000 }, async () => {
+  const site = await startSite();
+  try {
+    const store = setup(site.origin, { exclude: '/tours\n/blog', maxDepth: 1, devices: ['desktop'] });
+    await run(store);
+    const paths = store.db.pages.map((p) => p.path);
+    assert.ok(!paths.some((p) => p.startsWith('/tours') || p.startsWith('/blog')), paths.join(','));
+    assert.ok(store.db.pages.every((p) => p.depth <= 1));
+  } finally { await site.close(); }
+});
+
+test('清理：刪除專案的檔案，保留仍在使用的截圖', async () => {
+  const store = memoryStore({ project: { id: 'p1', status: 'crawled', settings: {} }, sites: [] });
+  store.db.files = { 'p1/pages/s1/a-desktop.jpg': {}, 'p1/pages/s1/old-desktop.jpg': {}, 'p2/pages/x.jpg': {} };
+  store.db.pages = [{ id: 'a', site_id: 's1', shots: { desktop: 'p1/pages/s1/a-desktop.jpg' } }];
+  store.db.cleanup = ['p1/pages/', 'p2/'];
+  await runCleanup({ store, log: () => {} });
+  assert.deepEqual(Object.keys(store.db.files), ['p1/pages/s1/a-desktop.jpg']);
+  assert.deepEqual(store.db.cleanup, []);
+});

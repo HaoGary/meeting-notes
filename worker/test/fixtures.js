@@ -1,0 +1,62 @@
+// 測試用：本機假網站（robots、sitemap、404、防爬頁、外部連結）與記憶體 store
+import http from 'node:http';
+import { randomUUID } from 'node:crypto';
+
+const layout = (title, body, extra = '') => `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title>
+<meta name="description" content="${title} 說明"><style>body{font-family:Arial;color:#222;margin:0}header{background:#0e7490;color:#fff;padding:16px}a.btn{background:#f59e0b;color:#fff;padding:12px 24px;border-radius:6px;display:inline-block}
+.card{border:1px solid #ddd;border-radius:12px;padding:16px;margin:8px}</style></head><body><header><nav><a href="/">首頁</a> <a href="/tours">行程</a> <a href="/about">關於</a> <a href="/contact">聯絡</a></nav></header>
+<main><h1>${title}</h1>${body}</main>${extra}</body></html>`;
+
+export function startSite({ blocked = false } = {}) {
+  const hits = [];
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://x');
+    hits.push(url.pathname + url.search);
+    const send = (code, body, type = 'text/html; charset=utf-8') => { res.writeHead(code, { 'Content-Type': type }); res.end(body); };
+    if (blocked && url.pathname !== '/robots.txt') return send(403, '<html><title>Just a moment...</title><body>Checking your browser before accessing. Verify you are human.</body></html>');
+    const origin = `http://${req.headers.host}`;
+    switch (url.pathname) {
+      case '/robots.txt': return send(200, `User-agent: *\nDisallow: /private\nAllow: /private/ok\n\nUser-agent: BadBot\nDisallow: /\n\nSitemap: ${origin}/sitemap_index.xml\n`, 'text/plain');
+      case '/sitemap_index.xml': return send(200, `<?xml version="1.0"?><sitemapindex><sitemap><loc>${origin}/sitemap-pages.xml</loc></sitemap></sitemapindex>`, 'application/xml');
+      case '/sitemap-pages.xml': return send(200, `<?xml version="1.0"?><urlset>${['/', '/about', '/tours', '/tours/japan?utm_source=x', '/blog/guide', '/old-page', '/private/secret', '/files/brochure.pdf', '/contact'].map((p) => `<url><loc>${origin}${p}</loc></url>`).join('')}</urlset>`, 'application/xml');
+      case '/': return send(200, layout('首頁', `<p>${'精選旅遊行程。'.repeat(30)}</p><a class="btn" href="/tours">立即搜尋</a><a href="/tours/korea#top">韓國</a><a href="https://external.example/">外部</a><a href="/private/secret">私人</a><a href="/booking">預約</a>`));
+      case '/about': return send(200, layout('關於我們', '<p>公司介紹</p>'));
+      case '/tours': return send(200, layout('行程列表', [1, 2, 3, 4, 5, 6, 7].map((i) => `<div class="card"><a href="/tours/t${i}">行程 ${i}</a> NT$ 25,000 起</div>`).join('')));
+      case '/tours/japan': case '/tours/korea': return send(200, layout('日本行程', '<p>NT$ 45,000 起</p><a class="btn" href="/booking">立即預訂</a>'));
+      case '/blog/guide': return send(200, layout('旅遊指南', `<article><p>${'文章內容。'.repeat(400)}</p></article>`));
+      case '/contact': return send(200, layout('聯絡我們', '<form><label>姓名<input name="name" required></label><label>Email<input type="email" name="email" required></label><textarea name="msg"></textarea><button type="submit">送出</button></form>'));
+      case '/booking': return send(200, layout('線上預約', '<form>' + Array.from({ length: 8 }, (_, i) => `<input name="f${i}" placeholder="欄位${i}" ${i < 5 ? 'required' : ''}>`).join('') + '<button>送出</button></form>'));
+      default:
+        if (url.pathname.startsWith('/tours/t')) return send(200, layout(`行程 ${url.pathname.slice(8)}`, '<p>NT$ 30,000 起</p>'));
+        return send(404, layout('找不到頁面', '<p>404</p>'));
+    }
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ origin: `http://127.0.0.1:${server.address().port}`, hits, close: () => new Promise((r) => server.close(r)) })));
+}
+
+export function memoryStore({ project, sites }) {
+  const db = { project, sites: Object.fromEntries(sites.map((s) => [s.id, { pages_found: 0, pages_done: 0, pages_failed: 0, ...s }])), pages: [], files: {}, jobs: [], finished: [], touches: 0, cancelAt: Infinity, cleanup: [], config: { retentionDays: 90 } };
+  return {
+    db,
+    heartbeat: async () => {},
+    claim: async () => { const j = db.jobs.find((x) => x.status === 'queued'); if (!j) return null; j.status = 'running'; j.attempts = (j.attempts || 0) + 1; return j; },
+    touch: async () => ++db.touches >= db.cancelAt,
+    finish: async (id, status, error) => { db.finished.push({ id, status, error }); const j = db.jobs.find((x) => x.id === id); if (j) j.status = status; },
+    siteCounts: async (siteId) => {
+      const ps = db.pages.filter((p) => p.site_id === siteId); const s = db.sites[siteId];
+      s.pages_done = ps.filter((p) => p.status === 'done').length; s.pages_failed = ps.filter((p) => p.status === 'failed').length; s.pages_found = Math.max(s.pages_found, ps.length);
+    },
+    getConfig: async () => db.config,
+    getProject: async (id) => { if (id !== db.project.id) throw new Error('not found'); return db.project; },
+    getSite: async (id) => db.sites[id],
+    updateSite: async (id, patch) => Object.assign(db.sites[id], patch),
+    listPages: async (siteId) => db.pages.filter((p) => p.site_id === siteId).map(({ id, url, status }) => ({ id, url, status })),
+    upsertPage: async (row) => { const i = db.pages.findIndex((p) => p.site_id === row.site_id && p.url === row.url); if (i >= 0) db.pages[i] = { ...db.pages[i], ...row }; else db.pages.push({ id: randomUUID(), ...row }); },
+    upload: async (path, body, type) => { db.files[path] = { size: body.length, type }; return path; },
+    cleanupPrefixes: async () => db.cleanup.map((prefix) => ({ prefix })),
+    doneCleanup: async (prefix) => { db.cleanup = db.cleanup.filter((x) => x !== prefix); },
+    removePrefix: async (prefix, keep) => { let n = 0; for (const k of Object.keys(db.files)) if (k.startsWith(prefix) && !keep(k)) { delete db.files[k]; n++; } return n; },
+    keptPaths: async () => new Set(db.pages.flatMap((p) => [...Object.values(p.shots || {}), p.html_path].filter(Boolean))),
+    expiredPages: async () => [], clearShots: async () => {}, removeFiles: async () => {},
+  };
+}

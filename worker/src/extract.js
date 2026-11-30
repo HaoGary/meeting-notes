@@ -1,0 +1,82 @@
+// 在頁面中執行：擷取文字、結構、連結、表單與計算後樣式（Design System Agent 依據）
+// 注意：此函式會被序列化後在瀏覽器執行，不能引用外部變數
+export function extractInPage({ maxText = 8000 } = {}) {
+  const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  const vis = (el) => { const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none'; };
+  const main = document.querySelector('main, [role=main], article') || document.body;
+  const text = clean(main.innerText).slice(0, maxText);
+  const headings = [...document.querySelectorAll('h1, h2, h3')].filter(vis).slice(0, 40).map((h) => ({ level: Number(h.tagName[1]), text: clean(h.innerText).slice(0, 120) })).filter((h) => h.text);
+  const links = [...document.querySelectorAll('a[href]')].map((a) => a.href).filter((h) => /^https?:/i.test(h));
+  const nav = [...document.querySelectorAll('header nav a, nav a, [role=navigation] a')].filter(vis).map((a) => clean(a.innerText)).filter((t) => t && t.length <= 20);
+  const forms = [...document.querySelectorAll('form')].filter(vis).slice(0, 10).map((f) => {
+    const fields = [...f.querySelectorAll('input, select, textarea')].filter((i) => !['hidden', 'submit', 'button', 'reset', 'image'].includes(i.type));
+    const label = (i) => clean(i.labels?.[0]?.innerText || i.getAttribute('aria-label') || i.placeholder || i.name || '').slice(0, 40);
+    return {
+      fields: fields.length, required: fields.filter((i) => i.required || i.getAttribute('aria-required') === 'true').length,
+      labels: fields.slice(0, 20).map(label), types: fields.slice(0, 20).map((i) => i.type || i.tagName.toLowerCase()),
+      submit: clean(f.querySelector('button[type=submit], input[type=submit], button:not([type])')?.innerText || f.querySelector('input[type=submit]')?.value || '').slice(0, 30),
+    };
+  });
+  const buttons = [...document.querySelectorAll('button, a[role=button], .btn, [class*=button i]')].filter(vis).slice(0, 60);
+  const ctas = buttons.map((b) => clean(b.innerText)).filter((t) => t && t.length <= 24).slice(0, 20);
+  const images = document.images.length;
+  const imagesNoAlt = [...document.images].filter((i) => !i.getAttribute('alt')).length;
+  const priceLike = /(NT\$|TWD|\$|元|起)\s*[\d,]{3,}/.test(text);
+  const cards = document.querySelectorAll('[class*=card i], article, li [class*=item i]').length;
+
+  // ── 計算後樣式取樣：統計顏色、字體、字級、圓角、間距（只取可見元素，最多 800 個）──
+  const tally = (m, k, n = 1) => { if (k) m[k] = (m[k] || 0) + n; };
+  const colors = {}; const bgs = {}; const borders = {}; const fonts = {}; const sizes = {}; const radius = {}; const spacing = {};
+  const toHex = (c) => {
+    const m = String(c).match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
+    if (!m || (m[4] !== undefined && Number(m[4]) < 0.5)) return null;
+    return `#${[m[1], m[2], m[3]].map((x) => Number(x).toString(16).padStart(2, '0')).join('')}`;
+  };
+  const els = [...document.querySelectorAll('body *')].filter((el) => !['SCRIPT', 'STYLE', 'NOSCRIPT', 'SVG', 'PATH', 'BR'].includes(el.tagName.toUpperCase())).slice(0, 3000).filter(vis).slice(0, 800);
+  for (const el of els) {
+    const cs = getComputedStyle(el);
+    const hasText = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+    if (hasText) {
+      tally(colors, toHex(cs.color));
+      tally(fonts, cs.fontFamily.split(',')[0].replace(/["']/g, '').trim());
+      tally(sizes, `${Math.round(parseFloat(cs.fontSize))}|${cs.fontWeight}|${(parseFloat(cs.lineHeight) / parseFloat(cs.fontSize) || 0).toFixed(2)}`);
+    }
+    tally(bgs, toHex(cs.backgroundColor));
+    if (parseFloat(cs.borderTopWidth) > 0) tally(borders, toHex(cs.borderTopColor));
+    const r = Math.round(parseFloat(cs.borderTopLeftRadius)); if (r > 0) tally(radius, String(r > 500 ? 999 : r));
+    for (const k of ['paddingTop', 'paddingLeft', 'marginBottom', 'gap']) { const v = Math.round(parseFloat(cs[k])); if (v > 0 && v <= 160) tally(spacing, String(v)); }
+  }
+  const top = (m, n) => Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, c]) => ({ value: k, count: c }));
+  const sample = (sel, n = 4) => [...document.querySelectorAll(sel)].filter(vis).slice(0, n).map((el) => {
+    const cs = getComputedStyle(el);
+    return { text: clean(el.innerText || el.value || el.placeholder).slice(0, 30), color: toHex(cs.color), bg: toHex(cs.backgroundColor), border: parseFloat(cs.borderTopWidth) > 0 ? toHex(cs.borderTopColor) : null,
+      radius: Math.round(parseFloat(cs.borderTopLeftRadius)), height: Math.round(el.getBoundingClientRect().height), paddingY: Math.round(parseFloat(cs.paddingTop)), paddingX: Math.round(parseFloat(cs.paddingLeft)),
+      fontSize: Math.round(parseFloat(cs.fontSize)), fontWeight: cs.fontWeight, shadow: cs.boxShadow !== 'none' ? cs.boxShadow.slice(0, 80) : null };
+  });
+  const style = {
+    colors: top(colors, 12), backgrounds: top(bgs, 12), borders: top(borders, 8), fonts: top(fonts, 6), sizes: top(sizes, 16), radius: top(radius, 8), spacing: top(spacing, 16),
+    buttons: sample('button, a[class*=btn i], a[class*=button i], [role=button]', 6), inputs: sample('input[type=text], input[type=email], input[type=search], input:not([type]), select, textarea', 4),
+    cards: sample('[class*=card i], article', 3),
+  };
+
+  return {
+    title: clean(document.title).slice(0, 200),
+    description: clean(document.querySelector('meta[name=description]')?.content).slice(0, 300),
+    lang: document.documentElement.lang || null,
+    text, headings, links, nav: [...new Set(nav)].slice(0, 30), forms, ctas, images, imagesNoAlt,
+    viewportMeta: document.querySelector('meta[name=viewport]')?.content || null,
+    scrollHeight: document.documentElement.scrollHeight,
+    features: {
+      passwordInput: !!document.querySelector('input[type=password]'), searchInput: !!document.querySelector('input[type=search], input[name=q], input[name=keyword]'),
+      formFields: forms.reduce((n, f) => n + f.fields, 0), article: !!document.querySelector('article') && text.length > 1500, mainText: text.length, priceLike, cards,
+    },
+    style,
+  };
+}
+
+// 可能是防機器人驗證頁（Cloudflare、Akamai、reCAPTCHA…）：記錄並停止，不嘗試繞過
+export function looksLikeChallenge({ status, title = '', text = '' }) {
+  const t = `${title} ${text.slice(0, 600)}`.toLowerCase();
+  return [403, 429, 503].includes(status) && /(just a moment|attention required|verify you are human|captcha|access denied|checking your browser|請稍候|驗證您是人類|bot detection|are you a robot)/i.test(t)
+    || /(cf-chl|challenge-platform|verify you are human|captcha-delivery)/i.test(t);
+}

@@ -1,0 +1,63 @@
+// 競品分析 Worker（Cloud Run Job）
+// 啟動 → 回報狀態 → 清理檔案 → 反覆領取任務直到佇列清空或達到執行時間上限 → 結束
+// 環境變數：
+//   SUPABASE_URL、SUPABASE_SECRET_KEY（必填，service role，只放在 Worker）
+//   OPENAI_API_KEY（選填；AI 分析在 Phase 5 啟用）
+//   CONCURRENCY（同時處理的網站數，預設 2）、MAX_RUNTIME_MIN（預設 50）
+import os from 'node:os';
+import { chromium } from 'playwright';
+import { createSupabaseStore } from './store.js';
+import { createNetGuard } from './netguard.js';
+import { crawlSite } from './crawl.js';
+import { runCleanup } from './cleanup.js';
+
+export const VERSION = '0.4.0';
+const AGENTS_READY = false; // Phase 5 完成後改為 true：有 OPENAI_API_KEY 才回報 AI 可用
+
+const env = process.env;
+const log = (...a) => console.log(new Date().toISOString(), ...a);
+
+export async function processJob(job, deps) {
+  if (job.kind === 'crawl') return crawlSite(job, deps);
+  if (job.kind === 'analyze') return { status: 'failed', error: 'AI 分析尚未啟用（Worker 版本尚未包含 Agent）' };
+  if (job.kind === 'report_pdf') return { status: 'failed', error: 'PDF 匯出尚未開放' };
+  return { status: 'failed', error: `未知的任務類型：${job.kind}` };
+}
+
+export async function runWorker({ store, browser, guard, concurrency = 2, deadline, workerId, log: logger = log }) {
+  let handled = 0;
+  const lane = async (n) => {
+    while (Date.now() < deadline) {
+      const job = await store.claim(`${workerId}#${n}`);
+      if (!job) return;
+      logger(`[job] ${job.kind} ${job.id} 開始（第 ${job.attempts} 次）`);
+      let r;
+      try { r = await processJob(job, { store, browser, guard, log: logger }); } catch (e) { r = { status: 'failed', error: String(e?.message || e).slice(0, 500) }; logger(`[job] 錯誤`, e); }
+      await store.finish(job.id, r.status === 'cancelled' ? 'cancelled' : r.status, r.error || null);
+      logger(`[job] ${job.kind} ${job.id} ${r.status}${r.error ? `：${r.error}` : ''}`);
+      handled++;
+    }
+  };
+  await Promise.all(Array.from({ length: concurrency }, (_, i) => lane(i + 1)));
+  return handled;
+}
+
+async function main() {
+  if (!env.SUPABASE_URL || !env.SUPABASE_SECRET_KEY) { console.error('缺少 SUPABASE_URL 或 SUPABASE_SECRET_KEY'); process.exit(1); }
+  const store = createSupabaseStore({ url: env.SUPABASE_URL, key: env.SUPABASE_SECRET_KEY });
+  const workerId = env.WORKER_ID || `${env.CLOUD_RUN_EXECUTION || os.hostname()}`;
+  const info = { version: VERSION, hasOpenAI: AGENTS_READY && !!env.OPENAI_API_KEY, models: { fast: env.OPENAI_MODEL_FAST || 'gpt-5-mini', strong: env.OPENAI_MODEL_STRONG || 'gpt-5.5' } };
+  await store.heartbeat(info);
+  const beat = setInterval(() => store.heartbeat(info).catch(() => {}), 60_000);
+  try { await runCleanup({ store, log }); } catch (e) { log('[cleanup] 失敗', e.message); }
+  const browser = await chromium.launch({ args: ['--disable-dev-shm-usage', '--no-sandbox'] });
+  try {
+    const n = await runWorker({ store, browser, guard: createNetGuard(), concurrency: Number(env.CONCURRENCY) || 2, deadline: Date.now() + (Number(env.MAX_RUNTIME_MIN) || 50) * 60_000, workerId });
+    log(`[worker] 完成 ${n} 個任務，結束`);
+  } finally {
+    clearInterval(beat);
+    await browser.close().catch(() => {});
+  }
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) main().catch((e) => { console.error(e); process.exit(1); });

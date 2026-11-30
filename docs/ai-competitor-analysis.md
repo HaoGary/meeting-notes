@@ -1,7 +1,8 @@
 # AI工具 › 競品分析：系統架構（Phase 1）
 
 > 狀態：Phase 1 規格、Phase 2 後台介面、Phase 3 資料表與 RPC（`supabase/migrations/20261203090000_ai_competitor.sql`，
-> 測試 `supabase/tests/ai_competitor_test.sql`）。正式版執行 migration 後，系統管理員即可看到選單；Worker 部署前任務會留在佇列。
+> 測試 `supabase/tests/ai_competitor_test.sql`）、Phase 4 擷取 Worker（`worker/`，部署見 `docs/worker-deploy.md`）
+> 與喚醒 Worker 的 Edge Function `competitor-dispatch`。
 
 ## 1. 範圍
 
