@@ -8,6 +8,12 @@ const MARGINS = { narrow: 36, normal: 56, wide: 80 };
 async function loadExcel() { return (await import('exceljs')).default; }
 async function loadPapa() { return (await import('papaparse')).default; }
 async function loadMammoth() { const m = await import('mammoth/mammoth.browser.js'); return m.default || m; }
+async function readDocx(fn) {
+  try { return await fn(); } catch (e) {
+    if (e?.name === 'AbortError') throw e;
+    throw new Error('無法讀取這個 DOCX 檔，檔案可能已損毀或有密碼保護');
+  }
+}
 export async function loadPdfjs() {
   const pdfjs = await import('pdfjs-dist');
   if (!pdfjs.GlobalWorkerOptions.workerSrc) {
@@ -154,7 +160,8 @@ async function csvFromRows(rows, params) {
 // DOCX → HTML（mammoth）→ 依結構排版成 PDF
 async function docxToPdf(file, params, signal, onProgress) {
   const mammoth = await loadMammoth();
-  const { value: html, messages } = await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() });
+  const buf = await file.arrayBuffer();
+  const { value: html, messages } = await readDocx(() => mammoth.convertToHtml({ arrayBuffer: buf }));
   throwIfAborted(signal);
   onProgress(0.25);
   const { PdfComposer } = await import('./pdfWriter');
@@ -258,7 +265,8 @@ export async function convertDocument({ file, src, target, params, onProgress, s
   if (src === 'docx') {
     if (target === 'txt') {
       const mammoth = await loadMammoth();
-      const { value } = await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() });
+      const buf = await file.arrayBuffer();
+      const { value } = await readDocx(() => mammoth.extractRawText({ arrayBuffer: buf }));
       const text = value.replace(/\n{3,}/g, '\n\n').trim();
       return done(new Blob(['﻿', text], { type: 'text/plain' }), { kind: 'text', text });
     }

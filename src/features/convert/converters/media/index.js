@@ -34,6 +34,16 @@ export async function analyzeMedia(file) {
 
 const evenRound = (n) => Math.max(2, Math.round(n / 2) * 2);
 
+async function checkDuration(blob, info, warnings) {
+  if (!info?.duration) return;
+  try {
+    const out = await analyzeMedia(blob);
+    if (out.duration && out.duration < info.duration * 0.9 - 0.5) {
+      warnings.push(`轉出的長度（${out.duration.toFixed(1)} 秒）比來源短（${info.duration.toFixed(1)} 秒），來源檔可能不完整或部分損毀。`);
+    }
+  } catch { /* 無法分析時略過 */ }
+}
+
 // ── 影片 ─────────────────────────────────────────────
 async function videoWithMediabunny({ file, target, params, info, onProgress, signal }) {
   const M = await mb();
@@ -99,7 +109,7 @@ export async function convertVideo({ file, src, target, params, info, onProgress
     try {
       onStage?.('convert');
       const blob = await videoWithMediabunny({ file, target, params, info, onProgress, signal });
-      if (blob) return { blob, warnings, preview: { kind: 'video' }, engine: 'WebCodecs' };
+      if (blob) { await checkDuration(blob, info, warnings); return { blob, warnings, preview: { kind: 'video' }, engine: 'WebCodecs' }; }
     } catch (e) {
       if (e?.name === 'AbortError' || signal?.aborted) throw new DOMException('已取消', 'AbortError');
       if (/沒有影像軌/.test(e.message)) throw e;
@@ -109,7 +119,9 @@ export async function convertVideo({ file, src, target, params, info, onProgress
   }
   onProgress(0);
   const data = await runFFmpeg({ file, outExt: FORMATS[target].ext, args: videoArgs(target, params), onProgress, onStage, signal, duration: info?.duration });
-  return { blob: new Blob([data], { type: FORMATS[target].mime }), warnings, preview: { kind: target === 'avi' ? 'none' : 'video' }, engine: 'FFmpeg' };
+  const blob = new Blob([data], { type: FORMATS[target].mime });
+  if (target !== 'avi') await checkDuration(blob, info, warnings);
+  return { blob, warnings, preview: { kind: target === 'avi' ? 'none' : 'video' }, engine: 'FFmpeg' };
 }
 
 // ── 音訊 ─────────────────────────────────────────────
@@ -165,8 +177,11 @@ export async function convertAudio({ file, target, params, info, onProgress, onS
   if (target === 'wav') {
     onStage?.('convert');
     const blob = await wavWithWebAudio(file, params, onProgress, signal);
-    if (blob) return { blob, warnings: [], preview: { kind: 'audio' }, engine: 'Web Audio' };
+    if (blob) { const warnings = []; await checkDuration(blob, info, warnings); return { blob, warnings, preview: { kind: 'audio' }, engine: 'Web Audio' }; }
   }
   const data = await runFFmpeg({ file, outExt: FORMATS[target].ext, args: audioArgs(target, params), onProgress, onStage, signal, duration: info?.duration });
-  return { blob: new Blob([data], { type: FORMATS[target].mime }), warnings: [], preview: { kind: 'audio' }, engine: 'FFmpeg' };
+  const blob = new Blob([data], { type: FORMATS[target].mime });
+  const warnings = [];
+  await checkDuration(blob, info, warnings);
+  return { blob, warnings, preview: { kind: 'audio' }, engine: 'FFmpeg' };
 }

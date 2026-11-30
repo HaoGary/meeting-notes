@@ -229,3 +229,30 @@ test('GIF 拆影格：從圖片轉檔直接切換', async ({ page }) => {
   await expect(page.getByRole('tab', { name: 'GIF 拆影格' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText(/120 × 90 px・10 格/)).toBeVisible();
 });
+
+test('回歸：PNG 減色壓縮、超長儲存格跨頁、設定變更提醒', async ({ page }) => {
+  const err = trackErrors(page);
+  await open(page);
+  // PNG 減色（UPNG 需要 pako，曾在 Worker 中失敗）
+  await page.getByRole('tab', { name: '圖片轉檔' }).click();
+  await page.locator('input[type=file]').first().setInputFiles(`${IMG}photo.jpg`);
+  await page.getByRole('group', { name: '輸出格式' }).getByRole('button', { name: 'PNG', exact: true }).click();
+  await page.getByRole('button', { name: '64 色' }).click();
+  await page.getByRole('button', { name: '開始轉檔' }).click();
+  await expect(page.getByTestId('convert-status')).toHaveText('轉檔成功');
+  const f = await download(page);
+  expect(ascii(f.bytes, 1, 3)).toBe('PNG');
+  expect(f.bytes[25]).toBe(3); // color type 3 = 調色盤（已減色）
+  // 改設定後提醒重新轉檔
+  await page.getByRole('button', { name: '無損' }).click();
+  await expect(page.getByText('設定已變更，按「重新轉檔」套用')).toBeVisible();
+
+  // 儲存格文字超過一頁：跨頁分段，不會留下只有表頭的空白頁
+  await page.getByRole('tab', { name: '文件轉檔' }).click();
+  await page.locator('input[type=file]').first().setInputFiles(`${FX}hugecell.csv`);
+  await page.getByRole('group', { name: '輸出格式' }).getByRole('button', { name: 'PDF', exact: true }).click();
+  await page.getByRole('button', { name: '開始轉檔' }).click();
+  await expect(page.getByTestId('convert-status')).toHaveText('轉檔成功');
+  await expect(page.getByText(/共 [2-9] 頁/)).toBeVisible();
+  err.assertNone();
+});

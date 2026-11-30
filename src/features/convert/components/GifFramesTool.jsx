@@ -78,6 +78,7 @@ export default function GifFramesTool({ initialFile }) {
   const [done, setDone] = useState(null); // 拆解時使用的設定
   const ctrl = useRef(null);
   const seq = useRef(0);
+  const runId = useRef(0);
   const replace = useRef(null);
   const urls = useRef([]);
   const webp = useMemo(() => canEncodeWebp(), []);
@@ -86,10 +87,11 @@ export default function GifFramesTool({ initialFile }) {
   const releaseFrames = () => { urls.current.forEach((u) => URL.revokeObjectURL(u)); urls.current = []; setFrames([]); setSelected(new Set()); setView(null); };
   useEffect(() => () => { ctrl.current?.abort(); urls.current.forEach((u) => URL.revokeObjectURL(u)); }, []);
 
-  const reset = () => { seq.current += 1; ctrl.current?.abort(); releaseFrames(); setFile(null); setInfo(null); setError(''); setStatus('empty'); setDone(null); };
+  const reset = () => { seq.current += 1; runId.current += 1; ctrl.current?.abort(); releaseFrames(); setFile(null); setInfo(null); setError(''); setStatus('empty'); setDone(null); };
 
   const pick = async (f) => {
     const n = ++seq.current;
+    runId.current += 1;
     ctrl.current?.abort(); releaseFrames(); setDone(null);
     setFile(f); setInfo(null); setError(''); setStatus('analyzing');
     const fail = (msg) => { if (n === seq.current) { setError(msg); setStatus('fileError'); } };
@@ -107,6 +109,7 @@ export default function GifFramesTool({ initialFile }) {
   const start = useCallback(async () => {
     if (!file || !info || status === 'running') return;
     const fmt = opts.format === 'webp' && !webp ? 'png' : opts.format;
+    const id = ++runId.current;
     const c = new AbortController(); ctrl.current?.abort(); ctrl.current = c;
     releaseFrames(); setError(''); setStatus('running');
     const ext = FORMATS[fmt].ext;
@@ -116,6 +119,7 @@ export default function GifFramesTool({ initialFile }) {
       await extractFrames(file, { format: fmt, quality: opts.quality, background: opts.background, keepTransparent: opts.keepTransparent }, {
         signal: c.signal,
         onFrame: ({ index, blob, delay }) => {
+          if (id !== runId.current) return;
           const url = URL.createObjectURL(blob); urls.current.push(url);
           list.push({ index, blob, delay, start: t, url, name: frameName(index, info.frameCount, ext) });
           t += delay;
@@ -123,10 +127,12 @@ export default function GifFramesTool({ initialFile }) {
           if (list.length % 8 === 0 || list.length === info.frameCount) setFrames([...list]);
         },
       });
+      if (id !== runId.current) return;
       setFrames([...list]);
       setDone({ ...opts, format: fmt });
       setStatus('success');
     } catch (e) {
+      if (id !== runId.current) return;
       if (e?.name === 'AbortError' || c.signal.aborted) { releaseFrames(); setStatus('cancelled'); } else { setError(e.message || '拆解失敗'); setStatus('error'); }
     } finally { if (ctrl.current === c) ctrl.current = null; }
   }, [file, info, status, opts, webp]);
@@ -175,6 +181,9 @@ export default function GifFramesTool({ initialFile }) {
           )}
           <input ref={replace} type="file" hidden accept=".gif,image/gif" aria-label="更換 GIF 檔案" onChange={(e) => { const f = e.target.files?.[0]; if (f) pick(f); e.target.value = ''; }} />
           {status === 'fileError' && <Alert severity="error" sx={{ mt: 1.25 }}>{error}</Alert>}
+          {info && !info.complete && status !== 'fileError' && (
+            <Alert severity="warning" sx={{ mt: 1.25 }}>這個 GIF 檔案不完整（可能下載中斷），最後幾格可能有缺損。</Alert>
+          )}
           {info && info.frameCount > MANY_FRAMES && status !== 'fileError' && (
             <Alert severity="info" sx={{ mt: 1.25 }}>影格較多（{info.frameCount.toLocaleString()} 格），拆解需要一些時間，過程中會顯示進度。</Alert>
           )}

@@ -34,7 +34,7 @@ function Field({ label, hint, children }) {
 }
 function Select({ value, onChange, options, label, ...p }) {
   return (
-    <TextField select fullWidth value={value} onChange={(e) => onChange(e.target.value)} slotProps={{ htmlInput: { 'aria-label': label } }} {...p}>
+    <TextField select fullWidth value={value} onChange={(e) => onChange(e.target.value)} slotProps={{ select: { SelectDisplayProps: { 'aria-label': label } }, htmlInput: { 'aria-label': label } }} {...p}>
       {options.map(([v, l]) => <MenuItem key={v} value={v}>{l}</MenuItem>)}
     </TextField>
   );

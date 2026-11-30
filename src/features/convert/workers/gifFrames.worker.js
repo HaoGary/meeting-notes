@@ -17,7 +17,11 @@ function info(buffer) {
   const { gif, frames } = parse(buffer);
   const delays = frames.map((f) => ((f.gce?.delay || 10) * 10));
   const hasAlpha = frames.some((f) => f.gce?.extras?.transparentColorGiven);
-  return { width: gif.lsd.width, height: gif.lsd.height, frameCount: frames.length, delays, duration: delays.reduce((a, b) => a + b, 0), hasAlpha };
+  // GIF 以 0x3B 結尾；沒有結尾代表檔案被截斷（下載不完整等），最後幾格可能缺損
+  const bytes = new Uint8Array(buffer);
+  let end = bytes.length - 1; while (end > 0 && bytes[end] === 0) end -= 1;
+  const complete = bytes[end] === 0x3b;
+  return { width: gif.lsd.width, height: gif.lsd.height, frameCount: frames.length, delays, duration: delays.reduce((a, b) => a + b, 0), hasAlpha, complete };
 }
 
 async function extract({ buffer, format, quality, background, keepTransparent }) {

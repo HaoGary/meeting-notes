@@ -159,9 +159,9 @@ export class PdfComposer {
     const lh = size * 1.35;
 
     const layoutRow = (r) => widths.map((w, c) => this.wrap([{ text: clean(r[c]) }], size, w - pad * 2));
-    const drawRow = (cells, isHead) => {
-      const h = Math.max(...cells.map((l) => l.length)) * lh + pad * 2;
-      if (this.y - h < this.margin) { this.newPage(); if (headCells && !isHead) drawRow(headCells, true); }
+    const rowHeight = (cells) => Math.max(1, ...cells.map((l) => l.length)) * lh + pad * 2;
+    const drawSegment = (cells, isHead) => {
+      const h = rowHeight(cells);
       const top = this.y;
       let x = this.margin;
       if (isHead) this.page.drawRectangle({ x, y: top - h, width: this.width, height: h, color: HEAD_BG });
@@ -172,11 +172,26 @@ export class PdfComposer {
       });
       this.y = top - h;
     };
+    const pageBreak = () => { this.newPage(); if (headCells) drawSegment(headCells, true); };
+    // 一列太高放不下時跨頁分段繪製（例如儲存格內有大量文字），不會超出頁面
+    const drawRow = (cells) => {
+      let rest = cells;
+      for (;;) {
+        const need = rowHeight(rest);
+        if (this.y - need >= this.margin) { drawSegment(rest, false); return; }
+        const room = Math.floor((this.y - this.margin - pad * 2) / lh);
+        const freshRoom = this.size[1] - this.margin * 2 - (headCells ? rowHeight(headCells) : 0);
+        if (need <= freshRoom || room < 3) { pageBreak(); continue; }
+        drawSegment(rest.map((l) => l.slice(0, room)), false);
+        rest = rest.map((l) => l.slice(room));
+        pageBreak();
+      }
+    };
     const headCells = header ? layoutRow(rows[0]) : null;
-    if (headCells) drawRow(headCells, true);
+    if (headCells) { if (this.y - rowHeight(headCells) < this.margin) this.newPage(); drawSegment(headCells, true); }
     const body = header ? rows.slice(1) : rows;
     for (let i = 0; i < body.length; i += 1) {
-      drawRow(layoutRow(body[i]), false);
+      drawRow(layoutRow(body[i]));
       if (i % 200 === 199) { throwIfAborted(this.signal); onProgress?.((i + 1) / body.length); await tick(); }
     }
     this.y -= this.baseSize * 0.8;

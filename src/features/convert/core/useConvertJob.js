@@ -15,17 +15,18 @@ export function useConvertJob(category) {
   const ctrl = useRef(null);
   const urlRef = useRef(null);
   const fileSeq = useRef(0);
+  const runId = useRef(0); // 每次開始轉檔、換檔、移除都會遞增；舊的轉檔回來時不再更新畫面
 
   const revoke = () => { if (urlRef.current) { URL.revokeObjectURL(urlRef.current); urlRef.current = null; } };
   const abortRunning = () => { ctrl.current?.abort(); ctrl.current = null; };
   useEffect(() => () => { abortRunning(); revoke(); }, []);
 
-  const remove = useCallback(() => { fileSeq.current += 1; abortRunning(); revoke(); setState({ status: 'empty' }); }, []);
+  const remove = useCallback(() => { fileSeq.current += 1; runId.current += 1; abortRunning(); revoke(); setState({ status: 'empty' }); }, []);
   // 切換類別時清空
   useEffect(() => { remove(); }, [category, remove]);
 
   const setFile = useCallback(async (file) => {
-    abortRunning(); revoke();
+    abortRunning(); revoke(); runId.current += 1;
     const seq = ++fileSeq.current;
     const cat = categoryOf(category);
     const base = { file, status: 'analyzing' };
@@ -61,6 +62,7 @@ export function useConvertJob(category) {
     const s0 = state;
     if (!s0.file || !s0.src || ['running', 'analyzing'].includes(s0.status)) return;
     abortRunning(); revoke();
+    const id = ++runId.current;
     const c = new AbortController(); ctrl.current = c;
     const t0 = performance.now();
     setState((s) => ({ ...s, status: 'running', progress: 0, stage: 'prepare', error: null, result: null }));
@@ -68,12 +70,14 @@ export function useConvertJob(category) {
     const onStage = (stage, p) => setState((s) => (s.status === 'running' ? { ...s, stage, engineProgress: p ?? s.engineProgress } : s));
     try {
       const r = await convertFile(category, { file: s0.file, src: s0.src, target, params, info: s0.info, onProgress, onStage, signal: c.signal });
+      if (id !== runId.current) return;
       if (c.signal.aborted) throw new DOMException('已取消', 'AbortError');
       revoke();
       const url = URL.createObjectURL(r.blob);
       urlRef.current = url;
-      setState((s) => ({ ...s, status: 'success', progress: 1, result: { ...r, url, target, size: r.blob.size, name: outputName(s0.file.name, FORMATS[target].ext), elapsed: performance.now() - t0 } }));
+      setState((s) => ({ ...s, status: 'success', progress: 1, result: { ...r, url, target, settings: JSON.stringify({ target, params }), size: r.blob.size, name: outputName(s0.file.name, FORMATS[target].ext), elapsed: performance.now() - t0 } }));
     } catch (e) {
+      if (id !== runId.current) return;
       if (isAbort(e) || c.signal.aborted) setState((s) => ({ ...s, status: 'cancelled', progress: 0 }));
       else {
         console.error(e);

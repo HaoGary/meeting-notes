@@ -179,6 +179,16 @@ export default function ConvertPage() {
 
   useEffect(() => { setParams(DEFAULT_PARAMS[category] || {}); setTarget(null); if (category !== 'frames') setFramesFile(null); if (pending.current) { const f = pending.current; pending.current = null; job.setFile(f); } }, [category]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setTarget(null); }, [job.file]);
+  // 換檔後修正不適用的參數：影片解析度不能高於新檔、圖片自訂寬高改用新圖尺寸
+  useEffect(() => {
+    const i = job.info;
+    if (!i) return;
+    setParams((p) => {
+      if (category === 'video' && p.resolution !== 'original' && i.height && +p.resolution >= i.height) return { ...p, resolution: 'original' };
+      if (category === 'image' && p.sizeMode === 'custom' && i.width) return { ...p, width: String(i.width), height: String(i.height) };
+      return p;
+    });
+  }, [job.info, category]);
 
   const targets = useMemo(() => {
     if (!job.src || !cat.targets[job.src]) return [];
@@ -190,6 +200,7 @@ export default function ConvertPage() {
   const run = () => canRun && job.start(target, normalizeParams(category, params));
   const set = (patch) => setParams((p) => ({ ...p, ...patch }));
   const note = target && TARGET_NOTES[`${job.src}>${target}`];
+  const stale = job.status === 'success' && job.result && job.result.settings !== JSON.stringify({ target, params: normalizeParams(category, params) });
 
   return (
     <Box sx={{ flex: 1, overflow: 'auto' }}>
@@ -265,6 +276,7 @@ export default function ConvertPage() {
                   : <Button variant="contained" size="large" onClick={run} disabled={!canRun} startIcon={job.status === 'success' ? <ReplayOutlined /> : undefined} sx={{ minWidth: 160 }}>
                     {job.status === 'success' || job.status === 'cancelled' || (job.status === 'error' && job.phase === 'convert') ? '重新轉檔' : '開始轉檔'}
                   </Button>}
+                {stale && <Typography fontSize={12.5} color="warning.main" alignSelf="center">設定已變更，按「重新轉檔」套用</Typography>}
               </Stack>
             </Stack>
 
