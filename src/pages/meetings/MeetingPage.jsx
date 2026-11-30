@@ -1,15 +1,12 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import {
-  Alert, AvatarGroup, Breadcrumbs, Link, Badge, Box, Button, CircularProgress, Divider, Drawer, IconButton, InputBase, ListItemIcon, Menu, MenuItem,
-  Stack, Tab, Tabs, Tooltip, Typography, useMediaQuery,
+  Alert, AvatarGroup, Box, Button, CircularProgress, Divider, Drawer, IconButton, InputBase, ListItemIcon, Menu, MenuItem,
+  Stack, Tooltip, Typography, useMediaQuery,
 } from '@mui/material';
 import ArrowBack from '@mui/icons-material/ArrowBack';
-import NavigateNext from '@mui/icons-material/NavigateNext';
 import HistoryOutlined from '@mui/icons-material/HistoryOutlined';
 import MoreHoriz from '@mui/icons-material/MoreHoriz';
-import CheckCircleOutline from '@mui/icons-material/CheckCircleOutline';
 import ArchiveOutlined from '@mui/icons-material/ArchiveOutlined';
-import UnarchiveOutlined from '@mui/icons-material/UnarchiveOutlined';
 import SaveOutlined from '@mui/icons-material/SaveOutlined';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
 import CloseIcon from '@mui/icons-material/Close';
@@ -22,7 +19,7 @@ import { useAutosave, combineStatus } from '../../hooks/useAutosave';
 import { MEETING_STATUS } from '../../services/seed';
 import MeetingMeta from '../../components/meetings/MeetingMeta';
 import HistoryPanel from '../../components/meetings/HistoryPanel';
-import { AppDialog, SaveStatus, StatusChip, UserAvatar, fmtDate, fmtRel, useToast } from '../../components/common/ui';
+import { AppDialog, SaveStatus, StatusChip, UserAvatar, fmtRel, useToast } from '../../components/common/ui';
 
 const mergePatch = (a, b) => ({ ...a, ...b });
 const PANEL_W = 340;
@@ -210,7 +207,6 @@ const MeetingPage = forwardRef(function MeetingPage({ api, meetingId, users, cur
   };
   const keepMine = () => { versionRef.current = conflict.version; content.retry(); };
   const conflictUser = conflict && users.find((u) => u.id === conflict.updatedBy);
-  const togglePanel = (p) => setPanel((cur) => (cur === p ? null : p));
   const menuAction = (fn) => () => { setMenuEl(null); fn(); };
 
   const panelContent = panel && (

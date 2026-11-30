@@ -9,7 +9,7 @@ import VisibilityOutlined from '@mui/icons-material/VisibilityOutlined';
 import Refresh from '@mui/icons-material/Refresh';
 import BusinessOutlined from '@mui/icons-material/BusinessOutlined';
 import PublicOutlined from '@mui/icons-material/PublicOutlined';
-import { AppDialog, useToast } from '../common/ui';
+import { AppDialog, useToast, ConfirmDialog } from '../common/ui';
 
 export const shareUrl = (token) => `${location.href.split('#')[0]}#share-${token}`;
 const daysLeft = (ts) => (ts ? Math.max(0, Math.ceil((ts - Date.now()) / 864e5)) : null);
@@ -116,10 +116,10 @@ export default function ShareDialog({ open, onClose, api, meetingId, title, onPr
         </Stack>
       )}
 
-      <AppDialog open={confirmReset} title="重設分享連結" onClose={() => setConfirmReset(false)}
-        actions={<><Button color="inherit" onClick={() => setConfirmReset(false)}>取消</Button><Button variant="contained" color="error" onClick={reset}>重設</Button></>}>
+      <ConfirmDialog open={confirmReset} title="重設分享連結" onClose={() => setConfirmReset(false)}
+        confirmText="重設" onConfirm={reset}>
         <Typography>重設後，目前已分享出去的連結將立即失效，需要重新傳送新連結給對方。</Typography>
-      </AppDialog>
+      </ConfirmDialog>
     </AppDialog>
   );
 }

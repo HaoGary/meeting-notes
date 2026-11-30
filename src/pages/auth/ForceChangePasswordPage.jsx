@@ -1,7 +1,6 @@
 // 使用臨時密碼登入後，必須先設定新密碼才能使用系統（後端同步限制其他 API）
 import { useState } from 'react';
 import { Alert, Button, Typography } from '@mui/material';
-import LockResetOutlined from '@mui/icons-material/LockResetOutlined';
 import { useForm } from '../../hooks/useForm';
 import { resetSchema } from '../../utils/validators';
 import { AuthHeader, AuthLayout, FormStack, PasswordChecklist, PasswordField, SubmitButton } from '../../components/auth/AuthForm';

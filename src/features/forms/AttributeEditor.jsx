@@ -8,19 +8,15 @@ import Add from '@mui/icons-material/Add';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
 import PlaylistAddOutlined from '@mui/icons-material/PlaylistAddOutlined';
 import { AppDialog, useToast } from '../../components/common/ui';
+import Field from '../../components/common/Field';
 import { DateInput, TimeInput } from '../../components/common/pickers';
 import SortableList from './Sortable';
 import {
   ATTRIBUTE_TYPES, CODE_HINT, CODE_RE, CURRENCIES, FIELD_TYPE, FILE_ACCEPTS, SUBTABLE_COLUMN_TYPES, TEXT_FORMATS, defaultConfig, isChoice, nextOptionValue,
 } from './fieldTypes';
 
-export const Field = ({ label, children, hint, error, htmlFor }) => (
-  <Box sx={{ minWidth: 0 }}>
-    {label && <Typography component={htmlFor ? 'label' : 'div'} htmlFor={htmlFor} fontSize={13} fontWeight={600} color="text.primary" sx={{ display: 'block', mb: '6px' }}>{label}</Typography>}
-    {children}
-    {(error || hint) && <Typography fontSize={12} color={error ? 'error.main' : 'text.disabled'} mt={0.5}>{error || hint}</Typography>}
-  </Box>
-);
+// 欄位標籤移到 components/common/Field.jsx，這裡保留匯出供表單中心其他元件使用
+export { Field };
 const Grid2 = ({ children }) => <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>{children}</Box>;
 export const SectionTitle = ({ children, action }) => (
   <Stack direction="row" alignItems="center" sx={{ mb: 1.5 }}>

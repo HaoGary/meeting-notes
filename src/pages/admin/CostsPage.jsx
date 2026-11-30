@@ -18,12 +18,13 @@ import LockOutlined from '@mui/icons-material/LockOutlined';
 import InfoOutlined from '@mui/icons-material/InfoOutlined';
 import PageHeader from '../../components/common/PageHeader';
 import TablePager, { usePaged } from '../../components/common/TablePager';
-import { AppDialog, useToast } from '../../components/common/ui';
+import { ConfirmDialog, loadErrorMessage, useToast } from '../../components/common/ui';
 import { DateInput } from '../../components/common/pickers';
 import { useDevice } from '../../hooks/useDevice';
 import { BarTrend, Donut, HBars, Legend, TREND_LEGEND, useTrendData } from '../../features/costs/Charts';
 import { RatesDialog, RecordDialog, ServicesDialog, ImportDialog } from '../../features/costs/Dialogs';
 import { CATEGORIES, CATEGORY, SOURCE, STATUS, SYNC_SOURCE, addDays, fmtTime, isoDate, money, num, twd } from '../../features/costs/constants';
+import { tableHeadCellSx } from '../../components/common/tableStyles';
 
 const today = () => isoDate();
 const monthStart = (d = today()) => `${d.slice(0, 8)}01`;
@@ -102,7 +103,7 @@ export default function CostsPage({ api }) {
   const loadOverview = useCallback(() => api.costs.overview().then(setOverview), [api]);
   const loadRows = useCallback(() => api.costs.list({ from: fetchFrom, to: fetchTo, category, model, status }).then(setRows), [api, fetchFrom, fetchTo, category, model, status]);
   const loadMeta = useCallback(() => Promise.all([api.costs.services().then(setServices), api.costs.models().then(setModels)]), [api]);
-  const fail = (e) => setError(e.status === 403 ? '只有系統管理員可以查看平台費用。' : e.message || '讀取費用資料失敗');
+  const fail = (e) => setError(loadErrorMessage(e, { forbidden: '只有系統管理員可以查看平台費用。', fallback: '讀取費用資料失敗' }));
 
   // 進入頁面先同步自動計算的費用（Recraft），再讀取總覽
   useEffect(() => {
@@ -271,7 +272,7 @@ export default function CostsPage({ api }) {
             </Box>
           ) : (
             <TableContainer>
-              <Table sx={{ minWidth: 1080, '& th': { bgcolor: '#f9fafb', color: 'text.secondary', fontSize: 12, fontWeight: 600, lineHeight: '18px', py: '13px', whiteSpace: 'nowrap' }, '& td': { fontSize: 13.5, py: 1.25 } }}>
+              <Table sx={{ minWidth: 1080, '& th': tableHeadCellSx, '& td': { fontSize: 13.5, py: 1.25 } }}>
                 <TableHead>
                   <TableRow>
                     <TableCell sx={{ width: 104 }}>使用日期</TableCell>
@@ -334,10 +335,10 @@ export default function CostsPage({ api }) {
       <RatesDialog open={dialog?.type === 'rates'} api={api} onClose={() => setDialog(null)} onChanged={refreshAll} />
       <ServicesDialog open={dialog?.type === 'services'} api={api} services={services} onClose={() => setDialog(null)} onChanged={() => loadMeta()} />
       <ImportDialog open={dialog?.type === 'import'} api={api} services={services} onClose={() => setDialog(null)} onDone={() => { setDialog(null); refreshAll(); }} />
-      <AppDialog open={dialog?.type === 'delete'} title="刪除費用" onClose={() => setDialog(null)}
-        actions={<><Button color="inherit" onClick={() => setDialog(null)}>取消</Button><Button variant="contained" color="error" onClick={() => remove(dialog.record)}>刪除</Button></>}>
+      <ConfirmDialog open={dialog?.type === 'delete'} title="刪除費用" onClose={() => setDialog(null)}
+        confirmText="刪除" onConfirm={() => remove(dialog.record)}>
         {dialog?.record && <Typography fontSize={14}>確定要刪除 {dialog.record.date}「{dialog.record.serviceName}・{dialog.record.item}」{dialog.record.currency} {money(dialog.record.amount, dialog.record.currency)}？刪除後無法復原。</Typography>}
-      </AppDialog>
+      </ConfirmDialog>
     </Box>
   );
 }

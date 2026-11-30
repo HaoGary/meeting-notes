@@ -8,15 +8,9 @@ import EditOutlined from '@mui/icons-material/EditOutlined';
 import { AppDialog, useToast } from '../../components/common/ui';
 import { DateInput } from '../../components/common/pickers';
 import FileDropzone from '../../components/common/FileDropzone';
+import Field from '../../components/common/Field';
 import { CATEGORIES, CATEGORY, CURRENCIES, STATUS, isoDate, money } from './constants';
 
-const Field = ({ label, children, hint }) => (
-  <Box>
-    <Typography fontSize={13} fontWeight={600} color="text.primary" mb={0.75}>{label}</Typography>
-    {children}
-    {hint && <Typography fontSize={12} color="text.disabled" mt={0.5}>{hint}</Typography>}
-  </Box>
-);
 const Grid2 = ({ children }) => <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>{children}</Box>;
 const numOrNull = (v) => (v === '' || v == null ? null : Number(v));
 

@@ -1,6 +1,6 @@
-import { createContext, useCallback, useContext, useState } from 'react';
+import { createContext, forwardRef, useCallback, useContext, useState } from 'react';
 import {
-  Alert, Avatar, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Stack, Tooltip,
+  Alert, Avatar, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, Stack, Switch, Tooltip, Typography,
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import CloudDoneOutlined from '@mui/icons-material/CloudDoneOutlined';
@@ -49,6 +49,34 @@ export function AppDialog({ open, title, children, onClose, actions, maxWidth = 
       {actions && <DialogActions sx={{ px: 3, pb: 2 }}>{actions}</DialogActions>}
     </Dialog>
   );
+}
+
+// 需要確認的危險操作（刪除、停用、捨棄…）：取消＋紅色確認按鈕
+export function ConfirmDialog({ open, title, children, onClose, onCancel, onConfirm, confirmText = '刪除', cancelText = '取消', maxWidth }) {
+  return (
+    <AppDialog open={open} title={title} onClose={onClose} maxWidth={maxWidth}
+      actions={<><Button color="inherit" onClick={onCancel || onClose}>{cancelText}</Button><Button variant="contained" color="error" onClick={onConfirm}>{confirmText}</Button></>}>
+      {children}
+    </AppDialog>
+  );
+}
+
+// 列表中的「啟用／停用」開關＋狀態文字
+// （可包在 Tooltip 內：轉送 ref 與滑鼠事件）
+export const StatusSwitch = forwardRef(function StatusSwitch({ checked, onChange, label, disabled, onText = '啟用', offText = '停用', offColor = 'text.disabled', noWrap, ...rest }, ref) {
+  return (
+    <Stack ref={ref} direction="row" alignItems="center" gap={0.5} {...rest}>
+      <Switch size="small" checked={checked} disabled={disabled} onChange={onChange} slotProps={{ input: { 'aria-label': label } }} />
+      <Typography fontSize={12.5} noWrap={noWrap} color={checked ? 'success.main' : offColor}>{checked ? onText : offText}</Typography>
+    </Stack>
+  );
+});
+
+// 讀取資料時的錯誤（沒有權限、找不到資料）：頁首＋錯誤訊息
+export function loadErrorMessage(e, { forbidden, notFound, fallback = '讀取資料失敗' } = {}) {
+  if (e?.status === 403 && forbidden) return forbidden;
+  if (e?.status === 404 && notFound) return notFound;
+  return e?.message || fallback;
 }
 
 // ── Avatar ──────────────────────────────

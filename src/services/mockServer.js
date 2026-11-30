@@ -6,7 +6,7 @@
 //            sessions / auth_tokens（驗證碼、重設密碼） / outbox（模擬寄信）
 // ─────────────────────────────────────────────────────────────
 import { buildSeed, PERMISSIONS, DEMO_PASSWORD } from './seed';
-import { validateAll, registerSchema, resetSchema, passwordIssues, EMAIL_RE, USERNAME_RE, changePasswordSchema, profileSchema, adminUserSchema } from '../utils/validators';
+import { validateAll, registerSchema, resetSchema, EMAIL_RE, changePasswordSchema, profileSchema, adminUserSchema } from '../utils/validators';
 
 const KEY = 'meeting-notes-preview-db-v6';
 let db = load();

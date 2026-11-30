@@ -1,8 +1,8 @@
 // 會議紀錄列表頁（後台資料表）
 import { useMemo, useState } from 'react';
 import {
-  AvatarGroup, Box, Button, Chip, IconButton, InputAdornment, ListItemIcon, Menu, MenuItem, Paper, Stack, Tab, Table, TableBody,
-  TableCell, TableContainer, TableHead, TableRow, TableSortLabel, Tabs, TextField, Tooltip, Typography, Skeleton,
+  Box, Button, Chip, IconButton, InputAdornment, ListItemIcon, Menu, MenuItem, Paper, Stack, Tab, Table, TableBody,
+  TableCell, TableContainer, TableHead, TableRow, TableSortLabel, Tabs, TextField, Typography, Skeleton,
 } from '@mui/material';
 import Add from '@mui/icons-material/Add';
 import Search from '@mui/icons-material/Search';
@@ -14,12 +14,13 @@ import DeleteOutline from '@mui/icons-material/DeleteOutline';
 import EventNoteOutlined from '@mui/icons-material/EventNoteOutlined';
 import ShareOutlined from '@mui/icons-material/ShareOutlined';
 import ShareDialog from '../../components/meetings/ShareDialog';
-import { MEETING_TYPES, MEETING_STATUS } from '../../services/seed';
+import { MEETING_TYPES } from '../../services/seed';
 import PageHeader from '../../components/common/PageHeader';
 import FilterBar from '../../components/common/FilterBar';
 import { useDevice } from '../../hooks/useDevice';
 import TablePager, { usePaged } from '../../components/common/TablePager';
 import { AppDialog, StatusChip, UserAvatar, fmtDate, fmtRel, hostOf } from '../../components/common/ui';
+import { tableHeadCellSx } from '../../components/common/tableStyles';
 
 const TABS = [['all', '全部'], ['draft', '草稿'], ['done', '已完成'], ['archived', '已封存']];
 const SORTS = [['date:desc', '日期：新到舊'], ['date:asc', '日期：舊到新'], ['updatedAt:desc', '最後修改：新到舊'], ['title:asc', '會議名稱：A → Z'], ['title:desc', '會議名稱：Z → A']];
@@ -150,7 +151,7 @@ export default function MeetingListPage({ api, onOpenShare, meetings, loading, u
               onNew={onNew} onOpen={onOpen} onMenu={(el, m) => setRowMenu({ el, m })} />
           ) : (
           <TableContainer>
-            <Table size="medium" sx={{ minWidth: 880, '& th': { bgcolor: '#f9fafb', color: 'text.secondary', fontSize: 12, fontWeight: 600, lineHeight: '18px', py: '13px', whiteSpace: 'nowrap' }, '& td': { fontSize: 14 } }}>
+            <Table size="medium" sx={{ minWidth: 880, '& th': tableHeadCellSx, '& td': { fontSize: 14 } }}>
               <TableHead>
                 <TableRow>
                   <TableCell><TableSortLabel active={sort.key === 'title'} direction={sort.dir} onClick={() => sortBy('title')}>會議名稱</TableSortLabel></TableCell>

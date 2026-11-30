@@ -133,16 +133,17 @@ export function createFormsApi({ getDb, persist, me, can, delay, ApiError }) {
   const currentSchemas = (s, f) => [version(s, f.draftVersionId), version(s, f.publishedVersionId)].filter(Boolean).map((v) => v.schema);
   const isEmpty = (v) => v == null || v === '' || (Array.isArray(v) && !v.length);
 
-  // 某屬性在資料中出現的次數（含子表格內）；選項值使用情形
-  const valuesOf = (s, attrId) => {
-    const out = [];
-    for (const r of s.records) {
-      if (!isEmpty(r.data?.[attrId])) out.push(r.data[attrId]);
-      for (const v of Object.values(r.data || {})) if (Array.isArray(v)) for (const row of v) if (row && typeof row === 'object' && !Array.isArray(row) && !isEmpty(row[attrId])) out.push(row[attrId]);
+  // 一筆資料中某屬性的所有值（含子表格每一列）
+  const valuesIn = (data, attrId) => {
+    const out = isEmpty(data?.[attrId]) ? [] : [data[attrId]];
+    for (const v of Object.values(data || {})) {
+      if (Array.isArray(v)) for (const row of v) if (row && typeof row === 'object' && !Array.isArray(row) && !isEmpty(row[attrId])) out.push(row[attrId]);
     }
     return out;
   };
-  const recordCountOf = (s, attrId) => s.records.filter((r) => !isEmpty(r.data?.[attrId]) || Object.values(r.data || {}).some((v) => Array.isArray(v) && v.some((row) => row && typeof row === 'object' && !isEmpty(row[attrId])))).length;
+  // 屬性在所有資料中的值（檢查選項是否使用中）、有填寫此屬性的資料筆數
+  const valuesOf = (s, attrId) => s.records.flatMap((r) => valuesIn(r.data, attrId));
+  const recordCountOf = (s, attrId) => s.records.filter((r) => valuesIn(r.data, attrId).length > 0).length;
   const usageOf = (s, attrId) => {
     const byId = attrsById(s);
     const forms = s.forms.map((f) => {

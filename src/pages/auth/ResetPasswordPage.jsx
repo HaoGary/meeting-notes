@@ -1,9 +1,6 @@
 // 重設密碼：從信中連結進入 → 檢查連結 → 設定新密碼 → 成功後返回登入
 import { useEffect, useState } from 'react';
-import { Alert, Box, Button, CircularProgress, Stack, Typography } from '@mui/material';
-import LockResetOutlined from '@mui/icons-material/LockResetOutlined';
-import LinkOffOutlined from '@mui/icons-material/LinkOffOutlined';
-import CheckCircleOutline from '@mui/icons-material/CheckCircleOutline';
+import { Alert, Button, CircularProgress, Stack, Typography } from '@mui/material';
 import { useForm } from '../../hooks/useForm';
 import { resetSchema } from '../../utils/validators';
 import { AuthHeader, AuthLayout, FormStack, PasswordChecklist, PasswordField, SubmitButton, TextLink } from '../../components/auth/AuthForm';

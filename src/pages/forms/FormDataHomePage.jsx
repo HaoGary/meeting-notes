@@ -5,8 +5,9 @@ import Search from '@mui/icons-material/Search';
 import DescriptionOutlined from '@mui/icons-material/DescriptionOutlined';
 import ChevronRight from '@mui/icons-material/ChevronRight';
 import PageHeader from '../../components/common/PageHeader';
+import { loadErrorMessage } from '../../components/common/ui';
 
-export const dataForbidden = (e) => (e.status === 403 ? '需要「檢視表單資料」權限才能使用，請聯絡系統管理員。' : e.message || '讀取資料失敗');
+export const dataForbidden = (e) => loadErrorMessage(e, { forbidden: '需要「檢視表單資料」權限才能使用，請聯絡系統管理員。' });
 
 export default function FormDataHomePage({ api, onOpen }) {
   const [forms, setForms] = useState(null);

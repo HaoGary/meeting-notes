@@ -1,7 +1,7 @@
 // 表單中心 › 屬性管理（需 forms.design）：建立可在多張表單重複使用的欄位定義
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Alert, Box, Button, Chip, IconButton, InputAdornment, Link, ListItemIcon, Menu, MenuItem, Paper, Skeleton, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography,
+  Box, Button, Chip, IconButton, InputAdornment, Link, ListItemIcon, Menu, MenuItem, Paper, Skeleton, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography,
 } from '@mui/material';
 import Add from '@mui/icons-material/Add';
 import Search from '@mui/icons-material/Search';
@@ -14,11 +14,13 @@ import CheckCircleOutline from '@mui/icons-material/CheckCircleOutline';
 import PageHeader from '../../components/common/PageHeader';
 import FilterBar from '../../components/common/FilterBar';
 import TablePager, { usePaged } from '../../components/common/TablePager';
-import { AppDialog, fmtRel, useToast } from '../../components/common/ui';
+import { AppDialog, ConfirmDialog, StatusSwitch, fmtRel, useToast } from '../../components/common/ui';
 import { useDevice } from '../../hooks/useDevice';
 import AttributeEditor, { TypeBadge } from '../../features/forms/AttributeEditor';
 import { ATTRIBUTE_TYPES, configSummary } from '../../features/forms/fieldTypes';
 import { forbiddenMessage } from './FormsPage';
+import { tableHeadCellSx } from '../../components/common/tableStyles';
+import PageError from '../../components/common/PageError';
 
 const CRUMBS = [{ label: '表單中心' }, { label: '屬性管理' }];
 
@@ -69,14 +71,11 @@ export default function AttributesPage({ api }) {
     catch (e) { if (e.data?.usage) setDialog({ type: 'blocked', a: { ...a, usage: e.data.usage } }); else toast(e.message, 'error'); }
   };
 
-  if (error) return <Box sx={{ flex: 1 }}><PageHeader crumbs={CRUMBS} title="屬性管理" /><Box px={{ xs: 2, md: 3 }}><Alert severity="error">{error}</Alert></Box></Box>;
+  if (error) return <PageError crumbs={CRUMBS} title="屬性管理" message={error} />;
 
   const statusCell = (a) => (
-    <Stack direction="row" alignItems="center" gap={0.5}>
-      <Switch size="small" checked={a.status === 'active'} onChange={() => run(() => api.forms.attributes.setStatus(a.id, a.status === 'active' ? 'inactive' : 'active'), a.status === 'active' ? `已停用「${a.name}」` : `已啟用「${a.name}」`)}
-        slotProps={{ input: { 'aria-label': `${a.name} 啟用狀態` } }} />
-      <Typography fontSize={12.5} color={a.status === 'active' ? 'success.main' : 'text.disabled'}>{a.status === 'active' ? '啟用' : '停用'}</Typography>
-    </Stack>
+    <StatusSwitch checked={a.status === 'active'} label={`${a.name} 啟用狀態`}
+      onChange={() => run(() => api.forms.attributes.setStatus(a.id, a.status === 'active' ? 'inactive' : 'active'), a.status === 'active' ? `已停用「${a.name}」` : `已啟用「${a.name}」`)} />
   );
   const nameCell = (a) => (
     <Box sx={{ minWidth: 0 }}>
@@ -125,7 +124,7 @@ export default function AttributesPage({ api }) {
             </Box>
           ) : (
             <TableContainer>
-              <Table sx={{ minWidth: 900, tableLayout: 'fixed', '& th': { bgcolor: '#f9fafb', color: 'text.secondary', fontSize: 12, fontWeight: 600, lineHeight: '18px', py: '13px', whiteSpace: 'nowrap' } }}>
+              <Table sx={{ minWidth: 900, tableLayout: 'fixed', '& th': tableHeadCellSx }}>
                 <TableHead>
                   <TableRow>
                     <TableCell sx={{ width: 220 }}>屬性名稱／代碼</TableCell>
@@ -189,10 +188,10 @@ export default function AttributesPage({ api }) {
           <UsageDetail usage={dialog.a.usage} />
         </>}
       </AppDialog>
-      <AppDialog open={dialog?.type === 'delete'} title="刪除屬性" onClose={() => setDialog(null)}
-        actions={<><Button color="inherit" onClick={() => setDialog(null)}>取消</Button><Button variant="contained" color="error" onClick={() => remove(dialog.a)}>刪除</Button></>}>
+      <ConfirmDialog open={dialog?.type === 'delete'} title="刪除屬性" onClose={() => setDialog(null)}
+        confirmText="刪除" onConfirm={() => remove(dialog.a)}>
         <Typography fontSize={14}>確定要刪除「{dialog?.a?.name}」（{dialog?.a?.code}）？此屬性沒有被任何表單使用，也沒有資料。刪除後無法復原。</Typography>
-      </AppDialog>
+      </ConfirmDialog>
     </Box>
   );
 }

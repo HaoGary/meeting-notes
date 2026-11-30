@@ -215,6 +215,11 @@ export default function App() {
   // 離開編輯頁前先儲存；失敗時詢問
   const guard = async (action, onCancel) => {
     if (route.page === 'data-record' && pageRef.current?.isDirty()) { setLeaveTarget({ action, onCancel, noSave: true }); return; }
+    // 表單設計器：先存完草稿；共用屬性未儲存或草稿存不進去時再詢問
+    if (route.page === 'form-design' && pageRef.current?.isDirty()) {
+      const msg = pageRef.current.unsavedMessage();
+      if (msg || !(await pageRef.current.flush())) { setLeaveTarget({ action, onCancel, noSave: !!msg, message: msg }); return; }
+    }
     if (route.page === 'meeting' && pageRef.current?.isDirty()) {
       const ok = await pageRef.current.flush();
       if (!ok) { setLeaveTarget({ action, onCancel }); return; }
@@ -344,7 +349,7 @@ export default function App() {
         ? <FormsPage key={currentUser.id + reloadKey} api={api} onDesign={(id) => navigate({ page: 'form-design', id })} canViewData={can('forms.data_view')} onData={(formId) => navigate({ page: 'data-list', formId })} />
         : noAccess('表單設計', features.formsCenter ? null : '表單中心將在資料庫串接完成後開放。'))}
       {route.page === 'form-design' && (features.formsCenter && can('forms.design')
-        ? <FormDesignerPage key={`${currentUser.id}-${route.id}-${reloadKey}`} api={api} formId={route.id} onBack={() => navigate({ page: 'forms' })} />
+        ? <FormDesignerPage key={`${currentUser.id}-${route.id}-${reloadKey}`} ref={pageRef} api={api} formId={route.id} onBack={() => navigate({ page: 'forms' })} />
         : noAccess('表單設計', features.formsCenter ? null : '表單中心將在資料庫串接完成後開放。'))}
       {route.page === 'data' && (features.formsCenter && can('forms.data_view')
         ? <FormDataHomePage key={currentUser.id + reloadKey} api={api} onOpen={(formId) => navigate({ page: 'data-list', formId })} />
@@ -377,7 +382,7 @@ export default function App() {
           <Button color="error" onClick={() => { const a = leaveTarget.action; setLeaveTarget(null); a(); }}>捨棄並離開</Button>
           {!leaveTarget?.noSave && <Button variant="contained" onClick={async () => { const ok = await pageRef.current?.flush(); if (ok) { const a = leaveTarget.action; setLeaveTarget(null); a(); } else toast('仍無法儲存，請檢查網路', 'error'); }}>重新儲存</Button>}
         </>}>
-        <Typography>{leaveTarget?.noSave ? '表單內容尚未儲存。離開將會遺失這些內容。' : '最近的修改尚未成功儲存到伺服器。離開將會遺失這些內容。'}</Typography>
+        <Typography>{leaveTarget?.message || (leaveTarget?.noSave ? '表單內容尚未儲存。離開將會遺失這些內容。' : '最近的修改尚未成功儲存到伺服器。離開將會遺失這些內容。')}</Typography>
       </AppDialog>
 
       {demo}

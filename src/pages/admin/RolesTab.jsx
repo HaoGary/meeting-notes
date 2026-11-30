@@ -1,7 +1,7 @@
 // 角色權限：角色 × 權限矩陣。變更先暫存，確認後一次送出（權限屬敏感操作）。
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import {
-  Box, Button, Checkbox, Chip, IconButton, MenuItem, Paper, Skeleton, Slide, Stack, Table, TableBody, TableCell, TableContainer,
+  Box, Button, Checkbox, IconButton, MenuItem, Paper, Skeleton, Slide, Stack, Table, TableBody, TableCell, TableContainer,
   TableHead, TableRow, TextField, Tooltip, Typography,
 } from '@mui/material';
 import Add from '@mui/icons-material/Add';
@@ -11,7 +11,7 @@ import { features } from '../../services/config';
 
 // 表單中心的權限在資料庫串接完成前不顯示（正式資料庫還沒有這些權限）
 const PERMISSIONS = ALL_PERMISSIONS.filter((p) => features.formsCenter || !p.key.startsWith('forms.'));
-import { AppDialog, useToast } from '../../components/common/ui';
+import { AppDialog, useToast, ConfirmDialog } from '../../components/common/ui';
 
 const GROUPS = [...new Set(PERMISSIONS.map((p) => p.group))];
 const same = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
@@ -146,10 +146,10 @@ export default function RolesTab({ api, onChanged }) {
         </Stack>
       </AppDialog>
 
-      <AppDialog open={!!delRole} title="刪除角色" onClose={() => setDelRole(null)}
-        actions={<><Button color="inherit" onClick={() => setDelRole(null)}>取消</Button><Button variant="contained" color="error" onClick={remove}>刪除</Button></>}>
+      <ConfirmDialog open={!!delRole} title="刪除角色" onClose={() => setDelRole(null)}
+        confirmText="刪除" onConfirm={remove}>
         <Typography>確定要刪除角色「{delRole?.name}」嗎？{delRole?.userCount ? <>目前仍有 <b>{delRole.userCount}</b> 位使用者屬於此角色，需先變更他們的角色。</> : ''}</Typography>
-      </AppDialog>
+      </ConfirmDialog>
     </Box>
   );
 }

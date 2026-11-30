@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, Box, Button, Checkbox, Divider, FormControlLabel, Stack, Typography } from '@mui/material';
+import { Alert, Button, Checkbox, Divider, FormControlLabel, Stack, Typography } from '@mui/material';
 import { useForm } from '../../hooks/useForm';
 import { loginSchema } from '../../utils/validators';
 import { getLastIdentifier, setLastIdentifier } from '../../services/session';

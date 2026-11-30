@@ -1,6 +1,6 @@
 // 會議基本資料：屬性清單式排版（標籤在左、值在右），無外框輸入，降低視覺密度。
 import { useState } from 'react';
-import { AvatarGroup, Box, Button, Chip, Divider, IconButton, InputBase, ListSubheader, Menu, MenuItem, Select, Stack, Tooltip, Typography } from '@mui/material';
+import { AvatarGroup, Box, Button, Chip, IconButton, InputBase, ListSubheader, Menu, MenuItem, Select, Stack, Tooltip, Typography } from '@mui/material';
 import ExpandLess from '@mui/icons-material/ExpandLess';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import Add from '@mui/icons-material/Add';

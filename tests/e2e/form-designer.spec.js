@@ -214,3 +214,34 @@ test('手機版：設計器提示改用電腦，仍可預覽', async ({ page }) 
   await expect(page.getByRole('dialog').getByText('旅遊行程')).toBeVisible();
   err.assertNone();
 });
+
+test('設計器：共用屬性未儲存就離開會提醒；預覽開著時快速鍵不作用', async ({ page }) => {
+  const err = trackErrors(page);
+  await login(page, 'form-design-f_leave');
+  await expect(item(page, '天數')).toBeVisible();
+  // 預覽開著時按 Ctrl+Z 不會復原背後的設計器
+  await item(page, '天數').click();
+  await page.getByRole('button', { name: '寬度 1/2', exact: true }).click();
+  await expect(item(page, '天數')).toHaveAttribute('aria-label', /寬度 1\/2/);
+  await page.getByRole('button', { name: '預覽', exact: true }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Control+z');
+  await page.getByRole('button', { name: '關閉預覽' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(item(page, '天數')).toHaveAttribute('aria-label', /寬度 1\/2/);
+  // 共用屬性有未儲存的修改 → 點側邊選單會先確認
+  await page.getByRole('tab', { name: '共用屬性' }).click();
+  await page.getByLabel('屬性名稱').fill('請假天數');
+  await page.getByRole('button', { name: '表單資料' }).first().click();
+  await expect(page.getByRole('dialog')).toContainText('「共用屬性」有尚未儲存的修改');
+  await expect(page.getByRole('dialog').getByRole('button', { name: '重新儲存' })).toHaveCount(0);
+  await page.getByRole('button', { name: '留在此頁' }).click();
+  await expect(page).toHaveURL(/#form-design-f_leave$/);
+  await page.getByRole('button', { name: '儲存屬性' }).click();
+  await expect(item(page, '請假天數')).toBeVisible();
+  // 儲存後（草稿也已自動儲存）可以直接離開
+  await expect(page.getByText(/^已儲存/).first()).toBeVisible();
+  await page.getByRole('button', { name: '表單資料' }).first().click();
+  await expect(page).toHaveURL(/#data$/);
+  err.assertNone();
+});

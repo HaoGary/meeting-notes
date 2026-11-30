@@ -1,9 +1,6 @@
 // Email 驗證：輸入 6 位數驗證碼（註冊後 / 登入時尚未驗證），或透過信中連結（ConfirmLinkPage）
 import { useEffect, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, Stack, Typography } from '@mui/material';
-import MarkEmailReadOutlined from '@mui/icons-material/MarkEmailReadOutlined';
-import CheckCircleOutline from '@mui/icons-material/CheckCircleOutline';
-import LinkOffOutlined from '@mui/icons-material/LinkOffOutlined';
 import { useForm } from '../../hooks/useForm';
 import { verifySchema } from '../../utils/validators';
 import { AuthHeader, AuthLayout, FormStack, Field, SubmitButton, TextLink } from '../../components/auth/AuthForm';

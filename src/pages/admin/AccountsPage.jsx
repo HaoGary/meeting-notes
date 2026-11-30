@@ -3,7 +3,7 @@ import { features } from '../../services/config';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Alert, Box, Button, Chip, CircularProgress, FormControlLabel, IconButton, InputAdornment, ListItemIcon, Menu, MenuItem, Paper, Radio, RadioGroup,
-  Select, Skeleton, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Tooltip, Typography,
+  Select, Skeleton, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Tooltip, Typography,
 } from '@mui/material';
 import Add from '@mui/icons-material/Add';
 import Search from '@mui/icons-material/Search';
@@ -16,11 +16,12 @@ import ForwardToInboxOutlined from '@mui/icons-material/ForwardToInboxOutlined';
 import ContentCopy from '@mui/icons-material/ContentCopy';
 import PageHeader from '../../components/common/PageHeader';
 import TablePager, { usePaged } from '../../components/common/TablePager';
-import { AppDialog, UserAvatar, fmtRel, useToast } from '../../components/common/ui';
+import { AppDialog, ConfirmDialog, StatusSwitch, UserAvatar, fmtRel, useToast } from '../../components/common/ui';
 import { useForm } from '../../hooks/useForm';
 import { adminUserSchema } from '../../utils/validators';
 import FilterBar from '../../components/common/FilterBar';
 import { useDevice } from '../../hooks/useDevice';
+import { tableHeadCellSx } from '../../components/common/tableStyles';
 
 const STATUS = [['', '所有狀態'], ['active', '啟用中'], ['locked', '已鎖定'], ['pending', '待設定密碼／未驗證'], ['disabled', '已停用']]
   .filter(([k]) => k !== 'locked' || features.loginLock); // Supabase 版不做登入鎖定
@@ -189,10 +190,7 @@ export default function AccountsPage({ api, currentUser, canSetRole }) {
     const self = u.id === currentUser.id;
     return (
       <Tooltip title={self ? '無法停用自己的帳號' : ''}>
-        <Stack direction="row" alignItems="center" gap={0.5}>
-          <Switch size="small" checked={u.active} disabled={self || busy} onChange={() => toggleActive(u)} slotProps={{ input: { 'aria-label': `${u.name} 帳號狀態` } }} />
-          <Typography fontSize={12.5} color={u.active ? 'success.main' : 'text.disabled'}>{u.active ? '啟用' : '停用'}</Typography>
-        </Stack>
+        <StatusSwitch checked={u.active} disabled={self || busy} onChange={() => toggleActive(u)} label={`${u.name} 帳號狀態`} />
       </Tooltip>
     );
   };
@@ -241,7 +239,7 @@ export default function AccountsPage({ api, currentUser, canSetRole }) {
             </Box>
           ) : (
           <TableContainer>
-            <Table sx={{ minWidth: 820, '& th': { bgcolor: '#f9fafb', color: 'text.secondary', fontSize: 12, fontWeight: 600, lineHeight: '18px', py: '13px', whiteSpace: 'nowrap' } }}>
+            <Table sx={{ minWidth: 820, '& th': tableHeadCellSx }}>
               <TableHead>
                 <TableRow>
                   <TableCell>使用者</TableCell>
@@ -302,15 +300,15 @@ export default function AccountsPage({ api, currentUser, canSetRole }) {
         </RadioGroup>
       </AppDialog>
 
-      <AppDialog open={dialog?.type === 'logout'} title="強制登出所有裝置" onClose={close}
-        actions={<><Button color="inherit" onClick={close}>取消</Button><Button variant="contained" color="error" onClick={async () => { const u = dialog.u; close(); await run(() => api.admin.revokeAccountSessions(u.id), `已登出「${u.name}」的所有裝置`); }}>強制登出</Button></>}>
+      <ConfirmDialog open={dialog?.type === 'logout'} title="強制登出所有裝置" onClose={close}
+        confirmText="強制登出" onConfirm={async () => { const u = dialog.u; close(); await run(() => api.admin.revokeAccountSessions(u.id), `已登出「${u.name}」的所有裝置`); }}>
         <Typography>「{dialog?.u?.name}」目前有 {dialog?.u?.sessionCount} 台裝置登入中，將全部立即登出。若懷疑帳號遭盜用，建議同時重設密碼。</Typography>
-      </AppDialog>
+      </ConfirmDialog>
 
-      <AppDialog open={dialog?.type === 'disable'} title="停用帳號" onClose={close}
-        actions={<><Button color="inherit" onClick={close}>取消</Button><Button variant="contained" color="error" onClick={async () => { const u = dialog.u; close(); await run(() => api.admin.updateUser(u.id, { active: false }), `已停用「${u.name}」`); }}>停用</Button></>}>
+      <ConfirmDialog open={dialog?.type === 'disable'} title="停用帳號" onClose={close}
+        confirmText="停用" onConfirm={async () => { const u = dialog.u; close(); await run(() => api.admin.updateUser(u.id, { active: false }), `已停用「${u.name}」`); }}>
         <Typography>停用後「{dialog?.u?.name}」將無法登入，所有裝置會立即登出。會議紀錄與資料會保留，之後可隨時重新啟用。</Typography>
-      </AppDialog>
+      </ConfirmDialog>
 
       <TempPasswordDialog data={temp} onClose={() => setTemp(null)} />
     </Box>

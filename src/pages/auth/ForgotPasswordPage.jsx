@@ -1,8 +1,6 @@
 // 忘記密碼：輸入 Email → 寄送重設連結 → 提示已寄出
 import { useEffect, useState } from 'react';
 import { Alert, Box, Button, Stack, Typography } from '@mui/material';
-import LockResetOutlined from '@mui/icons-material/LockResetOutlined';
-import MarkEmailReadOutlined from '@mui/icons-material/MarkEmailReadOutlined';
 import ArrowBack from '@mui/icons-material/ArrowBack';
 import { useForm } from '../../hooks/useForm';
 import { forgotSchema } from '../../utils/validators';

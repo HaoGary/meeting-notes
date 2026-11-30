@@ -1,5 +1,5 @@
 // 表單中心 › 表單設計器（需 forms.design）：三欄式（工具箱／畫布／設定面板），自動儲存草稿、復原重做、預覽、發布版本
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCenter, pointerWithin, useSensor, useSensors } from '@dnd-kit/core';
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import {
@@ -13,7 +13,7 @@ import MoreHoriz from '@mui/icons-material/MoreHoriz';
 import RestoreOutlined from '@mui/icons-material/RestoreOutlined';
 import PublishOutlined from '@mui/icons-material/PublishOutlined';
 import DesktopWindowsOutlined from '@mui/icons-material/DesktopWindowsOutlined';
-import { AppDialog, SaveStatus, useToast } from '../../components/common/ui';
+import { AppDialog, SaveStatus, useToast, ConfirmDialog } from '../../components/common/ui';
 import { useDevice } from '../../hooks/useDevice';
 import { FIELD_TYPE, defaultConfig } from '../../features/forms/fieldTypes';
 import { fieldItems, newId } from '../../features/forms/schema';
@@ -56,7 +56,7 @@ function uniqueCode(type, attributes) {
   return `${type}_${n}`;
 }
 
-export default function FormDesignerPage({ api, formId, onBack }) {
+const FormDesignerPage = forwardRef(function FormDesignerPage({ api, formId, onBack }, ref) {
   const toast = useToast();
   const { isDesktop } = useDevice();
   const [design, setDesign] = useState(null); // { form, draft, published, recordAttributeIds }
@@ -105,9 +105,11 @@ export default function FormDesignerPage({ api, formId, onBack }) {
         base.current = r.updatedAt;
         setDesign((d) => ({ ...d, draft: { updatedAt: r.updatedAt } }));
         setSave({ status: latest.current === snapshot ? 'saved' : 'dirty', at: r.updatedAt, error: null });
+        return true;
       } catch (e) {
         setSave({ status: e.status === 409 ? 'conflict' : 'error', at: null, error: e });
         if (e.status === 422) toast(e.message, 'error');
+        return false;
       }
     });
     return saving.current;
@@ -121,6 +123,13 @@ export default function FormDesignerPage({ api, formId, onBack }) {
     timer.current = setTimeout(doSave, SAVE_DELAY);
   }, [schema]); // eslint-disable-line react-hooks/exhaustive-deps
   const flush = useCallback(() => (timer.current ? doSave() : saving.current), [doSave]);
+  // 離開頁面前（App 的離開確認）：先存完草稿；共用屬性有未儲存的修改則需要使用者確認
+  const saveFailed = save.status === 'error' || save.status === 'conflict';
+  useImperativeHandle(ref, () => ({
+    isDirty: () => attrDirty || !!timer.current || save.status === 'saving' || saveFailed,
+    flush: async () => { if (attrDirty) return false; return (await flush()) !== false; },
+    unsavedMessage: () => (attrDirty ? '「共用屬性」有尚未儲存的修改，離開後會遺失。' : null),
+  }), [attrDirty, flush, save.status, saveFailed]);
   useEffect(() => {
     const warn = (e) => { if (timer.current || save.status === 'saving' || attrDirty) { e.preventDefault(); e.returnValue = ''; } };
     window.addEventListener('beforeunload', warn);
@@ -204,18 +213,34 @@ export default function FormDesignerPage({ api, formId, onBack }) {
     if (sec.items.length) setDialog({ type: 'removeSection', sec });
     else { history.set((s) => ops.removeSection(s, id)); setSelected(null); }
   };
-  const resize = useMemo(() => ({ begin: history.begin, preview: (id, patch) => history.preview((s) => ops.updateItem(s, id, patch)), commit: history.commit }), [history]);
+  // 傳給畫布的操作保持同一個函式參照（實際呼叫最新版本），畫布欄位才能略過不必要的重繪
+  const latestOps = useRef({});
+  latestOps.current = { select, duplicateItem, removeItem, history };
+  const canvasOps = useMemo(() => ({
+    onSelect: (sel) => latestOps.current.select(sel),
+    onDuplicate: (id) => latestOps.current.duplicateItem(id),
+    onRemove: (id) => latestOps.current.removeItem(id),
+    onResize: {
+      begin: () => latestOps.current.history.begin(),
+      preview: (id, patch) => latestOps.current.history.preview((s) => ops.updateItem(s, id, patch)),
+      commit: () => latestOps.current.history.commit(),
+    },
+  }), []);
 
   // ── 快速鍵 ──
+  const overlayOpen = useRef(false);
+  overlayOpen.current = !!dialog || !!menu;
   useEffect(() => {
     const onKey = (e) => {
       const typing = e.target.closest?.('input, textarea, [contenteditable=true], [role=combobox], [role=listbox]');
+      // 預覽、對話框、選單開著時不處理，避免操作到背後的畫布
+      if (typing || overlayOpen.current || e.target.closest?.('[role=menu]')) return;
       const mod = e.ctrlKey || e.metaKey;
-      if (mod && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); if (e.shiftKey) history.redo(); else history.undo(); }
-      else if (mod && e.key.toLowerCase() === 'y' && !typing) { e.preventDefault(); history.redo(); }
-      else if (mod && e.key.toLowerCase() === 'd' && selected?.kind === 'item' && !typing) { e.preventDefault(); duplicateItem(selected.id); }
-      else if ((e.key === 'Delete' || e.key === 'Backspace') && selected?.kind === 'item' && !typing && !document.querySelector('[role=dialog]')) { e.preventDefault(); removeItem(selected.id); }
-      else if (e.key === 'Escape' && !typing && !document.querySelector('[role=dialog]')) setSelected(null);
+      if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) history.redo(); else history.undo(); }
+      else if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); history.redo(); }
+      else if (mod && e.key.toLowerCase() === 'd' && selected?.kind === 'item') { e.preventDefault(); duplicateItem(selected.id); }
+      else if ((e.key === 'Delete' || e.key === 'Backspace') && selected?.kind === 'item') { e.preventDefault(); removeItem(selected.id); }
+      else if (e.key === 'Escape') setSelected(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -378,8 +403,8 @@ export default function FormDesignerPage({ api, formId, onBack }) {
             <Toolbox attributes={attributes} usedIds={usedIds} onAdd={(src) => insertAt(src)} />
           </Box>
           <Box component="main" aria-label="表單編輯畫布" onClick={() => select(null)} sx={{ overflow: 'auto', bgcolor: '#f3f4f6', px: 3, py: 3, minHeight: 0 }}>
-            <Canvas schema={schema} attrsById={attrsById} selected={selected} onSelect={select} dropTarget={dropTarget}
-              onAddSection={addSection} onRemoveSection={removeSection} onDuplicate={duplicateItem} onRemove={removeItem} onResize={resize} />
+            <Canvas schema={schema} attrsById={attrsById} selected={selected} onSelect={canvasOps.onSelect} dropTarget={dropTarget}
+              onAddSection={addSection} onRemoveSection={removeSection} onDuplicate={canvasOps.onDuplicate} onRemove={canvasOps.onRemove} onResize={canvasOps.onResize} />
           </Box>
           <Box component="aside" aria-label="設定面板" sx={{ borderLeft: 1, borderColor: 'divider', bgcolor: 'background.paper', minHeight: 0 }}>
             <Inspector schema={schema} selected={selected} attrsById={attrsById} attributes={attributes} api={api} form={design.form}
@@ -414,22 +439,23 @@ export default function FormDesignerPage({ api, formId, onBack }) {
         )}
         <TextField fullWidth multiline minRows={2} label="版本說明（選填）" value={dialog?.note || ''} onChange={(e) => setDialog({ ...dialog, note: e.target.value })} placeholder="例如：新增緊急聯絡人欄位" slotProps={{ htmlInput: { maxLength: 200 } }} />
       </AppDialog>
-      <AppDialog open={dialog?.type === 'discard'} title="捨棄草稿" onClose={() => setDialog(null)}
-        actions={<><Button color="inherit" onClick={() => setDialog(null)}>取消</Button><Button variant="contained" color="error" onClick={discard}>捨棄</Button></>}>
+      <ConfirmDialog open={dialog?.type === 'discard'} title="捨棄草稿" onClose={() => setDialog(null)}
+        confirmText="捨棄" onConfirm={discard}>
         <Typography fontSize={14}>所有尚未發布的版面修改都會捨棄，回到 v{design.published?.versionNo}。屬性的修改已經儲存，不會還原。此動作無法復原。</Typography>
-      </AppDialog>
-      <AppDialog open={dialog?.type === 'removeSection'} title="刪除區塊" onClose={() => setDialog(null)}
-        actions={<><Button color="inherit" onClick={() => setDialog(null)}>取消</Button><Button variant="contained" color="error" onClick={() => {
+      </ConfirmDialog>
+      <ConfirmDialog open={dialog?.type === 'removeSection'} title="刪除區塊" onClose={() => setDialog(null)}
+        confirmText="刪除區塊" onConfirm={() => {
           const sec = dialog.sec; let next = ops.removeSection(schema, sec.id);
           for (const it of sec.items) if (it.attributeId) next = ops.dropConditionRefs(next, it.attributeId);
           history.set(next); setSelected(null); setDialog(null); toast(`已刪除區塊（可按 Ctrl+Z 復原）`);
-        }}>刪除區塊</Button></>}>
+        }}>
         <Typography fontSize={14}>「{dialog?.sec?.title || '未命名區塊'}」內的 {dialog?.sec?.items.length} 個項目會一併從表單移除。屬性與既有資料都會保留。</Typography>
-      </AppDialog>
+      </ConfirmDialog>
       <AppDialog open={dialog?.type === 'attrDirty'} title="共用屬性尚未儲存" onClose={() => setDialog(null)}
         actions={<><Button color="inherit" onClick={() => setDialog(null)}>繼續編輯</Button><Button variant="contained" color="error" onClick={() => { setAttrDirty(false); setSelected(dialog.next); setDialog(null); }}>捨棄修改</Button></>}>
         <Typography fontSize={14}>「共用屬性」分頁有尚未儲存的修改。要捨棄這些修改嗎？</Typography>
       </AppDialog>
     </Box>
   );
-}
+});
+export default FormDesignerPage;

@@ -106,6 +106,7 @@ npm run test:e2e           # 以模擬後端建置並執行冒煙測試（不會
 
 - **新增頁面**：在 `src/pages/` 新增元件 → 在 `src/router/hashRoutes.js` 加入網址 → 在 `App.jsx` 的頁面切換加上該頁。
 - **共用元件**：兩個以上頁面會用到的放 `components/`；只有單一頁面使用的，跟頁面放在一起。
+  - 常用：`ConfirmDialog`（刪除、停用等需要確認的操作）、`StatusSwitch`（列表的啟用／停用開關）、`loadErrorMessage`（讀取失敗訊息）在 `components/common/ui.jsx`；`PageError`（整頁讀取失敗）、`Field`（欄位標籤＋提示）、`tableStyles.js`（列表表頭樣式）也在 `components/common/`。
 - **資料存取**：頁面只透過 `createApi()`（`src/services/api.js`）取得資料；`supabaseApi.js` 與 `mockServer.js` 提供相同的方法與回傳格式。新增功能時兩邊都要實作。
 - **樣式**：顏色、字級、圓角統一在 `src/styles/theme.js`，元件內使用 MUI 的 `sx`。
 

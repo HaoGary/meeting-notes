@@ -1,13 +1,13 @@
 // 個人帳號設定：個人資料、變更密碼、登入裝置
 import { useEffect, useState } from 'react';
 import {
-  Alert, Box, Button, Chip, CircularProgress, Divider, IconButton, List, ListItem, ListItemIcon, ListItemText, Paper, Stack, TextField, Tooltip, Typography,
+  Alert, Box, Button, Chip, CircularProgress, IconButton, List, ListItem, ListItemIcon, ListItemText, Paper, Stack, TextField, Tooltip, Typography,
 } from '@mui/material';
 import LaptopMacOutlined from '@mui/icons-material/LaptopMacOutlined';
 import PhoneIphoneOutlined from '@mui/icons-material/PhoneIphoneOutlined';
 import LogoutOutlined from '@mui/icons-material/LogoutOutlined';
 import PageHeader from '../../components/common/PageHeader';
-import { AppDialog, UserAvatar, fmtRel, useToast } from '../../components/common/ui';
+import { AppDialog, UserAvatar, fmtRel, useToast, ConfirmDialog } from '../../components/common/ui';
 import { useForm } from '../../hooks/useForm';
 import { changePasswordSchema, profileSchema } from '../../utils/validators';
 import { Field, PasswordChecklist, PasswordField } from '../../components/auth/AuthForm';
@@ -175,10 +175,10 @@ function SessionsSection({ api, refreshKey }) {
           </Stack>
         </>
       )}
-      <AppDialog open={confirmAll} title="登出全裝置" onClose={() => setConfirmAll(false)}
-        actions={<><Button color="inherit" onClick={() => setConfirmAll(false)}>取消</Button><Button variant="contained" color="error" onClick={revokeAll}>全部登出</Button></>}>
+      <ConfirmDialog open={confirmAll} title="登出全裝置" onClose={() => setConfirmAll(false)}
+        confirmText="全部登出" onConfirm={revokeAll}>
         <Typography>除了目前這台裝置，其他 {others} 台裝置都會立即登出，需要重新輸入密碼才能再次登入。</Typography>
-      </AppDialog>
+      </ConfirmDialog>
     </Section>
   );
 }

@@ -6,7 +6,7 @@ import MoreVert from '@mui/icons-material/MoreVert';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
 import ArrowBack from '@mui/icons-material/ArrowBack';
 import PageHeader from '../../components/common/PageHeader';
-import { AppDialog, useToast } from '../../components/common/ui';
+import { AppDialog, useToast, ConfirmDialog } from '../../components/common/ui';
 import { useDevice } from '../../hooks/useDevice';
 import FormRenderer from '../../features/forms/FormRenderer';
 import ValueView from '../../features/forms/ValueView';
@@ -16,6 +16,7 @@ import { computeVisibility } from '../../features/forms/conditions';
 import { fmtDateTime } from '../../features/forms/format';
 import { dataForbidden } from './FormDataHomePage';
 import { features } from '../../services/config';
+import PageError from '../../components/common/PageError';
 
 // 比對是否有修改（檔案物件以名稱與大小比較）
 const snapshot = (v) => JSON.stringify(v, (k, x) => (x instanceof Blob ? `${x.name}:${x.size}` : x));
@@ -114,7 +115,7 @@ const RecordPage = forwardRef(function RecordPage({ api, formId, recordId, onBac
   };
 
   const crumbs = [{ label: '表單中心' }, { label: '表單資料', onClick: onHome }, { label: ctx?.form.name || '…', onClick: onBack }];
-  if (error) return <Box sx={{ flex: 1 }}><PageHeader crumbs={crumbs} title="表單資料" /><Box px={{ xs: 2, md: 3 }}><Alert severity="error" action={<Button color="inherit" onClick={onBack}>回列表</Button>}>{error}</Alert></Box></Box>;
+  if (error) return <PageError crumbs={crumbs} title="表單資料" message={error} action={<Button color="inherit" onClick={onBack}>回列表</Button>} />;
   if (!ctx || (!isNew && !record)) return <Stack flex={1} alignItems="center" justifyContent="center"><CircularProgress size={28} /></Stack>;
 
   const title = mode === 'new' ? `新增${ctx.form.name}` : `${ctx.form.name} #${record.seq}`;
@@ -182,10 +183,10 @@ const RecordPage = forwardRef(function RecordPage({ api, formId, recordId, onBac
         actions={<><Button color="inherit" onClick={() => setDialog(null)}>繼續編輯</Button><Button variant="contained" color="error" onClick={discard}>捨棄</Button></>}>
         <Typography fontSize={14}>{mode === 'new' ? '填寫的內容尚未儲存，離開後會遺失。' : '尚未儲存的修改會遺失，資料會回到修改前的內容。'}</Typography>
       </AppDialog>
-      <AppDialog open={dialog === 'delete'} title="刪除資料" onClose={() => setDialog(null)}
-        actions={<><Button color="inherit" onClick={() => setDialog(null)}>取消</Button><Button variant="contained" color="error" onClick={remove}>刪除</Button></>}>
+      <ConfirmDialog open={dialog === 'delete'} title="刪除資料" onClose={() => setDialog(null)}
+        confirmText="刪除" onConfirm={remove}>
         <Typography fontSize={14}>確定要刪除「{title}」？資料與附件都會刪除，無法復原。</Typography>
-      </AppDialog>
+      </ConfirmDialog>
     </Box>
   );
 });

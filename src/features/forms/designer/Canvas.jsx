@@ -1,5 +1,5 @@
 // 設計器中間：表單編輯畫布。顯示實際表單樣式；欄位可拖拉移動、跨區塊、左右排列、拖拉右緣調整寬度、拖拉下緣調整高度
-import { useRef, useState } from 'react';
+import { memo, useMemo, useRef, useState } from 'react';
 import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
@@ -55,7 +55,18 @@ function ResizeHandles({ item, canHeight, onResize }) {
 // 欄位寬度不一，拖拉時其他欄位不移動，改用插入線標示放下的位置
 const noShift = () => null;
 
-function CanvasItem({ item, sectionId, attrsById, selected, onSelect, onDuplicate, onRemove, onResize, dropSide }) {
+// 欄位的實際樣式（輸入框、日期元件…較耗效能）：只有這個欄位或屬性改變時才重繪。
+// 外層 CanvasItem 會因拖拉套件的狀態更新而重繪，但成本很低。
+const noop = () => {};
+const ItemPreview = memo(function ItemPreview({ item, attr, attrsById }) {
+  return (
+    <Box sx={{ pointerEvents: 'none', userSelect: 'none' }} inert="">
+      <ItemView item={item} attr={attr} attrsById={attrsById} value={attr ? defaultValueFor(item, attr) : undefined} onChange={noop} idPrefix={`cv-${item.id}`} />
+    </Box>
+  );
+});
+
+const CanvasItem = memo(function CanvasItem({ item, sectionId, attrsById, selected, onSelect, onDuplicate, onRemove, onResize, dropSide }) {
   const { attributes, listeners, setNodeRef, isDragging } = useSortable({ id: item.id, data: { source: 'item', sectionId } });
   const attr = attrsById[item.attributeId];
   const label = item.kind === 'text' ? '說明文字' : item.overrides?.label || attr?.name || '欄位';
@@ -84,19 +95,20 @@ function CanvasItem({ item, sectionId, attrsById, selected, onSelect, onDuplicat
           <Tooltip title="從表單移除（Delete）"><IconButton size="small" onClick={() => onRemove(item.id)} aria-label={`移除「${label}」`}><DeleteOutline sx={{ fontSize: 17 }} /></IconButton></Tooltip>
         </Paper>
       )}
-      <Box sx={{ pointerEvents: 'none', userSelect: 'none' }} inert="">
-        <ItemView item={item} attr={attr} attrsById={attrsById} value={attr ? defaultValueFor(item, attr) : undefined} onChange={() => {}} idPrefix={`cv-${item.id}`} />
-      </Box>
+      <ItemPreview item={item} attr={attr} attrsById={attrsById} />
       <ResizeHandles item={item} canHeight={canHeight} onResize={onResize} />
     </Box>
   );
-}
+});
 
 function CanvasSection({ section, index, count, attrsById, selected, onSelect, onRemoveSection, dropTarget, ...rest }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: `sec:${section.id}`, data: { source: 'section' } });
   const { setNodeRef: setBodyRef } = useDroppable({ id: `drop:${section.id}`, data: { source: 'body', sectionId: section.id } });
   const secSelected = selected?.kind === 'section' && selected.id === section.id;
   const bodyActive = dropTarget?.sectionId === section.id && !dropTarget.itemId;
+  // 欄位順序沒變時沿用同一個陣列，避免拖拉狀態更新讓所有欄位重繪
+  const idKey = section.items.map((it) => it.id).join('|');
+  const itemIds = useMemo(() => idKey.split('|').filter(Boolean), [idKey]);
   return (
     <Paper ref={setNodeRef} variant="outlined" component="section" aria-label={`區塊：${section.title || `未命名區塊 ${index + 1}`}`}
       sx={{ borderRadius: 2, transform: CSS.Translate.toString(transform), transition, opacity: isDragging ? 0.5 : 1, borderColor: secSelected ? 'primary.main' : 'divider', borderWidth: secSelected ? 1.5 : 1 }}>
@@ -118,7 +130,7 @@ function CanvasSection({ section, index, count, attrsById, selected, onSelect, o
         </Tooltip>
       </Stack>
       <Box ref={setBodyRef} sx={{ p: 2.5, minHeight: 96, borderRadius: '0 0 8px 8px', transition: 'background-color .15s', bgcolor: bodyActive ? 'rgba(79,70,229,.06)' : 'transparent', outline: bodyActive ? '2px dashed' : 'none', outlineColor: 'primary.light', outlineOffset: -6 }}>
-        <SortableContext items={section.items.map((it) => it.id)} strategy={noShift}>
+        <SortableContext items={itemIds} strategy={noShift}>
           {section.items.length ? (
             <Box sx={{ ...gridSx, rowGap: 3 }}>
               {section.items.map((it) => (
@@ -139,9 +151,11 @@ function CanvasSection({ section, index, count, attrsById, selected, onSelect, o
 
 export default function Canvas({ schema, onAddSection, onSelect, ...rest }) {
   const ref = useRef(null);
+  const secKey = schema.sections.map((s) => s.id).join('|');
+  const sectionIds = useMemo(() => secKey.split('|').map((id) => `sec:${id}`), [secKey]);
   return (
     <Box ref={ref} onClick={() => onSelect(null)} sx={{ maxWidth: 960, mx: 'auto', containerType: 'inline-size', containerName: 'form' }}>
-      <SortableContext items={schema.sections.map((s) => `sec:${s.id}`)} strategy={verticalListSortingStrategy}>
+      <SortableContext items={sectionIds} strategy={verticalListSortingStrategy}>
         <Stack gap={2}>
           {schema.sections.map((sec, i) => <CanvasSection key={sec.id} section={sec} index={i} count={schema.sections.length} onSelect={onSelect} {...rest} />)}
         </Stack>

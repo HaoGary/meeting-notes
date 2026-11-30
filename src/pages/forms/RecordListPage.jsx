@@ -17,6 +17,8 @@ import { fmtDateTime } from '../../features/forms/format';
 import { FileList } from '../../features/forms/ValueView';
 import { ColumnsDialog, FilterChip, FilterPopover, filterLabel, useColumnCatalog } from '../../features/forms/data/ListTools';
 import { dataForbidden } from './FormDataHomePage';
+import { tableHeadCellSx } from '../../components/common/tableStyles';
+import PageError from '../../components/common/PageError';
 
 const sameView = (a, b) => JSON.stringify(a || null) === JSON.stringify(b || null);
 
@@ -48,6 +50,7 @@ export default function RecordListPage({ api, formId, onOpenRecord, onNew, onHom
   const [saved, setSaved] = useState(null);
   const [q, setQ] = useState('');
   const [query, setQuery] = useState('');
+  const [appliedFilters, setAppliedFilters] = useState(null); // 篩選條件停止輸入 0.3 秒後才查詢
   const [page, setPage] = useState(0);
   const [size, setSize] = useState(20);
   const [data, setData] = useState(null); // { rows, total }
@@ -60,10 +63,12 @@ export default function RecordListPage({ api, formId, onOpenRecord, onNew, onHom
       setCtx(c);
       const base = { columns: defaultColumns(c.schema, Object.fromEntries(c.attributes.map((a) => [a.id, a]))), sort: { key: '_createdAt', dir: 'desc' }, filters: [] };
       const v = { ...base, ...(c.view || {}) };
-      setView(v); setSaved(v);
+      setView(v); setSaved(v); setAppliedFilters(v.filters);
     }).catch((e) => setError(e.status === 404 ? '找不到這張表單，可能已被刪除。' : e.code === 'NOT_PUBLISHED' ? '這張表單尚未發布，還沒有資料頁。' : dataForbidden(e)));
   }, [api, formId]);
   useEffect(() => { const t = setTimeout(() => { setQuery(q); setPage(0); }, 300); return () => clearTimeout(t); }, [q]);
+  const filters = view?.filters;
+  useEffect(() => { if (!filters) return undefined; const t = setTimeout(() => setAppliedFilters(filters), 300); return () => clearTimeout(t); }, [filters]);
 
   const attrsById = useMemo(() => Object.fromEntries((ctx?.attributes || []).map((a) => [a.id, a])), [ctx]);
   const layoutIds = useMemo(() => (ctx ? fieldItems(ctx.schema).map((it) => it.attributeId) : []), [ctx]);
@@ -73,13 +78,13 @@ export default function RecordListPage({ api, formId, onOpenRecord, onNew, onHom
   const defaults = useMemo(() => (ctx ? defaultColumns(ctx.schema, attrsById) : []), [ctx, attrsById]);
 
   const load = useCallback(() => {
-    if (!view) return;
+    if (!view || !appliedFilters) return;
     const id = ++reqId.current;
     setData((d) => (d ? { ...d, loading: true } : d));
-    api.forms.records.list(formId, { q: query, filters: view.filters, sort: view.sort, page, size })
+    api.forms.records.list(formId, { q: query, filters: appliedFilters || [], sort: view.sort, page, size })
       .then((r) => { if (id === reqId.current) setData(r); })
       .catch((e) => { if (id === reqId.current) toast(e.message, 'error'); });
-  }, [api, formId, query, view, page, size, toast]);
+  }, [api, formId, query, view?.sort, appliedFilters, page, size, toast]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { load(); }, [load]);
 
   const patchView = (patch) => { setView((v) => ({ ...v, ...patch })); setPage(0); };
@@ -90,7 +95,7 @@ export default function RecordListPage({ api, formId, onOpenRecord, onNew, onHom
   };
 
   const crumbs = [{ label: '表單中心' }, { label: '表單資料', onClick: onHome }, { label: ctx?.form.name || '…' }];
-  if (error) return <Box sx={{ flex: 1 }}><PageHeader crumbs={crumbs} title="表單資料" /><Box px={{ xs: 2, md: 3 }}><Alert severity="error">{error}</Alert></Box></Box>;
+  if (error) return <PageError crumbs={crumbs} title="表單資料" message={error} />;
   const inactive = ctx?.form.status === 'inactive';
   const validFilters = (view?.filters || []).filter((f) => byKey[f.key] && (NO_VALUE_OPS.includes(f.op) || !(f.value == null || f.value === '' || (Array.isArray(f.value) && !f.value.length))));
   const viewChanged = view && saved && !sameView(view, saved);
@@ -146,7 +151,7 @@ export default function RecordListPage({ api, formId, onOpenRecord, onNew, onHom
             </Box>
           ) : (
             <TableContainer sx={{ opacity: data?.loading ? 0.6 : 1, transition: 'opacity .15s' }}>
-              <Table sx={{ minWidth: Math.max(640, columns.length * 150), '& th': { bgcolor: '#f9fafb', color: 'text.secondary', fontSize: 12, fontWeight: 600, lineHeight: '18px', py: '13px', whiteSpace: 'nowrap' }, '& td': { py: 1.25, verticalAlign: 'top' } }}>
+              <Table sx={{ minWidth: Math.max(640, columns.length * 150), '& th': tableHeadCellSx, '& td': { py: 1.25, verticalAlign: 'top' } }}>
                 <TableHead>
                   <TableRow>
                     {columns.map((c) => (

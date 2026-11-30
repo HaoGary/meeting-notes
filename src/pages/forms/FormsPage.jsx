@@ -1,7 +1,7 @@
 // 表單中心 › 表單管理（需 forms.design）：頁籤分類、表單新增／編輯／複製／刪除、啟用停用、版本紀錄
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Alert, Box, Button, Chip, IconButton, InputAdornment, Link, ListItemIcon, Menu, MenuItem, Paper, Skeleton, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Tooltip, Typography,
+  Alert, Box, Button, Chip, IconButton, InputAdornment, Link, ListItemIcon, Menu, MenuItem, Paper, Skeleton, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Tooltip, Typography,
 } from '@mui/material';
 import Add from '@mui/icons-material/Add';
 import Search from '@mui/icons-material/Search';
@@ -23,21 +23,23 @@ import PageHeader from '../../components/common/PageHeader';
 import FilterBar from '../../components/common/FilterBar';
 import TablePager, { usePaged } from '../../components/common/TablePager';
 import PreviewDialog from '../../features/forms/PreviewDialog';
-import { AppDialog, fmtRel, useToast } from '../../components/common/ui';
+import { AppDialog, ConfirmDialog, StatusSwitch, fmtRel, loadErrorMessage, useToast } from '../../components/common/ui';
 import { useDevice } from '../../hooks/useDevice';
 import SortableList from '../../features/forms/Sortable';
 import { Field } from '../../features/forms/AttributeEditor';
 import { CODE_HINT, CODE_RE } from '../../features/forms/fieldTypes';
+import { tableHeadCellSx } from '../../components/common/tableStyles';
+import PageError from '../../components/common/PageError';
+import { fmtDateTime } from '../../features/forms/format';
 
 const CRUMBS = [{ label: '表單中心' }, { label: '表單管理' }];
-export const forbiddenMessage = (e) => (e.status === 403 ? '需要「表單設計」權限才能使用，請聯絡系統管理員。' : e.message || '讀取資料失敗');
+export const forbiddenMessage = (e) => loadErrorMessage(e, { forbidden: '需要「表單設計」權限才能使用，請聯絡系統管理員。' });
 const STATUS = {
   draft: { label: '草稿', color: '#6b7280', bg: '#f3f4f6', hint: '尚未發布任何版本，無法填寫' },
   active: { label: '啟用中', color: '#047857', bg: '#ecfdf5', hint: '使用者可以填寫' },
   inactive: { label: '已停用', color: '#b45309', bg: '#fffbeb', hint: '不能新增資料，既有資料保留' },
 };
 const mono = { fontFamily: 'ui-monospace, SFMono-Regular, monospace' };
-const fmtDateTime = (ms) => (ms ? new Date(ms).toLocaleString('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }) : '—');
 
 // ── 頁籤清單（桌機左側面板；手機在對話框內） ──
 function TabsPanel({ tabs, forms, value, onChange, api, onChanged, compact }) {
@@ -203,10 +205,10 @@ function VersionsDialog({ form, api, onClose, onRestored }) {
           </TableBody>
         </Table>
       </TableContainer>
-      <AppDialog open={!!confirm} title="覆蓋目前草稿？" onClose={() => setConfirm(null)}
-        actions={<><Button color="inherit" onClick={() => setConfirm(null)}>取消</Button><Button variant="contained" color="error" onClick={() => restore(confirm)}>覆蓋草稿</Button></>}>
+      <ConfirmDialog open={!!confirm} title="覆蓋目前草稿？" onClose={() => setConfirm(null)}
+        confirmText="覆蓋草稿" onConfirm={() => restore(confirm)}>
         <Typography fontSize={14}>「{form?.name}」有尚未發布的草稿。用 v{confirm?.versionNo} 建立草稿會覆蓋目前草稿的版面，無法復原。</Typography>
-      </AppDialog>
+      </ConfirmDialog>
     </AppDialog>
   );
 }
@@ -252,17 +254,14 @@ export default function FormsPage({ api, onDesign, canViewData, onData }) {
   };
   const toggle = (f) => run(() => api.forms.setStatus(f.id, f.status === 'active' ? 'inactive' : 'active'), f.status === 'active' ? `已停用「${f.name}」` : `已啟用「${f.name}」`);
 
-  if (error) return <Box sx={{ flex: 1 }}><PageHeader crumbs={CRUMBS} title="表單管理" /><Box px={{ xs: 2, md: 3 }}><Alert severity="error">{error}</Alert></Box></Box>;
+  if (error) return <PageError crumbs={CRUMBS} title="表單管理" message={error} />;
 
   const statusCell = (f) => {
     const s = STATUS[f.status];
     if (f.status === 'draft') return <Tooltip title={s.hint}><Chip size="small" label={s.label} sx={{ height: 22, fontSize: 12, fontWeight: 600, color: s.color, bgcolor: s.bg }} /></Tooltip>;
     return (
       <Tooltip title={s.hint}>
-        <Stack direction="row" alignItems="center" gap={0.5}>
-          <Switch size="small" checked={f.status === 'active'} onChange={() => toggle(f)} slotProps={{ input: { 'aria-label': `${f.name} 啟用狀態` } }} />
-          <Typography fontSize={12.5} noWrap color={f.status === 'active' ? 'success.main' : 'warning.dark'}>{s.label}</Typography>
-        </Stack>
+        <StatusSwitch checked={f.status === 'active'} onChange={() => toggle(f)} label={`${f.name} 啟用狀態`} onText={STATUS.active.label} offText={STATUS.inactive.label} offColor="warning.dark" noWrap />
       </Tooltip>
     );
   };
@@ -332,7 +331,7 @@ export default function FormsPage({ api, onDesign, canViewData, onData }) {
             </Box>
           ) : (
             <TableContainer>
-              <Table sx={{ minWidth: 940, tableLayout: 'fixed', '& th': { bgcolor: '#f9fafb', color: 'text.secondary', fontSize: 12, fontWeight: 600, lineHeight: '18px', py: '13px', whiteSpace: 'nowrap' } }}>
+              <Table sx={{ minWidth: 940, tableLayout: 'fixed', '& th': tableHeadCellSx }}>
                 <TableHead>
                   <TableRow>
                     <TableCell>表單名稱</TableCell>
