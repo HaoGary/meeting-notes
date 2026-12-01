@@ -12,6 +12,19 @@ const VIEWPORT = { desktop: { width: 1440, height: 900 }, mobile: { width: 390, 
 const MAX_SHOT_HEIGHT = { desktop: 5000, mobile: 7000 };
 const NAV_TIMEOUT = 30_000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// 去重用的鍵：主機去掉 www（www 與非 www 視為同一頁）
+export const keyOf = (url) => { try { const u = new URL(url); return bareHost(u.hostname) + u.pathname + u.search; } catch { return url; } };
+
+// 起始網址重新導向後實際使用的主機（例如 colatour.com.tw → www.colatour.com.tw）
+async function liveHostOf(url, guard) {
+  if (!(await guard.allowedUrl(url))) return null;
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 15_000);
+  try {
+    const res = await fetch(url, { signal: ctl.signal, redirect: 'follow', headers: { 'User-Agent': UA(false) } });
+    res.body?.cancel?.().catch?.(() => {});
+    return new URL(res.url).host;
+  } catch { return null; } finally { clearTimeout(t); }
+}
 
 async function fetchText(url, guard, { timeout = 10_000, maxBytes = 5_000_000 } = {}) {
   if (!(await guard.allowedUrl(url))) return null;
@@ -95,8 +108,14 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
   const maxPages = Number(s.maxPages) || 20;
   const maxDepth = Number(s.maxDepth) || 3;
   const retry = !!job.payload?.retryFailed;
-  const existing = new Map((await store.listPages(site.id)).map((p) => [p.url, p]));
-  const doneUrls = new Set([...existing.values()].filter((p) => p.status === 'done').map((p) => p.url));
+  // 既有頁面以網址鍵對應；同一個鍵有多筆（舊版 www／非 www 重複）時只保留一筆
+  const existing = new Map(); const dupIds = [];
+  for (const p of (await store.listPages(site.id)).sort((a, b) => (a.status === 'done' ? 0 : 1) - (b.status === 'done' ? 0 : 1))) {
+    const k = keyOf(p.url);
+    if (existing.has(k)) dupIds.push(p.id); else existing.set(k, p);
+  }
+  if (dupIds.length) await store.deletePages(dupIds);
+  const doneUrls = new Set([...existing.entries()].filter(([, p]) => p.status === 'done').map(([k]) => k)); // 以 keyOf 比對
 
   // 起始網址先確認是公開位址
   if (!(await guard.allowedUrl(site.url))) {
@@ -109,6 +128,9 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
   const robots = parseRobots(robotsText || '', USER_AGENT_TOKEN);
   const delay = Math.max(politeMs, robots.crawlDelay * 1000);
   const startUrl = normalizeUrl(site.url);
+  // 同網站的網址一律改用實際服務的主機連線（有些網站只有 www 能開內頁，另一些只有非 www）
+  const liveHost = (await liveHostOf(startUrl, guard)) || new URL(startUrl).host;
+  const toLive = (url) => { try { const u = new URL(url); if (u.host !== liveHost && bareHost(u.hostname) === bareHost(liveHost.split(':')[0])) u.host = liveHost; return normalizeUrl(u.toString()); } catch { return url; } };
   if (!robots.allowed(startUrl)) {
     const msg = '網站的 robots.txt 不允許擷取，依規則略過';
     await store.updateSite(site.id, { robots: { found: !!robotsText, disallowedStart: true }, error: msg });
@@ -122,9 +144,8 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
   // 去重用的鍵：主機去掉 www（www 與非 www 視為同一頁），但實際請求仍用原本的網址
   // （有些網站只有 www 主機能開內頁，改寫主機會變成 404）
   const seen = new Set(); const queue = []; const variants = new Map(); const captured = new Set();
-  const keyOf = (url) => { try { const u = new URL(url); return bareHost(u.hostname) + u.pathname + u.search; } catch { return url; } };
   const push = (raw, depth, source) => {
-    const url = normalizeUrl(raw);
+    const url = toLive(normalizeUrl(raw));
     if (!url || depth > maxDepth || !crawlable(url, ctx) || !robots.allowed(url)) return;
     const k = keyOf(url);
     if (seen.has(k)) return;
@@ -136,7 +157,7 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
   push(startUrl, 0, 'start');
   for (const u of diversify(sm.urls)) push(u, Math.min(depthOf(u), maxDepth), 'sitemap');
   const budget = retry ? Math.max(0, maxPages - doneUrls.size) : maxPages;
-  await store.updateSite(site.id, { pages_found: Math.min(maxPages, (retry ? doneUrls.size : 0) + queue.filter((q) => !doneUrls.has(q.url)).length) });
+  await store.updateSite(site.id, { pages_found: Math.min(maxPages, (retry ? doneUrls.size : 0) + queue.filter((q) => !doneUrls.has(keyOf(q.url))).length) });
 
   const contexts = {};
   for (const d of devices) {
@@ -150,9 +171,9 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
     for (let i = 0; i < queue.length && processed < budget; i++) {
       if (await store.touch(job.id)) { log('[crawl] 已取消'); return { status: 'cancelled' }; }
       const item = queue[i];
-      if (retry && doneUrls.has(item.url)) continue;
+      if (retry && doneUrls.has(keyOf(item.url))) continue;
       processed++;
-      const pageId = existing.get(item.url)?.id || randomUUID();
+      const pageId = existing.get(keyOf(item.url))?.id || randomUUID();
       const row = { id: pageId, site_id: site.id, project_id: project.id, url: item.url, path: pathOf(item.url), depth: item.depth, source: item.source, crawled_at: new Date().toISOString() };
       const primary = devices.includes('desktop') ? 'desktop' : devices[0];
       const { page, res, error } = await openPage(contexts[primary], item.url);
@@ -199,7 +220,7 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
           });
           ok++; refused = 0; captured.add(keyOf(item.url)); if (finalUrl) { captured.add(keyOf(finalUrl)); seen.add(keyOf(finalUrl)); }
           for (const l of sameLinks) push(l, item.depth + 1, 'link');
-          const found = Math.min(maxPages, (retry ? doneUrls.size : 0) + queue.filter((q) => !doneUrls.has(q.url)).length);
+          const found = Math.min(maxPages, (retry ? doneUrls.size : 0) + queue.filter((q) => !doneUrls.has(keyOf(q.url))).length);
           await store.updateSite(site.id, { pages_found: found });
         }
       } finally { await page.close().catch(() => {}); }

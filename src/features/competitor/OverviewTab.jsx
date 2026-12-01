@@ -26,7 +26,7 @@ export default function OverviewTab({ project: p, config, hasReport }) {
   const { isMobile } = useDevice();
   const step = flowStep(p, hasReport);
   const aiOn = !!config?.ai.enabled;
-  const runs = p.agentRuns || [];
+  const runs = p.runNo ? (p.agentRuns || []) : []; // 第 0 次是 Worker 測試模式，不顯示
   const siteName = (id) => p.sites.find((s) => s.id === id)?.name;
   const agentRows = AGENTS.filter((a) => !a.focus || p.settings.focus.includes(a.focus)).map((a) => {
     const rs = runs.filter((r) => r.agent === a.key);

@@ -1,6 +1,6 @@
 {
   "name": "competitor-worker",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "private": true,
   "description": "AI工具 › 競品分析 Worker：網站擷取（Playwright）與 AI Agent 分析，部署為 Google Cloud Run Job",
   "type": "module",

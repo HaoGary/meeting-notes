@@ -126,7 +126,7 @@ test('防機器人驗證：停止擷取、不重試繞過', { timeout: 60_000 },
     assert.equal(store.db.finished[0].status, 'failed');
     assert.match(store.db.finished[0].error, /防機器人驗證/);
     assert.equal(store.db.pages.length, 1);
-    assert.ok(site.hits.filter((h) => h === '/').length <= 1, '只嘗試一次');
+    assert.ok(site.hits.filter((h) => h === '/').length <= 2, '只嘗試一次（另有 1 次確認主機的請求）');
   } finally { await site.close(); }
 });
 
@@ -138,6 +138,23 @@ test('連續被拒絕 3 次：停止該網站', { timeout: 60_000 }, async () =>
     assert.equal(store.db.pages.filter((p) => p.status === 'done').length, 1);
     assert.equal(store.db.pages.filter((p) => p.status === 'failed').length, 3);
     assert.match(store.db.finished[0].error, /連續拒絕存取/);
+  } finally { await site.close(); }
+});
+
+test('重新擷取失敗頁：舊資料中 www／非 www 重複的頁面合併為一筆', { timeout: 60_000 }, async () => {
+  const site = await startSite();
+  try {
+    const store = setup(site.origin, { devices: ['desktop'], maxPages: 3 });
+    const { keyOf } = await import('../src/crawl.js');
+    assert.equal(keyOf('https://www.a.com/x?b=1'), keyOf('https://a.com/x?b=1'));
+    store.db.pages = [
+      { id: 'old1', site_id: 's1', url: `${site.origin}/about`, status: 'failed' },
+      { id: 'old2', site_id: 's1', url: `${site.origin}/about`, status: 'done' },
+    ];
+    store.db.jobs = [{ id: 'jr', project_id: 'p1', site_id: 's1', kind: 'crawl', status: 'queued', payload: { retryFailed: true } }];
+    await run(store, { concurrency: 1 });
+    assert.equal(store.db.pages.filter((p) => p.url.endsWith('/about')).length, 1);
+    assert.equal(store.db.pages.find((p) => p.url.endsWith('/about')).id, 'old2');
   } finally { await site.close(); }
 });
 
