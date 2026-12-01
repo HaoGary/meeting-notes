@@ -43,7 +43,7 @@ unzip -q meeting-notes.zip && cd meeting-notes/worker
 
 ```bash
 gcloud artifacts repositories create ca --repository-format=docker --location=$REGION --description="競品分析 Worker"
-gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.4.0 .
+gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.4.1 .
 ```
 
 （第一次建置約 5–8 分鐘；之後更新只要重跑 `gcloud builds submit`，版本號改成新的）
@@ -68,7 +68,7 @@ gcloud secrets add-iam-policy-binding ca-supabase-secret \
 
 ```bash
 gcloud run jobs create ca-worker \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.4.0 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.4.1 --region=$REGION \
   --service-account=ca-worker@$PROJECT_ID.iam.gserviceaccount.com \
   --cpu=2 --memory=4Gi --task-timeout=3600 --max-retries=0 --tasks=1 \
   --set-env-vars=SUPABASE_URL=https://lvfpljcpyajhkdpzxcde.supabase.co,CONCURRENCY=2,MAX_RUNTIME_MIN=50 \
@@ -81,38 +81,59 @@ gcloud run jobs create ca-worker \
 gcloud run jobs execute ca-worker --region=$REGION --wait
 ```
 
-成功後，後台「AI工具 › 競品分析 → 右上角設定」的 Worker 會顯示「連線中・0.4.0」。
+成功後，後台「AI工具 › 競品分析 → 右上角設定」的 Worker 會顯示「連線中・0.4.1」。
 失敗時到 Cloud Console → Cloud Run → 工作 → ca-worker → 記錄 查看原因。
 
 ## 6. 讓後台可以自動喚醒 Worker
 
-建立一個只能「執行這個 Job」的服務帳號，並產生金鑰給 Supabase Edge Function 使用：
+新專案預設禁止建立服務帳號金鑰（組織政策 `iam.disableServiceAccountKeyCreation`），所以改用一個很小的
+**喚醒服務 `ca-trigger`**（同一個映像檔、Cloud Run 服務、沒有請求時不收費）。它用自己的執行身分啟動 Job，
+不需要任何金鑰檔；Supabase 只保存一組隨機密鑰用來呼叫它。
 
 ```bash
+# 執行身分：只能啟動 ca-worker 這個 Job
 gcloud iam service-accounts create ca-dispatcher --display-name="競品分析 喚醒 Worker"
 gcloud run jobs add-iam-policy-binding ca-worker --region=$REGION \
   --member="serviceAccount:ca-dispatcher@$PROJECT_ID.iam.gserviceaccount.com" --role="roles/run.invoker"
-gcloud iam service-accounts keys create ca-dispatcher-key.json --iam-account=ca-dispatcher@$PROJECT_ID.iam.gserviceaccount.com
-cat ca-dispatcher-key.json
+
+# 隨機密鑰（Supabase 呼叫喚醒服務時使用）
+TRIGGER_SECRET=$(openssl rand -hex 32)
+printf '%s' "$TRIGGER_SECRET" | gcloud secrets create ca-trigger-secret --data-file=-
+gcloud secrets add-iam-policy-binding ca-trigger-secret \
+  --member="serviceAccount:ca-dispatcher@$PROJECT_ID.iam.gserviceaccount.com" --role="roles/secretmanager.secretAccessor"
+
+# 部署喚醒服務
+gcloud run deploy ca-trigger \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.4.1 --region=$REGION \
+  --service-account=ca-dispatcher@$PROJECT_ID.iam.gserviceaccount.com \
+  --command=node --args=src/trigger.js \
+  --cpu=1 --memory=512Mi --min-instances=0 --max-instances=1 --concurrency=10 \
+  --no-invoker-iam-check \
+  --set-env-vars=GCP_PROJECT_ID=$PROJECT_ID,GCP_REGION=$REGION,CA_JOB_NAME=ca-worker \
+  --set-secrets=TRIGGER_SECRET=ca-trigger-secret:latest
 ```
 
-到 Supabase Dashboard → Edge Functions → Secrets，新增三個：
+測試喚醒服務（回傳 `"started":true`，Cloud Run → 工作 → ca-worker 會多一次執行）：
+
+```bash
+TRIGGER_URL=$(gcloud run services describe ca-trigger --region=$REGION --format='value(status.url)')
+curl -s -X POST "$TRIGGER_URL/run" -H "X-Trigger-Secret: $TRIGGER_SECRET"; echo
+echo "CA_TRIGGER_URL=$TRIGGER_URL"; echo "CA_TRIGGER_SECRET=$TRIGGER_SECRET"
+```
+
+把最後印出的兩個值加到 Supabase Dashboard → Edge Functions → Secrets：
 
 | 名稱 | 值 |
 |---|---|
-| `GCP_SA_KEY` | 上面 `cat` 印出的整段 JSON（從 `{` 到 `}`） |
-| `GCP_REGION` | `asia-east1` |
-| `CA_JOB_NAME` | `ca-worker` |
+| `CA_TRIGGER_URL` | `https://ca-trigger-....run.app` |
+| `CA_TRIGGER_SECRET` | 64 個字元的隨機密鑰 |
 
-貼完後刪掉 Cloud Shell 裡的金鑰檔：
+完成後清掉終端機裡的變數：`unset TRIGGER_SECRET`
 
-```bash
-rm ca-dispatcher-key.json
-```
-
-> 如果 `keys create` 出現 `iam.disableServiceAccountKeyCreation` 錯誤，代表組織政策禁止建立金鑰。
-> 可改用排程：`gcloud scheduler jobs create http ca-worker-tick --location=$REGION --schedule="*/10 * * * *" --uri="https://run.googleapis.com/v2/projects/$PROJECT_ID/locations/$REGION/jobs/ca-worker:run" --http-method=POST --oauth-service-account-email=ca-dispatcher@$PROJECT_ID.iam.gserviceaccount.com`
-> （每 10 分鐘檢查一次佇列；沒有任務時 Worker 幾秒內結束。）
+> `--no-invoker-iam-check` 讓服務可以從網路呼叫（組織政策通常也禁止 `allUsers`），
+> 服務本身會檢查密鑰，密鑰錯誤一律回 401；它只能做「啟動 ca-worker」這一件事。
+>
+> 如果組織允許建立金鑰，也可以改用服務帳號金鑰（Supabase Secrets：`GCP_SA_KEY`、`GCP_REGION`、`CA_JOB_NAME`）。
 
 ## 7. 測試
 

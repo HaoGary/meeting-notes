@@ -3,9 +3,11 @@
 //
 // - 需要登入且有「檢視競品分析」權限（以使用者身分呼叫 ca_config 檢查）
 // - 佇列沒有任務、已有 Worker 正在執行、或 60 秒內已啟動過 → 不重複啟動
-// - Google 服務帳號金鑰（只需 Cloud Run Invoker 權限）存在 Supabase Secrets：
-//     GCP_SA_KEY（JSON）、GCP_REGION（例如 asia-east1）、CA_JOB_NAME（例如 ca-worker）、GCP_PROJECT_ID（選填，預設取金鑰內的 project_id）
-//   未設定時回傳 { started: false, reason: 'not_configured' }，任務留在佇列，不影響資料
+// - 兩種啟動方式（Supabase Secrets），擇一設定：
+//   A. 喚醒服務（建議；組織禁止建立金鑰時使用）：CA_TRIGGER_URL、CA_TRIGGER_SECRET
+//      → POST {CA_TRIGGER_URL}/run，由 Cloud Run 服務 ca-trigger 以自己的執行身分啟動 Job
+//   B. 服務帳號金鑰：GCP_SA_KEY（JSON）、GCP_REGION、CA_JOB_NAME、GCP_PROJECT_ID（選填）
+//   都未設定時回傳 { started: false, reason: 'not_configured' }，任務留在佇列，不影響資料
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const CORS = {
@@ -71,6 +73,19 @@ Deno.serve(async (req) => {
     const { data: last } = await admin.from('app_settings').select('value').eq('key', 'ca_dispatch').maybeSingle();
     const lastAt = Number(last?.value?.at || 0);
     if (Date.now() - lastAt < THROTTLE_MS) return json(200, { started: false, reason: 'recently_started' });
+
+    const triggerUrl = Deno.env.get('CA_TRIGGER_URL'); const triggerSecret = Deno.env.get('CA_TRIGGER_SECRET');
+    if (triggerUrl && triggerSecret) {
+      await admin.from('app_settings').upsert({ key: 'ca_dispatch', value: { at: Date.now(), via: 'trigger' }, updated_at: new Date().toISOString() });
+      const r = await fetch(`${triggerUrl.replace(/\/$/, '')}/run`, { method: 'POST', headers: { 'X-Trigger-Secret': triggerSecret } });
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        await admin.from('app_settings').upsert({ key: 'ca_dispatch', value: { at: 0, error: `trigger HTTP ${r.status}: ${String(body.error || '').slice(0, 300)}` }, updated_at: new Date().toISOString() });
+        console.error('喚醒服務失敗', r.status, body);
+        return json(502, { error: { message: `無法啟動 Worker（喚醒服務 HTTP ${r.status}）`, code: 'DISPATCH_FAILED' } });
+      }
+      return json(200, body);
+    }
 
     const raw = Deno.env.get('GCP_SA_KEY'); const region = Deno.env.get('GCP_REGION'); const job = Deno.env.get('CA_JOB_NAME');
     if (!raw || !region || !job) return json(200, { started: false, reason: 'not_configured' });

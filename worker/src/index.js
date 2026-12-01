@@ -11,7 +11,7 @@ import { createNetGuard } from './netguard.js';
 import { crawlSite } from './crawl.js';
 import { runCleanup } from './cleanup.js';
 
-export const VERSION = '0.4.0';
+export const VERSION = '0.4.1';
 const AGENTS_READY = false; // Phase 5 完成後改為 true：有 OPENAI_API_KEY 才回報 AI 可用
 
 const env = process.env;
