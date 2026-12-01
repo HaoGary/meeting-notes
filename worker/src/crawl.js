@@ -1,7 +1,7 @@
 // 網站探索與擷取（一個 crawl 任務 = 一個網站）
 // 流程：robots.txt → Sitemap → 首頁與內部連結（廣度優先）→ 每頁擷取文字／結構／樣式 → Desktop／Mobile 截圖 → 寫入 ca_pages
 import { randomUUID } from 'node:crypto';
-import { classify, crawlable, depthOf, diversify, normalizeUrl, parseExclude, parseRobots, parseSitemap, pathOf, sameSite } from './discover.js';
+import { bareHost, classify, crawlable, depthOf, diversify, normalizeUrl, parseExclude, parseRobots, parseSitemap, pathOf } from './discover.js';
 import { extractInPage, looksLikeChallenge } from './extract.js';
 
 export const USER_AGENT_TOKEN = 'BesttourCompetitorBot';
@@ -119,17 +119,19 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
   log(`[crawl] ${site.origin} robots=${!!robotsText} sitemapUrls=${sm.urls.length}`);
 
   // 探索佇列：首頁 → Sitemap（依區塊輪流）→ 連結；重新擷取時略過已成功的頁面
+  // 去重用的鍵：主機去掉 www（www 與非 www 視為同一頁），但實際請求仍用原本的網址
+  // （有些網站只有 www 主機能開內頁，改寫主機會變成 404）
   const seen = new Set(); const queue = []; const variants = new Map(); const captured = new Set();
-  const startHost = new URL(normalizeUrl(site.url)).host;
-  // 同一網站的 www／非 www 視為同一個主機，統一成起始網址的主機
-  const canonical = (url) => { if (!url) return url; const u = new URL(url); if (u.host !== startHost && sameSite(url, site.origin)) u.host = startHost; return normalizeUrl(u.toString()); };
+  const keyOf = (url) => { try { const u = new URL(url); return bareHost(u.hostname) + u.pathname + u.search; } catch { return url; } };
   const push = (raw, depth, source) => {
-    const url = canonical(raw);
-    if (!url || seen.has(url) || depth > maxDepth || !crawlable(url, ctx) || !robots.allowed(url)) return;
+    const url = normalizeUrl(raw);
+    if (!url || depth > maxDepth || !crawlable(url, ctx) || !robots.allowed(url)) return;
+    const k = keyOf(url);
+    if (seen.has(k)) return;
     // 同一路徑的查詢參數變化（搜尋、篩選）最多 2 個，避免佔滿頁數
     const u = new URL(url);
-    if (u.search) { const n = variants.get(u.pathname) || 0; if (n >= 2) return; variants.set(u.pathname, n + 1); }
-    seen.add(url); queue.push({ url, depth, source });
+    if (u.search) { const vk = bareHost(u.hostname) + u.pathname; const n = variants.get(vk) || 0; if (n >= 2) return; variants.set(vk, n + 1); }
+    seen.add(k); queue.push({ url, depth, source });
   };
   push(startUrl, 0, 'start');
   for (const u of diversify(sm.urls)) push(u, Math.min(depthOf(u), maxDepth), 'sitemap');
@@ -156,7 +158,7 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
       const { page, res, error } = await openPage(contexts[primary], item.url);
       try {
         const status = res?.status() ?? null;
-        const finalUrl = canonical(normalizeUrl(page.url()));
+        const finalUrl = normalizeUrl(page.url());
         let data = null;
         if (!error) data = await page.evaluate(extractInPage, { maxText: 8000 }).catch(() => null);
         if (data && looksLikeChallenge({ status, title: data.title, text: data.text })) {
@@ -168,7 +170,7 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
           await store.upsertPage({ ...row, status: 'failed', http_status: status, error: errorText(error, status), category: 'other', meta: {}, shots: {} });
           refused = [401, 403, 429].includes(status) ? refused + 1 : 0;
           if (refused >= 3) { blocked = `網站連續拒絕存取（${status}），已停止擷取（不嘗試繞過）`; await store.siteCounts(site.id); break; }
-        } else if (finalUrl && finalUrl !== item.url && captured.has(finalUrl)) {
+        } else if (finalUrl && keyOf(finalUrl) !== keyOf(item.url) && captured.has(keyOf(finalUrl))) {
           await store.upsertPage({ ...row, status: 'skipped', http_status: status, error: '重新導向到已擷取的頁面，已略過', category: 'other', meta: { redirectTo: finalUrl }, shots: {} });
           processed--;
         } else if (finalUrl && finalUrl !== item.url && !crawlable(finalUrl, ctx)) {
@@ -195,7 +197,7 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
               viewportMeta: data.viewportMeta, scrollHeight: data.scrollHeight, finalUrl: finalUrl !== item.url ? finalUrl : undefined },
             style: data.style, shots, html_path: htmlPath,
           });
-          ok++; refused = 0; captured.add(item.url); if (finalUrl) { captured.add(finalUrl); seen.add(finalUrl); }
+          ok++; refused = 0; captured.add(keyOf(item.url)); if (finalUrl) { captured.add(keyOf(finalUrl)); seen.add(keyOf(finalUrl)); }
           for (const l of sameLinks) push(l, item.depth + 1, 'link');
           const found = Math.min(maxPages, (retry ? doneUrls.size : 0) + queue.filter((q) => !doneUrls.has(q.url)).length);
           await store.updateSite(site.id, { pages_found: found });
