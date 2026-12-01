@@ -30,6 +30,30 @@ export function createSupabaseStore({ url, key }) {
       return path;
     },
 
+    // ── AI 分析 ──
+    async pagesForAnalysis(projectId) {
+      return ok(await sb.from('ca_pages').select('id, site_id, url, path, title, category, depth, status, meta, style, shots, text_excerpt').eq('project_id', projectId), 'pages for analysis');
+    },
+    async sitesOf(projectId) { return ok(await sb.from('ca_sites').select('*').eq('project_id', projectId).order('sort'), 'sites'); },
+    async download(path) {
+      const { data, error } = await sb.storage.from(BUCKET).download(path);
+      if (error) throw new Error(`下載 ${path} 失敗：${error.message}`);
+      return Buffer.from(await data.arrayBuffer());
+    },
+    async createAgentRun(row) { return ok(await sb.from('ca_agent_runs').insert(row).select('id').single(), 'agent run').id; },
+    async updateAgentRun(id, patch) { ok(await sb.from('ca_agent_runs').update(patch).eq('id', id), 'agent run update'); },
+    // 同一次分析、同一個 Agent、同一個網站只保留一筆結果（唯一索引含 coalesce，無法用 upsert）
+    async saveResult(row) {
+      let q = sb.from('ca_results').delete().eq('project_id', row.project_id).eq('run_no', row.run_no).eq('agent', row.agent);
+      q = row.site_id ? q.eq('site_id', row.site_id) : q.is('site_id', null);
+      ok(await q, 'result delete');
+      ok(await sb.from('ca_results').insert(row), 'result insert');
+    },
+    async clearRun(projectId, runNo) {
+      ok(await sb.from('ca_results').delete().eq('project_id', projectId).eq('run_no', runNo), 'clear results');
+      ok(await sb.from('ca_agent_runs').delete().eq('project_id', projectId).eq('run_no', runNo).eq('cost_usd', 0), 'clear runs');
+    },
+
     // ── 清理 ──
     async cleanupPrefixes() { return ok(await sb.from('ca_storage_cleanup').select('prefix').order('created_at').limit(20), 'cleanup list'); },
     async doneCleanup(prefix) { ok(await sb.from('ca_storage_cleanup').delete().eq('prefix', prefix), 'cleanup delete'); },

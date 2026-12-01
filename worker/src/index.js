@@ -10,8 +10,9 @@ import { createSupabaseStore } from './store.js';
 import { createNetGuard } from './netguard.js';
 import { crawlSite } from './crawl.js';
 import { runCleanup } from './cleanup.js';
+import { runTestMode } from './analyze.js';
 
-export const VERSION = '0.4.1';
+export const VERSION = '0.5.0';
 const AGENTS_READY = false; // Phase 5 完成後改為 true：有 OPENAI_API_KEY 才回報 AI 可用
 
 const env = process.env;
@@ -48,6 +49,15 @@ async function main() {
   const workerId = env.WORKER_ID || `${env.CLOUD_RUN_EXECUTION || os.hostname()}`;
   const info = { version: VERSION, hasOpenAI: AGENTS_READY && !!env.OPENAI_API_KEY, models: { fast: env.OPENAI_MODEL_FAST || 'gpt-5-mini', strong: env.OPENAI_MODEL_STRONG || 'gpt-5.5' } };
   await store.heartbeat(info);
+
+  // 測試模式：只對指定專案執行指定 Agent，結果寫在 run_no = 0（後台不顯示），不處理任務佇列
+  if (env.CA_TEST_PROJECT) {
+    if (!env.OPENAI_API_KEY) { console.error('測試模式需要 OPENAI_API_KEY'); process.exit(1); }
+    const agents = String(env.CA_TEST_AGENTS || 'uiux').split(',').map((x) => x.trim()).filter(Boolean);
+    const out = await runTestMode({ store, projectId: env.CA_TEST_PROJECT, agents, budgetUsd: Number(env.CA_TEST_BUDGET) || 0.2, models: info.models });
+    console.log(JSON.stringify({ test: true, spent: out.spent, results: out.results }));
+    return;
+  }
   const beat = setInterval(() => store.heartbeat(info).catch(() => {}), 60_000);
   try { await runCleanup({ store, log }); } catch (e) { log('[cleanup] 失敗', e.message); }
   const browser = await chromium.launch({ args: ['--disable-dev-shm-usage', '--no-sandbox'] });

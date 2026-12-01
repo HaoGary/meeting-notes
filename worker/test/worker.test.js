@@ -15,6 +15,7 @@ after(async () => { await browser?.close(); });
 test('網址正規化與可擷取判斷', () => {
   assert.equal(normalizeUrl('https://WWW.Example.com/a/?utm_source=x&b=2#top'), 'https://www.example.com/a/?b=2');
   assert.equal(normalizeUrl('https://example.com/a/'), 'https://example.com/a');
+  assert.equal(normalizeUrl('https://example.com/zh-tw?gad_source=1&gbraid=x&lang=tw'), 'https://example.com/zh-tw?lang=tw');
   assert.equal(normalizeUrl('/x', 'https://example.com/y'), 'https://example.com/x');
   assert.equal(normalizeUrl('mailto:a@b.c'), null);
   const ctx = { origin: 'https://www.example.com', exclude: ['/blog'] };
@@ -87,6 +88,7 @@ test('擷取網站：Sitemap、robots、去重、失敗頁、截圖與樣式', {
     assert.ok(paths.includes('/tours/japan'));
     assert.ok(!site.hits.includes('/private/secret'), '不應請求被 robots 禁止的頁面');
     assert.ok(pages.length <= 12);
+    assert.ok(pages.filter((p) => p.path.startsWith('/search?')).length <= 2, '同一路徑的查詢參數最多 2 個');
     const old = pages.find((p) => p.path === '/old-page');
     assert.equal(old.status, 'failed'); assert.equal(old.http_status, 404); assert.equal(old.error, '頁面不存在（404）');
     const home = pages.find((p) => p.path === '/');
@@ -125,6 +127,17 @@ test('防機器人驗證：停止擷取、不重試繞過', { timeout: 60_000 },
     assert.match(store.db.finished[0].error, /防機器人驗證/);
     assert.equal(store.db.pages.length, 1);
     assert.ok(site.hits.filter((h) => h === '/').length <= 1, '只嘗試一次');
+  } finally { await site.close(); }
+});
+
+test('連續被拒絕 3 次：停止該網站', { timeout: 60_000 }, async () => {
+  const site = await startSite({ refuseAfterHome: true });
+  try {
+    const store = setup(site.origin, { devices: ['desktop'] });
+    await run(store);
+    assert.equal(store.db.pages.filter((p) => p.status === 'done').length, 1);
+    assert.equal(store.db.pages.filter((p) => p.status === 'failed').length, 3);
+    assert.match(store.db.finished[0].error, /連續拒絕存取/);
   } finally { await site.close(); }
 });
 

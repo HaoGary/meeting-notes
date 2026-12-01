@@ -7,24 +7,26 @@ const layout = (title, body, extra = '') => `<!doctype html><html lang="zh-Hant"
 .card{border:1px solid #ddd;border-radius:12px;padding:16px;margin:8px}</style></head><body><header><nav><a href="/">首頁</a> <a href="/tours">行程</a> <a href="/about">關於</a> <a href="/contact">聯絡</a></nav></header>
 <main><h1>${title}</h1>${body}</main>${extra}</body></html>`;
 
-export function startSite({ blocked = false } = {}) {
+export function startSite({ blocked = false, refuseAfterHome = false } = {}) {
   const hits = [];
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
     hits.push(url.pathname + url.search);
     const send = (code, body, type = 'text/html; charset=utf-8') => { res.writeHead(code, { 'Content-Type': type }); res.end(body); };
     if (blocked && url.pathname !== '/robots.txt') return send(403, '<html><title>Just a moment...</title><body>Checking your browser before accessing. Verify you are human.</body></html>');
+    if (refuseAfterHome && !['/', '/robots.txt'].includes(url.pathname) && !url.pathname.startsWith('/sitemap')) return send(403, '<html><title>Forbidden</title><body>Forbidden</body></html>');
     const origin = `http://${req.headers.host}`;
     switch (url.pathname) {
       case '/robots.txt': return send(200, `User-agent: *\nDisallow: /private\nAllow: /private/ok\n\nUser-agent: BadBot\nDisallow: /\n\nSitemap: ${origin}/sitemap_index.xml\n`, 'text/plain');
       case '/sitemap_index.xml': return send(200, `<?xml version="1.0"?><sitemapindex><sitemap><loc>${origin}/sitemap-pages.xml</loc></sitemap></sitemapindex>`, 'application/xml');
       case '/sitemap-pages.xml': return send(200, `<?xml version="1.0"?><urlset>${['/', '/about', '/tours', '/tours/japan?utm_source=x', '/blog/guide', '/old-page', '/private/secret', '/files/brochure.pdf', '/contact'].map((p) => `<url><loc>${origin}${p}</loc></url>`).join('')}</urlset>`, 'application/xml');
-      case '/': return send(200, layout('首頁', `<p>${'精選旅遊行程。'.repeat(30)}</p><a class="btn" href="/tours">立即搜尋</a><a href="/tours/korea#top">韓國</a><a href="https://external.example/">外部</a><a href="/private/secret">私人</a><a href="/booking">預約</a>`));
+      case '/': return send(200, layout('首頁', `<p>${'精選旅遊行程。'.repeat(30)}</p><a class="btn" href="/tours">立即搜尋</a><a href="/tours/korea#top">韓國</a><a href="https://external.example/">外部</a><a href="/private/secret">私人</a><a href="/booking">預約</a>${[1, 2, 3, 4].map((i) => `<a href="/search?q=${i}">搜尋${i}</a>`).join('')}`));
       case '/about': return send(200, layout('關於我們', '<p>公司介紹</p>'));
       case '/tours': return send(200, layout('行程列表', [1, 2, 3, 4, 5, 6, 7].map((i) => `<div class="card"><a href="/tours/t${i}">行程 ${i}</a> NT$ 25,000 起</div>`).join('')));
       case '/tours/japan': case '/tours/korea': return send(200, layout('日本行程', '<p>NT$ 45,000 起</p><a class="btn" href="/booking">立即預訂</a>'));
       case '/blog/guide': return send(200, layout('旅遊指南', `<article><p>${'文章內容。'.repeat(400)}</p></article>`));
       case '/contact': return send(200, layout('聯絡我們', '<form><label>姓名<input name="name" required></label><label>Email<input type="email" name="email" required></label><textarea name="msg"></textarea><button type="submit">送出</button></form>'));
+      case '/search': return send(200, layout('搜尋結果', `<p>結果 ${url.searchParams.get('q')}</p>`));
       case '/booking': return send(200, layout('線上預約', '<form>' + Array.from({ length: 8 }, (_, i) => `<input name="f${i}" placeholder="欄位${i}" ${i < 5 ? 'required' : ''}>`).join('') + '<button>送出</button></form>'));
       default:
         if (url.pathname.startsWith('/tours/t')) return send(200, layout(`行程 ${url.pathname.slice(8)}`, '<p>NT$ 30,000 起</p>'));
@@ -58,5 +60,13 @@ export function memoryStore({ project, sites }) {
     removePrefix: async (prefix, keep) => { let n = 0; for (const k of Object.keys(db.files)) if (k.startsWith(prefix) && !keep(k)) { delete db.files[k]; n++; } return n; },
     keptPaths: async () => new Set(db.pages.flatMap((p) => [...Object.values(p.shots || {}), p.html_path].filter(Boolean))),
     expiredPages: async () => [], clearShots: async () => {}, removeFiles: async () => {},
+    // AI 分析
+    _init: ((db.agentRuns = []), (db.results = []), null),
+    createAgentRun: async (row) => { const id = randomUUID(); db.agentRuns.push({ id, ...row }); return id; },
+    updateAgentRun: async (id, patch) => Object.assign(db.agentRuns.find((r) => r.id === id), patch),
+    saveResult: async (row) => { db.results = db.results.filter((r) => !(r.project_id === row.project_id && r.run_no === row.run_no && r.agent === row.agent && (r.site_id || null) === (row.site_id || null))); db.results.push(row); },
+    pagesForAnalysis: async () => db.pages,
+    sitesOf: async () => Object.values(db.sites),
+    download: async (path) => db.blobs?.[path],
   };
 }
