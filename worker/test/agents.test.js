@@ -224,7 +224,8 @@ test('UI/UX Agent：截圖與資料包、依據檢查、資料缺口、格式整
   assert.equal(r.scoreDetails.trust.reason, '看不到評價區');
   assert.deepEqual(r.issues.map((x) => x.title), ['高', '低']);
   assert.deepEqual(r.strengths.map((x) => x.text), ['首屏搜尋明顯']);
-  assert.ok(r.dataGaps.includes('沒有 Mobile 截圖，未評估手機版體驗') && r.dataGaps.includes('無法判斷手機版'));
+  assert.ok(r.dataGaps.includes('沒有 Mobile 截圖，未評估手機版體驗'));
+  assert.ok(!r.dataGaps.includes('無法判斷手機版'), '與系統已知缺口重複的移除');
   assert.match(store.db.agentRuns.find((x) => x.site_id === 's1').note, /剔除 2 條/);
   assert.deepEqual(store.db.results.find((x) => x.site_id === 's2').data, { insufficient: true, reason: '沒有成功擷取的頁面' });
 });
@@ -235,4 +236,112 @@ test('UI/UX 輸出格式可轉為 OpenAI 嚴格 JSON Schema', async () => {
   const js = z.toJSONSchema(UiuxSchema);
   assert.equal(js.type, 'object');
   assert.deepEqual(js.required.sort(), ['dataGaps', 'issues', 'scores', 'strengths', 'summary']);
+});
+
+test('UI/UX 文字整理：pageId 換成頁面名稱、重複的缺口移除', async () => {
+  const { cleanText, normalizeUiux } = await import('../src/agents/uiux.js');
+  const m = new Map([['8b9687fb-1111-2222-3333-444455556666', { id: '8b9687fb-1111-2222-3333-444455556666', path: '/search', title: '搜尋結果｜喜鴻' }]]);
+  assert.equal(cleanText('搜尋頁（pageId:8b9687fb...）按鈕太淡', m), '搜尋頁「搜尋結果」按鈕太淡');
+  assert.equal(cleanText('見 8b9687fb-1111-2222-3333-444455556666 device=desktop', m), '見 「搜尋結果」');
+  const r = normalizeUiux({ summary: 's', scores: {}, strengths: [], issues: [], dataGaps: ['沒有提供任何 mobile 截圖：無法評估', '無法檢測 ARIA'] }, { pagesById: m, knownGaps: ['沒有 Mobile 截圖，未評估手機版體驗'] });
+  assert.deepEqual(r.dataGaps, ['無法檢測 ARIA']);
+});
+
+// ── 5.3 單站 Agent ──
+const mkStore = async ({ devices = ['desktop', 'mobile'], withMobile = true } = {}) => {
+  const store = memoryStore({ project: { id: 'p1', settings: { devices } }, sites: [{ id: 's1', name: '測試網站', origin: 'https://a.example', pages_done: 4, status: 'done', robots: { found: true, sitemapUrls: 12 } }] });
+  const img = await sharp({ create: { width: 1440, height: 2000, channels: 3, background: '#fff' } }).jpeg().toBuffer();
+  const mimg = await sharp({ create: { width: 390, height: 2000, channels: 3, background: '#fff' } }).jpeg().toBuffer();
+  store.db.blobs = { d: img, m: mimg };
+  const shots = withMobile ? { desktop: 'd', mobile: 'm' } : { desktop: 'd' };
+  const style = { colors: [{ value: '#111111', count: 50 }, { value: '#0e7490', count: 10 }], backgrounds: [{ value: '#ffffff', count: 40 }, { value: '#0e7490', count: 8 }], borders: [{ value: '#e5e7eb', count: 9 }],
+    fonts: [{ value: 'Noto Sans TC', count: 60 }], sizes: [{ value: '16|400|1.60', count: 40 }, { value: '32|700|1.20', count: 4 }, { value: '13|400|1.50', count: 12 }],
+    radius: [{ value: '6', count: 10 }, { value: '999', count: 2 }], spacing: [{ value: '16', count: 20 }, { value: '8', count: 15 }],
+    buttons: [{ text: '立即預訂', bg: '#0e7490', color: '#ffffff', border: null, radius: 6, height: 44, paddingY: 12, paddingX: 24, fontSize: 15 }], inputs: [{ height: 40, border: '#d1d5db', radius: 4, bg: '#ffffff' }], cards: [] };
+  store.db.pages = [
+    page('home', { category: 'home', depth: 0, path: '/', shots, style, title: '首頁', source: 'start', meta: { nav: ['國外旅遊', '會員'], ctas: ['搜尋'], viewportMeta: 'width=device-width' } }),
+    page('list', { category: 'listing', shots, style, source: 'sitemap', meta: { nav: ['國外旅遊', '會員'] } }),
+    page('book', { category: 'form', shots, style, title: '線上預約｜A', meta: { formsDetail: [{ fields: 8, required: 5, labels: ['姓名', '電話'], submit: '送出' }] } }),
+    page('faq', { category: 'article', shots, style }),
+  ];
+  return store;
+};
+const runOne = async (store, agent, output, devices) => {
+  const { runSiteAgents } = await import('../src/analyze.js');
+  const calls = [];
+  const callModel = async (args) => { calls.push(args); return { output: structuredClone(output), usage: { input: 5000, cached: 0, output: 1000 } }; };
+  const out = await runSiteAgents({ store, project: { ...store.db.project, settings: { devices } }, runNo: 0, agents: [agent], budgetUsd: 0.2, models: { fast: 'gpt-5-mini' }, callModel, log: () => {} });
+  return { out, calls, data: store.db.results.find((r) => r.agent === agent)?.data, run: store.db.agentRuns.find((r) => r.agent === agent) };
+};
+
+test('Research Agent：統計由程式計算、區塊依據檢查', async () => {
+  const store = await mkStore();
+  const { data, calls, run } = await runOne(store, 'research', {
+    summary: '旅遊網站', audience: null,
+    sections: [{ name: '團體旅遊', description: 'd', evidence: [{ pageId: 'list' }] }, { name: '編造', description: 'd', evidence: [{ pageId: 'zz' }] }],
+    findings: [{ title: '導覽清楚', detail: 'd', evidence: [{ pageId: 'home' }] }], dataGaps: [],
+  }, ['desktop', 'mobile']);
+  assert.equal(data.stats.pageCount, 4); assert.deepEqual(data.stats.categories, { home: 1, listing: 1, form: 1, article: 1 });
+  assert.deepEqual(data.navigation, ['國外旅遊', '會員']); assert.equal(data.sitemap, true);
+  assert.deepEqual(data.sections.map((s) => s.name), ['團體旅遊']);
+  assert.match(run.note, /剔除 1 條/);
+  assert.ok(calls[0].input[0].content[0].text.includes('擷取統計：成功 4 頁'));
+});
+
+test('Function Agent：沒有依據的「有」改為「未發現」、流程步驟頁面檢查、表單數字由程式提供', async () => {
+  const store = await mkStore();
+  const { FEATURES } = await import('../src/agents/function.js');
+  const { data, run } = await runOne(store, 'function', {
+    summary: 's',
+    features: [{ name: '行程搜尋', value: 'yes', detail: '首頁有搜尋', evidence: [{ pageId: 'home' }] }, { name: '線上付款', value: 'yes', detail: '猜的', evidence: [] }, { name: '旅客評價', value: 'partial', detail: 'x', evidence: [{ pageId: 'zz' }] }],
+    flows: [{ name: '預約', steps: [{ label: '首頁', pageId: 'home' }, { label: '付款', pageId: 'zz' }], frictions: ['欄位多'], evidence: [] }, { name: '編造流程', steps: [{ label: 'x', pageId: null }], frictions: [], evidence: [{ pageId: 'zz' }] }],
+    formIssues: [{ pageId: 'book', issues: ['必填未標示'] }, { pageId: 'zz', issues: ['x'] }], dataGaps: [],
+  }, ['desktop']);
+  assert.equal(data.features.length, FEATURES.length);
+  const f = Object.fromEntries(data.features.map((x) => [x.name, x]));
+  assert.equal(f['行程搜尋'].value, 'yes'); assert.equal(f['線上付款'].value, 'not_found'); assert.equal(f['旅客評價'].value, 'not_found'); assert.equal(f['App 下載'].value, 'not_found');
+  assert.equal(f['行程搜尋'].category, '搜尋');
+  assert.deepEqual(data.flows.map((x) => x.name), ['預約']);
+  assert.deepEqual(data.flows[0].stepPages, ['home', null]);
+  assert.deepEqual(data.forms, [{ name: '線上預約', pageId: 'book', fields: 8, required: 5, submit: '送出', issues: ['必填未標示'] }]);
+  assert.match(run.note, /3 條/);
+  assert.ok(!('_dropped' in data));
+});
+
+test('Design System Agent：數值全部來自量測，無效編號忽略', async () => {
+  const store = await mkStore();
+  const { data, calls } = await runOne(store, 'design', {
+    colorRoles: [{ index: 0, role: '文字' }, { index: 1, role: '背景' }, { index: 2, role: '主色' }, { index: 99, role: '強調色' }],
+    typeScale: [{ index: 0, token: 'H1' }, { index: 1, token: 'Body' }, { index: 50, token: 'H2' }],
+    buttonVariants: [{ index: 0, variant: '主要' }], observations: ['字級 3 種'], notes: '簡潔', dataGaps: [],
+  }, ['desktop']);
+  const measured = new Set(['#111111', '#ffffff', '#0e7490', '#e5e7eb']);
+  assert.ok(data.colors.every((c) => measured.has(c.hex)), '不會出現量測以外的色碼');
+  assert.equal(data.colors.find((c) => c.hex === '#0e7490').role, '主色');
+  assert.equal(data.colors[0].hex, '#111111');
+  assert.deepEqual(data.typography.scale.map((t) => [t.token, t.size]), [['H1', 32], ['Body', 16]]);
+  assert.equal(data.components.buttons[0].variant, '主要'); assert.equal(data.components.buttons[0].bg, '#0e7490');
+  assert.deepEqual(data.radius, [6, 999]); assert.deepEqual(data.spacing, [8, 16]);
+  assert.ok(calls[0].input[0].content[0].text.includes('0：#111111'));
+});
+
+test('RWD Agent：只有 Desktop 時資料不足；有成對截圖時送出對照', async () => {
+  const s1 = await mkStore({ withMobile: false });
+  const a = await runOne(s1, 'rwd', {}, ['desktop']);
+  assert.equal(a.calls.length, 0); assert.equal(a.run.status, 'skipped'); assert.match(a.run.note, /同時包含 Desktop 與 Mobile/);
+  const s2 = await mkStore();
+  const b = await runOne(s2, 'rwd', { score: 70, confidence: 'medium', summary: 's', strengths: [], issues: [{ title: '按鈕太小', severity: 'medium', detail: 'd', recommendation: 'r', evidence: [{ pageId: 'home', device: 'mobile' }] }], dataGaps: [] }, ['desktop', 'mobile']);
+  const imgs = b.calls[0].input[0].content.filter((c) => c.type === 'input_image').length;
+  assert.equal(imgs, 8); // 4 頁 × 2 裝置
+  assert.equal(b.data.score, 70); assert.equal(b.data.issues.length, 1);
+});
+
+test('所有單站 Agent 的輸出格式都能轉為 OpenAI 嚴格 JSON Schema', async () => {
+  for (const [mod, name] of [['research', 'ResearchSchema'], ['function', 'FunctionSchema'], ['design', 'DesignSchema'], ['rwd', 'RwdSchema'], ['uiux', 'UiuxSchema']]) {
+    const schema = (await import(`../src/agents/${mod}.js`))[name];
+    let req;
+    const modelImpl = { async getResponse(r) { req = r; throw new Error('stop'); }, async *getStreamedResponse() {} };
+    await sdkCallModel({ name: mod, model: 'gpt-5-mini', instructions: 'x', input: 'x', schema, maxOutputTokens: 10, modelImpl }).catch(() => {});
+    assert.equal(req.outputType.strict, true, mod);
+  }
 });

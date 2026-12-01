@@ -113,6 +113,8 @@ export function createRuntime({ store, projectId, runNo, budgetUsd, pricing, cal
           if (f.dropped) notes.push(`剔除 ${f.dropped} 條沒有有效依據的發現`);
           if (f.droppedRefs - f.dropped > 0) notes.push(`移除 ${f.droppedRefs} 個無效的引用`);
         }
+        if (data?._dropped) { notes.push(`剔除或降級 ${data._dropped} 條沒有有效依據的內容`); }
+        if (data && '_dropped' in data) { const { _dropped, ...rest } = data; data = rest; }
         const gaps = [...(spec.gaps || []), ...(Array.isArray(data?.dataGaps) ? data.dataGaps : [])];
         data = { ...data, dataGaps: [...new Set(gaps)], model: spec.model };
         await store.saveResult({ project_id: projectId, run_no: runNo, agent: spec.agent, site_id: spec.siteId || null, data });

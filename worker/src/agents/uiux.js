@@ -3,6 +3,8 @@
 import { z } from 'zod';
 import { estimateImageTokens, estimateTextTokens, pageBrief, pickKeyPages, screenshotTiles } from './context.js';
 import { sampleGaps, sufficiency } from './evidence.js';
+import { cleanText, Evidence } from './common.js';
+export { cleanText };
 
 export const SCORE_KEYS = {
   firstImpression: '第一印象（首屏資訊與視覺焦點）',
@@ -13,10 +15,6 @@ export const SCORE_KEYS = {
   accessibility: '無障礙（對比、替代文字、可點擊區域、表單標籤）',
 };
 
-const Evidence = z.object({
-  pageId: z.string().describe('必須是輸入資料中列出的 pageId'),
-  device: z.enum(['desktop', 'mobile']).nullable().describe('依據來自哪個裝置的截圖；只依據文字資料時填 null'),
-});
 const Score = z.object({
   score: z.number().int().min(0).max(100).nullable().describe('0–100；資料不足以判斷時填 null'),
   confidence: z.enum(['high', 'medium', 'low']),
@@ -43,8 +41,11 @@ export const UIUX_INSTRUCTIONS = `你是資深 UX 研究員，正在評估一個
 3. 無法從資料判斷的評分項目，score 填 null、confidence 填 low，並在 dataGaps 說明原因。不要為了填滿而猜測分數。
 4. 例如只有 Desktop 截圖時，不可評論手機版體驗，應在 dataGaps 註明。
 5. severity：high＝明顯阻礙主要任務（找行程、預訂、聯絡）；medium＝造成困擾或降低信任；low＝細節改善。
-6. 描述要具體（哪一頁、哪個區塊、什麼元素、什麼文字），建議要可執行。
-7. 一律使用繁體中文。
+6. 描述要具體（哪一頁、哪個區塊、什麼元素、什麼文字），建議要可執行。提到頁面時用頁面標題或路徑（例如「首頁」「/search 搜尋頁」），不要在文字中寫 pageId。
+7. 問題必須是在截圖或資料中「實際觀察到」的現象；看不到、無法驗證的事情（例如鍵盤操作、ARIA、載入速度）不可列為問題，只能寫進 dataGaps。
+8. 依圖片缺 alt 等統計數據推論的無障礙問題，severity 最高為 medium。
+9. 輸入中「已知資料缺口」已由系統記錄，dataGaps 不要重複這些內容。
+10. 一律使用繁體中文。
 評分項目：
 ${Object.entries(SCORE_KEYS).map(([k, v]) => `- ${k}：${v}`).join('\n')}`;
 
@@ -65,7 +66,7 @@ export async function buildUiuxSpec({ site, pages, devices, store, model, maxPag
   if (!hasMobile) gaps.push('沒有 Mobile 截圖，未評估手機版體驗');
 
   // 截圖：每頁 Desktop 1 段＋Mobile 1 段，首頁 Desktop 多 1 段；總數不超過 maxTiles
-  const content = [{ type: 'input_text', text: `網站：${site.name}（${site.origin}）\n以下是 ${key.length} 個關鍵頁面的資料與截圖。截圖已縮放，Desktop 寬 1024、Mobile 寬 390，每段為頁面由上往下的一段。` }];
+  const content = [{ type: 'input_text', text: `網站：${site.name}（${site.origin}）\n以下是 ${key.length} 個關鍵頁面的資料與截圖。截圖已縮放，Desktop 寬 1024、Mobile 寬 390，每段為頁面由上往下的一段。\n已知資料缺口（系統已記錄，不用重複）：${gaps.length ? gaps.join('；') : '無'}` }];
   let tiles = 0; let est = estimateTextTokens(UIUX_INSTRUCTIONS) + 200;
   for (const p of key) {
     const brief = pageBrief(p);
@@ -86,18 +87,24 @@ export async function buildUiuxSpec({ site, pages, devices, store, model, maxPag
     }
   }
   if (!tiles) return { ...base, insufficient: '關鍵頁面的截圖都無法讀取' };
-  return { ...base, input: [{ role: 'user', content }], estInputTokens: est, gaps, meta: { pages: key.map((p) => p.id), tiles } };
+  return { ...base, input: [{ role: 'user', content }], estInputTokens: est, gaps, meta: { pages: key.map((p) => p.id), tiles },
+    postProcess: (out) => normalizeUiux(out, { pagesById: base.pagesById, knownGaps: gaps }) };
 }
 
 // 輸出整理成前端使用的格式：scores 為數字（或 null），詳細理由放在 scoreDetails
-export function normalizeUiux(out) {
+// 文字中若出現 pageId（UUID）改成頁面路徑；與系統已知缺口重複的 dataGaps 移除
+export function normalizeUiux(out, { pagesById, knownGaps = [] } = {}) {
+  const clean = (t) => cleanText(t, pagesById);
   const scores = {}; const scoreDetails = {};
   for (const k of Object.keys(SCORE_KEYS)) {
     const s = out.scores?.[k];
     scores[k] = Number.isInteger(s?.score) ? s.score : null;
-    scoreDetails[k] = { confidence: s?.confidence || 'low', reason: s?.reason || '' };
+    scoreDetails[k] = { confidence: s?.confidence || 'low', reason: clean(s?.reason || '') };
   }
   const order = { high: 0, medium: 1, low: 2 };
-  const issues = (out.issues || []).slice().sort((a, b) => order[a.severity] - order[b.severity]).map((x, i) => ({ id: `u${i + 1}`, ...x }));
-  return { summary: out.summary, scores, scoreDetails, strengths: out.strengths || [], issues, dataGaps: out.dataGaps || [] };
+  const issues = (out.issues || []).slice().sort((a, b) => order[a.severity] - order[b.severity])
+    .map((x, i) => ({ id: `u${i + 1}`, ...x, title: clean(x.title), detail: clean(x.detail), recommendation: clean(x.recommendation) }));
+  const mobileKnown = knownGaps.some((g) => /Mobile/.test(g));
+  const gaps = (out.dataGaps || []).map(clean).filter((g) => !(mobileKnown && /mobile|手機|行動/i.test(g)));
+  return { summary: clean(out.summary), scores, scoreDetails, strengths: (out.strengths || []).map((x) => ({ ...x, text: clean(x.text) })), issues, dataGaps: gaps };
 }

@@ -4,10 +4,18 @@
 import { createRuntime } from './agents/runtime.js';
 import { loadPricing } from './agents/pricing.js';
 import { buildUiuxSpec, normalizeUiux } from './agents/uiux.js';
+import { buildResearchSpec } from './agents/research.js';
+import { buildFunctionSpec } from './agents/function.js';
+import { buildDesignSpec } from './agents/design.js';
+import { buildRwdSpec } from './agents/rwd.js';
 
 // 已完成實作的單站 Agent（之後的階段逐一加入）
 export const SITE_AGENTS = {
+  research: { build: buildResearchSpec, model: 'fast' },
   uiux: { build: buildUiuxSpec, normalize: normalizeUiux, model: 'fast' },
+  function: { build: buildFunctionSpec, model: 'fast' },
+  design: { build: buildDesignSpec, model: 'fast' },
+  rwd: { build: buildRwdSpec, model: 'fast' },
 };
 
 export async function runSiteAgents({ store, project, runNo, agents, budgetUsd, models, callModel, log = console.log, isCancelled }) {
@@ -22,7 +30,7 @@ export async function runSiteAgents({ store, project, runNo, agents, budgetUsd, 
     if (!def) throw new Error(`Agent「${key}」尚未實作`);
     for (const site of sites) {
       const spec = await def.build({ site, pages, devices, store, model: models[def.model] });
-      const r = await rt.runAgent({ ...spec, postProcess: def.normalize });
+      const r = await rt.runAgent({ ...spec, postProcess: spec.postProcess || def.normalize });
       results.push({ agent: key, site: site.name, status: r.status, costUsd: r.costUsd, note: r.note || r.error || null, meta: spec.meta || null });
     }
   }
