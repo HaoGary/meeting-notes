@@ -62,8 +62,9 @@ export async function sdkCallModel({ name, model, instructions, input, schema, m
  * 建立一次分析（同一個 run_no）的執行環境
  * deps: { store, projectId, runNo, budgetUsd, pricing, callModel, log, isCancelled }
  */
-export function createRuntime({ store, projectId, runNo, budgetUsd, pricing, callModel = sdkCallModel, log = () => {}, isCancelled = async () => false, sleepFn = sleep }) {
-  let spent = 0;
+export function createRuntime({ store, projectId, runNo, budgetUsd, pricing, callModel = sdkCallModel, log = () => {}, isCancelled = async () => false, sleepFn = sleep, initialSpent = 0 }) {
+  let spent = initialSpent; // 同一次分析中斷後重跑：先計入已花費用
+  let inflight = 0; // 同時執行中的 Agent 預留的最高費用（避免並行時超過預算）
   let stopped = null; // 預算不足或取消後，之後的 Agent 都不再呼叫
 
   const state = () => ({ spent, budgetUsd, remaining: Math.max(0, budgetUsd - spent), stopped });
@@ -89,7 +90,14 @@ export function createRuntime({ store, projectId, runNo, budgetUsd, pricing, cal
 
     // 預算預檢（以輸出上限計），超過就停止整次分析的後續呼叫
     const worst = maxCostOf(pricing, spec.model, { input: spec.estInputTokens || 0, maxOutput: spec.maxOutputTokens });
-    if (spent + worst > budgetUsd) {
+    // 階段上限（例如單站分析要保留預算給比較與建議）：只跳過這一步，不停止後續
+    if (spec.capUsd != null && spec.capUsd < budgetUsd && spent + inflight + worst > spec.capUsd) {
+      const note = `預算保留給跨網站比較與建議：此階段上限 US$${spec.capUsd.toFixed(2)}，已使用 US$${spent.toFixed(3)}，這一步最多需要 US$${worst.toFixed(3)}，已略過`;
+      await finish({ status: 'skipped', note });
+      log(`[agent] ${spec.agent} ${note}`);
+      return { status: 'skipped', costUsd: 0, note };
+    }
+    if (spent + inflight + worst > budgetUsd) {
       stopped = `預算不足：已使用 US$${spent.toFixed(3)}，這一步最多需要 US$${worst.toFixed(3)}，超過上限 US$${budgetUsd.toFixed(2)}，已停止`;
       await finish({ status: 'skipped', note: stopped });
       log(`[agent] ${spec.agent} ${stopped}`);
@@ -97,6 +105,11 @@ export function createRuntime({ store, projectId, runNo, budgetUsd, pricing, cal
     }
 
     await store.updateAgentRun(runId, { status: 'running', started_at: new Date().toISOString() });
+    inflight += worst;
+    try { return await call(spec, runId, finish); } finally { inflight -= worst; }
+  }
+
+  async function call(spec, runId, finish) {
     let cost = 0; const tokens = { input: 0, cached: 0, output: 0 };
     let lastErr = null; let parseRetried = false;
     for (let attempt = 0; attempt <= RETRY_DELAYS.length; attempt++) {

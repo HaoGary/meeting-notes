@@ -43,7 +43,7 @@ unzip -q meeting-notes.zip && cd meeting-notes/worker
 
 ```bash
 gcloud artifacts repositories create ca --repository-format=docker --location=$REGION --description="競品分析 Worker"
-gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.5.4 .
+gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.6.0 .
 ```
 
 （第一次建置約 5–8 分鐘；之後更新只要重跑 `gcloud builds submit`，版本號改成新的）
@@ -68,7 +68,7 @@ gcloud secrets add-iam-policy-binding ca-supabase-secret \
 
 ```bash
 gcloud run jobs create ca-worker \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.5.4 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.6.0 --region=$REGION \
   --service-account=ca-worker@$PROJECT_ID.iam.gserviceaccount.com \
   --cpu=2 --memory=4Gi --task-timeout=3600 --max-retries=0 --tasks=1 \
   --set-env-vars=SUPABASE_URL=https://lvfpljcpyajhkdpzxcde.supabase.co,CONCURRENCY=2,MAX_RUNTIME_MIN=50 \
@@ -104,7 +104,7 @@ gcloud secrets add-iam-policy-binding ca-trigger-secret \
 
 # 部署喚醒服務
 gcloud run deploy ca-trigger \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.5.4 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.6.0 --region=$REGION \
   --service-account=ca-dispatcher@$PROJECT_ID.iam.gserviceaccount.com \
   --command=node --args=src/trigger.js \
   --cpu=1 --memory=512Mi --min-instances=0 --max-instances=1 --concurrency=10 \
@@ -172,7 +172,20 @@ gcloud run jobs execute ca-worker --region=$REGION --wait \
 ```
 
 - 開頭的 `^@^` 是 gcloud 的分隔符號設定：因為 Agent 清單本身有逗號，改用 `@` 分隔各個變數
-- `CA_TEST_AGENTS`：逗號分隔，可用 `research`、`uiux`、`function`、`design`、`rwd`
+- `CA_TEST_AGENTS`：逗號分隔，可用 `research`、`uiux`、`function`、`design`、`rwd`、`compare`、`optimize`、`master`，或 `all`（全部重跑）
+  - 只指定 `compare,optimize,master` 時，沿用第 0 次已有的單站結果，只執行跨網站分析（較省）
+  - 測試模式不寫入報告（ca_reports），報告內容會印在記錄中（`[test] 報告`）
+- 跨網站 Agent 使用強模型（`OPENAI_MODEL_STRONG`，預設 gpt-5.5）；測試時想省費用可加上 `@OPENAI_MODEL_STRONG=gpt-5-mini`
 - `CA_TEST_BUDGET`：這次測試的預算上限（US$，預設 0.2）
 - 執行紀錄：Cloud Run → 工作 → ca-worker → 記錄，搜尋 `[test]`
 - `--update-env-vars` 只影響這一次執行，不會改變 Job 設定
+
+## AI 分析（Phase 5.4 起）
+
+- 流程：單站分析（research → uiux → function → design → rwd，依「分析重點」）→ 競品比較 compare → 優化建議 optimize → 結論摘要 master → 寫入報告
+- 單站分析各網站並行，數量由 `ANALYZE_CONCURRENCY` 控制（預設 3）
+- 預算：單站分析階段會保留跨網站分析的最高預估費用（最多保留一半預算）；預算不足的步驟會標記「略過」並寫入報告的分析限制
+- 依據：跨網站 Agent 只能引用單站結果整理出的事實編號，程式再換回真實頁面／截圖；沒有有效依據的內容會被剔除
+- Worker 中斷後重跑同一次分析：已完成的 Agent 直接沿用，不重複付費
+- 取消：後台「取消執行」後，進行中的 Agent 完成後就停止，不寫報告
+- `AGENTS_READY`（src/index.js）在端對端測試確認前維持 `false`，此時後台「啟動 AI 分析」按鈕不能使用

@@ -2,7 +2,7 @@
 // 每一條發現都附依據（頁面＋裝置），點擊可查看對應截圖
 import { Fragment, useMemo, useState } from 'react';
 import {
-  Accordion, AccordionDetails, AccordionSummary, Box, Chip, Paper, Stack, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, Tooltip, Typography,
+  Accordion, AccordionDetails, AccordionSummary, Alert, Box, Chip, Paper, Stack, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, Tooltip, Typography,
 } from '@mui/material';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import ArrowForward from '@mui/icons-material/ArrowForward';
@@ -10,6 +10,7 @@ import CheckCircle from '@mui/icons-material/CheckCircle';
 import RemoveCircleOutline from '@mui/icons-material/RemoveCircleOutline';
 import HighlightOff from '@mui/icons-material/HighlightOff';
 import ImageSearchOutlined from '@mui/icons-material/ImageSearchOutlined';
+import HelpOutline from '@mui/icons-material/HelpOutline';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
 import { PRIORITY, SEVERITY } from './constants';
 import { SitePicker } from './SitesTab';
@@ -17,7 +18,7 @@ import { Section } from './OverviewTab';
 import { ShotDialog } from './Screenshot';
 
 const SCORE_LABEL = { firstImpression: '第一印象', navigation: '導覽', readability: '可讀性', cta: '行動呼籲', trust: '信任感', accessibility: '無障礙', rwd: '響應式' };
-const scoreColor = (n) => (n >= 80 ? '#059669' : n >= 65 ? '#4f46e5' : n >= 50 ? '#d97706' : '#dc2626');
+const scoreColor = (n) => (n == null ? '#d1d5db' : n >= 80 ? '#059669' : n >= 65 ? '#4f46e5' : n >= 50 ? '#d97706' : '#dc2626');
 
 function useEvidence(pages, sites) {
   const siteName = (id) => sites?.find((x) => x.id === id)?.name;
@@ -40,9 +41,22 @@ function useEvidence(pages, sites) {
 }
 
 const Sev = ({ s }) => { const v = SEVERITY[s] || SEVERITY.low; return <Chip size="small" label={`影響${v.label}`} sx={{ height: 20, fontSize: 11, fontWeight: 600, color: v.color, bgcolor: v.bg }} />; };
-const Bullets = ({ items, color }) => (
-  <Box component="ul" sx={{ m: 0, pl: 2.25, '& li': { fontSize: 13.5, mb: 0.5, color } }}>{items.map((t, i) => <li key={i}>{t}</li>)}</Box>
+// 項目可以是文字，或 { text, evidence }（正式分析結果）；有 chips 時顯示依據
+const Bullets = ({ items = [], color, chips }) => (
+  <Box component="ul" sx={{ m: 0, pl: 2.25, '& li': { fontSize: 13.5, mb: 0.5, color } }}>
+    {items.map((t, i) => (
+      <li key={i}>{typeof t === 'string' ? t : t.text}{chips && t?.evidence?.length > 0 && <Box mt={0.4}>{chips(t.evidence)}</Box>}</li>
+    ))}
+  </Box>
 );
+
+// 資料不足、無法判斷的項目（AI 不自行推測，明確列出）
+export const DataGaps = ({ items, title = '資料不足／無法判斷' }) => (items?.length ? (
+  <Section title={title}><Bullets items={items} color="text.secondary" /></Section>
+) : null);
+
+// 單一網站的結果資料不足時
+const Insufficient = ({ site, d }) => <Alert severity="warning" sx={{ fontSize: 13 }}>「{site.name}」資料不足，沒有進行這項分析：{d.reason}</Alert>;
 
 function ScoreBars({ scores }) {
   return (
@@ -50,8 +64,8 @@ function ScoreBars({ scores }) {
       {Object.entries(scores).map(([k, n]) => (
         <Stack key={k} direction="row" alignItems="center" gap={1.5}>
           <Typography fontSize={13} color="text.secondary" sx={{ width: 72, flex: 'none' }}>{SCORE_LABEL[k] || k}</Typography>
-          <Box sx={{ flex: 1, height: 8, bgcolor: '#f3f4f6', borderRadius: 4, overflow: 'hidden' }}><Box sx={{ width: `${n}%`, height: '100%', bgcolor: scoreColor(n), borderRadius: 4 }} /></Box>
-          <Typography fontSize={13} fontWeight={700} sx={{ width: 28, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{n}</Typography>
+          <Box sx={{ flex: 1, height: 8, bgcolor: '#f3f4f6', borderRadius: 4, overflow: 'hidden' }}><Box sx={{ width: `${n ?? 0}%`, height: '100%', bgcolor: scoreColor(n), borderRadius: 4 }} /></Box>
+          <Tooltip title={n == null ? '資料不足，無法評分' : ''}><Typography fontSize={13} fontWeight={700} color={n == null ? 'text.disabled' : 'text.primary'} sx={{ width: 28, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{n ?? '—'}</Typography></Tooltip>
         </Stack>
       ))}
     </Stack>
@@ -69,8 +83,11 @@ function usePickSite(project, data) {
 export function UiuxTab({ project, results, pages }) {
   const { sites, site, setId, d } = usePickSite(project, results.uiux);
   const ev = useEvidence(pages);
-  const rwd = results.rwd?.[site?.id];
+  const rwdRaw = results.rwd?.[site?.id];
+  const rwd = rwdRaw?.insufficient ? null : rwdRaw;
   if (!d) return null;
+  if (d.insufficient) return <Stack gap={1.5}><SitePicker sites={sites} value={site.id} onChange={setId} /><Insufficient site={site} d={d} /></Stack>;
+  const gaps = [...(d.dataGaps || []), ...(rwd?.dataGaps || []).map((g) => `響應式：${g}`), ...(rwdRaw?.insufficient ? [`響應式：${rwdRaw.reason}`] : [])];
   return (
     <Stack gap={1.5}>
       <SitePicker sites={sites} value={site.id} onChange={setId} />
@@ -80,7 +97,7 @@ export function UiuxTab({ project, results, pages }) {
           <Typography fontSize={12} color="text.disabled" sx={{ px: 2, pb: 1.5 }}>0–100，依截圖與頁面結構判讀；同一專案內網站互相比較較有意義。</Typography>
         </Section>
         <Stack gap={1.5}>
-          <Section title="摘要"><Box p={2}><Typography fontSize={14} lineHeight={1.8}>{d.summary}</Typography>{d.strengths?.length > 0 && <Box mt={1.5}><Typography fontSize={13} fontWeight={700} mb={0.5} color="success.dark">做得好的地方</Typography><Bullets items={d.strengths} /></Box>}</Box></Section>
+          <Section title="摘要"><Box p={2}><Typography fontSize={14} lineHeight={1.8}>{d.summary}</Typography>{d.strengths?.length > 0 && <Box mt={1.5}><Typography fontSize={13} fontWeight={700} mb={0.5} color="success.dark">做得好的地方</Typography><Bullets items={d.strengths} chips={ev.chips} /></Box>}</Box></Section>
           <Section title={`使用者體驗問題（${d.issues.length + (rwd?.issues?.length || 0)}）`}>
             {[...d.issues, ...(rwd?.issues || []).map((x, i) => ({ ...x, id: `rwd${i}`, rwd: true }))].map((it) => (
               <Accordion key={it.id} disableGutters elevation={0} square sx={{ borderBottom: 1, borderColor: 'divider', '&:before': { display: 'none' }, '&:last-of-type': { borderBottom: 0 } }}>
@@ -95,6 +112,7 @@ export function UiuxTab({ project, results, pages }) {
               </Accordion>
             ))}
           </Section>
+          <DataGaps items={gaps} />
         </Stack>
       </Box>
       {ev.dialog}
@@ -106,15 +124,19 @@ export function UiuxTab({ project, results, pages }) {
 const VAL = {
   yes: { icon: CheckCircle, color: '#059669', label: '有' },
   partial: { icon: RemoveCircleOutline, color: '#d97706', label: '部分' },
+  not_found: { icon: HighlightOff, color: '#d1d5db', label: '擷取頁面中未發現' },
   no: { icon: HighlightOff, color: '#d1d5db', label: '沒有' },
+  none: { icon: HelpOutline, color: '#e5e7eb', label: '無分析資料' },
 };
-const ValIcon = ({ v }) => { const x = VAL[v] || VAL.no; const I = x.icon; return <Tooltip title={x.label}><I sx={{ fontSize: 20, color: x.color }} aria-label={x.label} /></Tooltip>; };
+const LEGEND = ['yes', 'partial', 'not_found', 'none'];
+const ValIcon = ({ v, title }) => { const x = VAL[v] || VAL.none; const I = x.icon; return <Tooltip title={title || x.label}><I sx={{ fontSize: 20, color: x.color }} aria-label={x.label} /></Tooltip>; };
 
 export function FunctionTab({ project, results, pages }) {
   const { sites, site, setId, d } = usePickSite(project, results.function);
   const ev = useEvidence(pages);
   const byId = useMemo(() => Object.fromEntries((pages || []).map((x) => [x.id, x])), [pages]);
   if (!d) return null;
+  if (d.insufficient) return <Stack gap={1.5}><SitePicker sites={sites} value={site.id} onChange={setId} /><Insufficient site={site} d={d} /></Stack>;
   const groups = [...new Set(d.features.map((f) => f.category))];
   return (
     <Stack gap={1.5}>
@@ -125,13 +147,16 @@ export function FunctionTab({ project, results, pages }) {
             <Box key={g} sx={{ px: 2, py: 1.25, borderBottom: 1, borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}>
               <Typography fontSize={12} color="text.disabled" fontWeight={600} mb={0.5}>{g}</Typography>
               {d.features.filter((f) => f.category === g).map((f) => (
-                <Stack key={f.name} direction="row" alignItems="center" gap={1} py={0.4}><ValIcon v={f.value} /><Typography fontSize={13.5} color={f.value === 'no' ? 'text.disabled' : 'text.primary'}>{f.name}</Typography></Stack>
+                <Stack key={f.name} direction="row" alignItems="center" gap={1} py={0.4}><ValIcon v={f.value} title={f.detail ? `${VAL[f.value]?.label || ''}：${f.detail}` : undefined} /><Typography fontSize={13.5} color={['no', 'not_found'].includes(f.value) ? 'text.disabled' : 'text.primary'}>{f.name}</Typography></Stack>
               ))}
             </Box>
           ))}
+          {d.features.some((f) => f.value === 'not_found') && <Typography fontSize={12} color="text.disabled" sx={{ px: 2, py: 1.25, borderTop: 1, borderColor: 'divider' }}>灰色＝擷取的頁面中未發現，不代表網站沒有此功能。</Typography>}
         </Section>
         <Stack gap={1.5}>
+          {d.summary && <Section title="摘要"><Typography fontSize={14} lineHeight={1.8} p={2}>{d.summary}</Typography></Section>}
           <Section title="操作流程">
+            {!d.flows.length && <Typography fontSize={13} color="text.disabled" p={2}>擷取的頁面不足以還原操作流程。</Typography>}
             {d.flows.map((fl) => (
               <Box key={fl.name} sx={{ p: 2, borderBottom: 1, borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}>
                 <Typography fontWeight={700} fontSize={14} mb={1.25}>{fl.name}</Typography>
@@ -155,8 +180,9 @@ export function FunctionTab({ project, results, pages }) {
               <Table size="small" sx={{ minWidth: 520, '& th': tableHeadCellSx }}>
                 <TableHead><TableRow><TableCell>表單</TableCell><TableCell align="right" sx={{ width: 70 }}>欄位</TableCell><TableCell align="right" sx={{ width: 70 }}>必填</TableCell><TableCell>問題</TableCell></TableRow></TableHead>
                 <TableBody>
-                  {d.forms.map((f) => (
-                    <TableRow key={f.name} sx={{ '&:last-child td': { borderBottom: 0 } }}>
+                  {!d.forms.length && <TableRow><TableCell colSpan={4} sx={{ color: 'text.disabled', textAlign: 'center', py: 2, borderBottom: 0 }}>擷取的頁面中沒有可分析的表單</TableCell></TableRow>}
+                  {d.forms.map((f, i) => (
+                    <TableRow key={`${f.pageId}-${i}`} sx={{ '&:last-child td': { borderBottom: 0 } }}>
                       <TableCell><Typography fontSize={13.5} fontWeight={600}>{f.name}</Typography><Typography fontSize={12} color="text.disabled" sx={{ fontFamily: 'ui-monospace, monospace' }}>{byId[f.pageId]?.path}</Typography></TableCell>
                       <TableCell align="right">{f.fields}</TableCell><TableCell align="right">{f.required}</TableCell>
                       <TableCell>{f.issues.length ? <Bullets items={f.issues} /> : <Typography fontSize={13} color="text.disabled">沒有明顯問題</Typography>}</TableCell>
@@ -166,6 +192,7 @@ export function FunctionTab({ project, results, pages }) {
               </Table>
             </TableContainer>
           </Section>
+          <DataGaps items={d.dataGaps} />
         </Stack>
       </Box>
       {ev.dialog}
@@ -177,6 +204,7 @@ export function FunctionTab({ project, results, pages }) {
 export function DesignTab({ project, results }) {
   const { sites, site, setId, d } = usePickSite(project, results.design);
   if (!d) return null;
+  if (d.insufficient) return <Stack gap={1.5}><SitePicker sites={sites} value={site.id} onChange={setId} /><Insufficient site={site} d={d} /></Stack>;
   const font = d.typography.families[0]?.name;
   return (
     <Stack gap={1.5}>
@@ -194,9 +222,9 @@ export function DesignTab({ project, results }) {
       </Section>
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 3fr) minmax(0, 2fr)' }, gap: 1.5, alignItems: 'start' }}>
         <Section title="Typography" extra={<Typography fontSize={12.5} color="text.secondary">{d.typography.families.map((f) => f.name).join('、')}</Typography>}>
-          {d.typography.scale.map((t) => (
-            <Stack key={t.token} direction="row" alignItems="baseline" gap={2} sx={{ px: 2, py: 1.25, borderBottom: 1, borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}>
-              <Box sx={{ width: 96, flex: 'none' }}><Typography fontSize={13} fontWeight={600}>{t.token}</Typography><Typography fontSize={11.5} color="text.disabled">{t.size}px・{t.weight}・{t.lineHeight}</Typography></Box>
+          {d.typography.scale.map((t, i) => (
+            <Stack key={`${t.token}-${i}`} direction="row" alignItems="baseline" gap={2} sx={{ px: 2, py: 1.25, borderBottom: 1, borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}>
+              <Box sx={{ width: 96, flex: 'none' }}><Typography fontSize={13} fontWeight={600}>{t.token}</Typography><Typography fontSize={11.5} color="text.disabled">{t.size}px・{t.weight}{t.lineHeight ? `・${t.lineHeight}` : ''}</Typography></Box>
               <Typography noWrap sx={{ fontFamily: `"${font}", sans-serif`, fontSize: Math.min(t.size, 32), fontWeight: t.weight, lineHeight: t.lineHeight }}>旅遊行程 Travel 2027</Typography>
             </Stack>
           ))}
@@ -219,9 +247,9 @@ export function DesignTab({ project, results }) {
           <Box>
             <Typography fontSize={12.5} fontWeight={700} color="text.secondary" mb={1}>Buttons</Typography>
             <Stack direction="row" gap={1} flexWrap="wrap">
-              {d.components.buttons.map((b) => (
-                <Tooltip key={b.variant} title={`${b.variant}：${b.bg} / ${b.color}・圓角 ${b.radius}・${b.paddingY}×${b.paddingX}`}>
-                  <Box sx={{ bgcolor: b.bg, color: b.color, border: b.border ? `1px solid ${b.border}` : 'none', borderRadius: `${b.radius}px`, py: `${b.paddingY * 0.7}px`, px: `${b.paddingX * 0.7}px`, fontSize: b.fontSize - 1, fontWeight: 600, fontFamily: `"${font}", sans-serif` }}>{b.variant}按鈕</Box>
+              {d.components.buttons.map((b, i) => (
+                <Tooltip key={i} title={`${b.variant}${b.text ? `「${b.text}」` : ''}：${b.bg} / ${b.color}・圓角 ${b.radius >= 999 ? '膠囊形' : b.radius}・${b.paddingY}×${b.paddingX}`}>
+                  <Box sx={{ bgcolor: b.bg, color: b.color, border: b.border ? `1px solid ${b.border}` : 'none', borderRadius: `${Math.min(b.radius, 999)}px`, py: `${b.paddingY * 0.7}px`, px: `${b.paddingX * 0.7}px`, fontSize: b.fontSize - 1, fontWeight: 600, fontFamily: `"${font}", sans-serif` }}>{b.variant}按鈕</Box>
                 </Tooltip>
               ))}
             </Stack>
@@ -246,21 +274,36 @@ export function DesignTab({ project, results }) {
         </Box>
         {d.notes && <Typography fontSize={12} color="text.disabled" sx={{ px: 2, pb: 1.5 }}>{d.notes}</Typography>}
       </Section>
+      {d.observations?.length > 0 && <Section title="一致性觀察"><Box p={2}><Bullets items={d.observations} /></Box></Section>}
+      <DataGaps items={d.dataGaps} />
     </Stack>
   );
 }
 
 // ── 競品比較 ──
-export function CompareTab({ project, results }) {
+export function CompareTab({ project, results, pages }) {
   const c = results.compare?.project;
+  const ev = useEvidence(pages, project.sites);
   if (!c) return null;
-  const sites = project.sites.filter((s) => c.dimensions[0]?.scores[s.id] !== undefined || c.perSite?.[s.id]);
+  if (c.insufficient) return <Alert severity="warning" sx={{ fontSize: 13 }}>資料不足，沒有進行競品比較：{c.reason}</Alert>;
+  const sites = project.sites.filter((s) => c.dimensions?.some((d) => d.scores[s.id] != null) || c.matrix?.some((m) => m.values[s.id] != null) || c.perSite?.[s.id]);
   const best = (scores) => Math.max(...sites.map((s) => scores[s.id] ?? -1));
   const groups = [...new Set(c.matrix.map((m) => m.group))];
   const headSx = (s) => ({ ...tableHeadCellSx, color: s.isOwn ? 'primary.main' : tableHeadCellSx.color });
   return (
     <Stack gap={1.5}>
       <Section title="比較摘要"><Typography fontSize={14} lineHeight={1.8} p={2}>{c.summary}</Typography></Section>
+      {c.highlights?.length > 0 && (
+        <Section title="關鍵差異">
+          {c.highlights.map((h, i) => (
+            <Box key={i} sx={{ px: 2, py: 1.5, borderBottom: 1, borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}>
+              <Typography fontSize={14} fontWeight={700}>{h.title}</Typography>
+              <Typography fontSize={13.5} color="text.secondary" mt={0.25} mb={0.75}>{h.detail}</Typography>
+              {ev.chips(h.evidence)}
+            </Box>
+          ))}
+        </Section>
+      )}
       <Section title="體驗分數比較" extra={<Typography fontSize={12} color="text.disabled">每列最高分以粗體標示</Typography>}>
         <TableContainer>
           <Table size="small" sx={{ minWidth: 560 }}>
@@ -272,12 +315,12 @@ export function CompareTab({ project, results }) {
                   <TableRow key={dm.key} sx={{ '&:last-child td': { borderBottom: 0 } }}>
                     <TableCell sx={{ fontSize: 13.5 }}>{dm.label}</TableCell>
                     {sites.map((s) => {
-                      const n = dm.scores[s.id];
+                      const n = dm.scores[s.id] ?? null;
                       return (
                         <TableCell key={s.id}>
                           <Stack direction="row" alignItems="center" gap={1}>
-                            <Box sx={{ flex: 1, maxWidth: 120, height: 6, bgcolor: '#f3f4f6', borderRadius: 3 }}><Box sx={{ width: `${n}%`, height: '100%', bgcolor: scoreColor(n), borderRadius: 3 }} /></Box>
-                            <Typography fontSize={13} fontWeight={n === top ? 800 : 400} sx={{ fontVariantNumeric: 'tabular-nums', width: 24 }}>{n}</Typography>
+                            <Box sx={{ flex: 1, maxWidth: 120, height: 6, bgcolor: '#f3f4f6', borderRadius: 3 }}><Box sx={{ width: `${n ?? 0}%`, height: '100%', bgcolor: scoreColor(n), borderRadius: 3 }} /></Box>
+                            <Typography fontSize={13} fontWeight={n != null && n === top ? 800 : 400} color={n == null ? 'text.disabled' : 'text.primary'} sx={{ fontVariantNumeric: 'tabular-nums', width: 24 }}>{n ?? '—'}</Typography>
                           </Stack>
                         </TableCell>
                       );
@@ -289,7 +332,7 @@ export function CompareTab({ project, results }) {
           </Table>
         </TableContainer>
       </Section>
-      <Section title="功能比較矩陣" extra={<Stack direction="row" gap={1.5}>{Object.entries(VAL).map(([k, x]) => <Stack key={k} direction="row" gap={0.5} alignItems="center"><ValIcon v={k} /><Typography fontSize={12} color="text.secondary">{x.label}</Typography></Stack>)}</Stack>}>
+      <Section title="功能比較矩陣" extra={<Stack direction="row" gap={1.5} flexWrap="wrap">{LEGEND.map((k) => [k, VAL[k]]).map(([k, x]) => <Stack key={k} direction="row" gap={0.5} alignItems="center"><ValIcon v={k} /><Typography fontSize={12} color="text.secondary">{x.label}</Typography></Stack>)}</Stack>}>
         <TableContainer>
           <Table size="small" sx={{ minWidth: 520 }}>
             <TableHead><TableRow><TableCell sx={tableHeadCellSx}>功能</TableCell>{sites.map((s) => <TableCell key={s.id} align="center" sx={headSx(s)}>{s.name}</TableCell>)}</TableRow></TableHead>
@@ -310,23 +353,29 @@ export function CompareTab({ project, results }) {
         {sites.map((s) => c.perSite?.[s.id] && (
           <Section key={s.id} title={s.name} sx={{ borderColor: s.isOwn ? 'primary.light' : 'divider' }}>
             <Box p={2}>
-              <Typography fontSize={12.5} fontWeight={700} color="success.dark" mb={0.5}>優勢</Typography><Bullets items={c.perSite[s.id].strengths} />
-              <Typography fontSize={12.5} fontWeight={700} color="error.main" mt={1.25} mb={0.5}>弱點</Typography><Bullets items={c.perSite[s.id].weaknesses} />
+              <Typography fontSize={12.5} fontWeight={700} color="success.dark" mb={0.5}>優勢</Typography>
+              {c.perSite[s.id].strengths?.length ? <Bullets items={c.perSite[s.id].strengths} chips={ev.chips} /> : <Typography fontSize={13} color="text.disabled">沒有足夠依據</Typography>}
+              <Typography fontSize={12.5} fontWeight={700} color="error.main" mt={1.25} mb={0.5}>弱點</Typography>
+              {c.perSite[s.id].weaknesses?.length ? <Bullets items={c.perSite[s.id].weaknesses} chips={ev.chips} /> : <Typography fontSize={13} color="text.disabled">沒有足夠依據</Typography>}
             </Box>
           </Section>
         ))}
       </Box>
+      <DataGaps items={c.dataGaps} />
+      {ev.dialog}
     </Stack>
   );
 }
 
 // ── 優化建議 ──
 export function OptimizeTab({ project, results, pages }) {
-  const items = results.optimize?.project?.items || [];
+  const o = results.optimize?.project;
+  const items = o?.items || [];
   const [tab, setTab] = useState('all');
   const ev = useEvidence(pages, project.sites);
   const own = project.sites.find((s) => s.isOwn);
-  if (!items.length) return null;
+  if (o?.insufficient) return <Alert severity="warning" sx={{ fontSize: 13 }}>資料不足，沒有產生優化建議：{o.reason}</Alert>;
+  if (!items.length) return o ? <Alert severity="info" sx={{ fontSize: 13 }}>這次分析沒有產生有足夠依據的改善建議。</Alert> : null;
   const list = tab === 'all' ? items : items.filter((x) => x.priority === tab);
   return (
     <Stack gap={1.5}>
@@ -363,6 +412,7 @@ export function OptimizeTab({ project, results, pages }) {
           })}
         </Box>
       </Paper>
+      <DataGaps items={o?.dataGaps} />
       {ev.dialog}
     </Stack>
   );

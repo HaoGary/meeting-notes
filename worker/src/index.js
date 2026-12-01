@@ -10,9 +10,9 @@ import { createSupabaseStore } from './store.js';
 import { createNetGuard } from './netguard.js';
 import { crawlSite } from './crawl.js';
 import { runCleanup } from './cleanup.js';
-import { runTestMode } from './analyze.js';
+import { processAnalyzeJob, runTestMode } from './analyze.js';
 
-export const VERSION = '0.5.4';
+export const VERSION = '0.6.0';
 const AGENTS_READY = false; // Phase 5 完成後改為 true：有 OPENAI_API_KEY 才回報 AI 可用
 
 const env = process.env;
@@ -20,12 +20,16 @@ const log = (...a) => console.log(new Date().toISOString(), ...a);
 
 export async function processJob(job, deps) {
   if (job.kind === 'crawl') return crawlSite(job, deps);
-  if (job.kind === 'analyze') return { status: 'failed', error: 'AI 分析尚未啟用（Worker 版本尚未包含 Agent）' };
+  if (job.kind === 'analyze') {
+    if (!AGENTS_READY || !deps.models) return { status: 'failed', error: 'AI 分析尚未啟用（Worker 版本尚未開放 Agent）' };
+    if (!process.env.OPENAI_API_KEY) return { status: 'failed', error: 'Worker 沒有設定 OPENAI_API_KEY' };
+    return processAnalyzeJob(job, { ...deps, concurrency: Number(process.env.ANALYZE_CONCURRENCY) || 3 });
+  }
   if (job.kind === 'report_pdf') return { status: 'failed', error: 'PDF 匯出尚未開放' };
   return { status: 'failed', error: `未知的任務類型：${job.kind}` };
 }
 
-export async function runWorker({ store, browser, guard, concurrency = 2, deadline, workerId, log: logger = log }) {
+export async function runWorker({ store, browser, guard, models, concurrency = 2, deadline, workerId, log: logger = log }) {
   let handled = 0;
   const lane = async (n) => {
     while (Date.now() < deadline) {
@@ -33,7 +37,7 @@ export async function runWorker({ store, browser, guard, concurrency = 2, deadli
       if (!job) return;
       logger(`[job] ${job.kind} ${job.id} 開始（第 ${job.attempts} 次）`);
       let r;
-      try { r = await processJob(job, { store, browser, guard, log: logger }); } catch (e) { r = { status: 'failed', error: String(e?.message || e).slice(0, 500) }; logger(`[job] 錯誤`, e); }
+      try { r = await processJob(job, { store, browser, guard, models, log: logger }); } catch (e) { r = { status: 'failed', error: String(e?.message || e).slice(0, 500) }; logger(`[job] 錯誤`, e); }
       await store.finish(job.id, r.status === 'cancelled' ? 'cancelled' : r.status, r.error || null);
       logger(`[job] ${job.kind} ${job.id} ${r.status}${r.error ? `：${r.error}` : ''}`);
       handled++;
@@ -62,7 +66,7 @@ async function main() {
   try { await runCleanup({ store, log }); } catch (e) { log('[cleanup] 失敗', e.message); }
   const browser = await chromium.launch({ args: ['--disable-dev-shm-usage', '--no-sandbox'] });
   try {
-    const n = await runWorker({ store, browser, guard: createNetGuard(), concurrency: Number(env.CONCURRENCY) || 2, deadline: Date.now() + (Number(env.MAX_RUNTIME_MIN) || 50) * 60_000, workerId });
+    const n = await runWorker({ store, browser, guard: createNetGuard(), models: info.models, concurrency: Number(env.CONCURRENCY) || 2, deadline: Date.now() + (Number(env.MAX_RUNTIME_MIN) || 50) * 60_000, workerId });
     log(`[worker] 完成 ${n} 個任務，結束`);
   } finally {
     clearInterval(beat);

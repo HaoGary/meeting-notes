@@ -42,6 +42,12 @@ export default function OverviewTab({ project: p, config, hasReport }) {
           任務已排入佇列，等待 Worker 開始執行{config?.worker?.online ? '。' : '。Worker 尚未部署或尚未回報狀態，部署完成後會自動接手。'}
         </Alert>
       )}
+      {p.analysisJob?.status === 'failed' && p.status !== 'analyzing' && p.analysisJob.runNo === p.runNo && (
+        <Alert severity="error" sx={{ '& .MuiAlert-message': { fontSize: 13 } }}>第 {p.analysisJob.runNo} 次 AI 分析失敗：{p.analysisJob.error || '原因不明'}</Alert>
+      )}
+      {p.analysisJob?.status === 'cancelled' && p.status !== 'analyzing' && p.analysisJob.runNo === p.runNo && (
+        <Alert severity="info" sx={{ '& .MuiAlert-message': { fontSize: 13 } }}>第 {p.analysisJob.runNo} 次 AI 分析已取消，已完成的部分結果仍可查看。</Alert>
+      )}
       <Section>
         <Box sx={{ px: { xs: 1, sm: 2 }, py: 2.5, overflowX: 'auto' }}>
           <Stepper activeStep={step} alternativeLabel sx={{ minWidth: 560 }}>
@@ -94,6 +100,7 @@ export default function OverviewTab({ project: p, config, hasReport }) {
               <Box component="li" key={a.key} sx={{ px: 2, py: 1.25, borderBottom: 1, borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}>
                 <Stack direction="row" justifyContent="space-between" gap={1}><Typography fontSize={14} fontWeight={600}>{a.label}</Typography><AgentStatus status={a.status} /></Stack>
                 <Typography fontSize={12.5} color="text.secondary">{a.desc}</Typography>
+                {a.rs.find((r) => r.error || (r.status === 'skipped' && r.note)) && <Typography fontSize={12} color={a.rs.some((r) => r.error) ? 'error.main' : 'warning.dark'} mt={0.25}>{(a.rs.find((r) => r.error) || a.rs.find((r) => r.note)).error || a.rs.find((r) => r.note).note}</Typography>}
                 {a.rs.length > 0 && <Typography fontSize={12} color="text.disabled" mt={0.25}>{a.done}/{a.rs.length} 完成・{a.tokens.toLocaleString()} tokens・{fmtUsd(a.cost)}</Typography>}
               </Box>
             ))}
@@ -105,7 +112,8 @@ export default function OverviewTab({ project: p, config, hasReport }) {
               {agentRows.map((a) => (
                 <TableRow key={a.key} sx={{ '&:last-child td': { borderBottom: 0 } }}>
                   <TableCell><Typography fontSize={14} fontWeight={600}>{a.label}</Typography><Typography fontSize={12} color="text.secondary">{a.desc}</Typography></TableCell>
-                  <TableCell><AgentStatus status={a.status} />{a.rs.find((r) => r.error) && <Typography fontSize={12} color="error.main">{a.rs.find((r) => r.error).error}</Typography>}</TableCell>
+                  <TableCell><AgentStatus status={a.status} />{a.rs.find((r) => r.error) && <Typography fontSize={12} color="error.main">{a.rs.find((r) => r.error).error}</Typography>}
+                    {!a.rs.some((r) => r.error) && a.rs.find((r) => r.status === 'skipped' && r.note) && <Tooltip title={a.rs.filter((r) => r.status === 'skipped' && r.note).map((r) => `${r.siteId ? `${siteName(r.siteId)}：` : ''}${r.note}`).join('\n')}><Typography fontSize={12} color="warning.dark" sx={{ cursor: 'help' }}>{a.rs.filter((r) => r.status === 'skipped').length} 項略過</Typography></Tooltip>}</TableCell>
                   <TableCell>
                     {a.scope === 'site'
                       ? <Stack direction="row" gap={0.5} flexWrap="wrap">{(a.rs.length ? a.rs : p.sites.map((s) => ({ siteId: s.id, status: a.status }))).map((r) => (

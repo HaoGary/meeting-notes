@@ -1,47 +1,163 @@
-// AI 分析入口
-// - runSiteAgents：對專案中每個網站執行指定的單站 Agent（目前：uiux）
-// - runTestMode：測試模式（環境變數 CA_TEST_PROJECT），結果寫在 run_no = 0，後台畫面不顯示，不影響正式資料
+// AI 分析流程（Master 統籌）
+// 1. 單站分析：research → uiux → function → design → rwd（依專案「分析重點」），每個 Agent 對各網站並行（預設 3）
+// 2. 跨網站比較 compare → 優化建議 optimize → 結論摘要 master
+// 3. 寫入報告 ca_reports（正式分析）；測試模式（run_no = 0）不寫報告
+// 預算：單站分析階段會保留跨網站分析所需的最高費用；所有呼叫前都以「預估輸入＋輸出上限」檢查
+// 中斷重跑：同一次分析已完成的 Agent 直接沿用，不重複付費
 import { createRuntime } from './agents/runtime.js';
-import { loadPricing } from './agents/pricing.js';
+import { loadPricing, maxCostOf } from './agents/pricing.js';
 import { buildUiuxSpec, normalizeUiux } from './agents/uiux.js';
 import { buildResearchSpec } from './agents/research.js';
 import { buildFunctionSpec } from './agents/function.js';
 import { buildDesignSpec } from './agents/design.js';
 import { buildRwdSpec } from './agents/rwd.js';
+import { buildFacts, usable } from './agents/facts.js';
+import { buildCompareSpec } from './agents/compare.js';
+import { buildOptimizeSpec } from './agents/optimize.js';
+import { buildMasterSpec } from './agents/master.js';
 
-// 已完成實作的單站 Agent（之後的階段逐一加入）
 export const SITE_AGENTS = {
-  research: { build: buildResearchSpec, model: 'fast' },
-  uiux: { build: buildUiuxSpec, normalize: normalizeUiux, model: 'fast' },
-  function: { build: buildFunctionSpec, model: 'fast' },
-  design: { build: buildDesignSpec, model: 'fast' },
-  rwd: { build: buildRwdSpec, model: 'fast' },
+  research: { build: buildResearchSpec, normalize: null, model: 'fast' },
+  uiux: { build: buildUiuxSpec, normalize: normalizeUiux, model: 'fast', focus: 'uiux' },
+  function: { build: buildFunctionSpec, model: 'fast', focus: 'function' },
+  design: { build: buildDesignSpec, model: 'fast', focus: 'design' },
+  rwd: { build: buildRwdSpec, model: 'fast', focus: 'rwd' },
 };
+export const PROJECT_AGENTS = ['compare', 'optimize', 'master'];
+const LABEL = { research: '網站架構', uiux: 'UI/UX', function: '功能', design: 'Design System', rwd: '響應式', compare: '競品比較', optimize: '優化建議', master: '結論摘要' };
 
-export async function runSiteAgents({ store, project, runNo, agents, budgetUsd, models, callModel, log = console.log, isCancelled }) {
-  const pricing = loadPricing();
-  const rt = createRuntime({ store, projectId: project.id, runNo, budgetUsd, pricing, callModel, log, isCancelled });
-  const sites = (await store.sitesOf(project.id)).filter((s) => s.pages_done > 0 || s.status !== 'pending');
-  const pages = await store.pagesForAnalysis(project.id);
-  const devices = project.settings?.devices || ['desktop'];
-  const results = [];
-  for (const key of agents) {
-    const def = SITE_AGENTS[key];
-    if (!def) throw new Error(`Agent「${key}」尚未實作`);
-    for (const site of sites) {
-      const spec = await def.build({ site, pages, devices, store, model: models[def.model] });
-      const r = await rt.runAgent({ ...spec, postProcess: spec.postProcess || def.normalize });
-      results.push({ agent: key, site: site.name, status: r.status, costUsd: r.costUsd, note: r.note || r.error || null, meta: spec.meta || null });
-    }
-  }
-  return { results, ...rt.state() };
+// 跨網站分析的保守預估（輸入 tokens、輸出上限），用來保留預算
+const PROJECT_EST = { compare: { input: 16000, maxOutput: 8000 }, optimize: { input: 14000, maxOutput: 10000 }, master: { input: 4000, maxOutput: 3000 } };
+export function projectReserve(pricing, models, agents = PROJECT_AGENTS) {
+  return agents.reduce((n, a) => n + maxCostOf(pricing, models.strong, PROJECT_EST[a]), 0);
 }
 
+async function pool(items, size, fn) {
+  const out = new Array(items.length); let i = 0;
+  await Promise.all(Array.from({ length: Math.min(size, items.length) }, async () => { while (i < items.length) { const k = i++; out[k] = await fn(items[k]); } }));
+  return out;
+}
+
+/**
+ * 執行一次分析
+ * opts.agents：要執行的 Agent（預設依分析重點全部執行）；opts.reuse：沿用同 run_no 已有的結果（中斷重跑、測試模式）
+ * opts.writeReport：是否寫入 ca_reports；opts.countPrevSpent：沿用結果時是否把之前的費用計入預算（測試模式不計）
+ */
+export async function runAnalysis({ store, project, runNo, budgetUsd, models, callModel, log = console.log, isCancelled, agents, reuse = true, writeReport = true, countPrevSpent = true, concurrency = 3 }) {
+  const pricing = loadPricing();
+  const focus = project.settings?.focus || ['uiux', 'function', 'design', 'rwd'];
+  const devices = project.settings?.devices || ['desktop'];
+  const enabled = Object.entries(SITE_AGENTS).filter(([, d]) => !d.focus || focus.includes(d.focus)).map(([k]) => k);
+  const want = new Set(agents || [...enabled, ...PROJECT_AGENTS]);
+  const allSites = await store.sitesOf(project.id);
+  const sites = allSites.filter((s) => s.pages_done > 0 || s.status !== 'pending');
+  const pages = await store.pagesForAnalysis(project.id);
+  const pagesById = new Map(pages.map((p) => [p.id, p]));
+
+  // 沿用同一次分析已完成的結果；中斷時留下的執行中紀錄標為失敗
+  const prevRuns = reuse ? await store.runsOf(project.id, runNo) : [];
+  const prevResults = reuse ? await store.resultsOf(project.id, runNo) : [];
+  for (const r of prevRuns.filter((x) => ['pending', 'running'].includes(x.status))) await store.updateAgentRun(r.id, { status: 'failed', error: 'Worker 中斷，已重新執行', finished_at: new Date().toISOString() });
+  const initialSpent = !countPrevSpent ? 0 : prevRuns.reduce((n, r) => n + Number(r.cost_usd || 0), 0);
+  const rt = createRuntime({ store, projectId: project.id, runNo, budgetUsd, pricing, callModel, log, isCancelled, initialSpent });
+
+  const results = {}; // { agent: { siteId|'project': data } }
+  const report = []; // 每個 Agent 的執行摘要
+  for (const r of prevResults) (results[r.agent] ||= {})[r.site_id || 'project'] = r.data;
+  const has = (agent, siteId) => !!results[agent]?.[siteId || 'project'];
+  const record = (agent, site, r, meta) => report.push({ agent, site: site?.name || null, status: r.status, costUsd: r.costUsd || 0, note: r.note || r.error || null, meta: meta || null });
+
+  // 1. 單站分析（保留跨網站分析的預算）
+  const reserve = Math.min(projectReserve(pricing, models, PROJECT_AGENTS.filter((a) => want.has(a))), budgetUsd * 0.5);
+  const capUsd = budgetUsd - reserve;
+  for (const key of Object.keys(SITE_AGENTS).filter((k) => enabled.includes(k))) {
+    const def = SITE_AGENTS[key];
+    const todo = sites.filter((s) => want.has(key) ? !(reuse && agents == null && has(key, s.id)) : false);
+    const done = await pool(todo, concurrency, async (site) => {
+      const spec = await def.build({ site, pages, devices, store, model: models[def.model] });
+      const r = await rt.runAgent({ ...spec, postProcess: spec.postProcess || def.normalize, capUsd });
+      if (r.data) (results[key] ||= {})[site.id] = r.data;
+      else if (r.status === 'skipped' && spec.insufficient) (results[key] ||= {})[site.id] = { insufficient: true, reason: spec.insufficient };
+      return { site, r, meta: spec.meta };
+    });
+    for (const x of done) record(key, x.site, x.r, x.meta); // 依網站順序記錄
+  }
+
+  // 分析限制（程式整理，不經 AI）
+  const limitations = [];
+  for (const key of enabled) for (const s of sites) {
+    const d = results[key]?.[s.id];
+    if (!d) limitations.push(`${s.name} 的${LABEL[key]}分析未完成`);
+    else if (d.insufficient) limitations.push(`${s.name} 的${LABEL[key]}分析資料不足（${d.reason}）`);
+  }
+  for (const s of allSites.filter((x) => !sites.includes(x))) limitations.push(`${s.name} 尚未擷取，未納入分析`);
+
+  // 2. 跨網站分析
+  const siteResults = Object.fromEntries(Object.keys(SITE_AGENTS).map((k) => [k, Object.fromEntries(Object.entries(results[k] || {}).filter(([, d]) => usable(d)))]));
+  const facts = buildFacts({ sites, results: siteResults, pagesById });
+  let rerun = false; // 前一步重新執行後，後面的跨網站 Agent 也要重跑（避免沿用舊的比較結果）
+  const runProject = async (agent, spec) => {
+    if (!want.has(agent) || (reuse && agents == null && has(agent) && !rerun)) return results[agent]?.project || null;
+    rerun = true;
+    const r = await rt.runAgent(spec);
+    record(agent, null, r, spec.meta);
+    if (r.data) { results[agent] = { project: r.data }; return r.data; }
+    limitations.push(`${LABEL[agent]}${spec.insufficient ? `資料不足（${spec.insufficient}）` : `未完成（${r.note || r.error || r.status}）`}`);
+    return null;
+  };
+  const statuses = limitations.slice();
+  const compare = await runProject('compare', buildCompareSpec({ project, sites, facts, pagesById, model: models.strong, statuses }));
+  const optimize = await runProject('optimize', buildOptimizeSpec({ project, sites, facts, compare, pagesById, model: models.strong }));
+  const master = await runProject('master', buildMasterSpec({ project, sites, pages, compare, optimize, limitations: [...new Set(limitations)], pagesById, model: models.strong }));
+
+  // 3. 報告
+  const st = rt.state();
+  const anyDone = Object.values(results).some((m) => Object.values(m).some(usable));
+  const cancelled = st.stopped === '分析已取消';
+  const summary = master?.summary || compare?.summary || null;
+  const reportRow = {
+    project_id: project.id, run_no: runNo,
+    summary: summary || `AI 結論摘要未完成：${[...new Set(limitations)].slice(0, 3).join('；') || st.stopped || '原因不明'}`,
+    cost_usd: Math.round(st.spent * 10000) / 10000, site_count: sites.length,
+    finding_count: facts.facts.filter((f) => f.kind === 'issue').length + (optimize?.items?.length || 0),
+  };
+  if (writeReport && anyDone && !cancelled) await store.saveReport(reportRow);
+  return { results: report, reportRow, anyDone, cancelled, limitations: [...new Set(limitations)], facts: facts.facts.length, ...st };
+}
+
+// 只執行指定的單站 Agent（測試用；不沿用、不寫報告）
+export async function runSiteAgents({ store, project, runNo, agents, budgetUsd, models, callModel, log = console.log, isCancelled }) {
+  return runAnalysis({ store, project, runNo, budgetUsd, models, callModel, log, isCancelled, agents, reuse: false, writeReport: false, countPrevSpent: false });
+}
+
+// 正式分析任務（ca_jobs.kind = 'analyze'）
+export async function processAnalyzeJob(job, { store, models, callModel, log = console.log, touchMs = 60_000, concurrency }) {
+  const project = await store.getProject(job.project_id);
+  const runNo = job.run_no;
+  const budgetUsd = Number(job.payload?.budgetUsd ?? project.settings?.budgetUsd) || 2;
+  let cancelled = false;
+  const touch = async () => { try { if (await store.touch(job.id)) cancelled = true; } catch { /* 下次再試 */ } };
+  const timer = setInterval(touch, touchMs);
+  try {
+    log(`[analyze] 專案「${project.name}」第 ${runNo} 次分析｜預算 US$${budgetUsd}｜模型 ${JSON.stringify(models)}`);
+    const out = await runAnalysis({ store, project, runNo, budgetUsd, models, callModel, log, concurrency, isCancelled: async () => { await touch(); return cancelled; } });
+    log(`[analyze] 完成：US$${out.spent.toFixed(4)}｜${out.results.length} 個 Agent 執行｜限制 ${out.limitations.length} 項`);
+    if (out.cancelled || cancelled) return { status: 'cancelled' };
+    if (!out.anyDone) return { status: 'failed', error: out.stopped || out.results.find((r) => r.status === 'failed')?.note || '所有 Agent 都沒有產生結果' };
+    return { status: 'done' };
+  } finally { clearInterval(timer); }
+}
+
+// 測試模式：結果寫在 run_no = 0（後台不顯示），不寫報告
+// agents 可指定單站或跨網站 Agent；未指定的單站結果沿用 run 0 既有資料；'all' = 全部重跑
 export async function runTestMode({ store, projectId, agents, budgetUsd, models, callModel, log = console.log }) {
   const project = await store.getProject(projectId);
+  const full = agents.includes('all');
   log(`[test] 專案「${project.name}」 Agent：${agents.join(', ')}｜預算 US$${budgetUsd}｜模型 ${JSON.stringify(models)}`);
-  const out = await runSiteAgents({ store, project, runNo: 0, agents, budgetUsd, models, callModel, log });
-  log(`[test] 完成：已使用 US$${out.spent.toFixed(4)}`);
-  for (const r of out.results) log(`[test] ${r.agent}｜${r.site}｜${r.status}｜US$${(r.costUsd || 0).toFixed(4)}${r.note ? `｜${r.note}` : ''}${r.meta ? `｜${r.meta.pages.length} 頁、${r.meta.tiles} 張截圖` : ''}`);
+  const out = await runAnalysis({ store, project, runNo: 0, budgetUsd, models, callModel, log, agents: full ? undefined : agents, reuse: !full, writeReport: false, countPrevSpent: false });
+  log(`[test] 完成：本次使用 US$${out.results.reduce((n, r) => n + r.costUsd, 0).toFixed(4)}（run 0 累計 US$${out.spent.toFixed(4)}）｜事實 ${out.facts} 條`);
+  for (const r of out.results) log(`[test] ${r.agent}｜${r.site || '全部網站'}｜${r.status}｜US$${(r.costUsd || 0).toFixed(4)}${r.note ? `｜${r.note}` : ''}${r.meta?.pages?.length ? `｜${r.meta.pages.length} 頁、${r.meta.tiles} 張截圖` : ''}`);
+  if (out.limitations.length) log(`[test] 分析限制：${out.limitations.join('；')}`);
+  log(`[test] 報告（測試模式不寫入）：${JSON.stringify(out.reportRow)}`);
   return out;
 }

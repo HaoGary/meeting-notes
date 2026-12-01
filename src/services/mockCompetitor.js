@@ -328,7 +328,8 @@ export function buildCompetitorSeed(now = Date.now()) {
   const results = [];
   const ux = {
     cs_a: { scores: { firstImpression: 72, navigation: 64, readability: 70, cta: 58, trust: 75, accessibility: 61 }, summary: '首頁主視覺清楚，但行程搜尋入口不夠明顯，行動版的主要按鈕被輪播圖擠到第二屏。',
-      strengths: ['品牌識別一致', '行程卡片資訊完整（天數、價格、出發日）'],
+      strengths: [{ text: '品牌識別一致', evidence: [{ pageId: pg('cs_a', '/'), device: 'desktop' }] }, { text: '行程卡片資訊完整（天數、價格、出發日）', evidence: [] }],
+      dataGaps: ['擷取頁面中沒有登入後頁面，無法評估會員流程'],
       issues: [
         { id: 'a1', title: '行動版首屏看不到行程搜尋', severity: 'high', detail: '390 寬時輪播圖高度 520px，搜尋框落在第二屏。', recommendation: '行動版把搜尋框移到輪播上方或縮小輪播高度至 240px。', evidence: [{ pageId: pg('cs_a', '/'), device: 'mobile' }] },
         { id: 'a2', title: '線上預約表單欄位過多', severity: 'medium', detail: '預約頁一次顯示 14 個欄位，沒有分組。', recommendation: '分成「行程」「聯絡人」「備註」三步。', evidence: [{ pageId: pg('cs_a', '/booking'), device: 'desktop' }] },
@@ -337,7 +338,7 @@ export function buildCompetitorSeed(now = Date.now()) {
     cs_b: { scores: { firstImpression: 81, navigation: 78, readability: 74, cta: 83, trust: 70, accessibility: 66 }, summary: '首屏即有目的地搜尋與熱門行程，CTA 明確；價格標示一致。',
       strengths: ['首屏搜尋 + 熱門目的地快捷', '行程頁固定底部「立即預訂」'],
       issues: [{ id: 'b1', title: '頁尾連結過多', severity: 'low', detail: '頁尾 60+ 連結，行動版需大量捲動。', recommendation: '行動版改為摺疊分組。', evidence: [{ pageId: pg('cs_b', '/'), device: 'mobile' }] }] },
-    cs_c: { scores: { firstImpression: 68, navigation: 71, readability: 80, cta: 62, trust: 84, accessibility: 72 }, summary: '內容型網站風格，評價與保證資訊完整，轉換入口較弱。',
+    cs_c: { scores: { firstImpression: 68, navigation: 71, readability: 80, cta: 62, trust: 84, accessibility: null }, summary: '內容型網站風格，評價與保證資訊完整，轉換入口較弱。',
       strengths: ['旅客評價與保障說明清楚', '文章排版易讀'],
       issues: [{ id: 'c1', title: '行程頁缺少價格摘要', severity: 'medium', detail: '價格在頁面下方表格內。', recommendation: '在標題區顯示起價與可出發日期。', evidence: [{ pageId: pg('cs_c', '/products/featured'), device: 'desktop' }] }] },
   };
@@ -349,13 +350,13 @@ export function buildCompetitorSeed(now = Date.now()) {
   };
   for (const [sid, d] of Object.entries(research)) results.push(R('research', sid, d));
   const fn = {
-    cs_a: { features: [['行程搜尋', '搜尋', 'partial'], ['線上預約', '轉換', 'yes'], ['會員登入', '會員', 'yes'], ['線上付款', '轉換', 'no'], ['即時客服', '服務', 'no'], ['旅客評價', '信任', 'no']],
+    cs_a: { features: [['行程搜尋', '搜尋', 'partial'], ['線上預約', '轉換', 'yes'], ['會員登入', '會員', 'yes'], ['線上付款', '轉換', 'not_found'], ['即時客服', '服務', 'not_found'], ['旅客評價', '信任', 'not_found']],
       flows: [{ name: '預約行程', steps: ['首頁', '行程列表', '行程頁', '預約表單', '送出'], frictions: ['表單 14 欄一次填寫', '送出後無確認信說明'], evidence: [pg('cs_a', '/booking')] }],
       forms: [{ name: '線上預約', pageId: pg('cs_a', '/booking'), fields: 14, required: 9, issues: ['沒有欄位分組', '錯誤訊息只在送出後顯示'] }] },
     cs_b: { features: [['行程搜尋', '搜尋', 'yes'], ['線上預約', '轉換', 'yes'], ['會員登入', '會員', 'yes'], ['線上付款', '轉換', 'yes'], ['即時客服', '服務', 'yes'], ['旅客評價', '信任', 'partial']],
       flows: [{ name: '預約行程', steps: ['首頁搜尋', '結果列表', '行程頁', '選日期與人數', '付款'], frictions: ['付款前強制登入'], evidence: [pg('cs_b', '/booking')] }],
       forms: [{ name: '預約與付款', pageId: pg('cs_b', '/booking'), fields: 8, required: 6, issues: [] }] },
-    cs_c: { features: [['行程搜尋', '搜尋', 'yes'], ['線上預約', '轉換', 'partial'], ['會員登入', '會員', 'no'], ['線上付款', '轉換', 'no'], ['即時客服', '服務', 'partial'], ['旅客評價', '信任', 'yes']],
+    cs_c: { features: [['行程搜尋', '搜尋', 'yes'], ['線上預約', '轉換', 'partial'], ['會員登入', '會員', 'not_found'], ['線上付款', '轉換', 'not_found'], ['即時客服', '服務', 'partial'], ['旅客評價', '信任', 'yes']],
       flows: [{ name: '詢問行程', steps: ['行程頁', '聯絡表單', '專人回覆'], frictions: ['無法直接預訂'], evidence: [pg('cs_c', '/contact')] }],
       forms: [{ name: '行程詢問', pageId: pg('cs_c', '/contact'), fields: 6, required: 4, issues: ['沒有預估回覆時間'] }] },
   };
@@ -381,6 +382,7 @@ export function buildCompetitorSeed(now = Date.now()) {
     dimensions: [['firstImpression', '第一印象'], ['navigation', '導覽'], ['readability', '可讀性'], ['cta', '行動呼籲'], ['trust', '信任感'], ['accessibility', '無障礙']].map(([key, label]) => ({ key, label, scores: scoreOf(key) }))
       .concat([{ key: 'rwd', label: '響應式', scores: { cs_a: 62, cs_b: 84, cs_c: 76 } }]),
     matrix: fn.cs_a.features.map(([name, group], i) => ({ group, feature: name, values: Object.fromEntries(ids.map((id) => [id, fn[id].features[i][2]])) })),
+    highlights: [{ title: '首屏搜尋入口', detail: 'B 首屏即可搜尋目的地；我方（A）行動版搜尋在第二屏。', evidence: [{ siteId: 'cs_a', pageId: pg('cs_a', '/'), device: 'mobile' }, { siteId: 'cs_b', pageId: pg('cs_b', '/'), device: 'mobile' }] }],
     perSite: { cs_a: { strengths: ux.cs_a.strengths, weaknesses: ['行動版首屏缺搜尋', '沒有線上付款'] }, cs_b: { strengths: ux.cs_b.strengths, weaknesses: ['付款前強制登入'] }, cs_c: { strengths: ux.cs_c.strengths, weaknesses: ['無法直接預訂'] } },
   }));
   results.push(R('optimize', null, { items: [
@@ -390,7 +392,7 @@ export function buildCompetitorSeed(now = Date.now()) {
     { id: 'o4', priority: 'P1', area: '信任', title: '行程頁加入旅客評價', problem: '沒有評價或保障說明。', solution: '參考 C，於行程頁顯示評價摘要與保障條款。', benefit: '提升信任感。', cost: '中', evidence: [{ siteId: 'cs_c', pageId: pg('cs_c', '/products/featured') }] },
     { id: 'o5', priority: 'P2', area: 'Design System', title: '統一內文顏色與對比', problem: '內文灰色對比不足 4.5:1。', solution: '定義文字色階並套用。', benefit: '可讀性與無障礙。', cost: '低', evidence: [{ siteId: 'cs_a', pageId: pg('cs_a', '/blog/guide') }] },
   ] }));
-  results.push(R('master', null, { summary: '本次比較 3 個網站、36 頁。建議優先處理行動版首屏搜尋與預約表單（P0），再評估線上付款與評價機制（P1）。' }));
+  results.push(R('master', null, { summary: '本次比較 3 個網站、36 頁。建議優先處理行動版首屏搜尋與預約表單（P0），再評估線上付款與評價機制（P1）。', keyPoints: ['B 的轉換流程最完整', 'C 的信任資訊最完整'], limitations: ['C 的無障礙項目資料不足，未評分'] }));
   const costUsd = agentRuns.reduce((n, r) => n + r.costUsd, 0);
   const reports = [{ id: 'rp_demo_1', projectId: pid, runNo: 1, createdAt: runAt + 10 * 60e3, costUsd, siteCount: 3, findingCount: 5 + 5, pdfPath: null }];
   return {

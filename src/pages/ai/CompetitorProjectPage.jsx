@@ -90,7 +90,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
 
   let primary = null;
   if (canManage && !p.demo) {
-    if (busy) primary = <Button variant="outlined" color="inherit" startIcon={<StopCircleOutlined />} disabled={acting || p.status === 'analyzing'} onClick={() => run(() => api.competitor.cancel(p.id), '已取消')}>取消執行</Button>;
+    if (busy) primary = <Button variant="outlined" color="inherit" startIcon={<StopCircleOutlined />} disabled={acting} onClick={() => run(() => api.competitor.cancel(p.id), '已取消')}>取消執行</Button>;
     else if (crawled) {
       primary = (
         <Tooltip title={aiOn ? '' : 'AI 分析尚未啟用：需要部署 Worker 並設定 OpenAI API Key'}>

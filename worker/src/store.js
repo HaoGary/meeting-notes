@@ -50,6 +50,9 @@ export function createSupabaseStore({ url, key }) {
       ok(await q, 'result delete');
       ok(await sb.from('ca_results').insert(row), 'result insert');
     },
+    async resultsOf(projectId, runNo) { return ok(await sb.from('ca_results').select('agent, site_id, data').eq('project_id', projectId).eq('run_no', runNo), 'results'); },
+    async runsOf(projectId, runNo) { return ok(await sb.from('ca_agent_runs').select('id, agent, site_id, status, cost_usd').eq('project_id', projectId).eq('run_no', runNo), 'agent runs'); },
+    async saveReport(row) { ok(await sb.from('ca_reports').upsert(row, { onConflict: 'project_id,run_no' }), 'report'); },
     async clearRun(projectId, runNo) {
       ok(await sb.from('ca_results').delete().eq('project_id', projectId).eq('run_no', runNo), 'clear results');
       ok(await sb.from('ca_agent_runs').delete().eq('project_id', projectId).eq('run_no', runNo).eq('cost_usd', 0), 'clear runs');

@@ -15,9 +15,12 @@ export default function ReportTab({ api, project: p, results }) {
   const [history, setHistory] = useState(null);
   useEffect(() => { api.competitor.history(p.id).then(setHistory).catch(() => setHistory([])); }, [api, p.id, p.runNo]);
   const r = results.report;
-  const c = results.compare?.project;
+  const c0 = results.compare?.project;
+  const c = c0 && !c0.insufficient ? c0 : null;
   const items = results.optimize?.project?.items || [];
-  const summary = results.master?.project?.summary;
+  const m = results.master?.project;
+  const summary = m?.insufficient ? null : m?.summary;
+  const limitations = m?.limitations || [];
   const exportPdf = async () => {
     try {
       const res = await api.competitor.exportPdf(p.id, r.runNo);
@@ -42,7 +45,8 @@ export default function ReportTab({ api, project: p, results }) {
         </Stack>
         <Divider sx={{ my: 3 }} />
         <Typography fontSize={18} fontWeight={700} mb={1}>一、結論摘要</Typography>
-        <Typography fontSize={14.5} lineHeight={1.9}>{summary || c?.summary || '—'}</Typography>
+        <Typography fontSize={14.5} lineHeight={1.9}>{summary || c?.summary || r.summary || '—'}</Typography>
+        {m?.keyPoints?.length > 0 && <Box component="ul" sx={{ mt: 1, mb: 0, pl: 2.5, '& li': { fontSize: 14, lineHeight: 1.8 } }}>{m.keyPoints.map((t, i) => <li key={i}>{t}</li>)}</Box>}
         {c && (
           <>
             <Typography fontSize={18} fontWeight={700} mt={3.5} mb={1}>二、體驗分數比較</Typography>
@@ -54,7 +58,7 @@ export default function ReportTab({ api, project: p, results }) {
         )}
         {items.length > 0 && (
           <>
-            <Typography fontSize={18} fontWeight={700} mt={3.5} mb={1.5}>三、改善建議</Typography>
+            <Typography fontSize={18} fontWeight={700} mt={3.5} mb={1.5}>{c ? '三' : '二'}、改善建議</Typography>
             {Object.keys(PRIORITY).map((k) => items.filter((x) => x.priority === k).length > 0 && (
               <Box key={k} mb={2}>
                 <Typography fontSize={14} fontWeight={700} color={PRIORITY[k].color} mb={1}>{PRIORITY[k].label}</Typography>
@@ -68,6 +72,12 @@ export default function ReportTab({ api, project: p, results }) {
                 ))}
               </Box>
             ))}
+          </>
+        )}
+        {limitations.length > 0 && (
+          <>
+            <Typography fontSize={18} fontWeight={700} mt={3.5} mb={1}>{items.length > 0 ? '四' : c ? '三' : '二'}、分析限制</Typography>
+            <Box component="ul" sx={{ m: 0, pl: 2.5, '& li': { fontSize: 13.5, color: 'text.secondary', lineHeight: 1.8 } }}>{limitations.map((t, i) => <li key={i}>{t}</li>)}</Box>
           </>
         )}
         <Typography fontSize={12} color="text.disabled" mt={3}>分析依據為擷取當下的公開頁面與截圖；評分屬 AI 判讀，建議搭配實際數據（轉換率、使用者訪談）一起評估。</Typography>

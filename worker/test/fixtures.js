@@ -69,5 +69,8 @@ export function memoryStore({ project, sites }) {
     pagesForAnalysis: async () => db.pages,
     sitesOf: async () => Object.values(db.sites),
     download: async (path) => db.blobs?.[path],
+    resultsOf: async (pid, runNo) => db.results.filter((r) => r.project_id === pid && r.run_no === runNo),
+    runsOf: async (pid, runNo) => db.agentRuns.filter((r) => r.project_id === pid && r.run_no === runNo),
+    saveReport: async (row) => { db.reports = (db.reports || []).filter((r) => !(r.project_id === row.project_id && r.run_no === row.run_no)); db.reports.push(row); },
   };
 }
