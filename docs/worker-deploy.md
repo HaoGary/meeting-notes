@@ -43,7 +43,7 @@ unzip -q meeting-notes.zip && cd meeting-notes/worker
 
 ```bash
 gcloud artifacts repositories create ca --repository-format=docker --location=$REGION --description="競品分析 Worker"
-gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.5.3 .
+gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.5.4 .
 ```
 
 （第一次建置約 5–8 分鐘；之後更新只要重跑 `gcloud builds submit`，版本號改成新的）
@@ -68,7 +68,7 @@ gcloud secrets add-iam-policy-binding ca-supabase-secret \
 
 ```bash
 gcloud run jobs create ca-worker \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.5.3 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.5.4 --region=$REGION \
   --service-account=ca-worker@$PROJECT_ID.iam.gserviceaccount.com \
   --cpu=2 --memory=4Gi --task-timeout=3600 --max-retries=0 --tasks=1 \
   --set-env-vars=SUPABASE_URL=https://lvfpljcpyajhkdpzxcde.supabase.co,CONCURRENCY=2,MAX_RUNTIME_MIN=50 \
@@ -104,7 +104,7 @@ gcloud secrets add-iam-policy-binding ca-trigger-secret \
 
 # 部署喚醒服務
 gcloud run deploy ca-trigger \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.5.3 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.5.4 --region=$REGION \
   --service-account=ca-dispatcher@$PROJECT_ID.iam.gserviceaccount.com \
   --command=node --args=src/trigger.js \
   --cpu=1 --memory=512Mi --min-instances=0 --max-instances=1 --concurrency=10 \

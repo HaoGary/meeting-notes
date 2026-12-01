@@ -39,7 +39,9 @@ ${COMMON_RULES}
 - 功能清單必須逐一判斷全部項目。只有在頁面資料中看到明確證據（按鈕、連結、表單、文字）才能判定 yes 或 partial，並引用該頁。
 - 擷取頁數有限，找不到的功能一律標 not_found（擷取頁面中未發現），不可判定網站沒有。
 - 流程步驟只能使用擷取到的頁面；中間無法確認的步驟 pageId 填 null 並在 frictions 或 dataGaps 說明。
-- 表單問題只能依提供的欄位資料（欄位數、必填數、標籤、送出文字）判斷。`;
+- 表單問題只能依提供的欄位資料（欄位數、必填數、標籤、送出文字）判斷。搜尋／篩選類表單本來就常不設必填，不要把「必填 0」列為問題。
+- summary 描述觀察到的功能；擷取頁面中未發現的功能寫「未發現」，不要寫「缺少」「沒有」。
+- dataGaps 最多 5 條，每條一句。`;
 
 export async function buildFunctionSpec({ site, pages, devices, model, maxOutputTokens = 5000 }) {
   const sitePages = pages.filter((p) => p.site_id === site.id);
@@ -50,7 +52,10 @@ export async function buildFunctionSpec({ site, pages, devices, model, maxOutput
   if (insufficient) return { ...base, insufficient };
   const gaps = sampleGaps(sitePages);
   const done = sitePages.filter((p) => p.status === 'done').sort((a, b) => a.depth - b.depth);
-  const forms = done.flatMap((p) => (p.meta?.formsDetail || []).map((f) => ({ pageId: p.id, path: p.path, title: p.title, ...f })));
+  // 表單：去掉 0 欄位的表單；同樣欄位＋送出文字的表單（例如每頁都有的登入框）只保留第一次出現
+  const formSeen = new Set();
+  const forms = done.flatMap((p) => (p.meta?.formsDetail || []).map((f) => ({ pageId: p.id, path: p.path, title: p.title, ...f })))
+    .filter((f) => { if (!(f.fields > 0)) return false; const k = `${(f.labels || []).join('|')}#${f.submit || ''}#${f.fields}`; if (formSeen.has(k)) return false; formSeen.add(k); return true; });
   const text = [`網站：${site.name}（${site.origin}）`, knownGapsText(gaps),
     `功能檢核表：${FEATURES.map(([n, c]) => `${n}（${c}）`).join('、')}`,
     ...done.slice(0, 30).map((p) => `\n── 頁面 ──\n${pageBrief(p, { textChars: 500, headings: 10 })}`)].join('\n');
@@ -79,7 +84,7 @@ export async function buildFunctionSpec({ site, pages, devices, model, maxOutput
       // 表單：數字由程式提供
       const issuesOf = new Map(o.formIssues.filter((x) => known.has(x.pageId)).map((x) => [x.pageId, x.issues]));
       const formsOut = forms.slice(0, 10).map((f) => ({ name: f.title?.split(/[｜|]/)[0]?.trim() || f.path, pageId: f.pageId, fields: f.fields, required: f.required, submit: f.submit || null, issues: issuesOf.get(f.pageId) || [] }));
-      return { summary: o.summary, features, flows, forms: formsOut, dataGaps: dedupeGaps(o.dataGaps, gaps), _dropped: dropped };
+      return { summary: o.summary.replace(/缺少/g, '未發現'), features, flows, forms: formsOut, dataGaps: dedupeGaps(o.dataGaps, gaps), _dropped: dropped };
     },
   };
 }

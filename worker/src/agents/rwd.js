@@ -1,7 +1,7 @@
 // RWD Agent：同一頁 Desktop／Mobile 截圖對照，評估響應式設計
 // 需要分析範圍同時包含 Desktop 與 Mobile；沒有成對截圖時標記資料不足、不呼叫模型
 import { z } from 'zod';
-import { COMMON_RULES, Evidence, cleanDeep, dedupeGaps, knownGapsText } from './common.js';
+import { COMMON_RULES, Evidence, cleanDeep, stripSeverity, dedupeGaps, knownGapsText } from './common.js';
 import { estimateImageTokens, estimateTextTokens, pickKeyPages, screenshotTiles } from './context.js';
 import { sampleGaps, sufficiency } from './evidence.js';
 
@@ -51,7 +51,7 @@ export async function buildRwdSpec({ site, pages, devices, store, model, maxPage
     ...base, input: [{ role: 'user', content }], estInputTokens: est, gaps, meta: { pages: pairs.map((p) => p.id), tiles },
     postProcess: (out) => {
       const o = cleanDeep(out, pagesById);
-      return { ...o, score: Number.isInteger(o.score) ? o.score : null, breakpoints: [], issues: o.issues.slice().sort((a, b) => order[a.severity] - order[b.severity]),
+      return { ...o, score: Number.isInteger(o.score) ? o.score : null, breakpoints: [], issues: o.issues.slice().sort((a, b) => order[a.severity] - order[b.severity]).map((x) => ({ ...x, title: stripSeverity(x.title) })),
         viewportMissing: pairs.filter((p) => !p.meta?.viewportMeta).map((p) => p.id), dataGaps: dedupeGaps(o.dataGaps, gaps) };
     },
   };

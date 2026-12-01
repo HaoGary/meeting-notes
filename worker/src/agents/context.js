@@ -32,7 +32,7 @@ export function pageBrief(p, { textChars = 1200, headings = 15 } = {}) {
     m.nav?.length ? `導覽: ${m.nav.slice(0, 15).join('｜')}` : null,
     m.headings?.length ? `標題結構: ${m.headings.slice(0, headings).map((h) => `H${h.level} ${cut(h.text, 60)}`).join('｜')}` : null,
     m.ctas?.length ? `按鈕／CTA: ${m.ctas.slice(0, 12).join('｜')}` : null,
-    m.formsDetail?.length ? `表單: ${m.formsDetail.slice(0, 3).map((f) => `${f.fields} 欄（必填 ${f.required}）${f.labels?.slice(0, 8).join('、') || ''}${f.submit ? `，送出「${f.submit}」` : ''}`).join('；')}` : null,
+    m.formsDetail?.some((f) => f.fields > 0) ? `表單: ${m.formsDetail.filter((f) => f.fields > 0).slice(0, 3).map((f) => `${f.fields} 欄（必填 ${f.required}）${f.labels?.slice(0, 8).join('、') || ''}${f.submit ? `，送出「${f.submit}」` : ''}`).join('；')}` : null,
     `圖片: ${m.images ?? 0}（缺 alt ${m.imagesNoAlt ?? 0}）｜內部連結: ${m.internalLinks ?? 0}｜viewport: ${m.viewportMeta || '未設定'}`,
     p.text_excerpt ? `內文摘錄: ${cut(p.text_excerpt.replace(/\s+/g, ' '), textChars)}` : null,
   ];

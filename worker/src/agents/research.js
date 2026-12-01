@@ -6,8 +6,8 @@ import { estimateTextTokens, pageBrief } from './context.js';
 import { sampleGaps, sufficiency } from './evidence.js';
 
 export const ResearchSchema = z.object({
-  summary: z.string().describe('網站架構與定位摘要，3–5 句'),
-  audience: z.string().nullable().describe('從內容推測的主要目標客群；無法判斷填 null'),
+  summary: z.string().describe('網站本身的架構與定位摘要，3–5 句；直接描述網站，不要寫「根據提供資料」「本分析」等字眼'),
+  audience: z.string().nullable().describe('此網站要服務的顧客（例如：家庭旅客、商務客、自由行旅客），依頁面內容推測；不是本報告的讀者；無法判斷填 null'),
   sections: z.array(z.object({
     name: z.string().describe('內容區塊或產品線名稱，例如「團體旅遊」「機票」「會員」'),
     description: z.string(),
@@ -32,9 +32,14 @@ export function siteStats(site, sitePages) {
   for (const p of done) categories[p.category] = (categories[p.category] || 0) + 1;
   const depths = {};
   for (const p of done) depths[p.depth] = (depths[p.depth] || 0) + 1;
+  // 導覽：以「出現在幾頁」計數（每頁只算一次），出現 2 頁以上的優先；同次數時依首頁順序
   const navCount = new Map();
-  for (const p of done) for (const n of p.meta?.nav || []) navCount.set(n, (navCount.get(n) || 0) + 1);
-  const navigation = [...navCount.entries()].sort((a, b) => b[1] - a[1]).slice(0, 15).map(([n]) => n);
+  for (const p of done) for (const n of new Set(p.meta?.nav || [])) navCount.set(n, (navCount.get(n) || 0) + 1);
+  const home = done.find((p) => p.depth === 0) || done[0];
+  const homeOrder = new Map((home?.meta?.nav || []).map((n, i) => [n, i]));
+  const rank = (n) => (homeOrder.has(n) ? homeOrder.get(n) : 999);
+  const shared = [...navCount.entries()].filter(([, c]) => c >= 2).sort((a, b) => b[1] - a[1] || rank(a[0]) - rank(b[0])).map(([n]) => n);
+  const navigation = (shared.length >= 5 ? shared : [...new Set([...shared, ...(home?.meta?.nav || [])])]).slice(0, 15);
   return {
     pageCount: done.length, failed: sitePages.filter((p) => p.status === 'failed').length, categories, depths,
     fromSitemap: done.filter((p) => p.source === 'sitemap').length, sitemap: !!site.robots?.sitemapUrls, robotsFound: !!site.robots?.found,

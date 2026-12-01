@@ -345,3 +345,54 @@ test('所有單站 Agent 的輸出格式都能轉為 OpenAI 嚴格 JSON Schema',
     assert.equal(req.outputType.strict, true, mod);
   }
 });
+
+// ── 0.5.4 品質修正 ──
+import { cleanText, stripSeverity, dedupeGaps } from '../src/agents/common.js';
+import { aggregateStyles, stripIndexRefs, isRealButton } from '../src/agents/design.js';
+import { siteStats } from '../src/agents/research.js';
+
+test('cleanText：短碼 pageId 換成頁面標題，未知短碼與數字不動', () => {
+  const pages = new Map([['16c2dd8f-1111-4222-8333-444455556666', { id: '16c2dd8f-1111-4222-8333-444455556666', title: '首頁｜喜鴻', path: '/' }],
+    ['27217b59-1111-4222-8333-444455556666', { id: '27217b59-1111-4222-8333-444455556666', title: '團體旅遊', path: '/group' }]]);
+  const t = cleanText('例如 pageId 16c2dd8f 的公告與 pageId 27217b59 mobile；另見 pageId:27217b59...、多個 pageId 列出缺 alt；價格 20261203；色碼 #deadbeef；abcdef12', pages);
+  assert.ok(!/16c2dd8f|27217b59|pageId/i.test(t), t);
+  assert.match(t, /「首頁」/); assert.match(t, /「團體旅遊」/);
+  assert.match(t, /20261203/); assert.match(t, /#deadbeef/); assert.match(t, /abcdef12/);
+});
+
+test('stripSeverity / dedupeGaps 上限', () => {
+  assert.equal(stripSeverity('浮動客服遮擋按鈕（高）'), '浮動客服遮擋按鈕');
+  assert.equal(stripSeverity('文字太小 (low)'), '文字太小');
+  assert.equal(dedupeGaps(['a', 'b', 'c', 'd', 'e', 'f', 'a']).length, 5);
+});
+
+test('design：字型大小寫合併、系統字體、字級分組、垃圾按鈕、膠囊圓角、去除編號', () => {
+  const style = {
+    fonts: [{ value: 'Verdana', count: 5 }, { value: 'verdana', count: 3 }, { value: '-apple-system', count: 2 }],
+    sizes: [{ value: '16|400|1.5', count: 10 }, { value: '16|700|1.2', count: 3 }, { value: '24|700|1.3', count: 4 }],
+    radius: [{ value: '1782', count: 2 }, { value: '4', count: 5 }],
+    buttons: [{ text: '×', bg: '#000', color: '#fff', radius: 0, height: 30 }, { text: '', bg: '#111', color: '#fff', radius: 4, height: 40 },
+      { text: '立即報名', bg: '#e60012', color: '#fff', radius: 1782, height: 44 }],
+  };
+  const agg = aggregateStyles([{ id: 'p1', style }]);
+  assert.deepEqual(agg.families.map((f) => [f.name, f.usage]), [['Verdana', 8], ['系統字體（-apple-system）', 2]]);
+  assert.equal(agg.sizes.length, 2);
+  assert.deepEqual(agg.sizes.find((x) => x.size === 16), { size: 16, weight: 400, lineHeight: 1.5, usage: 13 });
+  assert.equal(agg.buttons.length, 1); assert.equal(agg.buttons[0].radius, 999);
+  assert.deepEqual(agg.radius, [4, 999]);
+  assert.ok(!isRealButton({ text: '›', height: 30 }));
+  assert.equal(stripIndexRefs('主色（索引 3）用於按鈕，與 index 5、6 不同'), '主色用於按鈕，與不同');
+});
+
+test('research：導覽以出現頁數排序，單頁大量項目不會蓋過', () => {
+  const nav = ['國內', '國外', '機票', '訂房', '會員'];
+  const done = [
+    { status: 'done', depth: 0, category: 'home', meta: { nav } },
+    { status: 'done', depth: 1, category: 'list', meta: { nav } },
+    { status: 'done', depth: 2, category: 'other', meta: { nav: ['台灣銀行', '玉山銀行', '國泰世華', '中國信託', '富邦', '台新', '永豐'] } },
+    { status: 'done', depth: 1, category: 'list', source: 'sitemap', meta: { nav: ['國內'] } },
+  ];
+  const s = siteStats({ robots: {} }, done);
+  assert.deepEqual(s.navigation, nav);
+  assert.equal(s.fromSitemap, 1);
+});

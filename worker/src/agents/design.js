@@ -20,42 +20,62 @@ const INSTRUCTIONS = `你是設計系統分析師。輸入是程式從網站多�
 ${COMMON_RULES}
 - 只能用編號（index）挑選清單中的項目，不可自行產生色碼、px 或字重。
 - 色彩角色依使用次數與用途推斷：文字色多為深色且出現在文字；背景色出現在背景；主色常見於按鈕與標題。
-- observations 只能根據提供的數值（例如：量到 9 種不同字級、按鈕圓角有 4px 與 20px 兩種）。`;
+- observations 只能根據提供的數值（例如：量到 9 種不同字級、按鈕圓角有 4px 與 20px 兩種）；描述時寫實際數值或色碼，不要提到清單編號（index）。
+- 圓角 999 代表膠囊形（完全圓角）。`;
 
 const add = (m, k, n) => { if (k) m.set(k, (m.get(k) || 0) + n); };
 const top = (m, n) => [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, n);
 
+// 字型名稱：大小寫合併；系統字體堆疊標示為「系統字體」
+const SYSTEM_FONT = /^(-apple-system|blinkmacsystemfont|system-ui|ui-sans-serif|segoe ui|sans-serif|serif|-webkit-body)$/i;
+export const fontLabel = (name) => (SYSTEM_FONT.test(name.trim()) ? `系統字體（${name.trim()}）` : name.trim());
+// 圓角 ≥ 100px 一律視為膠囊形（常見寫法 999px、9999px、50vh 換算值）
+export const PILL = 999;
+const radiusOf = (v) => { const n = Number(v); return Number.isFinite(n) && n >= 100 ? PILL : n; };
+// 按鈕樣本：排除沒有文字、只有符號（× › 等）、過小的元素
+export const isRealButton = (b) => { const t = String(b.text || '').trim(); return t.length >= 2 && /[\p{L}\p{N}]/u.test(t) && !(Number(b.height) > 0 && Number(b.height) < 20); };
+// 觀察文字不得提到清單編號
+export const stripIndexRefs = (t) => String(t || '').replace(/[（(]?\s*(索引|編號|index)\s*[:：#]?\s*\d+(\s*[、,，與和]\s*\d+)*\s*[)）]?/gi, '').replace(/\s{2,}/g, ' ').trim();
+
 // 彙整多頁樣式統計
 export function aggregateStyles(pages) {
   const text = new Map(); const bg = new Map(); const border = new Map(); const fonts = new Map(); const sizes = new Map(); const radius = new Map(); const spacing = new Map();
-  const buttons = []; const inputs = []; const cards = [];
+  const buttons = []; const inputs = []; const cards = []; const fontNames = new Map();
   const seen = new Set();
   for (const p of pages) {
     const s = p.style; if (!s) continue;
     for (const c of s.colors || []) add(text, c.value, c.count);
     for (const c of s.backgrounds || []) add(bg, c.value, c.count);
     for (const c of s.borders || []) add(border, c.value, c.count);
-    for (const f of s.fonts || []) add(fonts, f.value, f.count);
+    for (const f of s.fonts || []) { const k = String(f.value || '').trim(); if (k) { const lk = k.toLowerCase(); if (!fontNames.has(lk)) fontNames.set(lk, k); add(fonts, lk, f.count); } }
     for (const z2 of s.sizes || []) add(sizes, z2.value, z2.count);
-    for (const r of s.radius || []) add(radius, r.value, r.count);
+    for (const r of s.radius || []) add(radius, radiusOf(r.value), r.count);
     for (const r of s.spacing || []) add(spacing, r.value, r.count);
     const pushUnique = (arr, list, kind) => { for (const b of list || []) { const k = `${kind}|${b.bg}|${b.color}|${b.radius}|${b.border}|${b.fontSize}`; if (!seen.has(k) && arr.length < 8) { seen.add(k); arr.push({ ...b, pageId: p.id }); } } };
-    pushUnique(buttons, s.buttons, 'b'); pushUnique(inputs, s.inputs, 'i'); pushUnique(cards, s.cards, 'c');
+    pushUnique(buttons, (s.buttons || []).filter(isRealButton).map((b) => ({ ...b, radius: radiusOf(parseFloat(b.radius)) === PILL ? PILL : b.radius })), 'b'); pushUnique(inputs, s.inputs, 'i'); pushUnique(cards, s.cards, 'c');
   }
   const colorMap = new Map();
   for (const [hex, n] of text) add(colorMap, hex, n);
   for (const [hex, n] of bg) add(colorMap, hex, n);
   for (const [hex, n] of border) add(colorMap, hex, n);
   const colors = top(colorMap, 16).map(([hex, usage]) => ({ hex, usage, asText: text.get(hex) || 0, asBackground: bg.get(hex) || 0, asBorder: border.get(hex) || 0 }));
-  const sizeList = top(sizes, 16).map(([k, usage]) => { const [size, weight, lh] = k.split('|'); return { size: Number(size), weight: Number(weight) || 400, lineHeight: Number(lh) || null, usage }; })
-    .sort((a, b) => b.size - a.size || b.usage - a.usage);
+  // 字級：依 px 分組，字重與行高取該字級最常見的組合
+  const bySize = new Map();
+  for (const [k, usage] of sizes) {
+    const [size, weight, lh] = k.split('|'); const px = Number(size); if (!Number.isFinite(px) || px <= 0) continue;
+    const g = bySize.get(px) || { size: px, usage: 0, best: null };
+    g.usage += usage; if (!g.best || usage > g.best.usage) g.best = { weight: Number(weight) || 400, lineHeight: Number(lh) || null, usage };
+    bySize.set(px, g);
+  }
+  const sizeList = [...bySize.values()].sort((a, b) => b.usage - a.usage).slice(0, 14)
+    .map((g) => ({ size: g.size, weight: g.best.weight, lineHeight: g.best.lineHeight, usage: g.usage })).sort((a, b) => b.size - a.size);
   return {
     colors, sizes: sizeList,
-    families: top(fonts, 5).map(([name, usage]) => ({ name, usage })),
+    families: top(fonts, 5).map(([k, usage]) => ({ name: fontLabel(fontNames.get(k) || k), usage })),
     radius: top(radius, 8).map(([v]) => Number(v)).sort((a, b) => a - b),
     spacing: top(spacing, 12).map(([v]) => Number(v)).sort((a, b) => a - b),
     buttons, inputs, cards,
-    distinctSizes: sizes.size, distinctRadius: radius.size,
+    distinctSizes: bySize.size, distinctCombos: sizes.size, distinctRadius: radius.size,
   };
 }
 
@@ -73,7 +93,7 @@ export async function buildDesignSpec({ site, pages, devices, model, maxOutputTo
     `色彩清單（index：色碼｜總次數｜文字／背景／框線次數）：\n${agg.colors.map((c, i) => `${i}：${c.hex}｜${c.usage}｜${c.asText}/${c.asBackground}/${c.asBorder}`).join('\n')}`,
     `字型：${agg.families.map((f) => `${f.name}（${f.usage}）`).join('、')}`,
     `字級清單（index：px｜字重｜行高倍數｜次數）：\n${agg.sizes.map((z2, i) => `${i}：${z2.size}｜${z2.weight}｜${z2.lineHeight ?? '-'}｜${z2.usage}`).join('\n')}`,
-    `不同字級組合數：${agg.distinctSizes}；不同圓角數：${agg.distinctRadius}；常見圓角 px：${agg.radius.join('、')}；常見間距 px：${agg.spacing.join('、')}`,
+    `不同字級（px）數：${agg.distinctSizes}（含字重／行高的組合 ${agg.distinctCombos} 種）；不同圓角數：${agg.distinctRadius}；常見圓角 px：${agg.radius.map((r) => (r === PILL ? '膠囊形' : r)).join('、')}；常見間距 px：${agg.spacing.join('、')}`,
     `按鈕樣本（index：文字｜背景｜文字色｜框線｜圓角｜高度｜內距 上下×左右｜字級）：\n${agg.buttons.map((b, i) => `${i}：${b.text || '-'}｜${b.bg || '透明'}｜${b.color}｜${b.border || '無'}｜${b.radius}｜${b.height}｜${b.paddingY}×${b.paddingX}｜${b.fontSize}`).join('\n') || '無'}`,
     `輸入框樣本：${agg.inputs.map((x) => `高 ${x.height}｜框線 ${x.border || '無'}｜圓角 ${x.radius}`).join('；') || '無'}`,
     `卡片樣本：${agg.cards.map((x) => `背景 ${x.bg || '透明'}｜框線 ${x.border || '無'}｜圓角 ${x.radius}｜陰影 ${x.shadow ? '有' : '無'}`).join('；') || '無'}`,
@@ -101,7 +121,7 @@ export async function buildDesignSpec({ site, pages, devices, model, maxOutputTo
           buttons, inputs: agg.inputs.slice(0, 2).map((x) => ({ height: x.height, border: x.border, radius: x.radius, bg: x.bg || '#ffffff', pageId: x.pageId })),
           cards: agg.cards.slice(0, 2).map((x) => ({ bg: x.bg || '#ffffff', border: x.border, radius: x.radius, shadow: x.shadow, padding: x.paddingY, pageId: x.pageId })),
         },
-        observations: o.observations, notes: `${o.notes} 色彩與尺寸數值皆取自 ${done.length} 頁的計算後樣式量測。`,
+        observations: o.observations.map(stripIndexRefs).filter(Boolean), notes: `${o.notes} 色彩與尺寸數值皆取自 ${done.length} 頁的計算後樣式量測。`,
         measured: { distinctSizes: agg.distinctSizes, distinctRadius: agg.distinctRadius, pages: done.length },
         dataGaps: dedupeGaps(o.dataGaps, gaps), _dropped: dropped,
       };

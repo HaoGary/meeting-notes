@@ -1,6 +1,6 @@
 // 網址整理、robots.txt、Sitemap、頁面分類（不依賴瀏覽器，方便單元測試）
 
-const TRACKING = /^(utm_|gad_|fbclid$|gclid$|gbraid$|wbraid$|dclid$|mc_|_ga$|_gl$|yclid$|msclkid$|ttclid$|twclid$|igshid$|srsltid$|li_fat_id$)/i;
+const TRACKING = /^(utm_|mtm_|pk_|gad_|fbclid$|gclid$|gbraid$|wbraid$|dclid$|mc_|_ga$|_gl$|yclid$|msclkid$|ttclid$|twclid$|igshid$|srsltid$|li_fat_id$)/i;
 const SKIP_EXT = /\.(pdf|zip|rar|7z|gz|jpe?g|png|gif|webp|svg|ico|mp4|mov|avi|mp3|wav|docx?|xlsx?|pptx?|csv|xml|json|js|css|woff2?|ttf|exe|dmg|apk)$/i;
 
 // 與前端 normalizeUrl 相同：小寫主機、去 fragment、去追蹤參數、去結尾斜線（根目錄除外）

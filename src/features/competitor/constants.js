@@ -80,7 +80,7 @@ export const SEVERITY = {
 };
 
 // 網址正規化：小寫主機、去掉 fragment 與追蹤參數、去掉結尾斜線（根目錄除外）
-const TRACKING = /^(utm_|gad_|fbclid$|gclid$|gbraid$|wbraid$|dclid$|mc_|_ga$|_gl$|yclid$|msclkid$|ttclid$|twclid$|igshid$|srsltid$|li_fat_id$)/i;
+const TRACKING = /^(utm_|mtm_|pk_|gad_|fbclid$|gclid$|gbraid$|wbraid$|dclid$|mc_|_ga$|_gl$|yclid$|msclkid$|ttclid$|twclid$|igshid$|srsltid$|li_fat_id$)/i;
 export function normalizeUrl(input) {
   let s = String(input || '').trim();
   if (!s) return null;

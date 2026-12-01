@@ -33,7 +33,7 @@ export function createSupabaseStore({ url, key }) {
 
     // ── AI 分析 ──
     async pagesForAnalysis(projectId) {
-      return ok(await sb.from('ca_pages').select('id, site_id, url, path, title, category, depth, status, meta, style, shots, text_excerpt').eq('project_id', projectId), 'pages for analysis');
+      return ok(await sb.from('ca_pages').select('id, site_id, url, path, title, category, depth, source, status, meta, style, shots, text_excerpt').eq('project_id', projectId), 'pages for analysis');
     },
     async sitesOf(projectId) { return ok(await sb.from('ca_sites').select('*').eq('project_id', projectId).order('sort'), 'sites'); },
     async download(path) {

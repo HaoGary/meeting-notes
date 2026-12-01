@@ -3,7 +3,7 @@
 import { z } from 'zod';
 import { estimateImageTokens, estimateTextTokens, pageBrief, pickKeyPages, screenshotTiles } from './context.js';
 import { sampleGaps, sufficiency } from './evidence.js';
-import { cleanText, Evidence } from './common.js';
+import { cleanText, stripSeverity, Evidence } from './common.js';
 export { cleanText };
 
 export const SCORE_KEYS = {
@@ -103,8 +103,8 @@ export function normalizeUiux(out, { pagesById, knownGaps = [] } = {}) {
   }
   const order = { high: 0, medium: 1, low: 2 };
   const issues = (out.issues || []).slice().sort((a, b) => order[a.severity] - order[b.severity])
-    .map((x, i) => ({ id: `u${i + 1}`, ...x, title: clean(x.title), detail: clean(x.detail), recommendation: clean(x.recommendation) }));
+    .map((x, i) => ({ id: `u${i + 1}`, ...x, title: stripSeverity(clean(x.title)), detail: clean(x.detail), recommendation: clean(x.recommendation) }));
   const mobileKnown = knownGaps.some((g) => /Mobile/.test(g));
-  const gaps = (out.dataGaps || []).map(clean).filter((g) => !(mobileKnown && /mobile|手機|行動/i.test(g)));
+  const gaps = [...new Set((out.dataGaps || []).map(clean).filter((g) => g && !(mobileKnown && /mobile|手機|行動/i.test(g))))].slice(0, 5);
   return { summary: clean(out.summary), scores, scoreDetails, strengths: (out.strengths || []).map((x) => ({ ...x, text: clean(x.text) })), issues, dataGaps: gaps };
 }
