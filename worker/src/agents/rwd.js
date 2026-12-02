@@ -1,12 +1,12 @@
 // RWD Agent：同一頁 Desktop／Mobile 截圖對照，評估響應式設計
 // 需要分析範圍同時包含 Desktop 與 Mobile；沒有成對截圖時標記資料不足、不呼叫模型
 import { z } from 'zod';
-import { COMMON_RULES, Evidence, cleanDeep, stripSeverity, dedupeGaps, knownGapsText } from './common.js';
+import { COMMON_RULES, Evidence, SCALE_NOTE, cleanDeep, stripSeverity, suspiciousScores, dedupeGaps, knownGapsText } from './common.js';
 import { estimateImageTokens, estimateTextTokens, pickKeyPages, screenshotTiles } from './context.js';
 import { sampleGaps, sufficiency } from './evidence.js';
 
 export const RwdSchema = z.object({
-  score: z.number().int().min(0).max(100).nullable().describe('響應式整體分數；無法判斷填 null'),
+  score: z.number().int().min(0).max(100).nullable().describe('響應式整體分數，0–100 分（不是 10 分制，例如 72）；無法判斷填 null'),
   confidence: z.enum(['high', 'medium', 'low']),
   summary: z.string(),
   strengths: z.array(z.object({ text: z.string(), evidence: z.array(Evidence) })),
@@ -51,7 +51,9 @@ export async function buildRwdSpec({ site, pages, devices, store, model, maxPage
     ...base, input: [{ role: 'user', content }], estInputTokens: est, gaps, meta: { pages: pairs.map((p) => p.id), tiles },
     postProcess: (out) => {
       const o = cleanDeep(out, pagesById);
-      return { ...o, score: Number.isInteger(o.score) ? o.score : null, breakpoints: [], issues: o.issues.slice().sort((a, b) => order[a.severity] - order[b.severity]).map((x) => ({ ...x, title: stripSeverity(x.title) })),
+      const bad = suspiciousScores([o.score]);
+      if (bad) o.dataGaps = [SCALE_NOTE, ...(o.dataGaps || [])];
+      return { ...o, score: Number.isInteger(o.score) && !bad ? o.score : null, breakpoints: [], issues: o.issues.slice().sort((a, b) => order[a.severity] - order[b.severity]).map((x) => ({ ...x, title: stripSeverity(x.title) })),
         viewportMissing: pairs.filter((p) => !p.meta?.viewportMeta).map((p) => p.id), dataGaps: dedupeGaps(o.dataGaps, gaps) };
     },
   };

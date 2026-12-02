@@ -219,3 +219,35 @@ test('報告 PDF：內容取自分析結果、附依據、跳脫 HTML、上傳�
     assert.equal((await processPdfJob({ project_id: 'p1', run_no: 9 }, { store, browser, log: () => {} })).status, 'failed');
   } finally { await browser.close(); }
 });
+
+// ── 5.4 實測後修正 ──
+test('分數疑似 10 分制時不採用；客群寫成報告讀者時不採用；表單「必填 0」不算問題；摘要不寫「限制為無」', async () => {
+  const { suspiciousScores } = await import('../src/agents/common.js');
+  const { audienceOk } = await import('../src/agents/research.js');
+  const { normalizeUiux } = await import('../src/agents/uiux.js');
+  assert.ok(suspiciousScores([7])); assert.ok(!suspiciousScores([72])); assert.ok(!suspiciousScores([null])); assert.ok(!suspiciousScores([8, 65]));
+  const u = normalizeUiux({ summary: 's', scores: { firstImpression: { score: 7 }, navigation: { score: 6 }, readability: { score: null } }, strengths: [], issues: [], dataGaps: [] }, { pagesById: new Map() });
+  assert.equal(u.scores.firstImpression, null); assert.match(u.dataGaps[0], /10 分制/);
+  assert.ok(!audienceOk('此分析針對想了解網站資訊架構的產品/設計/內容團隊或競品分析師；非終端消費者報告。'));
+  assert.ok(audienceOk('以家庭旅客與自由行旅客為主'));
+  const { buildMasterSpec } = await import('../src/agents/master.js');
+  const spec = buildMasterSpec({ project: { name: 'P' }, sites: [], pages: [], compare: { summary: 'x', highlights: [] }, optimize: null, limitations: [], pagesById: new Map(), model: 'gpt-5.5' });
+  assert.equal(spec.postProcess({ summary: '優先改善浮動元件；本次分析限制為無。', keyPoints: [] }).summary, '優先改善浮動元件。');
+});
+
+test('頁面擷取：沒有 <nav> 時用頁首連結；沒有 <form> 的輸入區也算表單', async () => {
+  const { chromium } = await import('playwright');
+  const { extractInPage } = await import('../src/extract.js');
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`<div class="site-header"><a href="/a">國外旅遊</a> <a href="/b">國內旅遊</a> <a href="/c">機票</a> <a href="/d">會員</a></div>
+      <main><div class="search-box"><input placeholder="目的地"><select><option>天數</option></select><button>搜尋行程</button></div>
+      <form><input name="email" required><button type="submit">訂閱</button></form><p>${'內容'.repeat(50)}</p></main>`);
+    const d = await page.evaluate(extractInPage, {});
+    assert.deepEqual(d.nav, ['國外旅遊', '國內旅遊', '機票', '會員']);
+    assert.equal(d.forms.length, 2);
+    const loose = d.forms.find((f) => f.loose);
+    assert.deepEqual([loose.fields, loose.required, loose.submit], [2, 0, '搜尋行程']);
+  } finally { await browser.close(); }
+});

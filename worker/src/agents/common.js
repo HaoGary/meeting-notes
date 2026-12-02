@@ -29,6 +29,10 @@ export function cleanText(text, pagesById) {
     .replace(/[（(]\s*(?:見|參見|例如)?\s*((?:「[^」]+」[、,，\s]*)+)\s*[)）]/g, '$1').replace(/[（(]\s*(見|參見|例如)?\s*[、,，]?\s*[)）]/g, '').replace(/\s{2,}/g, ' ').trim();
 }
 
+// 分數檢查：0–100 分；模型偶爾誤用 10 分制（例如給 7），這種分數不採用，改為 null 並記錄
+export const SCALE_NOTE = '模型給出的分數疑似使用 10 分制，未採用，請以問題清單為準';
+export const suspiciousScores = (list) => { const v = list.filter((n) => Number.isInteger(n)); return v.length > 0 && v.every((n) => n > 0 && n <= 10); };
+
 // 標題結尾的嚴重度標記，例如「（高）」「(medium)」
 export const stripSeverity = (t) => String(t || '').replace(/\s*[（(]\s*(高|中|低|high|medium|low)\s*[)）]\s*$/i, '').trim();
 

@@ -82,8 +82,10 @@ export async function buildFunctionSpec({ site, pages, devices, model, maxOutput
         return { name: fl.name, steps: steps.map((s) => s.label), stepPages: steps.map((s) => s.pageId), frictions: fl.frictions, evidence };
       }).filter((fl) => { if (fl.evidence.length) return true; dropped++; return false; });
       // 表單：數字由程式提供
-      const issuesOf = new Map(o.formIssues.filter((x) => known.has(x.pageId)).map((x) => [x.pageId, x.issues]));
-      const formsOut = forms.slice(0, 10).map((f) => ({ name: f.title?.split(/[｜|]/)[0]?.trim() || f.path, pageId: f.pageId, fields: f.fields, required: f.required, submit: f.submit || null, issues: issuesOf.get(f.pageId) || [] }));
+      // 表單問題：「必填 0」是程式提供的數字不算問題；「無法判斷」屬於資料缺口，不列為問題
+      const realIssue = (t) => t && !/必填(數)?\s*(為|標示)?\s*0|非必填|沒有必填|無必填|無法判斷|無法確認/.test(t);
+      const issuesOf = new Map(o.formIssues.filter((x) => known.has(x.pageId)).map((x) => [x.pageId, x.issues.filter(realIssue)]));
+      const formsOut = forms.slice(0, 10).map((f) => ({ name: f.title?.split(/[｜|：:–—]| - /)[0]?.trim() || f.path, pageId: f.pageId, fields: f.fields, required: f.required, submit: f.submit || null, issues: issuesOf.get(f.pageId) || [] }));
       return { summary: o.summary.replace(/缺少/g, '未發現'), features, flows, forms: formsOut, dataGaps: dedupeGaps(o.dataGaps, gaps), _dropped: dropped };
     },
   };

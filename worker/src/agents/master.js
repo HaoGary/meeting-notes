@@ -15,7 +15,7 @@ const INSTRUCTIONS = `你是競品分析專案負責人，根據各 Agent 的分
 規則（必須遵守）：
 - 只能重述輸入中的比較結果與改善建議，不可加入新的發現、數字或對品牌的既有印象。
 - 有我方網站時，以「我方」的角度撰寫。
-- 輸入列出的分析限制要在摘要中簡短提到（例如某站資料不足、某分析未完成）。
+- 輸入列出的分析限制要在摘要中簡短提到（例如某站資料不足、某分析未完成）；沒有分析限制時不要提到限制。
 - 不要寫事實編號、pageId 或網站代號。一律使用繁體中文。`;
 
 export function buildMasterSpec({ project, sites, pages, compare, optimize, limitations, pagesById, model, maxOutputTokens = 3000 }) {
@@ -32,6 +32,6 @@ export function buildMasterSpec({ project, sites, pages, compare, optimize, limi
   const clean = (t) => stripFactIds(cleanText(t, pagesById));
   return {
     ...base, input: [{ role: 'user', content: [{ type: 'input_text', text }] }], estInputTokens: estimateTextTokens(INSTRUCTIONS + text) + 100, meta: { tiles: 0, pages: [] },
-    postProcess: (o) => ({ summary: clean(o.summary), keyPoints: (o.keyPoints || []).map(clean).filter(Boolean).slice(0, 5), limitations }),
+    postProcess: (o) => ({ summary: clean(o.summary).replace(/[；;，,]?\s*(本次)?分析限制(為|：)?\s*無[。.]?$/, '。').replace(/。。$/, '。'), keyPoints: (o.keyPoints || []).map(clean).filter(Boolean).slice(0, 5), limitations }),
   };
 }

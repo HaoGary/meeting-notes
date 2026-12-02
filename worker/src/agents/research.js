@@ -24,7 +24,11 @@ export const ResearchSchema = z.object({
 const INSTRUCTIONS = `你是資訊架構分析師，根據擷取到的頁面清單與各頁資料，整理競品網站的架構。
 ${COMMON_RULES}
 - 「擷取統計」是程式計算的事實，直接引用，不要改數字。
+- audience 是「這個網站要賣給誰」（旅客類型），不是這份分析的讀者。
 - 擷取頁數有限（每站約 10–50 頁），未擷取到的區塊不代表網站沒有，不要下「網站缺少 X」的結論，只能寫「擷取的頁面中未發現 X」。`;
+
+// 客群必須描述網站的顧客；模型若寫成「本分析的讀者」（產品團隊、競品分析師等）則不採用
+export const audienceOk = (t) => !!t && !/(本|此)(分析|報告)|競品分析|分析師|產品\s*\/?\s*設計|內容團隊|報告讀者|非終端消費者/.test(t);
 
 export function siteStats(site, sitePages) {
   const done = sitePages.filter((p) => p.status === 'done');
@@ -64,5 +68,5 @@ export async function buildResearchSpec({ site, pages, devices, model, maxOutput
     ...briefs.map((b) => `\n── 頁面 ──\n${b}`)].join('\n');
   return { ...base, input: [{ role: 'user', content: [{ type: 'input_text', text }] }], estInputTokens: estimateTextTokens(INSTRUCTIONS + text) + 100, gaps,
     meta: { pages: done.map((p) => p.id), tiles: 0 },
-    postProcess: (out) => ({ ...cleanDeep(out, pagesById), stats, navigation: stats.navigation, sitemap: stats.sitemap, dataGaps: dedupeGaps(out.dataGaps, gaps) }) };
+    postProcess: (out) => ({ ...cleanDeep(out, pagesById), audience: audienceOk(out.audience) ? cleanDeep(out.audience, pagesById) : null, stats, navigation: stats.navigation, sitemap: stats.sitemap, dataGaps: dedupeGaps(out.dataGaps, gaps) }) };
 }

@@ -7,14 +7,29 @@ export function extractInPage({ maxText = 8000 } = {}) {
   const text = clean(main.innerText).slice(0, maxText);
   const headings = [...document.querySelectorAll('h1, h2, h3')].filter(vis).slice(0, 40).map((h) => ({ level: Number(h.tagName[1]), text: clean(h.innerText).slice(0, 120) })).filter((h) => h.text);
   const links = [...document.querySelectorAll('a[href]')].map((a) => a.href).filter((h) => /^https?:/i.test(h));
-  const nav = [...document.querySelectorAll('header nav a, nav a, [role=navigation] a')].filter(vis).map((a) => clean(a.innerText)).filter((t) => t && t.length <= 20);
-  const forms = [...document.querySelectorAll('form')].filter(vis).slice(0, 10).map((f) => {
-    const fields = [...f.querySelectorAll('input, select, textarea')].filter((i) => !['hidden', 'submit', 'button', 'reset', 'image'].includes(i.type));
+  const navOf = (sel) => [...document.querySelectorAll(sel)].filter(vis).map((a) => clean(a.innerText)).filter((t) => t && t.length <= 20);
+  let nav = navOf('header nav a, nav a, [role=navigation] a');
+  // 沒有 <nav> 標記的網站：改用頁首區域（header 或頁面最上方 220px 內）的連結
+  if (nav.length < 3) {
+    const top = [...document.querySelectorAll('header a, [class*=header i] a, [id*=header i] a, [class*=menu i] a')].filter(vis).filter((a) => a.getBoundingClientRect().top + window.scrollY < 220);
+    nav = [...nav, ...top.map((a) => clean(a.innerText)).filter((t) => t && t.length <= 20)];
+  }
+  const isField = (i) => !['hidden', 'submit', 'button', 'reset', 'image'].includes(i.type);
+  // 沒有 <form> 標籤的輸入區（常見於 SPA）：以包含按鈕的最近容器分組
+  const loose = new Map();
+  for (const i of [...document.querySelectorAll('input, select, textarea')].filter((x) => !x.closest('form') && isField(x) && vis(x))) {
+    let box = i.parentElement;
+    for (let d = 0; box && d < 6 && !box.querySelector('button, input[type=submit], [role=button]'); d++) box = box.parentElement;
+    if (box && box !== document.body) loose.set(box, true);
+  }
+  const forms = [...[...document.querySelectorAll('form')].filter(vis), ...[...loose.keys()].filter((b) => ![...loose.keys()].some((o) => o !== b && o.contains(b)))].slice(0, 10).map((f) => {
+    const fields = [...f.querySelectorAll('input, select, textarea')].filter(isField);
     const label = (i) => clean(i.labels?.[0]?.innerText || i.getAttribute('aria-label') || i.placeholder || i.name || '').slice(0, 40);
     return {
       fields: fields.length, required: fields.filter((i) => i.required || i.getAttribute('aria-required') === 'true').length,
       labels: fields.slice(0, 20).map(label), types: fields.slice(0, 20).map((i) => i.type || i.tagName.toLowerCase()),
-      submit: clean(f.querySelector('button[type=submit], input[type=submit], button:not([type])')?.innerText || f.querySelector('input[type=submit]')?.value || '').slice(0, 30),
+      submit: clean(f.querySelector('button[type=submit], input[type=submit], button:not([type])')?.innerText || f.querySelector('input[type=submit]')?.value || (f.tagName !== 'FORM' && f.querySelector('button, [role=button]')?.innerText) || '').slice(0, 30),
+      loose: f.tagName !== 'FORM' || undefined,
     };
   });
   const buttons = [...document.querySelectorAll('button, a[role=button], .btn, [class*=button i]')].filter(vis).slice(0, 60);
