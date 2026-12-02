@@ -141,3 +141,12 @@ export const fmtUsd = (n) => `US$${Number(n || 0).toFixed(2)}`;
 
 // 只保留目前支援的分析重點
 export const cleanFocus = (focus = []) => focus.filter((k) => FOCUS.some((f) => f.key === k));
+
+// 依據標籤用的簡短路徑：去掉查詢參數（以「?…」表示），過長的路徑截斷；完整網址放在提示文字
+export function shortPath(path, max = 24) {
+  const [p, q] = String(path || '/').split('?');
+  let s = p;
+  try { s = decodeURIComponent(p); } catch { /* 保留原字串 */ }
+  if (s.length > max) s = `${s.slice(0, max - 1)}…`;
+  return q ? `${s}?…` : s;
+}

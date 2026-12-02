@@ -10,6 +10,8 @@ const VAL = { yes: ['●', '有', '#059669'], partial: ['◐', '部分', '#d9770
 const fmtUsd = (n) => `US$${Number(n || 0).toFixed(Number(n) < 1 ? 3 : 2)}`;
 const fmtTime = (t) => new Date(t).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
 const ok = (d) => d && !d.insufficient;
+// 依據用的簡短路徑：去掉查詢參數（以「?…」表示），過長截斷
+const shortPath = (path, max = 32) => { const [p, q] = String(path || '/').split('?'); let s = p; try { s = decodeURIComponent(p); } catch { /* 保留 */ } if (s.length > max) s = `${s.slice(0, max - 1)}…`; return q ? `${s}?…` : s; };
 
 /**
  * data: { project, sites:[{id,name,url,is_own}], report, agents:{agent:{siteId|'project':data}}, pages: Map(id→{path,site_id}), thumbs:{siteId:dataUrl} }
@@ -17,7 +19,7 @@ const ok = (d) => d && !d.insufficient;
 export function buildReportHtml({ project, sites, report, agents, pages, thumbs = {} }) {
   const siteName = (id) => sites.find((s) => s.id === id)?.name || '';
   const ev = (list) => {
-    const items = (list || []).map((e) => { const id = typeof e === 'string' ? e : e.pageId; const p = pages.get(id); if (!p) return null; return `${siteName(p.site_id)}・${p.path}${e.device ? `・${e.device === 'mobile' ? 'Mobile' : 'Desktop'}` : ''}`; }).filter(Boolean);
+    const items = (list || []).map((e) => { const id = typeof e === 'string' ? e : e.pageId; const p = pages.get(id); if (!p) return null; return `${siteName(p.site_id)}・${shortPath(p.path)}${e.device ? `・${e.device === 'mobile' ? 'Mobile' : 'Desktop'}` : ''}`; }).filter(Boolean);
     return items.length ? `<div class="ev">依據：${items.map(esc).join('；')}</div>` : '';
   };
   const compare = ok(agents.compare?.project) ? agents.compare.project : null;
@@ -51,7 +53,14 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
       return `<tr><td>${esc(d.label)}</td>${vals.map((v) => `<td class="c${v != null && v === top ? ' b' : ''}">${v ?? '—'}</td>`).join('')}</tr>`;
     }).join('')}</tbody></table><div class="note">0–100，AI 依截圖與頁面結構判讀；「—」為資料不足未評分；每列最高分以粗體標示。</div>`);
   }
-  if (compare?.highlights?.length) {
+  if (compare?.rows?.length) {
+    const V = { lead: ['▲ 領先', '#047857'], par: ['● 相近', '#4b5563'], lag: ['▼ 較弱', '#b91c1c'], unknown: ['？ 資料不足', '#9ca3af'] };
+    out.push(h2('競品分析矩陣'));
+    out.push(`<table><thead><tr><th style="width:22%">比較面向</th>${sites.map((s) => `<th>${esc(s.name)}</th>`).join('')}</tr></thead><tbody>${compare.rows.map((r) => `<tr><td><b>${esc(r.topic)}</b><div class="small">${esc(r.takeaway)}</div></td>${sites.map((s) => {
+      const c = r.cells?.[s.id] || { verdict: 'unknown', text: '資料不足', evidence: [] }; const [label, color] = V[c.verdict] || V.unknown;
+      return `<td><div style="color:${color};font-weight:700;font-size:9pt">${label}</div>${c.verdict !== 'unknown' ? `<div>${esc(c.text)}</div>${ev(c.evidence)}` : ''}</td>`;
+    }).join('')}</tr>`).join('')}</tbody></table><div class="note">領先／相近／較弱為同一面向內各網站互相比較的 AI 判讀，每格附依據頁面。</div>`);
+  } else if (compare?.highlights?.length) {
     out.push(h2('關鍵差異'));
     out.push(compare.highlights.map((x) => `<div class="item"><div class="t">${esc(x.title)}</div><div>${esc(x.detail)}</div>${ev(x.evidence)}</div>`).join(''));
   }

@@ -55,14 +55,23 @@ test('Compare：引用換成依據、無效引用剔除、各站優弱勢只能�
   assert.ok(!spec.insufficient);
   assert.match(spec.input[0].content[0].text, /S1＝我方（我方）/);
   const out = spec.postProcess({
-    summary: `我方首屏較弱（${own}）。`, highlights: [{ title: '首屏搜尋', detail: '競品B 首屏即可搜尋', facts: [own, comp] }, { title: '編造', detail: 'x', facts: ['F999'] }],
+    summary: `我方首屏較弱（${own}）。`,
+    rows: [
+      { topic: '首屏搜尋', takeaway: '競品B 首屏即可搜尋', cells: [{ site: 'S1', verdict: 'lag', text: '手機首屏只有輪播', facts: [own] }, { site: 'S2', verdict: 'lead', text: '首屏即有搜尋', facts: [comp] }] },
+      { topic: '引用別站', takeaway: 'x', cells: [{ site: 'S1', verdict: 'lead', text: '用競品的事實', facts: [comp] }, { site: 'S2', verdict: 'par', text: 'x', facts: [comp] }] },
+      { topic: '編造', takeaway: 'x', cells: [{ site: 'S1', verdict: 'lead', text: 'x', facts: ['F999'] }, { site: 'S2', verdict: 'lag', text: 'x', facts: ['F999'] }] },
+    ],
     perSite: [{ site: 'S1', strengths: [{ text: '引用別站', facts: [comp] }], weaknesses: [{ text: '首屏沒有搜尋', facts: [own] }] }, { site: 'S2', strengths: [{ text: '首屏搜尋', facts: [comp] }], weaknesses: [] }],
     dataGaps: [],
   });
   assert.equal(out.summary, '我方首屏較弱。');
-  assert.equal(out.highlights.length, 1); assert.deepEqual(out.highlights[0].sites, ['我方', '競品B']);
+  // 矩陣：每格依據必須是該網站自己的事實；不成立的格子改為資料不足；少於 2 格有效的列剔除
+  assert.deepEqual(out.rows.map((r) => r.topic), ['首屏搜尋']);
+  assert.deepEqual(out.rows[0].cells.a, { verdict: 'lag', text: '手機首屏只有輪播', evidence: [{ siteId: 'a', pageId: 'a1', device: 'mobile' }] });
+  assert.equal(out.rows[0].cells.b.verdict, 'lead');
+  assert.equal(out.highlights.length, 1); assert.deepEqual(out.highlights[0].sites, ['我方', '競品B']); assert.equal(out.highlights[0].detail, '競品B 首屏即可搜尋');
   assert.deepEqual(out.perSite.a.strengths, []); assert.equal(out.perSite.a.weaknesses[0].evidence[0].pageId, 'a1');
-  assert.equal(out._dropped, 2);
+  assert.equal(out._dropped, 6);
   assert.equal(out.dimensions, F.scores); assert.equal(out.matrix, F.matrix);
   // 少於 2 個網站有結果：資料不足
   const one = buildFacts({ sites: [sites[0]], results: siteResults, pagesById });
@@ -113,7 +122,7 @@ const router = ({ failCompare = false } = {}) => {
       uiux: () => ({ summary: 's', scores: { firstImpression: sc(site === 'a' ? 60 : 80, site), navigation: sc(70, site), readability: sc(70, site), cta: sc(60, site), trust: sc(60, site), accessibility: sc(60, site) },
         strengths: [{ text: '優點', evidence: [{ pageId: p('1'), device: 'desktop' }] }], issues: [{ title: '首屏問題', severity: 'high', detail: 'd', recommendation: 'r', evidence: [{ pageId: p('1'), device: 'desktop' }] }], dataGaps: [] }),
       function: () => ({ summary: 's', features: [{ name: '線上付款', value: site === 'b' ? 'yes' : 'not_found', detail: 'd', evidence: site === 'b' ? [{ pageId: 'b2' }] : [] }], flows: [], formIssues: [], dataGaps: [] }),
-      compare: () => { if (failCompare) throw Object.assign(new Error('boom'), { status: 500 }); return { summary: '比較摘要', highlights: [{ title: '差異', detail: 'd', facts: ['F1', 'F5'] }], perSite: [{ site: 'S1', strengths: [], weaknesses: [{ text: '首屏', facts: ['F1'] }] }], dataGaps: [] }; },
+      compare: () => { if (failCompare) throw Object.assign(new Error('boom'), { status: 500 }); return { summary: '比較摘要', rows: [{ topic: '首屏', takeaway: '差異', cells: [{ site: 'S1', verdict: 'lag', text: '首屏問題', facts: ['F1'] }, { site: 'S2', verdict: 'lead', text: '較好', facts: ['F5'] }] }], perSite: [{ site: 'S1', strengths: [], weaknesses: [{ text: '首屏', facts: ['F1'] }] }], dataGaps: [] }; },
       optimize: () => ({ items: [{ priority: 'P0', area: '功能', title: '補上線上付款', problem: 'p', solution: 's', benefit: 'b', cost: '高', facts: ['M1'] }, { priority: 'P1', area: 'UI/UX', title: '首屏', problem: 'p', solution: 's', benefit: 'b', cost: '低', facts: ['F1'] }], dataGaps: [] }),
       master: () => ({ summary: '總結', keyPoints: ['重點一'] }),
     }[args.name]();
@@ -208,7 +217,7 @@ test('報告 PDF：內容取自分析結果、附依據、跳脫 HTML、上傳�
   const html = buildReportHtml({ project: store.db.project, sites: Object.values(store.db.sites).filter((s) => s.pages_done), report: store.db.reports[0], agents, pages: new Map(store.db.pages.map((p) => [p.id, p])) });
   assert.ok(!html.includes('<script>')); assert.ok(html.includes('我方&lt;script&gt;'));
   assert.match(html, /總結/); assert.match(html, /補上線上付款/); assert.match(html, /依據：競品B・\/b2/); assert.match(html, /P0・立即處理/);
-  assert.match(html, /未擷取 尚未擷取，未納入分析/); assert.match(html, /附錄：評分理由與依據/); assert.match(html, /2026\/12\/01\s16:00/);
+  assert.match(html, /未擷取 尚未擷取，未納入分析/); assert.match(html, /附錄：評分理由與依據/); assert.match(html, /競品分析矩陣/); assert.match(html, /▼ 較弱/); assert.match(html, /2026\/12\/01\s16:00/);
   const browser = await chromium.launch();
   try {
     const r = await processPdfJob({ project_id: 'p1', run_no: 1 }, { store, browser, log: () => {} });

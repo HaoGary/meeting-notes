@@ -17,7 +17,7 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   await expect(page.getByText('示範資料').first()).toBeVisible();
   await expect(page.getByText('Competitor Comparison Agent')).toBeVisible();
   await shot(page, 'd-overview');
-  for (const [tab, text] of [['網站與截圖', '模擬截圖（預覽模式）'], ['UI/UX', '體驗評分'], ['功能與流程', '操作流程'], ['競品比較', '功能比較矩陣'], ['優化建議', '行動版首屏加入行程搜尋'], ['報告', '一、結論摘要']]) {
+  for (const [tab, text] of [['網站與截圖', '模擬截圖（預覽模式）'], ['UI/UX', '體驗評分'], ['功能與流程', '操作流程'], ['競品比較', '競品分析矩陣'], ['優化建議', '行動版首屏加入行程搜尋'], ['報告', '一、結論摘要']]) {
     await page.getByRole('tab', { name: tab, exact: true }).click();
     await expect(page.getByText(text).first()).toBeVisible();
     await shot(page, `d-${tab.replace(/\W+/g, '') || tab}`);
@@ -32,7 +32,7 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   await shot(page, 'd-score');
   await page.getByRole('button', { name: /第一印象/ }).click();
   await page.getByText('行動版首屏看不到行程搜尋').click();
-  await page.getByRole('button', { name: /^\/・Mobile$/ }).click();
+  await page.getByRole('button', { name: /^查看依據截圖：.* Mobile$/ }).first().click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await shot(page, 'd-evidence');
   await page.getByRole('dialog').getByRole('button', { name: '關閉' }).click();
@@ -119,6 +119,14 @@ test('手機版：列表與專案頁', async ({ page }) => {
   await expect(page.getByText('AI Agent 執行狀態')).toBeVisible();
   await shot(page, 'm-overview');
   await page.goto('./#competitor-cp_demo~compare');
-  await expect(page.getByText('功能比較矩陣')).toBeVisible();
+  await expect(page.getByText('競品分析矩陣')).toBeVisible();
   await shot(page, 'm-compare');
+});
+
+test('依據標籤：長網址只顯示簡短路徑', async () => {
+  const { shortPath } = await import('../../src/features/competitor/constants.js');
+  expect(shortPath('/Island')).toBe('/Island');
+  expect(shortPath('/search?kwd=&edate=2026%2F09%2F11&regm=1')).toBe('/search?…');
+  expect(shortPath('/webDM/Portal/webnote/index/anti-fraud/165.html')).toBe('/webDM/Portal/webnote/i…');
+  expect(shortPath('/%E6%97%85%E9%81%8A')).toBe('/旅遊');
 });
