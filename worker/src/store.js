@@ -87,7 +87,7 @@ export function createSupabaseStore({ url, key }) {
     // 超過保留天數的截圖與 HTML：刪檔並清空欄位（分析結果與報告保留）
     async expiredPages(days, limit = 200) {
       const before = new Date(Date.now() - days * 864e5).toISOString();
-      return ok(await sb.from('ca_pages').select('id, shots, html_path').lt('crawled_at', before).neq('shots', {}).limit(limit), 'expired');
+      return ok(await sb.from('ca_pages').select('id, shots, html_path').lt('crawled_at', before).neq('shots', '{}').limit(limit), 'expired');
     },
     async clearShots(ids) { ok(await sb.from('ca_pages').update({ shots: {}, html_path: null }).in('id', ids), 'clear shots'); },
     async removeFiles(paths) { if (paths.length) ok(await sb.storage.from(BUCKET).remove(paths), 'remove files'); },

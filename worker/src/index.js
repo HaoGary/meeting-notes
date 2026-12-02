@@ -12,7 +12,7 @@ import { crawlSite } from './crawl.js';
 import { runCleanup } from './cleanup.js';
 import { processAnalyzeJob, runTestMode } from './analyze.js';
 
-export const VERSION = '0.6.0';
+export const VERSION = '0.6.1';
 const AGENTS_READY = false; // Phase 5 完成後改為 true：有 OPENAI_API_KEY 才回報 AI 可用
 
 const env = process.env;
