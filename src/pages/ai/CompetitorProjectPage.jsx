@@ -16,12 +16,12 @@ import PageError from '../../components/common/PageError';
 import { AppDialog, ConfirmDialog, loadErrorMessage, useToast } from '../../components/common/ui';
 import { useDevice } from '../../hooks/useDevice';
 import { IS_SUPABASE } from '../../services/config';
-import { isBusy, validateSettings } from '../../features/competitor/constants';
+import { cleanFocus, isBusy, validateSettings } from '../../features/competitor/constants';
 import { Empty, PreviewNotice, ProjectStatusChip } from '../../features/competitor/common';
 import { SettingsFields } from '../../features/competitor/dialogs';
 import OverviewTab from '../../features/competitor/OverviewTab';
 import SitesTab from '../../features/competitor/SitesTab';
-import { CompareTab, DesignTab, FunctionTab, OptimizeTab, UiuxTab } from '../../features/competitor/ResultTabs';
+import { CompareTab, FunctionTab, OptimizeTab, UiuxTab } from '../../features/competitor/ResultTabs';
 import ReportTab from '../../features/competitor/ReportTab';
 
 const TABS = [
@@ -29,7 +29,6 @@ const TABS = [
   { key: 'sites', label: '網站與截圖' },
   { key: 'uiux', label: 'UI/UX', agent: 'uiux' },
   { key: 'function', label: '功能與流程', agent: 'function' },
-  { key: 'design', label: 'Design System', agent: 'design' },
   { key: 'compare', label: '競品比較', agent: 'compare' },
   { key: 'optimize', label: '優化建議', agent: 'optimize' },
   { key: 'report', label: '報告', report: true },
@@ -114,7 +113,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
         ? <Empty icon={HourglassEmptyOutlined} title="AI 分析進行中">完成後會顯示在這裡，可以在「總覽」查看各 Agent 的執行狀態。</Empty>
         : !aiOn && !p.demo
           ? <Empty icon={SmartToyOutlined} title="AI 分析尚未啟用">{config?.ai.reason || '尚未設定 OpenAI API Key。'}系統不會用模擬資料代替分析結果。</Empty>
-          : tabMeta.agent && p.runNo && !p.settings.focus.includes(tabMeta.agent) && ['uiux', 'function', 'design'].includes(tabMeta.agent)
+          : tabMeta.agent && p.runNo && !p.settings.focus.includes(tabMeta.agent) && ['uiux', 'function'].includes(tabMeta.agent)
             ? <Empty icon={SmartToyOutlined} title="這次分析沒有包含此項目">可以在「分析範圍」加入後重新分析。</Empty>
             : <Empty icon={SmartToyOutlined} title="尚未分析">{crawled ? '網站擷取完成後，按「啟動 AI 分析」產生結果。' : '請先完成網站擷取，再啟動 AI 分析。'}</Empty>}
     </Box>
@@ -128,7 +127,6 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
     const props = { project: p, results: agents, pages };
     if (tab === 'uiux') return <UiuxTab {...props} />;
     if (tab === 'function') return <FunctionTab {...props} />;
-    if (tab === 'design') return <DesignTab {...props} />;
     if (tab === 'compare') return <CompareTab {...props} />;
     if (tab === 'optimize') return <OptimizeTab {...props} />;
     return <ReportTab api={api} project={p} results={{ ...agents, report: results.report }} />;
@@ -166,7 +164,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
           <ListItemIcon><ReplayOutlined fontSize="small" /></ListItemIcon>重新擷取失敗頁面{failedPages ? `（${failedPages}）` : ''}
         </MenuItem>
         <MenuItem disabled={!canCrawl || p.status === 'draft'} onClick={() => { setMenu(null); setDialog('recrawl'); }}><ListItemIcon><RefreshOutlined fontSize="small" /></ListItemIcon>全部重新擷取</MenuItem>
-        <MenuItem disabled={!canCrawl} onClick={() => { setMenu(null); setScope({ ...p.settings }); setScopeErr({}); setDialog('scope'); }}><ListItemIcon><TuneOutlined fontSize="small" /></ListItemIcon>分析範圍</MenuItem>
+        <MenuItem disabled={!canCrawl} onClick={() => { setMenu(null); setScope({ ...p.settings, focus: cleanFocus(p.settings.focus) }); setScopeErr({}); setDialog('scope'); }}><ListItemIcon><TuneOutlined fontSize="small" /></ListItemIcon>分析範圍</MenuItem>
         <MenuItem disabled={busy} onClick={() => { setMenu(null); setDialog('delete'); }} sx={{ color: 'error.main' }}><ListItemIcon><DeleteOutline fontSize="small" color="error" /></ListItemIcon>刪除專案</MenuItem>
       </Menu>
       <AppDialog open={dialog === 'scope'} title="分析範圍" onClose={() => setDialog(null)} maxWidth="sm"

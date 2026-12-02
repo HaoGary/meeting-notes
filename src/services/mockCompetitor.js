@@ -327,7 +327,9 @@ export function buildCompetitorSeed(now = Date.now()) {
   const R = (agent, siteId, data) => ({ projectId: pid, runNo: 1, agent, siteId, data });
   const results = [];
   const ux = {
-    cs_a: { scores: { firstImpression: 72, navigation: 64, readability: 70, cta: 58, trust: 75, accessibility: 61 }, summary: '首頁主視覺清楚，但行程搜尋入口不夠明顯，行動版的主要按鈕被輪播圖擠到第二屏。',
+    cs_a: { scores: { firstImpression: 72, navigation: 64, readability: 70, cta: 58, trust: 75, accessibility: 61 },
+      scoreDetails: { firstImpression: { confidence: 'high', reason: '首頁首屏主視覺與品牌一致，但行動版搜尋框落在第二屏。', evidence: [{ pageId: pg('cs_a', '/'), device: 'desktop' }, { pageId: pg('cs_a', '/'), device: 'mobile' }] },
+        cta: { confidence: 'medium', reason: '預約按鈕顏色與一般連結相近，行動版被輪播擠到第二屏。', evidence: [{ pageId: pg('cs_a', '/'), device: 'mobile' }] } }, summary: '首頁主視覺清楚，但行程搜尋入口不夠明顯，行動版的主要按鈕被輪播圖擠到第二屏。',
       strengths: [{ text: '品牌識別一致', evidence: [{ pageId: pg('cs_a', '/'), device: 'desktop' }] }, { text: '行程卡片資訊完整（天數、價格、出發日）', evidence: [] }],
       dataGaps: ['擷取頁面中沒有登入後頁面，無法評估會員流程'],
       issues: [
@@ -361,17 +363,6 @@ export function buildCompetitorSeed(now = Date.now()) {
       forms: [{ name: '行程詢問', pageId: pg('cs_c', '/contact'), fields: 6, required: 4, issues: ['沒有預估回覆時間'] }] },
   };
   for (const [sid, d] of Object.entries(fn)) results.push(R('function', sid, { ...d, features: d.features.map(([name, category, value]) => ({ name, category, value })) }));
-  const ds = (primary, accent, font, radius) => ({
-    colors: [{ hex: primary, role: '主色', usage: 128 }, { hex: accent, role: '強調色', usage: 46 }, { hex: '#111827', role: '文字', usage: 412 }, { hex: '#6b7280', role: '次要文字', usage: 188 }, { hex: '#f3f4f6', role: '背景', usage: 64 }, { hex: '#e5e7eb', role: '框線', usage: 97 }],
-    typography: { families: [{ name: font, usage: '標題與內文' }], scale: [{ token: 'H1', size: 36, weight: 700, lineHeight: 1.3 }, { token: 'H2', size: 28, weight: 700, lineHeight: 1.35 }, { token: 'H3', size: 20, weight: 600, lineHeight: 1.4 }, { token: 'Body', size: 16, weight: 400, lineHeight: 1.7 }, { token: 'Caption', size: 13, weight: 400, lineHeight: 1.5 }] },
-    spacing: [4, 8, 12, 16, 24, 32, 48, 64], radius: [radius / 2, radius, radius * 2, 999],
-    components: { buttons: [{ variant: '主要', bg: primary, color: '#ffffff', radius, paddingY: 12, paddingX: 24, fontSize: 15 }, { variant: '次要', bg: '#ffffff', color: primary, border: primary, radius, paddingY: 12, paddingX: 24, fontSize: 15 }],
-      cards: [{ bg: '#ffffff', border: '#e5e7eb', radius: radius * 2, shadow: '0 2px 8px rgba(0,0,0,.08)', padding: 16 }], inputs: [{ height: 44, border: '#d1d5db', radius, bg: '#ffffff' }] },
-    notes: '色彩與尺寸取自瀏覽器計算後的樣式統計。',
-  });
-  results.push(R('design', 'cs_a', ds('#0e7490', '#f59e0b', 'Noto Sans TC', 6)));
-  results.push(R('design', 'cs_b', ds('#e11d48', '#0ea5e9', 'PingFang TC', 10)));
-  results.push(R('design', 'cs_c', ds('#166534', '#ca8a04', 'Noto Serif TC', 4)));
   for (const [sid, sc, issue] of [['cs_a', 62, '輪播在行動版佔滿首屏'], ['cs_b', 84, '頁尾連結未摺疊'], ['cs_c', 76, '表格在行動版需要橫向捲動']]) {
     results.push(R('rwd', sid, { score: sc, breakpoints: [390, 768, 1024, 1440], issues: [{ title: issue, severity: sc < 70 ? 'high' : 'low', evidence: [{ pageId: pg(sid, '/'), device: 'mobile' }] }] }));
   }
@@ -390,7 +381,7 @@ export function buildCompetitorSeed(now = Date.now()) {
     { id: 'o2', priority: 'P0', area: '功能', title: '預約表單分步驟並即時驗證', problem: '14 個欄位一次填寫，錯誤訊息送出後才出現。', solution: '分三步，欄位離開時即時驗證。', benefit: '降低放棄率。', cost: '中', evidence: [{ siteId: 'cs_a', pageId: pg('cs_a', '/booking') }] },
     { id: 'o3', priority: 'P1', area: '功能', title: '加入線上付款', problem: '只能送出預約，需等客服聯繫。', solution: '提供訂金線上付款，保留專人服務選項。', benefit: '縮短成交時間，與 B 拉近差距。', cost: '高', evidence: [{ siteId: 'cs_b', pageId: pg('cs_b', '/booking') }] },
     { id: 'o4', priority: 'P1', area: '信任', title: '行程頁加入旅客評價', problem: '沒有評價或保障說明。', solution: '參考 C，於行程頁顯示評價摘要與保障條款。', benefit: '提升信任感。', cost: '中', evidence: [{ siteId: 'cs_c', pageId: pg('cs_c', '/products/featured') }] },
-    { id: 'o5', priority: 'P2', area: 'Design System', title: '統一內文顏色與對比', problem: '內文灰色對比不足 4.5:1。', solution: '定義文字色階並套用。', benefit: '可讀性與無障礙。', cost: '低', evidence: [{ siteId: 'cs_a', pageId: pg('cs_a', '/blog/guide') }] },
+    { id: 'o5', priority: 'P2', area: 'UI/UX', title: '統一內文顏色與對比', problem: '內文灰色對比不足 4.5:1。', solution: '定義文字色階並套用。', benefit: '可讀性與無障礙。', cost: '低', evidence: [{ siteId: 'cs_a', pageId: pg('cs_a', '/blog/guide') }] },
   ] }));
   results.push(R('master', null, { summary: '本次比較 3 個網站、36 頁。建議優先處理行動版首屏搜尋與預約表單（P0），再評估線上付款與評價機制（P1）。', keyPoints: ['B 的轉換流程最完整', 'C 的信任資訊最完整'], limitations: ['C 的無障礙項目資料不足，未評分'] }));
   const costUsd = agentRuns.reduce((n, r) => n + r.costUsd, 0);

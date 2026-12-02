@@ -17,13 +17,20 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   await expect(page.getByText('示範資料').first()).toBeVisible();
   await expect(page.getByText('Competitor Comparison Agent')).toBeVisible();
   await shot(page, 'd-overview');
-  for (const [tab, text] of [['網站與截圖', '模擬截圖（預覽模式）'], ['UI/UX', '體驗評分'], ['功能與流程', '操作流程'], ['Design System', 'Core Colors'], ['競品比較', '功能比較矩陣'], ['優化建議', '行動版首屏加入行程搜尋'], ['報告', '競品網站分析報告']]) {
+  for (const [tab, text] of [['網站與截圖', '模擬截圖（預覽模式）'], ['UI/UX', '體驗評分'], ['功能與流程', '操作流程'], ['競品比較', '功能比較矩陣'], ['優化建議', '行動版首屏加入行程搜尋'], ['報告', '競品網站分析報告']]) {
     await page.getByRole('tab', { name: tab, exact: true }).click();
     await expect(page.getByText(text).first()).toBeVisible();
     await shot(page, `d-${tab.replace(/\W+/g, '') || tab}`);
   }
+  await expect(page.getByRole('tab', { name: 'Design System' })).toHaveCount(0);
   // 依據：點擊開啟截圖
   await page.getByRole('tab', { name: 'UI/UX', exact: true }).click();
+  // 體驗評分：點分數展開理由與依據
+  await page.getByRole('button', { name: /第一印象/ }).click();
+  await expect(page.getByText('首頁首屏主視覺與品牌一致')).toBeVisible();
+  await expect(page.getByText('信心度 高')).toBeVisible();
+  await shot(page, 'd-score');
+  await page.getByRole('button', { name: /第一印象/ }).click();
   await page.getByText('行動版首屏看不到行程搜尋').click();
   await page.getByRole('button', { name: /^\/・Mobile$/ }).click();
   await expect(page.getByRole('dialog')).toBeVisible();

@@ -1,4 +1,4 @@
-// 分析結果：UI/UX、功能與流程、Design System、競品比較、優化建議
+// 分析結果：UI/UX、功能與流程、競品比較、優化建議
 // 每一條發現都附依據（頁面＋裝置），點擊可查看對應截圖
 import { Fragment, useMemo, useState } from 'react';
 import {
@@ -58,16 +58,39 @@ export const DataGaps = ({ items, title = '資料不足／無法判斷' }) => (i
 // 單一網站的結果資料不足時
 const Insufficient = ({ site, d }) => <Alert severity="warning" sx={{ fontSize: 13 }}>「{site.name}」資料不足，沒有進行這項分析：{d.reason}</Alert>;
 
-function ScoreBars({ scores }) {
+const CONF = { high: '高', medium: '中', low: '低' };
+// 分數的理由與依據（UI/UX：scoreDetails[key]；響應式：scoreDetail）
+export const scoreDetailOf = (results, siteId, key) => (key === 'rwd' ? results.rwd?.[siteId]?.scoreDetail : results.uiux?.[siteId]?.scoreDetails?.[key]) || null;
+export const scoreTip = (n, det) => [n == null ? (det?.note || '資料不足，無法評分') : null, det?.confidence ? `信心度：${CONF[det.confidence] || det.confidence}` : null, det?.reason || null].filter(Boolean).join('\n');
+
+// 體驗評分：點一下展開理由、信心度與依據截圖
+function ScoreBars({ scores, details = {}, chips }) {
+  const [open, setOpen] = useState(null);
   return (
-    <Stack gap={1.25}>
-      {Object.entries(scores).map(([k, n]) => (
-        <Stack key={k} direction="row" alignItems="center" gap={1.5}>
-          <Typography fontSize={13} color="text.secondary" sx={{ width: 72, flex: 'none' }}>{SCORE_LABEL[k] || k}</Typography>
-          <Box sx={{ flex: 1, height: 8, bgcolor: '#f3f4f6', borderRadius: 4, overflow: 'hidden' }}><Box sx={{ width: `${n ?? 0}%`, height: '100%', bgcolor: scoreColor(n), borderRadius: 4 }} /></Box>
-          <Tooltip title={n == null ? '資料不足，無法評分' : ''}><Typography fontSize={13} fontWeight={700} color={n == null ? 'text.disabled' : 'text.primary'} sx={{ width: 28, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{n ?? '—'}</Typography></Tooltip>
-        </Stack>
-      ))}
+    <Stack gap={0.5}>
+      {Object.entries(scores).map(([k, n]) => {
+        const det = details[k]; const expanded = open === k;
+        return (
+          <Box key={k}>
+            <Stack direction="row" alignItems="center" gap={1.5} role="button" tabIndex={0} aria-expanded={expanded} onClick={() => setOpen(expanded ? null : k)}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(expanded ? null : k); } }}
+              sx={{ cursor: 'pointer', py: 0.5, px: 0.5, mx: -0.5, borderRadius: 1, '&:hover': { bgcolor: '#f9fafb' } }}>
+              <Typography fontSize={13} color="text.secondary" sx={{ width: 72, flex: 'none' }}>{SCORE_LABEL[k] || k}</Typography>
+              <Box sx={{ flex: 1, height: 8, bgcolor: '#f3f4f6', borderRadius: 4, overflow: 'hidden' }}><Box sx={{ width: `${n ?? 0}%`, height: '100%', bgcolor: scoreColor(n), borderRadius: 4 }} /></Box>
+              <Typography fontSize={13} fontWeight={700} color={n == null ? 'text.disabled' : 'text.primary'} sx={{ width: 28, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{n ?? '—'}</Typography>
+              <ExpandMore sx={{ fontSize: 16, color: 'text.disabled', transform: expanded ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }} />
+            </Stack>
+            {expanded && (
+              <Box sx={{ pl: 1.5, ml: 0.5, mb: 1, mt: 0.25, borderLeft: 2, borderColor: 'divider' }}>
+                {n == null && <Typography fontSize={12.5} color="warning.dark" mb={0.5}>{det?.note || '資料不足，無法評分'}</Typography>}
+                {det?.confidence && <Chip size="small" label={`信心度 ${CONF[det.confidence] || det.confidence}`} sx={{ height: 20, fontSize: 11, mb: 0.5, bgcolor: det.confidence === 'low' ? '#fffbeb' : '#f3f4f6', color: det.confidence === 'low' ? 'warning.dark' : 'text.secondary' }} />}
+                <Typography fontSize={12.5} color="text.secondary" lineHeight={1.7}>{det?.reason || '沒有提供評分理由'}</Typography>
+                {det?.evidence?.length > 0 ? <Box mt={0.5}>{chips(det.evidence)}</Box> : <Typography fontSize={12} color="text.disabled" mt={0.5}>沒有依據頁面</Typography>}
+              </Box>
+            )}
+          </Box>
+        );
+      })}
     </Stack>
   );
 }
@@ -93,8 +116,8 @@ export function UiuxTab({ project, results, pages }) {
       <SitePicker sites={sites} value={site.id} onChange={setId} />
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '340px minmax(0, 1fr)' }, gap: 1.5, alignItems: 'start' }}>
         <Section title="體驗評分">
-          <Box p={2}><ScoreBars scores={rwd ? { ...d.scores, rwd: rwd.score } : d.scores} /></Box>
-          <Typography fontSize={12} color="text.disabled" sx={{ px: 2, pb: 1.5 }}>0–100，依截圖與頁面結構判讀；同一專案內網站互相比較較有意義。</Typography>
+          <Box p={2}><ScoreBars scores={rwd ? { ...d.scores, rwd: rwd.score } : d.scores} details={{ ...(d.scoreDetails || {}), ...(rwd ? { rwd: rwd.scoreDetail } : {}) }} chips={ev.chips} /></Box>
+          <Typography fontSize={12} color="text.disabled" sx={{ px: 2, pb: 1.5 }}>0–100，AI 依截圖與頁面判讀；點分數可查看理由與依據截圖。「—」表示資料不足或沒有有效依據，不評分。</Typography>
         </Section>
         <Stack gap={1.5}>
           <Section title="摘要"><Box p={2}><Typography fontSize={14} lineHeight={1.8}>{d.summary}</Typography>{d.strengths?.length > 0 && <Box mt={1.5}><Typography fontSize={13} fontWeight={700} mb={0.5} color="success.dark">做得好的地方</Typography><Bullets items={d.strengths} chips={ev.chips} /></Box>}</Box></Section>
@@ -200,86 +223,6 @@ export function FunctionTab({ project, results, pages }) {
   );
 }
 
-// ── Design System ──
-export function DesignTab({ project, results }) {
-  const { sites, site, setId, d } = usePickSite(project, results.design);
-  if (!d) return null;
-  if (d.insufficient) return <Stack gap={1.5}><SitePicker sites={sites} value={site.id} onChange={setId} /><Insufficient site={site} d={d} /></Stack>;
-  const font = d.typography.families[0]?.name;
-  return (
-    <Stack gap={1.5}>
-      <SitePicker sites={sites} value={site.id} onChange={setId} />
-      <Section title="Core Colors" extra={<Typography fontSize={12} color="text.disabled">依使用次數排序</Typography>}>
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(3, 1fr)', lg: 'repeat(6, 1fr)' }, gap: 1.5, p: 2 }}>
-          {d.colors.map((c) => (
-            <Box key={c.hex + c.role}>
-              <Box sx={{ height: 64, borderRadius: 2, bgcolor: c.hex, border: 1, borderColor: 'divider' }} />
-              <Typography fontSize={13} fontWeight={600} mt={0.75}>{c.role}</Typography>
-              <Typography fontSize={12} color="text.secondary" sx={{ fontFamily: 'ui-monospace, monospace' }}>{c.hex.toUpperCase()}・{c.usage} 次</Typography>
-            </Box>
-          ))}
-        </Box>
-      </Section>
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 3fr) minmax(0, 2fr)' }, gap: 1.5, alignItems: 'start' }}>
-        <Section title="Typography" extra={<Typography fontSize={12.5} color="text.secondary">{d.typography.families.map((f) => f.name).join('、')}</Typography>}>
-          {d.typography.scale.map((t, i) => (
-            <Stack key={`${t.token}-${i}`} direction="row" alignItems="baseline" gap={2} sx={{ px: 2, py: 1.25, borderBottom: 1, borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}>
-              <Box sx={{ width: 96, flex: 'none' }}><Typography fontSize={13} fontWeight={600}>{t.token}</Typography><Typography fontSize={11.5} color="text.disabled">{t.size}px・{t.weight}{t.lineHeight ? `・${t.lineHeight}` : ''}</Typography></Box>
-              <Typography noWrap sx={{ fontFamily: `"${font}", sans-serif`, fontSize: Math.min(t.size, 32), fontWeight: t.weight, lineHeight: t.lineHeight }}>旅遊行程 Travel 2027</Typography>
-            </Stack>
-          ))}
-        </Section>
-        <Stack gap={1.5}>
-          <Section title="Spacing">
-            <Stack gap={0.75} p={2}>
-              {d.spacing.map((n) => <Stack key={n} direction="row" alignItems="center" gap={1.5}><Typography fontSize={12} color="text.secondary" sx={{ width: 36 }}>{n}px</Typography><Box sx={{ width: n * 2, height: 10, bgcolor: '#c7d2fe', borderRadius: 0.5 }} /></Stack>)}
-            </Stack>
-          </Section>
-          <Section title="Border Radius">
-            <Stack direction="row" gap={2} p={2} flexWrap="wrap">
-              {d.radius.map((r) => <Box key={r} textAlign="center"><Box sx={{ width: 56, height: 40, border: 2, borderColor: '#818cf8', borderRadius: `${Math.min(r, 28)}px` }} /><Typography fontSize={12} color="text.secondary" mt={0.5}>{r >= 999 ? 'Pill' : `${r}px`}</Typography></Box>)}
-            </Stack>
-          </Section>
-        </Stack>
-      </Box>
-      <Section title="元件">
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(3, 1fr)' }, gap: 2, p: 2 }}>
-          <Box>
-            <Typography fontSize={12.5} fontWeight={700} color="text.secondary" mb={1}>Buttons</Typography>
-            <Stack direction="row" gap={1} flexWrap="wrap">
-              {d.components.buttons.map((b, i) => (
-                <Tooltip key={i} title={`${b.variant}${b.text ? `「${b.text}」` : ''}：${b.bg} / ${b.color}・圓角 ${b.radius >= 999 ? '膠囊形' : b.radius}・${b.paddingY}×${b.paddingX}`}>
-                  <Box sx={{ bgcolor: b.bg, color: b.color, border: b.border ? `1px solid ${b.border}` : 'none', borderRadius: `${Math.min(b.radius, 999)}px`, py: `${b.paddingY * 0.7}px`, px: `${b.paddingX * 0.7}px`, fontSize: b.fontSize - 1, fontWeight: 600, fontFamily: `"${font}", sans-serif` }}>{b.variant}按鈕</Box>
-                </Tooltip>
-              ))}
-            </Stack>
-          </Box>
-          <Box>
-            <Typography fontSize={12.5} fontWeight={700} color="text.secondary" mb={1}>Cards</Typography>
-            {d.components.cards.map((c, i) => (
-              <Box key={i} sx={{ bgcolor: c.bg, border: `1px solid ${c.border}`, borderRadius: `${c.radius}px`, boxShadow: c.shadow, p: `${c.padding}px` }}>
-                <Box sx={{ height: 44, bgcolor: '#f3f4f6', borderRadius: `${Math.max(2, c.radius - 4)}px`, mb: 1 }} /><Typography fontSize={13} fontWeight={600}>卡片標題</Typography><Typography fontSize={12} color="text.secondary">圓角 {c.radius}・內距 {c.padding}</Typography>
-              </Box>
-            ))}
-          </Box>
-          <Box>
-            <Typography fontSize={12.5} fontWeight={700} color="text.secondary" mb={1}>Inputs</Typography>
-            {d.components.inputs.map((x, i) => (
-              <Box key={i}>
-                <Box sx={{ height: x.height * 0.85, border: `1px solid ${x.border}`, borderRadius: `${x.radius}px`, bgcolor: x.bg, px: 1.5, display: 'flex', alignItems: 'center', fontSize: 13, color: 'text.disabled' }}>輸入框</Box>
-                <Typography fontSize={12} color="text.secondary" mt={0.5}>高度 {x.height}・圓角 {x.radius}・框線 {x.border}</Typography>
-              </Box>
-            ))}
-          </Box>
-        </Box>
-        {d.notes && <Typography fontSize={12} color="text.disabled" sx={{ px: 2, pb: 1.5 }}>{d.notes}</Typography>}
-      </Section>
-      {d.observations?.length > 0 && <Section title="一致性觀察"><Box p={2}><Bullets items={d.observations} /></Box></Section>}
-      <DataGaps items={d.dataGaps} />
-    </Stack>
-  );
-}
-
 // ── 競品比較 ──
 export function CompareTab({ project, results, pages }) {
   const c = results.compare?.project;
@@ -304,7 +247,7 @@ export function CompareTab({ project, results, pages }) {
           ))}
         </Section>
       )}
-      <Section title="體驗分數比較" extra={<Typography fontSize={12} color="text.disabled">每列最高分以粗體標示</Typography>}>
+      <Section title="體驗分數比較" extra={<Typography fontSize={12} color="text.disabled">每列最高分以粗體標示；滑過分數可看評分理由</Typography>}>
         <TableContainer>
           <Table size="small" sx={{ minWidth: 560 }}>
             <TableHead><TableRow><TableCell sx={tableHeadCellSx}>面向</TableCell>{sites.map((s) => <TableCell key={s.id} sx={headSx(s)}>{s.name}</TableCell>)}</TableRow></TableHead>
@@ -316,12 +259,15 @@ export function CompareTab({ project, results, pages }) {
                     <TableCell sx={{ fontSize: 13.5 }}>{dm.label}</TableCell>
                     {sites.map((s) => {
                       const n = dm.scores[s.id] ?? null;
+                      const tip = scoreTip(n, scoreDetailOf(results, s.id, dm.key));
                       return (
                         <TableCell key={s.id}>
+                          <Tooltip title={tip ? <span style={{ whiteSpace: 'pre-line' }}>{tip}</span> : ''}>
                           <Stack direction="row" alignItems="center" gap={1}>
                             <Box sx={{ flex: 1, maxWidth: 120, height: 6, bgcolor: '#f3f4f6', borderRadius: 3 }}><Box sx={{ width: `${n ?? 0}%`, height: '100%', bgcolor: scoreColor(n), borderRadius: 3 }} /></Box>
                             <Typography fontSize={13} fontWeight={n != null && n === top ? 800 : 400} color={n == null ? 'text.disabled' : 'text.primary'} sx={{ fontVariantNumeric: 'tabular-nums', width: 24 }}>{n ?? '—'}</Typography>
                           </Stack>
+                          </Tooltip>
                         </TableCell>
                       );
                     })}

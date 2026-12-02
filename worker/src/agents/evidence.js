@@ -49,7 +49,6 @@ export function sufficiency(agent, pages, { devices = ['desktop', 'mobile'] } = 
     if (!devices.includes('desktop') || !devices.includes('mobile')) return '分析範圍沒有同時包含 Desktop 與 Mobile';
     if (!done.some((p) => p.shots?.desktop && p.shots?.mobile)) return '沒有同一頁同時具有 Desktop 與 Mobile 截圖';
   }
-  if (agent === 'design' && !done.some((p) => p.style?.colors?.length)) return '沒有可用的樣式數據';
   if (agent === 'function' && done.length < 2) return '成功擷取的頁面少於 2 頁，無法分析操作流程';
   return null;
 }

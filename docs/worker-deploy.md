@@ -43,7 +43,7 @@ unzip -q meeting-notes.zip && cd meeting-notes/worker
 
 ```bash
 gcloud artifacts repositories create ca --repository-format=docker --location=$REGION --description="競品分析 Worker"
-gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.7.1 .
+gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.8.0 .
 ```
 
 （第一次建置約 5–8 分鐘；之後更新只要重跑 `gcloud builds submit`，版本號改成新的）
@@ -68,7 +68,7 @@ gcloud secrets add-iam-policy-binding ca-supabase-secret \
 
 ```bash
 gcloud run jobs create ca-worker \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.7.1 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.8.0 --region=$REGION \
   --service-account=ca-worker@$PROJECT_ID.iam.gserviceaccount.com \
   --cpu=2 --memory=4Gi --task-timeout=3600 --max-retries=0 --tasks=1 \
   --set-env-vars=SUPABASE_URL=https://lvfpljcpyajhkdpzxcde.supabase.co,CONCURRENCY=2,MAX_RUNTIME_MIN=50 \
@@ -104,7 +104,7 @@ gcloud secrets add-iam-policy-binding ca-trigger-secret \
 
 # 部署喚醒服務
 gcloud run deploy ca-trigger \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.7.1 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.8.0 --region=$REGION \
   --service-account=ca-dispatcher@$PROJECT_ID.iam.gserviceaccount.com \
   --command=node --args=src/trigger.js \
   --cpu=1 --memory=512Mi --min-instances=0 --max-instances=1 --concurrency=10 \
@@ -182,7 +182,7 @@ gcloud run jobs execute ca-worker --region=$REGION --wait \
 
 ## AI 分析（Phase 5.4 起）
 
-- 流程：單站分析（research → uiux → function → design → rwd，依「分析重點」）→ 競品比較 compare → 優化建議 optimize → 結論摘要 master → 寫入報告
+- 流程：單站分析（research → uiux → function → rwd，依「分析重點」；Design System 分析已於 0.8.0 移除）→ 競品比較 compare → 優化建議 optimize → 結論摘要 master → 寫入報告
 - 單站分析各網站並行，數量由 `ANALYZE_CONCURRENCY` 控制（預設 3）
 - 預算：單站分析階段會保留跨網站分析的最高預估費用（最多保留一半預算）；預算不足的步驟會標記「略過」並寫入報告的分析限制
 - 依據：跨網站 Agent 只能引用單站結果整理出的事實編號，程式再換回真實頁面／截圖；沒有有效依據的內容會被剔除
@@ -197,3 +197,11 @@ gcloud run jobs execute ca-worker --region=$REGION --wait \
 - 檔案：`competitor-assets/{projectId}/reports/run-{n}.pdf`（「全部重新擷取」只清 `pages/`，不會刪到報告）
 - 同一次分析重新產生報告時，舊的 PDF 會失效並重新產生
 - 「歷史紀錄」可以點選過去的分析，檢視當次報告並匯出 PDF
+
+## 體驗評分依據（0.8.0）
+
+- UI/UX 六項分數與響應式分數都要附 1–3 個依據頁面（頁面＋裝置），程式檢查依據真實存在；沒有有效依據的分數不評分（顯示「—」並註明原因）
+- 第一印象必須引用首頁；響應式分數至少要引用 1 個 Mobile 截圖
+- 起始網址（深度 0）一律視為首頁；標題為「無資料／查無／找不到／404」的空頁面不當分析樣本
+- 後台「UI/UX」頁點分數可查看理由、信心度與依據截圖；競品比較分數表滑過可看理由；PDF 附錄列出全部評分理由與依據
+- Design System 分析已移除：舊專案設定中的 design 不再執行，編輯分析範圍時會自動去掉；擷取時仍會記錄頁面樣式資料（ca_pages.style），目前沒有使用

@@ -85,6 +85,16 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
     out.push(h2('分析限制與資料不足'));
     out.push(`<ul>${[...new Set(limitations)].map((t) => `<li>${esc(t)}</li>`).join('')}${gaps.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`);
   }
+  // 附錄：每個分數的理由與依據（UI/UX 六項＋響應式）
+  const LABELS = { firstImpression: '第一印象', navigation: '導覽', readability: '可讀性', cta: '行動呼籲', trust: '信任感', accessibility: '無障礙', rwd: '響應式' };
+  const CONF = { high: '高', medium: '中', low: '低' };
+  const scoreRows = sites.map((s) => {
+    const ux = ok(agents.uiux?.[s.id]) ? agents.uiux[s.id] : null; const rw = ok(agents.rwd?.[s.id]) ? agents.rwd[s.id] : null;
+    const rows = [...(ux ? Object.keys(LABELS).filter((k) => k !== 'rwd').map((k) => [k, ux.scores?.[k], ux.scoreDetails?.[k]]) : []), ...(rw ? [['rwd', rw.score, rw.scoreDetail]] : [])];
+    return rows.length ? `<div class="block"><h3>${esc(s.name)}</h3><table><thead><tr><th style="width:70px">面向</th><th class="c" style="width:44px">分數</th><th class="c" style="width:50px">信心度</th><th>理由與依據</th></tr></thead><tbody>${rows.map(([k, n, d]) =>
+      `<tr><td>${LABELS[k]}</td><td class="c">${n ?? '—'}</td><td class="c">${esc(CONF[d?.confidence] || '—')}</td><td>${n == null ? `<div class="muted">${esc(d?.note || '資料不足，未評分')}</div>` : ''}${esc(d?.reason || '')}${ev(d?.evidence)}</td></tr>`).join('')}</tbody></table></div>` : '';
+  }).filter(Boolean);
+  if (scoreRows.length) { out.push(h2('附錄：評分理由與依據')); out.push(scoreRows.join('')); }
   out.push('<div class="foot">分析依據為擷取當下的公開頁面與截圖；評分與建議屬 AI 判讀，每條結論都附有依據頁面，建議搭配實際數據（轉換率、使用者訪談）一起評估。</div>');
 
   return `<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8"><title>${esc(project.name)}｜競品網站分析報告</title><style>

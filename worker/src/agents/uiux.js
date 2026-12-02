@@ -1,7 +1,8 @@
 // UI/UX Agent：依擷取的截圖（Vision）與頁面結構評估版面與使用者體驗
 // 只根據提供的截圖與資料判斷；每一條優點與問題都必須引用 pageId（與截圖裝置）
 import { z } from 'zod';
-import { estimateImageTokens, estimateTextTokens, pageBrief, pickKeyPages, screenshotTiles } from './context.js';
+import { estimateImageTokens, estimateTextTokens, isHome, pageBrief, pickKeyPages, screenshotTiles } from './context.js';
+import { evidenceOk } from './evidence.js';
 import { sampleGaps, sufficiency } from './evidence.js';
 import { cleanText, stripSeverity, Evidence, SCALE_NOTE, suspiciousScores } from './common.js';
 export { cleanText };
@@ -18,7 +19,8 @@ export const SCORE_KEYS = {
 const Score = z.object({
   score: z.number().int().min(0).max(100).nullable().describe('0–100 分（不是 10 分制）；資料不足以判斷時填 null'),
   confidence: z.enum(['high', 'medium', 'low']),
-  reason: z.string().describe('評分理由，1–2 句'),
+  reason: z.string().describe('評分理由，1–2 句，寫出在哪一頁看到什麼'),
+  evidence: z.array(Evidence).describe('評分依據的頁面與截圖，1–3 個；score 為 null 時可為空陣列'),
 });
 export const UiuxSchema = z.object({
   summary: z.string().describe('整體評估，3–5 句'),
@@ -38,7 +40,7 @@ export const UIUX_INSTRUCTIONS = `你是資深 UX 研究員，正在評估一個
 規則（必須遵守）：
 1. 只能根據輸入提供的截圖與頁面資料判斷，不可依據你對該品牌的既有印象，也不可推測看不到的內容（例如載入速度、後台流程、轉換率、登入後頁面）。
 2. 每一條優點與問題都要在 evidence 引用 pageId；引用截圖時 device 必須是該頁實際提供截圖的裝置；只依據文字資料時 device 填 null。不可編造 pageId。
-3. 無法從資料判斷的評分項目，score 填 null、confidence 填 low，並在 dataGaps 說明原因。不要為了填滿而猜測分數。
+3. 每個評分都要在 evidence 引用 1–3 個實際看過的頁面截圖；firstImpression 必須依首頁（分類標示為「首頁」的頁面）判斷並引用首頁。分數為 0–100 分。無法從資料判斷的評分項目，score 填 null、confidence 填 low，並在 dataGaps 說明原因。不要為了填滿而猜測分數。
 4. 例如只有 Desktop 截圖時，不可評論手機版體驗，應在 dataGaps 註明。
 5. severity：high＝明顯阻礙主要任務（找行程、預訂、聯絡）；medium＝造成困擾或降低信任；low＝細節改善。
 6. 描述要具體（哪一頁、哪個區塊、什麼元素、什麼文字），建議要可執行。提到頁面時用頁面標題或路徑（例如「首頁」「/search 搜尋頁」），不要在文字中寫 pageId。
@@ -76,7 +78,7 @@ export async function buildUiuxSpec({ site, pages, devices, store, model, maxPag
       if (!p.shots?.[device] || tiles >= maxTiles) continue;
       let buf;
       try { buf = await store.download(p.shots[device]); } catch { gaps.push(`${p.path} 的 ${device} 截圖無法讀取`); continue; }
-      const n = device === 'desktop' && p.category === 'home' ? 2 : 1;
+      const n = device === 'desktop' && isHome(p) ? 2 : 1;
       const list = (await screenshotTiles(buf, device, { maxTiles: n })).slice(0, maxTiles - tiles);
       list.forEach((t, i) => {
         content.push({ type: 'input_text', text: `[截圖] pageId=${p.id} device=${device} 第 ${i + 1} 段（縮放後 y=${t.offsetY}–${t.offsetY + t.height}px）` });
@@ -96,17 +98,24 @@ export async function buildUiuxSpec({ site, pages, devices, store, model, maxPag
 export function normalizeUiux(out, { pagesById, knownGaps = [] } = {}) {
   const clean = (t) => cleanText(t, pagesById);
   const scores = {}; const scoreDetails = {};
+  let droppedScores = 0;
+  const home = [...(pagesById?.values() || [])].find(isHome);
   for (const k of Object.keys(SCORE_KEYS)) {
     const s = out.scores?.[k];
-    scores[k] = Number.isInteger(s?.score) ? s.score : null;
-    scoreDetails[k] = { confidence: s?.confidence || 'low', reason: clean(s?.reason || '') };
+    // 依據：只保留真實存在、該裝置有截圖的頁面；分數沒有有效依據就不採用
+    const evidence = (s?.evidence || []).filter((e) => evidenceOk(e, pagesById || new Map())).slice(0, 3);
+    let score = Number.isInteger(s?.score) ? s.score : null; let note = null;
+    if (score != null && !evidence.length) { score = null; note = '沒有有效的依據頁面，不評分'; droppedScores++; }
+    else if (score != null && k === 'firstImpression' && home && !evidence.some((e) => e.pageId === home.id)) { score = null; note = '第一印象需依首頁判斷，但評分沒有引用首頁，不評分'; droppedScores++; }
+    scores[k] = score;
+    scoreDetails[k] = { confidence: s?.confidence || 'low', reason: clean(s?.reason || ''), evidence, ...(note ? { note } : {}) };
   }
-  const bad = suspiciousScores(Object.values(scores));
+  const bad = suspiciousScores(Object.keys(SCORE_KEYS).map((k) => out.scores?.[k]?.score));
   if (bad) for (const k of Object.keys(scores)) scores[k] = null;
   const order = { high: 0, medium: 1, low: 2 };
   const issues = (out.issues || []).slice().sort((a, b) => order[a.severity] - order[b.severity])
     .map((x, i) => ({ id: `u${i + 1}`, ...x, title: stripSeverity(clean(x.title)), detail: clean(x.detail), recommendation: clean(x.recommendation) }));
   const mobileKnown = knownGaps.some((g) => /Mobile/.test(g));
   const gaps = [...new Set([...(bad ? [SCALE_NOTE] : []), ...(out.dataGaps || [])].map(clean).filter((g) => g && !(mobileKnown && /mobile|手機|行動/i.test(g))))].slice(0, 5);
-  return { summary: clean(out.summary), scores, scoreDetails, strengths: (out.strengths || []).map((x) => ({ ...x, text: clean(x.text) })), issues, dataGaps: gaps };
+  return { summary: clean(out.summary), scores, scoreDetails, strengths: (out.strengths || []).map((x) => ({ ...x, text: clean(x.text) })), issues, dataGaps: gaps, ...(droppedScores ? { _dropped: droppedScores } : {}) };
 }

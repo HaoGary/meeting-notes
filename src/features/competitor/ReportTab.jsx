@@ -81,6 +81,7 @@ export default function ReportTab({ api, project: p, results: current }) {
               <TableHead><TableRow><TableCell sx={tableHeadCellSx}>面向</TableCell>{p.sites.map((s) => <TableCell key={s.id} align="center" sx={tableHeadCellSx}>{s.name}</TableCell>)}</TableRow></TableHead>
               <TableBody>{c.dimensions.map((d) => <TableRow key={d.key}><TableCell>{d.label}</TableCell>{p.sites.map((s) => <TableCell key={s.id} align="center">{d.scores[s.id] ?? '—'}</TableCell>)}</TableRow>)}</TableBody>
             </Table>
+            <Typography fontSize={12} color="text.disabled" mt={0.75}>「—」表示資料不足或沒有有效依據，不評分。各分數的理由與依據截圖可在「UI/UX」頁點分數查看，PDF 附錄也會列出。</Typography>
           </>
         )}
         {items.length > 0 && (

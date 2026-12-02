@@ -68,9 +68,14 @@ test('資料充足度', () => {
   assert.equal(sufficiency('uiux', pages), null);
   assert.match(sufficiency('rwd', pages, { devices: ['desktop'] }), /同時包含/);
   assert.equal(sufficiency('rwd', [page('a', { shots: { desktop: 'x' } })]), '沒有同一頁同時具有 Desktop 與 Mobile 截圖');
-  assert.equal(sufficiency('design', pages), '沒有可用的樣式數據');
   assert.equal(sufficiency('function', [page('a')]), '成功擷取的頁面少於 2 頁，無法分析操作流程');
   assert.deepEqual(sampleGaps([page('a'), page('b', { status: 'failed' })]), ['只有 1 頁成功擷取，樣本較少，結論僅供參考', '有 1 頁擷取失敗，未納入分析']);
+});
+
+test('關鍵頁挑選：深度 0 一律當首頁、空頁面不選', async () => {
+  const pk = [page('h', { depth: 0, category: 'form', path: '/e_web' }), page('empty', { category: 'listing', title: '無團號資料｜X' }), page('l2', { category: 'listing', path: '/list' })];
+  assert.deepEqual(pickKeyPages(pk, { max: 2 }).map((p) => p.id), ['h', 'l2']);
+  assert.match(pageBrief(pk[0]), /分類: home（首頁）/);
 });
 
 test('關鍵頁挑選與頁面摘要', async () => {
@@ -196,8 +201,10 @@ test('UI/UX Agent：截圖與資料包、依據檢查、資料缺口、格式整
   ];
   const output = {
     summary: '整體清楚',
-    scores: { firstImpression: { score: 72, confidence: 'medium', reason: '首屏有搜尋' }, navigation: { score: 60, confidence: 'medium', reason: 'x' }, readability: { score: 70, confidence: 'high', reason: 'x' },
-      cta: { score: 55, confidence: 'medium', reason: 'x' }, trust: { score: null, confidence: 'low', reason: '看不到評價區' }, accessibility: { score: 50, confidence: 'low', reason: 'x' } },
+    scores: { firstImpression: { score: 72, confidence: 'medium', reason: '首屏有搜尋', evidence: [{ pageId: 'home', device: 'desktop' }] },
+      navigation: { score: 60, confidence: 'medium', reason: '引用不存在的頁面', evidence: [{ pageId: 'zzz', device: 'desktop' }] },
+      readability: { score: 70, confidence: 'high', reason: '首頁以外', evidence: [{ pageId: 'list', device: 'desktop' }, { pageId: 'list', device: 'mobile' }] },
+      cta: { score: 55, confidence: 'medium', reason: 'x', evidence: [] }, trust: { score: null, confidence: 'low', reason: '看不到評價區', evidence: [] }, accessibility: { score: 50, confidence: 'low', reason: 'x', evidence: [{ pageId: 'detail', device: null }] } },
     strengths: [{ text: '首屏搜尋明顯', evidence: [{ pageId: 'home', device: 'desktop' }] }, { text: '編造的', evidence: [{ pageId: 'zzz', device: 'desktop' }] }],
     issues: [
       { title: '低', severity: 'low', detail: 'd', recommendation: 'r', evidence: [{ pageId: 'list', device: 'desktop' }] },
@@ -222,6 +229,12 @@ test('UI/UX Agent：截圖與資料包、依據檢查、資料缺口、格式整
   const r = store.db.results.find((x) => x.site_id === 's1').data;
   assert.equal(r.scores.firstImpression, 72); assert.equal(r.scores.trust, null);
   assert.equal(r.scoreDetails.trust.reason, '看不到評價區');
+  // 分數依據：不存在的頁面、沒有依據 → 不評分；沒有截圖的裝置剔除
+  assert.equal(r.scores.navigation, null); assert.match(r.scoreDetails.navigation.note, /沒有有效的依據/);
+  assert.equal(r.scores.cta, null);
+  assert.equal(r.scores.readability, 70); assert.deepEqual(r.scoreDetails.readability.evidence, [{ pageId: 'list', device: 'desktop' }]);
+  assert.equal(r.scores.accessibility, 50);
+  assert.deepEqual(r.scoreDetails.firstImpression.evidence, [{ pageId: 'home', device: 'desktop' }]);
   assert.deepEqual(r.issues.map((x) => x.title), ['高', '低']);
   assert.deepEqual(r.strengths.map((x) => x.text), ['首屏搜尋明顯']);
   assert.ok(r.dataGaps.includes('沒有 Mobile 截圖，未評估手機版體驗'));
@@ -308,36 +321,24 @@ test('Function Agent：沒有依據的「有」改為「未發現」、流程步
   assert.ok(!('_dropped' in data));
 });
 
-test('Design System Agent：數值全部來自量測，無效編號忽略', async () => {
-  const store = await mkStore();
-  const { data, calls } = await runOne(store, 'design', {
-    colorRoles: [{ index: 0, role: '文字' }, { index: 1, role: '背景' }, { index: 2, role: '主色' }, { index: 99, role: '強調色' }],
-    typeScale: [{ index: 0, token: 'H1' }, { index: 1, token: 'Body' }, { index: 50, token: 'H2' }],
-    buttonVariants: [{ index: 0, variant: '主要' }], observations: ['字級 3 種'], notes: '簡潔', dataGaps: [],
-  }, ['desktop']);
-  const measured = new Set(['#111111', '#ffffff', '#0e7490', '#e5e7eb']);
-  assert.ok(data.colors.every((c) => measured.has(c.hex)), '不會出現量測以外的色碼');
-  assert.equal(data.colors.find((c) => c.hex === '#0e7490').role, '主色');
-  assert.equal(data.colors[0].hex, '#111111');
-  assert.deepEqual(data.typography.scale.map((t) => [t.token, t.size]), [['H1', 32], ['Body', 16]]);
-  assert.equal(data.components.buttons[0].variant, '主要'); assert.equal(data.components.buttons[0].bg, '#0e7490');
-  assert.deepEqual(data.radius, [6, 999]); assert.deepEqual(data.spacing, [8, 16]);
-  assert.ok(calls[0].input[0].content[0].text.includes('0：#111111'));
-});
-
 test('RWD Agent：只有 Desktop 時資料不足；有成對截圖時送出對照', async () => {
   const s1 = await mkStore({ withMobile: false });
   const a = await runOne(s1, 'rwd', {}, ['desktop']);
   assert.equal(a.calls.length, 0); assert.equal(a.run.status, 'skipped'); assert.match(a.run.note, /同時包含 Desktop 與 Mobile/);
   const s2 = await mkStore();
-  const b = await runOne(s2, 'rwd', { score: 70, confidence: 'medium', summary: 's', strengths: [], issues: [{ title: '按鈕太小', severity: 'medium', detail: 'd', recommendation: 'r', evidence: [{ pageId: 'home', device: 'mobile' }] }], dataGaps: [] }, ['desktop', 'mobile']);
+  const b = await runOne(s2, 'rwd', { score: 70, confidence: 'medium', scoreReason: '手機版改為單欄', scoreEvidence: [{ pageId: 'home', device: 'mobile' }, { pageId: 'zz', device: 'mobile' }], summary: 's', strengths: [], issues: [{ title: '按鈕太小', severity: 'medium', detail: 'd', recommendation: 'r', evidence: [{ pageId: 'home', device: 'mobile' }] }], dataGaps: [] }, ['desktop', 'mobile']);
   const imgs = b.calls[0].input[0].content.filter((c) => c.type === 'input_image').length;
   assert.equal(imgs, 8); // 4 頁 × 2 裝置
   assert.equal(b.data.score, 70); assert.equal(b.data.issues.length, 1);
+  assert.deepEqual(b.data.scoreDetail, { confidence: 'medium', reason: '手機版改為單欄', evidence: [{ pageId: 'home', device: 'mobile' }] });
+  assert.ok(!('scoreEvidence' in b.data));
+  // 只引用 Desktop 截圖：不評分
+  const c = await runOne(await mkStore(), 'rwd', { score: 70, confidence: 'medium', scoreReason: 'x', scoreEvidence: [{ pageId: 'home', device: 'desktop' }], summary: 's', strengths: [], issues: [], dataGaps: [] }, ['desktop', 'mobile']);
+  assert.equal(c.data.score, null); assert.match(c.data.scoreDetail.note, /Mobile/);
 });
 
 test('所有單站 Agent 的輸出格式都能轉為 OpenAI 嚴格 JSON Schema', async () => {
-  for (const [mod, name] of [['research', 'ResearchSchema'], ['function', 'FunctionSchema'], ['design', 'DesignSchema'], ['rwd', 'RwdSchema'], ['uiux', 'UiuxSchema']]) {
+  for (const [mod, name] of [['research', 'ResearchSchema'], ['function', 'FunctionSchema'], ['rwd', 'RwdSchema'], ['uiux', 'UiuxSchema']]) {
     const schema = (await import(`../src/agents/${mod}.js`))[name];
     let req;
     const modelImpl = { async getResponse(r) { req = r; throw new Error('stop'); }, async *getStreamedResponse() {} };
@@ -348,7 +349,6 @@ test('所有單站 Agent 的輸出格式都能轉為 OpenAI 嚴格 JSON Schema',
 
 // ── 0.5.4 品質修正 ──
 import { cleanText, stripSeverity, dedupeGaps } from '../src/agents/common.js';
-import { aggregateStyles, stripIndexRefs, isRealButton } from '../src/agents/design.js';
 import { siteStats } from '../src/agents/research.js';
 
 test('cleanText：短碼 pageId 換成頁面標題，未知短碼與數字不動', () => {
@@ -364,24 +364,6 @@ test('stripSeverity / dedupeGaps 上限', () => {
   assert.equal(stripSeverity('浮動客服遮擋按鈕（高）'), '浮動客服遮擋按鈕');
   assert.equal(stripSeverity('文字太小 (low)'), '文字太小');
   assert.equal(dedupeGaps(['a', 'b', 'c', 'd', 'e', 'f', 'a']).length, 5);
-});
-
-test('design：字型大小寫合併、系統字體、字級分組、垃圾按鈕、膠囊圓角、去除編號', () => {
-  const style = {
-    fonts: [{ value: 'Verdana', count: 5 }, { value: 'verdana', count: 3 }, { value: '-apple-system', count: 2 }],
-    sizes: [{ value: '16|400|1.5', count: 10 }, { value: '16|700|1.2', count: 3 }, { value: '24|700|1.3', count: 4 }],
-    radius: [{ value: '1782', count: 2 }, { value: '4', count: 5 }],
-    buttons: [{ text: '×', bg: '#000', color: '#fff', radius: 0, height: 30 }, { text: '', bg: '#111', color: '#fff', radius: 4, height: 40 },
-      { text: '立即報名', bg: '#e60012', color: '#fff', radius: 1782, height: 44 }],
-  };
-  const agg = aggregateStyles([{ id: 'p1', style }]);
-  assert.deepEqual(agg.families.map((f) => [f.name, f.usage]), [['Verdana', 8], ['系統字體（-apple-system）', 2]]);
-  assert.equal(agg.sizes.length, 2);
-  assert.deepEqual(agg.sizes.find((x) => x.size === 16), { size: 16, weight: 400, lineHeight: 1.5, usage: 13 });
-  assert.equal(agg.buttons.length, 1); assert.equal(agg.buttons[0].radius, 999);
-  assert.deepEqual(agg.radius, [4, 999]);
-  assert.ok(!isRealButton({ text: '›', height: 30 }));
-  assert.equal(stripIndexRefs('主色（索引 3）用於按鈕，與 index 5、6 不同'), '主色用於按鈕，與不同');
 });
 
 test('research：導覽以出現頁數排序，單頁大量項目不會蓋過', () => {

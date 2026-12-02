@@ -1,4 +1,4 @@
-// 在頁面中執行：擷取文字、結構、連結、表單與計算後樣式（Design System Agent 依據）
+// 在頁面中執行：擷取文字、結構、連結、表單與計算後樣式（樣式資料目前沒有 Agent 使用，保留在 ca_pages.style）
 // 注意：此函式會被序列化後在瀏覽器執行，不能引用外部變數
 export function extractInPage({ maxText = 8000 } = {}) {
   const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();

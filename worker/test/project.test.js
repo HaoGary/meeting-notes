@@ -101,7 +101,7 @@ const mkProjectStore = async ({ budgetUsd = 2 } = {}) => {
   store.db.pages = [page('a1', 'a', { depth: 0, category: 'home', shots: { desktop: 'd' } }), page('a2', 'a', { shots: { desktop: 'd' } }), page('b1', 'b', { depth: 0, category: 'home', shots: { desktop: 'd' } }), page('b2', 'b', { shots: { desktop: 'd' } })];
   return store;
 };
-const sc = (n) => ({ score: n, confidence: 'medium', reason: 'r' });
+const sc = (n, site = 'a') => ({ score: n, confidence: 'medium', reason: 'r', evidence: [{ pageId: `${site}1`, device: 'desktop' }] });
 const router = ({ failCompare = false } = {}) => {
   const calls = [];
   const fn = async (args) => {
@@ -110,7 +110,7 @@ const router = ({ failCompare = false } = {}) => {
     const p = (x) => `${site}${x}`;
     const out = {
       research: () => ({ summary: 's', audience: null, sections: [], findings: [{ title: '導覽清楚', detail: 'd', evidence: [{ pageId: p('1') }] }], dataGaps: [] }),
-      uiux: () => ({ summary: 's', scores: { firstImpression: sc(site === 'a' ? 60 : 80), navigation: sc(70), readability: sc(70), cta: sc(60), trust: sc(60), accessibility: sc(60) },
+      uiux: () => ({ summary: 's', scores: { firstImpression: sc(site === 'a' ? 60 : 80, site), navigation: sc(70, site), readability: sc(70, site), cta: sc(60, site), trust: sc(60, site), accessibility: sc(60, site) },
         strengths: [{ text: '優點', evidence: [{ pageId: p('1'), device: 'desktop' }] }], issues: [{ title: '首屏問題', severity: 'high', detail: 'd', recommendation: 'r', evidence: [{ pageId: p('1'), device: 'desktop' }] }], dataGaps: [] }),
       function: () => ({ summary: 's', features: [{ name: '線上付款', value: site === 'b' ? 'yes' : 'not_found', detail: 'd', evidence: site === 'b' ? [{ pageId: 'b2' }] : [] }], flows: [], formIssues: [], dataGaps: [] }),
       compare: () => { if (failCompare) throw Object.assign(new Error('boom'), { status: 500 }); return { summary: '比較摘要', highlights: [{ title: '差異', detail: 'd', facts: ['F1', 'F5'] }], perSite: [{ site: 'S1', strengths: [], weaknesses: [{ text: '首屏', facts: ['F1'] }] }], dataGaps: [] }; },
@@ -208,7 +208,7 @@ test('報告 PDF：內容取自分析結果、附依據、跳脫 HTML、上傳�
   const html = buildReportHtml({ project: store.db.project, sites: Object.values(store.db.sites).filter((s) => s.pages_done), report: store.db.reports[0], agents, pages: new Map(store.db.pages.map((p) => [p.id, p])) });
   assert.ok(!html.includes('<script>')); assert.ok(html.includes('我方&lt;script&gt;'));
   assert.match(html, /總結/); assert.match(html, /補上線上付款/); assert.match(html, /依據：競品B・\/b2/); assert.match(html, /P0・立即處理/);
-  assert.match(html, /未擷取 尚未擷取，未納入分析/); assert.match(html, /2026\/12\/01\s16:00/);
+  assert.match(html, /未擷取 尚未擷取，未納入分析/); assert.match(html, /附錄：評分理由與依據/); assert.match(html, /2026\/12\/01\s16:00/);
   const browser = await chromium.launch();
   try {
     const r = await processPdfJob({ project_id: 'p1', run_no: 1 }, { store, browser, log: () => {} });

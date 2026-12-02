@@ -1,5 +1,5 @@
 // AI 分析流程（Master 統籌）
-// 1. 單站分析：research → uiux → function → design → rwd（依專案「分析重點」），每個 Agent 對各網站並行（預設 3）
+// 1. 單站分析：research → uiux → function → rwd（依專案「分析重點」），每個 Agent 對各網站並行（預設 3）
 // 2. 跨網站比較 compare → 優化建議 optimize → 結論摘要 master
 // 3. 寫入報告 ca_reports（正式分析）；測試模式（run_no = 0）不寫報告
 // 預算：單站分析階段會保留跨網站分析所需的最高費用；所有呼叫前都以「預估輸入＋輸出上限」檢查
@@ -9,7 +9,6 @@ import { loadPricing, maxCostOf } from './agents/pricing.js';
 import { buildUiuxSpec, normalizeUiux } from './agents/uiux.js';
 import { buildResearchSpec } from './agents/research.js';
 import { buildFunctionSpec } from './agents/function.js';
-import { buildDesignSpec } from './agents/design.js';
 import { buildRwdSpec } from './agents/rwd.js';
 import { buildFacts, usable } from './agents/facts.js';
 import { buildCompareSpec } from './agents/compare.js';
@@ -20,11 +19,10 @@ export const SITE_AGENTS = {
   research: { build: buildResearchSpec, normalize: null, model: 'fast' },
   uiux: { build: buildUiuxSpec, normalize: normalizeUiux, model: 'fast', focus: 'uiux' },
   function: { build: buildFunctionSpec, model: 'fast', focus: 'function' },
-  design: { build: buildDesignSpec, model: 'fast', focus: 'design' },
   rwd: { build: buildRwdSpec, model: 'fast', focus: 'rwd' },
 };
 export const PROJECT_AGENTS = ['compare', 'optimize', 'master'];
-const LABEL = { research: '網站架構', uiux: 'UI/UX', function: '功能', design: 'Design System', rwd: '響應式', compare: '競品比較', optimize: '優化建議', master: '結論摘要' };
+const LABEL = { research: '網站架構', uiux: 'UI/UX', function: '功能', rwd: '響應式', compare: '競品比較', optimize: '優化建議', master: '結論摘要' };
 
 // 跨網站分析的保守預估（輸入 tokens、輸出上限），用來保留預算
 const PROJECT_EST = { compare: { input: 16000, maxOutput: 8000 }, optimize: { input: 14000, maxOutput: 10000 }, master: { input: 4000, maxOutput: 3000 } };
@@ -45,7 +43,7 @@ async function pool(items, size, fn) {
  */
 export async function runAnalysis({ store, project, runNo, budgetUsd, models, callModel, log = console.log, isCancelled, agents, reuse = true, writeReport = true, countPrevSpent = true, concurrency = 3 }) {
   const pricing = loadPricing();
-  const focus = project.settings?.focus || ['uiux', 'function', 'design', 'rwd'];
+  const focus = project.settings?.focus || ['uiux', 'function', 'rwd']; // 舊專案設定中的 'design' 已不再執行（Design System 分析已移除）
   const devices = project.settings?.devices || ['desktop'];
   const enabled = Object.entries(SITE_AGENTS).filter(([, d]) => !d.focus || focus.includes(d.focus)).map(([k]) => k);
   const want = new Set(agents || [...enabled, ...PROJECT_AGENTS]);

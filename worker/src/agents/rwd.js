@@ -3,11 +3,13 @@
 import { z } from 'zod';
 import { COMMON_RULES, Evidence, SCALE_NOTE, cleanDeep, stripSeverity, suspiciousScores, dedupeGaps, knownGapsText } from './common.js';
 import { estimateImageTokens, estimateTextTokens, pickKeyPages, screenshotTiles } from './context.js';
-import { sampleGaps, sufficiency } from './evidence.js';
+import { evidenceOk, sampleGaps, sufficiency } from './evidence.js';
 
 export const RwdSchema = z.object({
   score: z.number().int().min(0).max(100).nullable().describe('響應式整體分數，0–100 分（不是 10 分制，例如 72）；無法判斷填 null'),
   confidence: z.enum(['high', 'medium', 'low']),
+  scoreReason: z.string().describe('評分理由，1–2 句，寫出在哪一頁看到什麼'),
+  scoreEvidence: z.array(Evidence).describe('評分依據，1–3 個，至少 1 個是 Mobile 截圖；score 為 null 時可為空陣列'),
   summary: z.string(),
   strengths: z.array(z.object({ text: z.string(), evidence: z.array(Evidence) })),
   issues: z.array(z.object({
@@ -53,7 +55,12 @@ export async function buildRwdSpec({ site, pages, devices, store, model, maxPage
       const o = cleanDeep(out, pagesById);
       const bad = suspiciousScores([o.score]);
       if (bad) o.dataGaps = [SCALE_NOTE, ...(o.dataGaps || [])];
-      return { ...o, score: Number.isInteger(o.score) && !bad ? o.score : null, breakpoints: [], issues: o.issues.slice().sort((a, b) => order[a.severity] - order[b.severity]).map((x) => ({ ...x, title: stripSeverity(x.title) })),
+      // 分數依據：至少要有 1 個有效的 Mobile 截圖，否則不評分
+      const evidence = (o.scoreEvidence || []).filter((e) => evidenceOk(e, pagesById)).slice(0, 3);
+      let score = Number.isInteger(o.score) && !bad ? o.score : null; let note = null;
+      if (score != null && !evidence.some((e) => e.device === 'mobile')) { score = null; note = '沒有引用有效的 Mobile 截圖，不評分'; }
+      const { scoreReason, scoreEvidence, ...rest } = o;
+      return { ...rest, score, scoreDetail: { confidence: o.confidence, reason: scoreReason || '', evidence, ...(note ? { note } : {}) }, breakpoints: [], issues: o.issues.slice().sort((a, b) => order[a.severity] - order[b.severity]).map((x) => ({ ...x, title: stripSeverity(x.title) })),
         viewportMissing: pairs.filter((p) => !p.meta?.viewportMeta).map((p) => p.id), dataGaps: dedupeGaps(o.dataGaps, gaps) };
     },
   };

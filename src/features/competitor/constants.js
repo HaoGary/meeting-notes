@@ -9,14 +9,14 @@ export const DEFAULT_SETTINGS = {
   maxDepth: 3,
   devices: ['desktop', 'mobile'],
   exclude: '',      // 每行一個路徑前綴，例如 /blog
-  focus: ['uiux', 'function', 'design', 'rwd'],
+  focus: ['uiux', 'function', 'rwd'],
   budgetUsd: 2,
 };
 
+// Design System 分析已移除；舊專案設定中的 'design' 會在編輯時自動去掉
 export const FOCUS = [
   { key: 'uiux', label: 'UI/UX', desc: '版面、資訊層級、可讀性、行動呼籲' },
   { key: 'function', label: '功能與流程', desc: '功能清單、操作流程、表單與互動' },
-  { key: 'design', label: 'Design System', desc: '色彩、字體、間距、圓角與元件樣式' },
   { key: 'rwd', label: '響應式設計', desc: 'Desktop 與 Mobile 版面差異' },
 ];
 
@@ -52,7 +52,6 @@ export const AGENTS = [
   { key: 'research', label: 'Website Research Agent', desc: '網站架構、頁面分類與導覽', scope: 'site' },
   { key: 'uiux', label: 'UI/UX Agent', desc: '版面與使用者體驗（含截圖判讀）', scope: 'site', focus: 'uiux' },
   { key: 'function', label: 'Function Analysis Agent', desc: '功能清單、操作流程、表單與互動', scope: 'site', focus: 'function' },
-  { key: 'design', label: 'Design System Agent', desc: '色彩、字體、間距、圓角與元件', scope: 'site', focus: 'design' },
   { key: 'rwd', label: 'RWD Agent', desc: 'Desktop／Mobile 響應式差異', scope: 'site', focus: 'rwd' },
   { key: 'compare', label: 'Competitor Comparison Agent', desc: '多網站比較矩陣', scope: 'project' },
   { key: 'optimize', label: 'Optimization Agent', desc: '改善建議與優先級', scope: 'project' },
@@ -129,7 +128,7 @@ export function validateSettings(s) {
   if (!PAGE_LIMITS.includes(Number(s.maxPages))) errors.maxPages = '請選擇頁數上限';
   if (!DEPTH_LIMITS.includes(Number(s.maxDepth))) errors.maxDepth = '請選擇探索深度';
   if (!s.devices?.length) errors.devices = '至少選擇一種裝置';
-  if (!s.focus?.length) errors.focus = '至少選擇一個分析重點';
+  if (!s.focus?.some((k) => FOCUS.some((f) => f.key === k))) errors.focus = '至少選擇一個分析重點';
   const b = Number(s.budgetUsd);
   if (!Number.isFinite(b) || b < 0.5 || b > 20) errors.budgetUsd = '預算需介於 US$0.5～20';
   const bad = String(s.exclude || '').split('\n').map((x) => x.trim()).filter(Boolean).find((x) => !x.startsWith('/'));
@@ -139,3 +138,6 @@ export function validateSettings(s) {
 
 export const isBusy = (status) => !!PROJECT_STATUS[status]?.busy;
 export const fmtUsd = (n) => `US$${Number(n || 0).toFixed(2)}`;
+
+// 只保留目前支援的分析重點
+export const cleanFocus = (focus = []) => focus.filter((k) => FOCUS.some((f) => f.key === k));

@@ -7,7 +7,7 @@ import { cleanText, dedupeGaps } from './common.js';
 import { estimateTextTokens } from './context.js';
 import { factsText, resolveFacts, stripFactIds } from './facts.js';
 
-export const AREAS = ['UI/UX', '功能', '響應式', 'Design System', '架構', '信任', '內容'];
+export const AREAS = ['UI/UX', '功能', '響應式', '架構', '信任', '內容'];
 export const OptimizeSchema = z.object({
   items: z.array(z.object({
     priority: z.enum(['P0', 'P1', 'P2']),

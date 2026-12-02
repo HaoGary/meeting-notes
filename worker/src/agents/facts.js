@@ -44,7 +44,7 @@ export function buildFacts({ sites, results, pagesById, perSiteLimit = 36 }) {
   for (const s of sites) {
     const list = [];
     const push = (f) => { const evidence = normEvidence(f.evidence, pagesById, s.id); if (evidence.length) list.push({ ...f, siteId: s.id, evidence }); };
-    const ux = results.uiux?.[s.id]; const rwd = results.rwd?.[s.id]; const fn = results.function?.[s.id]; const rs = results.research?.[s.id]; const ds = results.design?.[s.id];
+    const ux = results.uiux?.[s.id]; const rwd = results.rwd?.[s.id]; const fn = results.function?.[s.id]; const rs = results.research?.[s.id];
     if (usable(ux)) {
       for (const x of ux.issues || []) push({ area: 'UI/UX', kind: 'issue', severity: x.severity, text: cut(`${x.title}：${x.detail || ''}`, 170), evidence: x.evidence });
       for (const x of ux.strengths || []) push({ area: 'UI/UX', kind: 'strength', text: cut(x.text ?? x, 140), evidence: x.evidence });
@@ -59,10 +59,6 @@ export function buildFacts({ sites, results, pagesById, perSiteLimit = 36 }) {
       for (const f of fn.features || []) if (f.value !== 'not_found') push({ area: '功能', kind: 'feature', text: cut(`${f.name}（${f.value === 'yes' ? '有' : '部分'}）：${f.detail || ''}`, 120), evidence: f.evidence, feature: f.name });
     }
     if (usable(rs)) for (const x of rs.findings || []) push({ area: '架構', kind: 'finding', text: cut(`${x.title}：${x.detail || ''}`, 170), evidence: x.evidence });
-    if (usable(ds)) {
-      const samplePages = [...(ds.components?.buttons || []), ...(ds.components?.inputs || []), ...(ds.components?.cards || [])].map((x) => x.pageId).filter(Boolean).slice(0, 2);
-      for (const o of ds.observations || []) push({ area: 'Design System', kind: 'finding', text: cut(`設計量測：${o}`, 160), evidence: samplePages });
-    }
     // 每站上限：問題（依嚴重度）→ 優點 → 發現 → 功能
     const rank = (f) => (f.kind === 'issue' ? SEV_ORDER[f.severity] ?? 2 : f.kind === 'strength' ? 3 : f.kind === 'finding' ? 4 : 5);
     facts.push(...list.sort((a, b) => rank(a) - rank(b)).slice(0, perSiteLimit));
