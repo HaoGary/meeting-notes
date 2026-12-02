@@ -193,3 +193,29 @@ test('測試模式：只跑跨網站 Agent 時沿用 run 0 的單站結果、不
   assert.ok(!(store.db.reports || []).length);
   assert.equal(out.reportRow.summary, '總結');
 });
+
+// ── Phase 7：報告 PDF ──
+test('報告 PDF：內容取自分析結果、附依據、跳脫 HTML、上傳並記錄路徑', async () => {
+  const { chromium } = await import('playwright');
+  const { buildReportHtml, processPdfJob } = await import('../src/report.js');
+  const store = await mkProjectStore();
+  store.db.sites.a.name = '我方<script>';
+  store.db.sites.a.url = 'https://a.example/';
+  await runAnalysis({ store, project: store.db.project, runNo: 1, budgetUsd: 2, models, callModel: router(), log: () => {} });
+  store.db.reports[0].created_at = new Date('2026-12-01T08:00:00Z').toISOString();
+  const rows = await store.resultsOf('p1', 1);
+  const agents = {}; for (const r of rows) (agents[r.agent] ||= {})[r.site_id || 'project'] = r.data;
+  const html = buildReportHtml({ project: store.db.project, sites: Object.values(store.db.sites).filter((s) => s.pages_done), report: store.db.reports[0], agents, pages: new Map(store.db.pages.map((p) => [p.id, p])) });
+  assert.ok(!html.includes('<script>')); assert.ok(html.includes('我方&lt;script&gt;'));
+  assert.match(html, /總結/); assert.match(html, /補上線上付款/); assert.match(html, /依據：競品B・\/b2/); assert.match(html, /P0・立即處理/);
+  assert.match(html, /未擷取 尚未擷取，未納入分析/); assert.match(html, /2026\/12\/01\s16:00/);
+  const browser = await chromium.launch();
+  try {
+    const r = await processPdfJob({ project_id: 'p1', run_no: 1 }, { store, browser, log: () => {} });
+    assert.equal(r.status, 'done');
+    const f = store.db.files['p1/reports/run-1.pdf'];
+    assert.equal(f.type, 'application/pdf'); assert.ok(f.size > 10_000);
+    assert.equal(store.db.reports[0].pdf_path, 'p1/reports/run-1.pdf');
+    assert.equal((await processPdfJob({ project_id: 'p1', run_no: 9 }, { store, browser, log: () => {} })).status, 'failed');
+  } finally { await browser.close(); }
+});

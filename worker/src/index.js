@@ -11,8 +11,9 @@ import { createNetGuard } from './netguard.js';
 import { crawlSite } from './crawl.js';
 import { runCleanup } from './cleanup.js';
 import { processAnalyzeJob, runTestMode } from './analyze.js';
+import { processPdfJob } from './report.js';
 
-export const VERSION = '0.6.1';
+export const VERSION = '0.7.0';
 const AGENTS_READY = false; // Phase 5 完成後改為 true：有 OPENAI_API_KEY 才回報 AI 可用
 
 const env = process.env;
@@ -25,7 +26,7 @@ export async function processJob(job, deps) {
     if (!process.env.OPENAI_API_KEY) return { status: 'failed', error: 'Worker 沒有設定 OPENAI_API_KEY' };
     return processAnalyzeJob(job, { ...deps, concurrency: Number(process.env.ANALYZE_CONCURRENCY) || 3 });
   }
-  if (job.kind === 'report_pdf') return { status: 'failed', error: 'PDF 匯出尚未開放' };
+  if (job.kind === 'report_pdf') return processPdfJob(job, deps);
   return { status: 'failed', error: `未知的任務類型：${job.kind}` };
 }
 

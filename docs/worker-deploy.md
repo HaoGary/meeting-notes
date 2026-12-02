@@ -43,7 +43,7 @@ unzip -q meeting-notes.zip && cd meeting-notes/worker
 
 ```bash
 gcloud artifacts repositories create ca --repository-format=docker --location=$REGION --description="競品分析 Worker"
-gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.6.0 .
+gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.7.0 .
 ```
 
 （第一次建置約 5–8 分鐘；之後更新只要重跑 `gcloud builds submit`，版本號改成新的）
@@ -68,7 +68,7 @@ gcloud secrets add-iam-policy-binding ca-supabase-secret \
 
 ```bash
 gcloud run jobs create ca-worker \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.6.0 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.7.0 --region=$REGION \
   --service-account=ca-worker@$PROJECT_ID.iam.gserviceaccount.com \
   --cpu=2 --memory=4Gi --task-timeout=3600 --max-retries=0 --tasks=1 \
   --set-env-vars=SUPABASE_URL=https://lvfpljcpyajhkdpzxcde.supabase.co,CONCURRENCY=2,MAX_RUNTIME_MIN=50 \
@@ -104,7 +104,7 @@ gcloud secrets add-iam-policy-binding ca-trigger-secret \
 
 # 部署喚醒服務
 gcloud run deploy ca-trigger \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.6.0 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.7.0 --region=$REGION \
   --service-account=ca-dispatcher@$PROJECT_ID.iam.gserviceaccount.com \
   --command=node --args=src/trigger.js \
   --cpu=1 --memory=512Mi --min-instances=0 --max-instances=1 --concurrency=10 \
@@ -189,3 +189,11 @@ gcloud run jobs execute ca-worker --region=$REGION --wait \
 - Worker 中斷後重跑同一次分析：已完成的 Agent 直接沿用，不重複付費
 - 取消：後台「取消執行」後，進行中的 Agent 完成後就停止，不寫報告
 - `AGENTS_READY`（src/index.js）在端對端測試確認前維持 `false`，此時後台「啟動 AI 分析」按鈕不能使用
+
+## 報告 PDF（Phase 7）
+
+- 後台「報告」頁按「匯出 PDF」→ 建立 `report_pdf` 任務並喚醒 Worker → Worker 以 Playwright 產生 A4 PDF
+- 內容取自該次分析的結果（不另外呼叫 AI，沒有額外費用），每條結論附依據頁面；網站概覽附首頁截圖縮圖
+- 檔案：`competitor-assets/{projectId}/reports/run-{n}.pdf`（「全部重新擷取」只清 `pages/`，不會刪到報告）
+- 同一次分析重新產生報告時，舊的 PDF 會失效並重新產生
+- 「歷史紀錄」可以點選過去的分析，檢視當次報告並匯出 PDF

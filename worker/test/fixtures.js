@@ -71,6 +71,8 @@ export function memoryStore({ project, sites }) {
     download: async (path) => db.blobs?.[path],
     resultsOf: async (pid, runNo) => db.results.filter((r) => r.project_id === pid && r.run_no === runNo),
     runsOf: async (pid, runNo) => db.agentRuns.filter((r) => r.project_id === pid && r.run_no === runNo),
+    getReport: async (pid, runNo) => (db.reports || []).find((r) => r.project_id === pid && r.run_no === runNo) || null,
+    setReportPdf: async (pid, runNo, path) => { (db.reports || []).find((r) => r.project_id === pid && r.run_no === runNo).pdf_path = path; },
     saveReport: async (row) => { db.reports = (db.reports || []).filter((r) => !(r.project_id === row.project_id && r.run_no === row.run_no)); db.reports.push(row); },
   };
 }

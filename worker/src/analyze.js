@@ -120,6 +120,7 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
     summary: summary || `AI 結論摘要未完成：${[...new Set(limitations)].slice(0, 3).join('；') || st.stopped || '原因不明'}`,
     cost_usd: Math.round(st.spent * 10000) / 10000, site_count: sites.length,
     finding_count: facts.facts.filter((f) => f.kind === 'issue').length + (optimize?.items?.length || 0),
+    pdf_path: null, // 重新產生報告時舊的 PDF 失效
   };
   if (writeReport && anyDone && !cancelled) await store.saveReport(reportRow);
   return { results: report, reportRow, anyDone, cancelled, limitations: [...new Set(limitations)], facts: facts.facts.length, ...st };
