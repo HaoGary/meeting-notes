@@ -115,7 +115,7 @@ export default function CompetitorProjectsPage({ api, canManage, onOpen }) {
             action={canManage && <Button variant="contained" startIcon={<Add />} onClick={() => setNewOpen(true)}>新增專案</Button>} />
 
           {list && !list.length ? (
-            <Empty icon={TravelExploreOutlined} title="還沒有分析專案" action={canManage && <Button variant="contained" startIcon={<Add />} onClick={() => setNewOpen(true)}>新增專案</Button>}>
+            <Empty icon={TravelExploreOutlined} title="還沒有分析專案">
               建立專案後輸入 3～5 個競品網址，系統會擷取網站並產出分析報告。
             </Empty>
           ) : isMobile ? (

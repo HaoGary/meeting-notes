@@ -71,11 +71,12 @@ export default function RolesTab({ api, onChanged }) {
 
       {/* 權限矩陣：所有角色欄都保留；空間不足時左右捲動，第一欄（權限項目）固定在左側 */}
       <TableContainer sx={{ borderTop: 1, borderColor: 'divider' }}>
-        <Table sx={{ minWidth: { xs: 150 + roles.length * 112, sm: 720 }, '& td, & th': { borderColor: 'divider', px: { xs: 1.5, sm: 2 } },
-          '& td:first-of-type:not(.group-cell), & th:first-of-type': { position: 'sticky', left: 0, zIndex: 1, bgcolor: 'background.paper', boxShadow: { xs: 'inset -1px 0 0 #e5e7eb', lg: 'none' } } }}>
+        <Table sx={{ minWidth: { xs: 140 + roles.length * 112, sm: 640 }, '& td, & th': { borderColor: 'divider', px: { xs: 1.5, sm: 2 } },
+          '& td:first-of-type:not(.group-cell), & th:first-of-type': { position: 'sticky', left: 0, zIndex: 1, bgcolor: 'background.paper', boxShadow: { xs: 'inset -1px 0 0 #e5e7eb', lg: 'none' } },
+          '& tbody tr:hover td:first-of-type:not(.group-cell)': { bgcolor: '#f5f5f5' } }}>
           <TableHead>
             <TableRow>
-              <TableCell sx={{ bgcolor: '#f9fafb !important', width: { xs: 150, sm: 342 }, minWidth: { xs: 150, sm: 220 }, fontSize: { xs: 13, sm: 12 }, color: 'text.secondary', fontWeight: 600 }}>權限項目</TableCell>
+              <TableCell sx={{ bgcolor: '#f9fafb !important', width: { xs: 140, sm: 200 }, minWidth: { xs: 140, sm: 180 }, fontSize: { xs: 13, sm: 12 }, color: 'text.secondary', fontWeight: 600 }}>權限項目</TableCell>
               {roles.map((r) => (
                 <TableCell key={r.id} align="center" sx={{ bgcolor: '#f9fafb', width: { xs: 112, sm: 200 }, minWidth: { xs: 112, sm: 120 }, verticalAlign: 'top', py: 1.25, px: '8px !important' }}>
                   <Stack alignItems="center" gap={0.25}>
@@ -103,8 +104,8 @@ export default function RolesTab({ api, onChanged }) {
                 {PERMISSIONS.filter((p) => p.group === g).map((p) => (
                   <TableRow key={p.key} hover>
                     <TableCell sx={{ py: 1 }}>
-                      <Typography fontSize={{ xs: 13.5, sm: 14 }} fontWeight={500} sx={{ wordBreak: 'break-word' }}>{p.label}</Typography>
-                      <Typography fontSize={{ xs: 11.5, sm: 12 }} color="text.disabled">{p.desc}</Typography>
+                      {/* 說明不直接顯示，滑過名稱可查看 */}
+                      <Tooltip title={p.desc || ''} placement="right"><Typography component="span" fontSize={{ xs: 13.5, sm: 14 }} fontWeight={500} sx={{ wordBreak: 'break-word' }}>{p.label}</Typography></Tooltip>
                     </TableCell>
                     {roles.map((r) => {
                       const on = permsOf(r).includes(p.key);

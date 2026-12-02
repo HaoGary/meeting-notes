@@ -1,5 +1,5 @@
 // 專案總覽：流程進度、網站擷取卡片、Agent 執行狀態、分析範圍
-import { Alert, Box, Chip, LinearProgress, Paper, Stack, Step, StepLabel, Stepper, Table, TableBody, TableCell, TableHead, TableRow, Tooltip, Typography } from '@mui/material';
+import { Alert, Box, Chip, Paper, Stack, Step, StepLabel, Stepper, Table, TableBody, TableCell, TableHead, TableRow, Tooltip, Typography } from '@mui/material';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
 import { useDevice } from '../../hooks/useDevice';
 import { AGENTS, FOCUS, fmtUsd } from './constants';
@@ -34,7 +34,6 @@ export default function OverviewTab({ project: p, config, hasReport }) {
       : (p.demo || aiOn ? 'pending' : 'disabled');
     return { ...a, rs, status, cost: rs.reduce((n, r) => n + (r.costUsd || 0), 0), tokens: rs.reduce((n, r) => n + (r.tokensIn || 0) + (r.tokensOut || 0), 0), done: rs.filter((r) => r.status === 'done').length };
   });
-  const budget = p.settings.budgetUsd;
   return (
     <Stack gap={2}>
       {p.queued && !p.running && (
@@ -81,14 +80,8 @@ export default function OverviewTab({ project: p, config, hasReport }) {
         </Box>
       </Section>
 
-      <Section title="AI Agent 執行狀態" extra={(runs.length > 0) && (
-        <Tooltip title="本次分析已使用／預算上限">
-          <Stack direction="row" alignItems="center" gap={1} sx={{ minWidth: 160 }}>
-            <LinearProgress variant="determinate" value={Math.min(100, (p.costUsd / budget) * 100)} sx={{ flex: 1, height: 6, borderRadius: 3 }} />
-            <Typography fontSize={12.5} color="text.secondary" noWrap>{fmtUsd(p.costUsd)} / {fmtUsd(budget)}</Typography>
-          </Stack>
-        </Tooltip>
-      )}>
+      {/* 費用不在此頁顯示（統一在「平台費用管理」查看） */}
+      <Section title="AI Agent 執行狀態">
         {!aiOn && !p.demo && (
           <Box sx={{ px: 2, py: 1.25, bgcolor: '#fffbeb', borderBottom: 1, borderColor: '#fde68a' }}>
             <Typography fontSize={13} color="warning.dark">AI 分析尚未啟用：{config?.ai.reason || '尚未設定 OpenAI API Key。'}不會產生任何分析結果。</Typography>
@@ -101,13 +94,13 @@ export default function OverviewTab({ project: p, config, hasReport }) {
                 <Stack direction="row" justifyContent="space-between" gap={1}><Typography fontSize={14} fontWeight={600}>{a.label}</Typography><AgentStatus status={a.status} /></Stack>
                 <Typography fontSize={12.5} color="text.secondary">{a.desc}</Typography>
                 {a.rs.find((r) => r.error || (r.status === 'skipped' && r.note)) && <Typography fontSize={12} color={a.rs.some((r) => r.error) ? 'error.main' : 'warning.dark'} mt={0.25}>{(a.rs.find((r) => r.error) || a.rs.find((r) => r.note)).error || a.rs.find((r) => r.note).note}</Typography>}
-                {a.rs.length > 0 && <Typography fontSize={12} color="text.disabled" mt={0.25}>{a.done}/{a.rs.length} 完成・{a.tokens.toLocaleString()} tokens・{fmtUsd(a.cost)}</Typography>}
+                {a.rs.length > 0 && <Typography fontSize={12} color="text.disabled" mt={0.25}>{a.done}/{a.rs.length} 完成・{a.tokens.toLocaleString()} tokens</Typography>}
               </Box>
             ))}
           </Box>
         ) : (
           <Table size="small" sx={{ '& th': tableHeadCellSx, '& td': { py: 1.25 } }}>
-            <TableHead><TableRow><TableCell>Agent</TableCell><TableCell sx={{ width: 120 }}>狀態</TableCell><TableCell sx={{ width: 220 }}>範圍</TableCell><TableCell sx={{ width: 120 }}>模型</TableCell><TableCell sx={{ width: 110 }} align="right">Tokens</TableCell><TableCell sx={{ width: 90 }} align="right">費用</TableCell></TableRow></TableHead>
+            <TableHead><TableRow><TableCell>Agent</TableCell><TableCell sx={{ width: 120 }}>狀態</TableCell><TableCell sx={{ width: 220 }}>範圍</TableCell><TableCell sx={{ width: 120 }}>模型</TableCell><TableCell sx={{ width: 110 }} align="right">Tokens</TableCell></TableRow></TableHead>
             <TableBody>
               {agentRows.map((a) => (
                 <TableRow key={a.key} sx={{ '&:last-child td': { borderBottom: 0 } }}>
@@ -123,7 +116,6 @@ export default function OverviewTab({ project: p, config, hasReport }) {
                   </TableCell>
                   <TableCell><Typography fontSize={12.5} color="text.secondary" sx={{ fontFamily: 'ui-monospace, monospace' }}>{a.rs[0]?.model || '—'}</Typography></TableCell>
                   <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', fontSize: 13 }}>{a.tokens ? a.tokens.toLocaleString() : '—'}</TableCell>
-                  <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', fontSize: 13 }}>{a.rs.length ? fmtUsd(a.cost) : '—'}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

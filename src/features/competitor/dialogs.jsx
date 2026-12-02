@@ -11,7 +11,7 @@ import LanguageOutlined from '@mui/icons-material/LanguageOutlined';
 import Field from '../../components/common/Field';
 import { AppDialog, useToast } from '../../components/common/ui';
 import { useDevice } from '../../hooks/useDevice';
-import { DEFAULT_SETTINGS, DEPTH_LIMITS, FOCUS, MAX_SITES, MIN_SITES, PAGE_LIMITS, fmtUsd, validateProject, validateSettings } from './constants';
+import { DEFAULT_SETTINGS, DEPTH_LIMITS, FOCUS, MAX_SITES, MIN_SITES, PAGE_LIMITS, validateProject, validateSettings } from './constants';
 import { Dot } from './common';
 
 const STEPS = ['專案資訊', '競品網址', '分析範圍'];
@@ -176,7 +176,7 @@ export function NewProjectDialog({ open, api, defaults, aiEnabled, onClose, onCr
             <SettingsFields value={settings} onChange={setSettings} errors={errors.settings} />
             <Box sx={{ bgcolor: '#f9fafb', borderRadius: 2, p: 2, alignSelf: 'start' }}>
               <Typography fontSize={13} fontWeight={700} mb={1}>預估</Typography>
-              {[['網站', `${filled} 個`], ['頁面上限', `${est.pages} 頁`], ['截圖', `最多 ${est.shots} 張`], ['擷取時間', `約 ${est.minutes}–${est.minutes * 2} 分鐘`], ['AI 費用', `${fmtUsd(est.low)}–${fmtUsd(est.high)}`]].map(([k, val]) => (
+              {[['網站', `${filled} 個`], ['頁面上限', `${est.pages} 頁`], ['截圖', `最多 ${est.shots} 張`], ['擷取時間', `約 ${est.minutes}–${est.minutes * 2} 分鐘`]].map(([k, val]) => (
                 <Stack key={k} direction="row" justifyContent="space-between" py={0.5}><Typography fontSize={13} color="text.secondary">{k}</Typography><Typography fontSize={13} fontWeight={600}>{val}</Typography></Stack>
               ))}
               <Typography fontSize={12} color="text.disabled" mt={1}>實際費用依頁面內容而定，由 Worker 回報後記錄在平台費用管理。</Typography>

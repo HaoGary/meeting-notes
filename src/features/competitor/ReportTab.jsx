@@ -5,7 +5,7 @@ import PrintOutlined from '@mui/icons-material/PrintOutlined';
 import PictureAsPdfOutlined from '@mui/icons-material/PictureAsPdfOutlined';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
 import { useToast } from '../../components/common/ui';
-import { fmtUsd, hostOf } from './constants';
+import { hostOf } from './constants';
 import { Section } from './OverviewTab';
 import ResultsTab from './ResultsTab';
 
@@ -72,16 +72,16 @@ export default function ReportTab({ api, project: p, results: current, pages }) 
 
       <Section title="歷史紀錄">
         <Table size="small" sx={{ '& th': tableHeadCellSx }}>
-          <TableHead><TableRow><TableCell>分析</TableCell><TableCell>產出時間</TableCell><TableCell align="right">網站</TableCell><TableCell align="right">發現</TableCell><TableCell align="right">費用</TableCell><TableCell>PDF</TableCell></TableRow></TableHead>
+          <TableHead><TableRow><TableCell>分析</TableCell><TableCell>產出時間</TableCell><TableCell align="right">網站</TableCell><TableCell align="right">發現</TableCell><TableCell>PDF</TableCell></TableRow></TableHead>
           <TableBody>
             {(history || []).map((h) => (
               <TableRow key={h.runNo} hover selected={h.runNo === r.runNo} onClick={() => openRun(h.runNo)} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') openRun(h.runNo); }} sx={{ cursor: 'pointer', '&:last-child td': { borderBottom: 0 } }}>
                 <TableCell>{loadingRun === h.runNo && <CircularProgress size={12} sx={{ mr: 1 }} />}第 {h.runNo} 次{h.runNo === p.runNo && <Chip size="small" label="最新" color="primary" sx={{ ml: 1, height: 18, fontSize: 11 }} />}</TableCell>
-                <TableCell>{fmt(h.createdAt)}</TableCell><TableCell align="right">{h.sites}</TableCell><TableCell align="right">{h.findings}</TableCell><TableCell align="right">{fmtUsd(h.costUsd)}</TableCell>
+                <TableCell>{fmt(h.createdAt)}</TableCell><TableCell align="right">{h.sites}</TableCell><TableCell align="right">{h.findings}</TableCell>
                 <TableCell>{h.pdf ? '已產生' : <Typography fontSize={13} color="text.disabled">—</Typography>}</TableCell>
               </TableRow>
             ))}
-            {history && !history.length && <TableRow><TableCell colSpan={6} sx={{ textAlign: 'center', color: 'text.disabled', py: 3 }}>還沒有報告</TableCell></TableRow>}
+            {history && !history.length && <TableRow><TableCell colSpan={5} sx={{ textAlign: 'center', color: 'text.disabled', py: 3 }}>還沒有報告</TableCell></TableRow>}
           </TableBody>
         </Table>
       </Section>
