@@ -48,24 +48,30 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
   out.push(h2('2. 競品關鍵差異比較'));
   if (!compare) out.push(`<p class="muted">資料不足：${esc(agents.compare?.project?.reason || '沒有進行競品比較')}</p>`);
   if (compare?.rows?.length) {
-    const V = { lead: ['▲ 領先', '#047857'], par: ['● 相近', '#4b5563'], lag: ['▼ 較弱', '#b91c1c'], unknown: ['？ 資料不足', '#9ca3af'] };
-    out.push(`<table>${head('比較面向', ' style="width:22%"')}<tbody>${compare.rows.map((r) => `<tr><td><b>${esc(r.topic)}</b><div class="small">${esc(r.takeaway)}</div></td>${ordered.map((s) => {
-      const c = r.cells?.[s.id] || { verdict: 'unknown', text: '資料不足', evidence: [] }; const [label, color] = V[c.verdict] || V.unknown;
-      return `<td><div style="color:${color};font-weight:700;font-size:9pt">${label}</div>${c.verdict !== 'unknown' ? `<div>${esc(c.text)}</div>${ev(c.evidence)}` : ''}</td>`;
-    }).join('')}</tr>`).join('')}</tbody></table><div class="note">領先／相近／較弱為同一面向內各網站互相比較的 AI 判讀，每格附依據頁面。</div>`);
+    // 對照表樣式（全格線、表頭與第一欄灰底、置中）；此表不附依據，依據見附錄與後台詳細分析
+    // 每個網站一組欄位（網站色標頭），下分優點／缺點
+    const COLORS = ['#8b3f86', '#3a8fd4', '#2458b5', '#0f766e', '#b45309'];
+    const pts = (arr) => (arr?.length ? `<ol class="pts">${arr.map((t) => `<li>${esc(t)}</li>`).join('')}</ol>` : '<span class="muted">—</span>');
+    out.push(`<table class="grid pc"><thead><tr><th rowspan="2" style="width:14%">比較面向</th>${ordered.map((s, i) => `<th colspan="2" style="background:${COLORS[i % COLORS.length]};color:#fff">${esc(s.name)}${s.is_own && !s.name.includes('我方') ? '（我方）' : ''}</th>`).join('')}</tr>
+      <tr>${ordered.map(() => '<th class="pro">優點</th><th class="con">缺點</th>').join('')}</tr></thead><tbody>${compare.rows.map((r) => `<tr><td class="lab"><b>${esc(r.topic)}</b><div class="small">${esc(r.takeaway)}</div></td>${ordered.map((s) => {
+      const c = r.cells?.[s.id] || { verdict: 'unknown' };
+      if (c.verdict === 'unknown') return '<td colspan="2" class="muted">資料不足</td>';
+      if (!c.pros && !c.cons) return `<td colspan="2">${esc(c.text)}</td>`;
+      return `<td class="l">${pts(c.pros)}</td><td class="l">${pts(c.cons)}</td>`;
+    }).join('')}</tr>`).join('')}</tbody></table><div class="note">優點、缺點為 AI 依擷取頁面與截圖整理；「—」表示此面向沒有觀察到。</div>`);
   } else if (compare?.highlights?.length) {
     out.push(compare.highlights.map((x) => `<div class="item"><div class="t">${esc(x.title)}</div><div>${esc(x.detail)}</div>${ev(x.evidence)}</div>`).join(''));
   }
   if (compare?.dimensions?.length) {
     out.push('<h3>體驗分數（0–100）</h3>');
-    out.push(`<table>${head('面向')}<tbody>${compare.dimensions.map((d) => {
+    out.push(`<table class="grid">${head('面向')}<tbody>${compare.dimensions.map((d) => {
       const vals = ordered.map((s) => d.scores[s.id]); const top = Math.max(...vals.map((v) => v ?? -1));
-      return `<tr><td>${esc(d.label)}</td>${vals.map((v) => `<td class="c${v != null && v === top ? ' b' : ''}">${v ?? '—'}</td>`).join('')}</tr>`;
+      return `<tr><td class="lab">${esc(d.label)}</td>${vals.map((v) => `<td class="c${v != null && v === top ? ' b' : ''}">${v ?? '—'}</td>`).join('')}</tr>`;
     }).join('')}</tbody></table><div class="note">AI 依截圖判讀；「—」為資料不足或沒有有效依據；每列最高分以粗體標示；評分理由見附錄。</div>`);
   }
   const differs = (m) => new Set(ordered.map((s) => m.values[s.id] ?? 'none')).size > 1;
   const diffFeatures = (compare?.matrix || []).filter(differs);
-  const featureTable = (list) => `<table>${head('功能')}<tbody>${list.map((m) => `<tr><td>${esc(m.feature)}<span class="grp">${esc(m.group)}</span></td>${ordered.map((s) => { const v = VAL[m.values[s.id]]; return `<td class="c" style="color:${v ? v[2] : '#d1d5db'}">${v ? `${v[0]} ${v[1]}` : '—'}</td>`; }).join('')}</tr>`).join('')}</tbody></table>`;
+  const featureTable = (list) => `<table class="grid">${head('功能')}<tbody>${list.map((m) => `<tr><td class="lab">${esc(m.feature)}<span class="grp">${esc(m.group)}</span></td>${ordered.map((s) => { const v = VAL[m.values[s.id]]; return `<td class="c" style="color:${v ? v[2] : '#d1d5db'}">${v ? `${v[0]} ${v[1]}` : '—'}</td>`; }).join('')}</tr>`).join('')}</tbody></table>`;
   if (compare?.matrix?.length) {
     out.push('<h3>功能差異</h3>');
     out.push(diffFeatures.length ? `${featureTable(diffFeatures)}<div class="note">只列各站結果不同的功能（完整檢核見附錄）；「未發現」代表擷取的頁面中沒有看到，不代表網站沒有。</div>` : '<p class="muted">各網站功能檢核結果相同。</p>');
@@ -162,7 +168,11 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
   th, td { border-bottom: 1px solid #e5e7eb; padding: 5px 6px; } tr { break-inside: avoid; } .c { text-align: center; } .b { font-weight: 800; }
   .item, .rec, .block { break-inside: avoid; margin-bottom: 10px; } .item .t, .rec .t { font-weight: 700; }
   .rec { border-left: 4px solid; padding-left: 10px; } .ev { color: #6b7280; font-size: 8.5pt; margin-top: 2px; }
-  .lbl { font-weight: 700; font-size: 9.5pt; margin-top: 4px; } .good { color: #047857; } .bad { color: #b91c1c; }
+  .lbl { font-weight: 700; font-size: 9.5pt; margin-top: 4px; }
+  table.grid { border: 1.5px solid #d1d5db; } table.grid th, table.grid td { border: 1px solid #d1d5db; text-align: center; vertical-align: middle; padding: 7px 8px; }
+  table.grid th { background: #e5e7eb; font-size: 10.5pt; } table.grid td.lab { background: #fcefee; }
+  table.pc th.pro { background: #5aa96b; color: #fff; } table.pc th.con { background: #eceef1; } table.pc td.l { text-align: left; vertical-align: top; }
+  ol.pts { margin: 0; padding-left: 16px; } ol.pts li { margin-bottom: 2px; } .good { color: #047857; } .bad { color: #b91c1c; }
   ul { margin: 4px 0; padding-left: 20px; } li { margin-bottom: 3px; }
   .foot { margin-top: 24px; color: #9ca3af; font-size: 8.5pt; }
   </style></head><body>${out.join('\n')}</body></html>`;

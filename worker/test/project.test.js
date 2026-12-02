@@ -57,9 +57,9 @@ test('Compare：引用換成依據、無效引用剔除、各站優弱勢只能�
   const out = spec.postProcess({
     summary: `我方首屏較弱（${own}）。`,
     rows: [
-      { topic: '首屏搜尋', takeaway: '競品B 首屏即可搜尋', cells: [{ site: 'S1', verdict: 'lag', text: '手機首屏只有輪播', facts: [own] }, { site: 'S2', verdict: 'lead', text: '首屏即有搜尋', facts: [comp] }] },
-      { topic: '引用別站', takeaway: 'x', cells: [{ site: 'S1', verdict: 'lead', text: '用競品的事實', facts: [comp] }, { site: 'S2', verdict: 'par', text: 'x', facts: [comp] }] },
-      { topic: '編造', takeaway: 'x', cells: [{ site: 'S1', verdict: 'lead', text: 'x', facts: ['F999'] }, { site: 'S2', verdict: 'lag', text: 'x', facts: ['F999'] }] },
+      { topic: '首屏搜尋', takeaway: '競品B 首屏即可搜尋', cells: [{ site: 'S1', verdict: 'lag', pros: [], cons: ['手機首屏只有輪播'], facts: [own] }, { site: 'S2', verdict: 'lead', pros: ['首屏即有搜尋'], cons: [], facts: [comp] }] },
+      { topic: '引用別站', takeaway: 'x', cells: [{ site: 'S1', verdict: 'lead', pros: ['用競品的事實'], cons: [], facts: [comp] }, { site: 'S2', verdict: 'par', pros: ['x'], cons: [], facts: [comp] }] },
+      { topic: '編造', takeaway: 'x', cells: [{ site: 'S1', verdict: 'lead', pros: ['x'], cons: [], facts: ['F999'] }, { site: 'S2', verdict: 'lag', pros: [], cons: ['x'], facts: ['F999'] }] },
     ],
     perSite: [{ site: 'S1', strengths: [{ text: '引用別站', facts: [comp] }], weaknesses: [{ text: '首屏沒有搜尋', facts: [own] }] }, { site: 'S2', strengths: [{ text: '首屏搜尋', facts: [comp] }], weaknesses: [] }],
     dataGaps: [],
@@ -67,7 +67,8 @@ test('Compare：引用換成依據、無效引用剔除、各站優弱勢只能�
   assert.equal(out.summary, '我方首屏較弱。');
   // 矩陣：每格依據必須是該網站自己的事實；不成立的格子改為資料不足；少於 2 格有效的列剔除
   assert.deepEqual(out.rows.map((r) => r.topic), ['首屏搜尋']);
-  assert.deepEqual(out.rows[0].cells.a, { verdict: 'lag', text: '手機首屏只有輪播', evidence: [{ siteId: 'a', pageId: 'a1', device: 'mobile' }] });
+  assert.deepEqual(out.rows[0].cells.a, { verdict: 'lag', pros: [], cons: ['手機首屏只有輪播'], text: '待改善：手機首屏只有輪播', evidence: [{ siteId: 'a', pageId: 'a1', device: 'mobile' }] });
+  assert.deepEqual(out.rows[0].cells.b.pros, ['首屏即有搜尋']);
   assert.equal(out.rows[0].cells.b.verdict, 'lead');
   assert.equal(out.highlights.length, 1); assert.deepEqual(out.highlights[0].sites, ['我方', '競品B']);
   // 已引用的單站發現（畫面「重點發現」不再重複）
@@ -127,7 +128,7 @@ const router = ({ failCompare = false } = {}) => {
       uiux: () => ({ summary: 's', scores: { firstImpression: sc(site === 'a' ? 60 : 80, site), navigation: sc(70, site), readability: sc(70, site), cta: sc(60, site), trust: sc(60, site), accessibility: sc(60, site) },
         strengths: [{ text: '優點', evidence: [{ pageId: p('1'), device: 'desktop' }] }], issues: [{ title: '首屏問題', severity: 'high', detail: 'd', recommendation: 'r', evidence: [{ pageId: p('1'), device: 'desktop' }] }], dataGaps: [] }),
       function: () => ({ summary: 's', features: [{ name: '線上付款', value: site === 'b' ? 'yes' : 'not_found', detail: 'd', evidence: site === 'b' ? [{ pageId: 'b2' }] : [] }], flows: [], formIssues: [], dataGaps: [] }),
-      compare: () => { if (failCompare) throw Object.assign(new Error('boom'), { status: 500 }); return { summary: '比較摘要', rows: [{ topic: '首屏', takeaway: '差異', cells: [{ site: 'S1', verdict: 'lag', text: '首屏問題', facts: ['F1'] }, { site: 'S2', verdict: 'lead', text: '較好', facts: ['F5'] }] }], perSite: [{ site: 'S1', strengths: [], weaknesses: [{ text: '首屏', facts: ['F1'] }] }], dataGaps: [] }; },
+      compare: () => { if (failCompare) throw Object.assign(new Error('boom'), { status: 500 }); return { summary: '比較摘要', rows: [{ topic: '首屏', takeaway: '差異', cells: [{ site: 'S1', verdict: 'lag', pros: [], cons: ['首屏問題'], facts: ['F1'] }, { site: 'S2', verdict: 'lead', pros: ['較好'], cons: [], facts: ['F5'] }] }], perSite: [{ site: 'S1', strengths: [], weaknesses: [{ text: '首屏', facts: ['F1'] }] }], dataGaps: [] }; },
       optimize: () => ({ items: [{ priority: 'P0', area: '功能', title: '補上線上付款', problem: 'p', solution: 's', benefit: 'b', cost: '高', facts: ['M1'] }, { priority: 'P1', area: 'UI/UX', title: '首屏', problem: 'p', solution: 's', benefit: 'b', cost: '低', facts: ['F1'] }], dataGaps: [] }),
       master: () => ({ summary: '總結', keyPoints: ['重點一'] }),
     }[args.name]();
@@ -222,7 +223,7 @@ test('報告 PDF：內容取自分析結果、附依據、跳脫 HTML、上傳�
   const html = buildReportHtml({ project: store.db.project, sites: Object.values(store.db.sites).filter((s) => s.pages_done), report: store.db.reports[0], agents, pages: new Map(store.db.pages.map((p) => [p.id, p])) });
   assert.ok(!html.includes('<script>')); assert.ok(html.includes('我方&lt;script&gt;'));
   assert.match(html, /總結/); assert.match(html, /補上線上付款/); assert.match(html, /依據：競品B・\/b2/); assert.match(html, /P0<\/span>/);
-  assert.match(html, /未擷取 尚未擷取，未納入分析/); assert.match(html, /B. 評分理由與依據/); assert.match(html, /2. 競品關鍵差異比較/); assert.match(html, /▼ 較弱/); assert.match(html, /5. 優先改善建議/); assert.match(html, /2026\/12\/01\s16:00/);
+  assert.match(html, /未擷取 尚未擷取，未納入分析/); assert.match(html, /B. 評分理由與依據/); assert.match(html, /2. 競品關鍵差異比較/); assert.match(html, /<th class="pro">優點<\/th>/); assert.match(html, /首屏問題/); assert.match(html, /5. 優先改善建議/); assert.match(html, /2026\/12\/01\s16:00/);
   const browser = await chromium.launch();
   try {
     const r = await processPdfJob({ project_id: 'p1', run_no: 1 }, { store, browser, log: () => {} });

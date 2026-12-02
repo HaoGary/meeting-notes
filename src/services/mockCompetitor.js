@@ -377,17 +377,17 @@ export function buildCompetitorSeed(now = Date.now()) {
     matrix: fn.cs_a.features.map(([name, group], i) => ({ group, feature: name, values: Object.fromEntries(ids.map((id) => [id, fn[id].features[i][2]])) })),
     rows: [
       { topic: '首屏搜尋入口', takeaway: 'B 首屏即可搜尋；我方行動版搜尋落在第二屏。', cells: {
-        cs_a: { verdict: 'lag', text: '行動版搜尋框在第二屏', evidence: [{ siteId: 'cs_a', pageId: pg('cs_a', '/'), device: 'mobile' }] },
-        cs_b: { verdict: 'lead', text: '首屏搜尋＋熱門目的地快捷', evidence: [{ siteId: 'cs_b', pageId: pg('cs_b', '/'), device: 'mobile' }] },
-        cs_c: { verdict: 'par', text: '首屏有搜尋但不顯眼', evidence: [{ siteId: 'cs_c', pageId: pg('cs_c', '/'), device: 'desktop' }] } } },
+        cs_a: { verdict: 'lag', pros: ['桌機版搜尋框位置明顯'], cons: ['行動版搜尋框在第二屏', '輪播佔滿首屏'], evidence: [{ siteId: 'cs_a', pageId: pg('cs_a', '/'), device: 'mobile' }] },
+        cs_b: { verdict: 'lead', pros: ['首屏即有搜尋', '熱門目的地快捷入口'], cons: [], evidence: [{ siteId: 'cs_b', pageId: pg('cs_b', '/'), device: 'mobile' }] },
+        cs_c: { verdict: 'par', pros: ['首屏有搜尋欄'], cons: ['搜尋欄顏色不顯眼'], evidence: [{ siteId: 'cs_c', pageId: pg('cs_c', '/'), device: 'desktop' }] } } },
       { topic: '線上預訂與付款', takeaway: 'B 可直接付款；我方只能送出預約，C 只能詢問。', cells: {
-        cs_a: { verdict: 'par', text: '可預約，未發現線上付款', evidence: [{ siteId: 'cs_a', pageId: pg('cs_a', '/booking'), device: 'desktop' }] },
-        cs_b: { verdict: 'lead', text: '預約後直接線上付款', evidence: [{ siteId: 'cs_b', pageId: pg('cs_b', '/booking'), device: 'desktop' }] },
-        cs_c: { verdict: 'lag', text: '只能填詢問表單', evidence: [{ siteId: 'cs_c', pageId: pg('cs_c', '/contact'), device: 'desktop' }] } } },
+        cs_a: { verdict: 'par', pros: ['可線上送出預約'], cons: ['未發現線上付款', '預約表單 14 欄一次填寫'], evidence: [{ siteId: 'cs_a', pageId: pg('cs_a', '/booking'), device: 'desktop' }] },
+        cs_b: { verdict: 'lead', pros: ['預約後直接線上付款'], cons: ['付款前強制登入'], evidence: [{ siteId: 'cs_b', pageId: pg('cs_b', '/booking'), device: 'desktop' }] },
+        cs_c: { verdict: 'lag', pros: ['專人回覆行程詢問'], cons: ['無法直接預訂'], evidence: [{ siteId: 'cs_c', pageId: pg('cs_c', '/contact'), device: 'desktop' }] } } },
       { topic: '信任與保障', takeaway: 'C 的評價與保障資訊最完整。', cells: {
-        cs_a: { verdict: 'par', text: '品牌一致，未見評價', evidence: [{ siteId: 'cs_a', pageId: pg('cs_a', '/'), device: 'desktop' }] },
-        cs_b: { verdict: 'unknown', text: '資料不足', evidence: [] },
-        cs_c: { verdict: 'lead', text: '旅客評價與保障說明清楚', evidence: [{ siteId: 'cs_c', pageId: pg('cs_c', '/products/featured'), device: 'desktop' }] } } },
+        cs_a: { verdict: 'par', pros: ['品牌識別一致'], cons: ['未見旅客評價'], evidence: [{ siteId: 'cs_a', pageId: pg('cs_a', '/'), device: 'desktop' }] },
+        cs_b: { verdict: 'unknown', pros: [], cons: [], text: '資料不足', evidence: [] },
+        cs_c: { verdict: 'lead', pros: ['旅客評價完整', '保障說明清楚'], cons: [], evidence: [{ siteId: 'cs_c', pageId: pg('cs_c', '/products/featured'), device: 'desktop' }] } } },
     ],
     highlights: [{ title: '首屏搜尋入口', detail: 'B 首屏即可搜尋目的地；我方（A）行動版搜尋在第二屏。', evidence: [{ siteId: 'cs_a', pageId: pg('cs_a', '/'), device: 'mobile' }, { siteId: 'cs_b', pageId: pg('cs_b', '/'), device: 'mobile' }] }],
     perSite: { cs_a: { strengths: ux.cs_a.strengths, weaknesses: ['行動版首屏缺搜尋', '沒有線上付款'] }, cs_b: { strengths: ux.cs_b.strengths, weaknesses: ['付款前強制登入'] }, cs_c: { strengths: ux.cs_c.strengths, weaknesses: ['無法直接預訂'] } },
