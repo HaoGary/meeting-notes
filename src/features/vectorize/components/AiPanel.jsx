@@ -49,18 +49,19 @@ export default function AiPanel({ quota, busy, done, onRun, onSetLimit, image, a
         {quota?.canConfigure && (
           editing ? (
             <Box mt={1.25}>
-              <Stack direction="row" gap={0.75} alignItems="center">
-                <InputBase autoFocus value={limit} onChange={(e) => { setLimit(e.target.value.replace(/\D/g, '')); setErr(''); }}
-                  onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') setEditing(false); }}
-                  inputProps={{ 'aria-label': '每人每日上限', inputMode: 'numeric', maxLength: 4 }}
-                  sx={{ width: 90, fontSize: 14, height: 32, px: 1, borderRadius: 1.5, border: 1, borderColor: err ? 'error.main' : 'primary.main' }} />
-                <Typography fontSize={13} color="text.secondary">次／人／日</Typography>
-                <Box flex={1} />
-                <Button size="small" variant="contained" disableElevation disabled={saving} onClick={save}>儲存</Button>
-                <Button size="small" color="inherit" onClick={() => { setEditing(false); setErr(''); }} sx={{ color: 'text.secondary', minWidth: 0 }}>取消</Button>
-              </Stack>
+              {/* 窄面板：輸入框（含單位）一列、按鈕另一列靠右，避免文字被擠成直排 */}
+              <Typography component="label" htmlFor="ai-daily-limit" fontSize={12.5} color="text.secondary" display="block" mb={0.5}>每人每日上限</Typography>
+              <InputBase id="ai-daily-limit" autoFocus value={limit} onChange={(e) => { setLimit(e.target.value.replace(/\D/g, '')); setErr(''); }}
+                onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') setEditing(false); }}
+                endAdornment={<Typography fontSize={13} color="text.secondary" sx={{ whiteSpace: 'nowrap', pl: 1 }}>次</Typography>}
+                inputProps={{ 'aria-label': '每人每日上限', inputMode: 'numeric', maxLength: 4 }}
+                sx={{ width: '100%', fontSize: 14, height: 36, px: 1.25, borderRadius: 1.5, border: 1, borderColor: err ? 'error.main' : 'primary.main' }} />
               {err && <Typography fontSize={12} color="error" mt={0.5}>{err}</Typography>}
               <Typography fontSize={12} color="text.disabled" mt={0.5}>每次 US$0.01；設為 0 即暫停使用。</Typography>
+              <Stack direction="row" gap={1} justifyContent="flex-end" mt={1}>
+                <Button size="small" color="inherit" onClick={() => { setEditing(false); setErr(''); }} sx={{ color: 'text.secondary', whiteSpace: 'nowrap' }}>取消</Button>
+                <Button size="small" variant="contained" disableElevation disabled={saving} onClick={save} sx={{ whiteSpace: 'nowrap' }}>儲存</Button>
+              </Stack>
             </Box>
           ) : (
             <Button size="small" sx={{ mt: 1, px: 0, minWidth: 0 }} onClick={() => { setLimit(String(quota.limit)); setEditing(true); }}>調整每日上限</Button>

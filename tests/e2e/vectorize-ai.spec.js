@@ -57,3 +57,18 @@ test('AI 向量化：沒有權限的角色看不到 AI 引擎', async ({ page })
   await expect(page.getByTestId('vectorize-stats')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('group', { name: '轉換引擎' })).toHaveCount(0);
 });
+
+test('AI 向量化：沒有「調整 AI 向量化每日上限」權限的角色看不到調整按鈕', async ({ page }) => {
+  await login(page, 'permissions');
+  await page.getByRole('checkbox', { name: '會議管理者：AI 圖片向量化' }).check();
+  await expect(page.getByRole('checkbox', { name: '會議管理者：調整 AI 向量化每日上限' })).not.toBeChecked();
+  await page.getByRole('button', { name: '儲存變更' }).click();
+  await expect(page.getByText(/項權限變更尚未儲存/)).toHaveCount(0);
+  await page.getByRole('banner').getByText('Gary Chen').click();
+  await page.getByRole('menuitem', { name: '登出' }).click();
+  await login(page, 'vectorize', { id: 'yijun', password: 'Demo1234' });
+  await page.getByTestId('vectorize-file').setInputFiles(fixture('logo.png'));
+  await engine(page, 'AI（Recraft）').click();
+  await expect(page.getByTestId('ai-remaining')).toBeVisible();
+  await expect(page.getByRole('button', { name: '調整每日上限' })).toHaveCount(0);
+});

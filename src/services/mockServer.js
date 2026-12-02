@@ -119,7 +119,7 @@ function aiQuota(u) {
   const limit = db.settings?.aiVectorizeLimit ?? 20;
   const day = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
   const used = (db.aiUsage || []).filter((x) => x.userId === u.id && new Date(x.at + 8 * 3600e3).toISOString().slice(0, 10) === day).length;
-  return { allowed: permsOf(u).has('tools.vectorize_ai'), limit, used, remaining: Math.max(0, limit - used), canConfigure: permsOf(u).has('system.permissions') };
+  return { allowed: permsOf(u).has('tools.vectorize_ai'), limit, used, remaining: Math.max(0, limit - used), canConfigure: permsOf(u).has('tools.vectorize_limit') };
 }
 function permsOf(user) {
   const role = db.roles.find((r) => r.id === user.roleId);
@@ -506,7 +506,7 @@ export function createApi(getToken, { onUnauthorized } = {}) {
       async setLimit(limit) {
         await delay(120);
         const u = await me();
-        requirePerm(u, 'system.permissions');
+        requirePerm(u, 'tools.vectorize_limit');
         if (!Number.isInteger(limit) || limit < 0 || limit > 1000) throw new ApiError(422, '每日上限需為 0–1000');
         db.settings = { ...(db.settings || {}), aiVectorizeLimit: limit };
         persist();
