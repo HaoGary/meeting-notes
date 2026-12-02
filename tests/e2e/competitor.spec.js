@@ -17,14 +17,21 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   await expect(page.getByText('示範資料').first()).toBeVisible();
   await expect(page.getByText('Competitor Comparison Agent')).toBeVisible();
   await shot(page, 'd-overview');
-  for (const [tab, text] of [['網站與截圖', '模擬截圖（預覽模式）'], ['UI/UX', '體驗評分'], ['功能與流程', '操作流程'], ['競品比較', '競品分析矩陣'], ['優化建議', '行動版首屏加入行程搜尋'], ['報告', '一、結論摘要']]) {
+  for (const [tab, text] of [['分析結果', '1. 整體分析摘要'], ['UI/UX 詳細', '體驗評分'], ['功能流程詳細', '操作流程'], ['網站與截圖', '模擬截圖（預覽模式）'], ['報告', '5. 優先改善建議']]) {
     await page.getByRole('tab', { name: tab, exact: true }).click();
     await expect(page.getByText(text).first()).toBeVisible();
     await shot(page, `d-${tab.replace(/\W+/g, '') || tab}`);
   }
   await expect(page.getByRole('tab', { name: 'Design System' })).toHaveCount(0);
+  // 分析結果：五段依序呈現；建議預設收合，點開才顯示問題／方案
+  await page.getByRole('tab', { name: '分析結果', exact: true }).click();
+  for (const t of ['1. 整體分析摘要', '2. 競品關鍵差異比較', '3. 各競品主要優勢與待改善項目', '4. UI/UX、功能及流程重點發現', '5. 優先改善建議']) await expect(page.getByText(t)).toBeVisible();
+  await expect(page.getByText('輪播縮為 240px')).toHaveCount(0);
+  await page.getByText('行動版首屏加入行程搜尋').click();
+  await expect(page.getByText(/輪播縮為 240px/)).toBeVisible();
+  await shot(page, 'd-results');
   // 依據：點擊開啟截圖
-  await page.getByRole('tab', { name: 'UI/UX', exact: true }).click();
+  await page.getByRole('tab', { name: 'UI/UX 詳細', exact: true }).click();
   // 體驗評分：點分數展開理由與依據
   await page.getByRole('button', { name: /第一印象/ }).click();
   await expect(page.getByText('首頁首屏主視覺與品牌一致')).toBeVisible();
@@ -81,7 +88,7 @@ test('建立專案：驗證、模擬擷取、失敗網站、AI 尚未啟用', as
   await shot(page, 'd-crawled');
   // AI 尚未啟用：按鈕停用、結果頁籤不顯示假資料
   await expect(page.getByRole('button', { name: '啟動 AI 分析' })).toBeDisabled();
-  await page.getByRole('tab', { name: 'UI/UX', exact: true }).click();
+  await page.getByRole('tab', { name: 'UI/UX 詳細', exact: true }).click();
   await expect(page.getByText('AI 分析尚未啟用').first()).toBeVisible();
   await expect(page.getByText('系統不會用模擬資料代替分析結果', { exact: false })).toBeVisible();
   // 頁面清單：網址正規化（去掉追蹤參數）
@@ -118,8 +125,8 @@ test('手機版：列表與專案頁', async ({ page }) => {
   await page.getByRole('button', { name: '示範：旅遊網站比較', exact: true }).click();
   await expect(page.getByText('AI Agent 執行狀態')).toBeVisible();
   await shot(page, 'm-overview');
-  await page.goto('./#competitor-cp_demo~compare');
-  await expect(page.getByText('競品分析矩陣')).toBeVisible();
+  await page.goto('./#competitor-cp_demo~compare'); // 舊網址導向「分析結果」
+  await expect(page.getByText('2. 競品關鍵差異比較')).toBeVisible();
   await shot(page, 'm-compare');
 });
 

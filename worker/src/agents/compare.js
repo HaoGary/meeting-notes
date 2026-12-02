@@ -7,23 +7,23 @@ import { cleanText, dedupeGaps } from './common.js';
 import { estimateTextTokens } from './context.js';
 import { factsText, resolveFacts, stripFactIds } from './facts.js';
 
-const Point = z.object({ text: z.string().describe('30 字以內的短句，不寫網站名稱與編號'), facts: z.array(z.string()).describe('支持這一點的事實編號，例如 ["F3","F12"]，至少 1 個') });
+const Point = z.object({ text: z.string().describe('20 字以內的關鍵字短句，不寫網站名稱與編號'), facts: z.array(z.string()).describe('支持這一點的事實編號，例如 ["F3","F12"]，至少 1 個') });
 export const VERDICTS = ['lead', 'par', 'lag', 'unknown'];
 
 export function compareSchema(siteKeys) {
   return z.object({
-    summary: z.string().describe('跨網站比較結論，2–3 句；直接寫網站名稱'),
+    summary: z.string().describe('最關鍵的差異，1–2 句、80 字以內；直接寫網站名稱'),
     rows: z.array(z.object({
-      topic: z.string().describe('比較面向，12 字以內，例如「首頁搜尋入口」「行動版體驗」「信任與保障」「會員與訂單」「預訂流程」'),
-      takeaway: z.string().describe('這個面向的比較結論，一句話、40 字以內'),
+      topic: z.string().describe('比較面向，10 字以內，例如「首頁搜尋入口」「行動版體驗」「信任與保障」「會員與訂單」「預訂流程」'),
+      takeaway: z.string().describe('這個面向的比較結論，一句話、30 字以內'),
       cells: z.array(z.object({
         site: z.enum(siteKeys),
         verdict: z.enum(VERDICTS).describe('lead＝這個面向較好；par＝相近；lag＝較弱；unknown＝資料不足無法判斷'),
-        text: z.string().describe('這個網站在此面向的表現，25 字以內的短句，不寫網站名稱'),
+        text: z.string().describe('這個網站在此面向的表現，20 字以內的關鍵字短句，不寫網站名稱'),
         facts: z.array(z.string()).describe('支持這一格的事實編號（必須是該網站的事實）；unknown 可為空陣列'),
       })).describe('每個網站一格，順序與網站清單相同'),
-    })).describe('競品分析矩陣：4–8 個最能區分網站的比較面向'),
-    perSite: z.array(z.object({ site: z.enum(siteKeys), strengths: z.array(Point).describe('1–3 條'), weaknesses: z.array(Point).describe('1–3 條') })).describe('每個網站一筆'),
+    })).describe('競品分析矩陣：3–6 個網站之間有明顯差異的比較面向；沒有差異的面向不要列'),
+    perSite: z.array(z.object({ site: z.enum(siteKeys), strengths: z.array(Point).describe('最具代表性的優勢 1–3 條'), weaknesses: z.array(Point).describe('最需要改善的項目 1–3 條') })).describe('每個網站一筆'),
     dataGaps: z.array(z.string()),
   });
 }
@@ -32,7 +32,9 @@ const INSTRUCTIONS = `你是競品分析顧問，根據各網站的分析事實�
 共通規則（必須遵守）：
 - 只能使用輸入的「事實清單」「分數表」「功能矩陣」，不可依據你對品牌的既有印象，也不可推測看不到的內容（流量、轉換率、營收、載入速度）。
 - 每一個優勢、弱點、矩陣格子都必須在 facts 引用該網站的事實編號；沒有事實支持的格子 verdict 填 unknown、text 寫「資料不足」。
-- 矩陣是給主管快速閱讀的：面向要具體（不要「整體體驗」這種籠統名稱），每格只寫一句短評，不要長篇說明。
+- 矩陣是給主管快速閱讀的：面向要具體（不要「整體體驗」這種籠統名稱），每格只寫一句關鍵字短評，不要背景說明。
+- 精簡但不可遺漏：同一件事只寫一次；矩陣已寫的差異，優勢／弱點只在它是該網站最具代表性的特點時才再列。
+- 沒有明顯差異就不要硬寫；網站間都相近的面向不列入矩陣。
 - verdict 是同一面向內各網站互相比較的結果；同一列至少要有 2 個網站不是 unknown。
 - 文字中直接寫網站名稱，不要寫事實編號或網站代號（S1、F3 之類）。
 - 分數是 AI 依截圖判讀的結果，差距 5 分以內視為相近，不要誇大。
@@ -91,8 +93,13 @@ export function buildCompareSpec({ project, sites, facts: F, pagesById, model, m
         const evidence = Object.values(r.cells).flatMap((c) => c.evidence).slice(0, 6);
         return { title: r.topic, detail: r.takeaway, evidence, sites: sites.filter((s) => r.cells[s.id].verdict !== 'unknown').map((s) => s.name) };
       });
+      // 已被矩陣與優弱勢引用的單站發現（畫面的「重點發現」不再重複列出）
+      const cited = new Set();
+      const cite = (ids) => { for (const id of resolveFacts(ids, F.factById).valid) { const f = F.factById.get(id); if (f.src) cited.add(`${f.siteId}|${f.src}`); } };
+      for (const row of o.rows || []) for (const c of row.cells || []) if (c.verdict !== 'unknown') cite(c.facts);
+      for (const ps of o.perSite || []) for (const p of [...(ps.strengths || []), ...(ps.weaknesses || [])]) cite(p.facts);
       return {
-        summary: clean(o.summary), rows, highlights, perSite,
+        summary: clean(o.summary), rows, highlights, perSite, cited: [...cited],
         dimensions: F.scores, matrix: F.matrix,
         dataGaps: dedupeGaps((o.dataGaps || []).map(clean)), _dropped: dropped,
       };

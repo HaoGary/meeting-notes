@@ -21,18 +21,21 @@ import { Empty, PreviewNotice, ProjectStatusChip } from '../../features/competit
 import { SettingsFields } from '../../features/competitor/dialogs';
 import OverviewTab from '../../features/competitor/OverviewTab';
 import SitesTab from '../../features/competitor/SitesTab';
-import { CompareTab, FunctionTab, OptimizeTab, UiuxTab } from '../../features/competitor/ResultTabs';
+import { FunctionTab, UiuxTab } from '../../features/competitor/ResultTabs';
+import ResultsTab from '../../features/competitor/ResultsTab';
 import ReportTab from '../../features/competitor/ReportTab';
 
+// 分析結果（摘要 → 差異 → 優劣 → 重點發現 → 建議）放在前面；UI/UX、功能流程為詳細內容
 const TABS = [
   { key: 'overview', label: '總覽' },
+  { key: 'results', label: '分析結果', results: true },
+  { key: 'uiux', label: 'UI/UX 詳細', agent: 'uiux' },
+  { key: 'function', label: '功能流程詳細', agent: 'function' },
   { key: 'sites', label: '網站與截圖' },
-  { key: 'uiux', label: 'UI/UX', agent: 'uiux' },
-  { key: 'function', label: '功能與流程', agent: 'function' },
-  { key: 'compare', label: '競品比較', agent: 'compare' },
-  { key: 'optimize', label: '優化建議', agent: 'optimize' },
   { key: 'report', label: '報告', report: true },
 ];
+// 舊網址相容：原「競品比較」「優化建議」併入「分析結果」
+const TAB_ALIAS = { compare: 'results', optimize: 'results' };
 const POLL_MS = 2000;
 
 export default function CompetitorProjectPage({ api, projectId, tab: tabKey, canManage, onTab, onBack }) {
@@ -48,7 +51,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
   const [scope, setScope] = useState(null);
   const [scopeErr, setScopeErr] = useState({});
   const [acting, setActing] = useState(false);
-  const tab = TABS.find((t) => t.key === tabKey) ? tabKey : 'overview';
+  const tab = TABS.find((t) => t.key === (TAB_ALIAS[tabKey] || tabKey)) ? (TAB_ALIAS[tabKey] || tabKey) : 'overview';
   const lastStatus = useRef(null);
 
   const load = useCallback(async () => {
@@ -118,7 +121,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
             : <Empty icon={SmartToyOutlined} title="尚未分析">{crawled ? '網站擷取完成後，按「啟動 AI 分析」產生結果。' : '請先完成網站擷取，再啟動 AI 分析。'}</Empty>}
     </Box>
   );
-  const hasResult = tabMeta.report ? !!results?.report : tabMeta.agent ? !!agents[tabMeta.agent] : true;
+  const hasResult = tabMeta.report ? !!results?.report : tabMeta.results ? Object.keys(agents).length > 0 : tabMeta.agent ? !!agents[tabMeta.agent] : true;
   const body = () => {
     if (tab === 'overview') return <OverviewTab project={p} config={config} hasReport={!!results?.report} />;
     if (tab === 'sites') return pages ? <SitesTab project={p} pages={pages} /> : <CircularProgress size={24} />;
@@ -127,9 +130,8 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
     const props = { project: p, results: agents, pages };
     if (tab === 'uiux') return <UiuxTab {...props} />;
     if (tab === 'function') return <FunctionTab {...props} />;
-    if (tab === 'compare') return <CompareTab {...props} />;
-    if (tab === 'optimize') return <OptimizeTab {...props} />;
-    return <ReportTab api={api} project={p} results={{ ...agents, report: results.report }} />;
+    if (tab === 'results') return <ResultsTab {...props} onTab={onTab} />;
+    return <ReportTab api={api} project={p} pages={pages} results={{ ...agents, report: results.report }} />;
   };
 
   const saveScope = async () => {

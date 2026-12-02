@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Box, Chip, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import ErrorOutline from '@mui/icons-material/ErrorOutline';
 import { useDevice } from '../../hooks/useDevice';
-import { PAGE_CATEGORIES } from './constants';
+import { PAGE_CATEGORIES, shortPath } from './constants';
 import { Empty, SiteLabel } from './common';
 import { DeviceToggle, ShotFrame } from './Screenshot';
 
@@ -65,7 +65,7 @@ export default function SitesTab({ project: p, pages }) {
                       bgcolor: sel === x.id ? '#eef2ff' : 'transparent', '&:hover': { bgcolor: sel === x.id ? '#eef2ff' : '#f9fafb' }, '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 } }}>
                     <Box flex={1} minWidth={0}>
                       <Typography fontSize={13.5} fontWeight={600} noWrap color={x.status === 'failed' ? 'text.secondary' : 'text.primary'}>{x.title || x.path}</Typography>
-                      <Typography fontSize={12} color="text.disabled" noWrap sx={{ fontFamily: 'ui-monospace, monospace' }}>{x.path}</Typography>
+                      <Typography fontSize={12} color="text.disabled" noWrap title={x.url || x.path} sx={{ fontFamily: 'ui-monospace, monospace' }}>{shortPath(x.path, 40)}</Typography>
                       {x.error && <Typography fontSize={12} color="error.main" noWrap title={x.error}>{x.error}</Typography>}
                     </Box>
                     <Stack alignItems="flex-end" gap={0.5} flex="none">
@@ -83,8 +83,8 @@ export default function SitesTab({ project: p, pages }) {
               <>
                 <Stack direction="row" alignItems="center" gap={1} mb={1.5} flexWrap="wrap">
                   <Box flex={1} minWidth={0}>
-                    <Typography fontWeight={700} fontSize={15} noWrap>{page.title || page.path}</Typography>
-                    <Typography component="a" href={page.url} target="_blank" rel="noopener noreferrer" fontSize={12} color="text.secondary" noWrap sx={{ display: 'block' }}>{page.url}</Typography>
+                    <Typography fontWeight={700} fontSize={15} noWrap title={page.title || page.path}>{page.title || page.path}</Typography>
+                    <Typography component="a" href={page.url} target="_blank" rel="noopener noreferrer" fontSize={12} color="text.secondary" noWrap title={page.url} sx={{ display: 'block' }}>{page.url}</Typography>
                   </Box>
                   <DeviceToggle value={device} onChange={setDevice} devices={p.settings.devices} />
                 </Stack>

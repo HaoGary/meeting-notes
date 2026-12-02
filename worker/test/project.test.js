@@ -69,7 +69,9 @@ test('Compare：引用換成依據、無效引用剔除、各站優弱勢只能�
   assert.deepEqual(out.rows.map((r) => r.topic), ['首屏搜尋']);
   assert.deepEqual(out.rows[0].cells.a, { verdict: 'lag', text: '手機首屏只有輪播', evidence: [{ siteId: 'a', pageId: 'a1', device: 'mobile' }] });
   assert.equal(out.rows[0].cells.b.verdict, 'lead');
-  assert.equal(out.highlights.length, 1); assert.deepEqual(out.highlights[0].sites, ['我方', '競品B']); assert.equal(out.highlights[0].detail, '競品B 首屏即可搜尋');
+  assert.equal(out.highlights.length, 1); assert.deepEqual(out.highlights[0].sites, ['我方', '競品B']);
+  // 已引用的單站發現（畫面「重點發現」不再重複）
+  assert.ok(out.cited.includes('a|uiux:issue:0')); assert.ok(out.cited.includes('b|uiux:strength:0')); assert.equal(out.highlights[0].detail, '競品B 首屏即可搜尋');
   assert.deepEqual(out.perSite.a.strengths, []); assert.equal(out.perSite.a.weaknesses[0].evidence[0].pageId, 'a1');
   assert.equal(out._dropped, 6);
   assert.equal(out.dimensions, F.scores); assert.equal(out.matrix, F.matrix);
@@ -90,6 +92,9 @@ test('Optimize：我方建議必須引用我方事實、依優先級排序', () 
   assert.deepEqual(out.target, { siteId: 'a', name: '我方' });
   assert.equal(out._dropped, 2);
   assert.ok(out.items[0].evidence.every((e) => e.siteId === 'b'));
+  // 標題相同的建議合併
+  const merged = spec.postProcess({ items: [item('P0', [own], '控管浮動元件'), item('P1', [own], '控管 浮動元件')], dataGaps: [] });
+  assert.equal(merged.items.length, 1); assert.equal(merged.items[0].priority, 'P0'); assert.equal(merged._dropped, 1);
 });
 
 test('跨網站 Agent 輸出格式都能轉為 OpenAI 嚴格 JSON Schema', () => {
@@ -216,8 +221,8 @@ test('報告 PDF：內容取自分析結果、附依據、跳脫 HTML、上傳�
   const agents = {}; for (const r of rows) (agents[r.agent] ||= {})[r.site_id || 'project'] = r.data;
   const html = buildReportHtml({ project: store.db.project, sites: Object.values(store.db.sites).filter((s) => s.pages_done), report: store.db.reports[0], agents, pages: new Map(store.db.pages.map((p) => [p.id, p])) });
   assert.ok(!html.includes('<script>')); assert.ok(html.includes('我方&lt;script&gt;'));
-  assert.match(html, /總結/); assert.match(html, /補上線上付款/); assert.match(html, /依據：競品B・\/b2/); assert.match(html, /P0・立即處理/);
-  assert.match(html, /未擷取 尚未擷取，未納入分析/); assert.match(html, /附錄：評分理由與依據/); assert.match(html, /競品分析矩陣/); assert.match(html, /▼ 較弱/); assert.match(html, /2026\/12\/01\s16:00/);
+  assert.match(html, /總結/); assert.match(html, /補上線上付款/); assert.match(html, /依據：競品B・\/b2/); assert.match(html, /P0<\/span>/);
+  assert.match(html, /未擷取 尚未擷取，未納入分析/); assert.match(html, /B. 評分理由與依據/); assert.match(html, /2. 競品關鍵差異比較/); assert.match(html, /▼ 較弱/); assert.match(html, /5. 優先改善建議/); assert.match(html, /2026\/12\/01\s16:00/);
   const browser = await chromium.launch();
   try {
     const r = await processPdfJob({ project_id: 'p1', run_no: 1 }, { store, browser, log: () => {} });

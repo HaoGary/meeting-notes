@@ -32,7 +32,7 @@ export function ShotFrame({ page, device, maxHeight = 560 }) {
     <Box sx={{ mx: 'auto', width: m ? 300 : '100%', maxWidth: '100%', border: 1, borderColor: 'divider', borderRadius: m ? 4 : 2, overflow: 'hidden', bgcolor: '#f9fafb' }}>
       {!m && <Stack direction="row" gap={0.5} alignItems="center" sx={{ px: 1.25, py: 0.75, borderBottom: 1, borderColor: 'divider', bgcolor: '#f3f4f6' }}>
         {['#f87171', '#fbbf24', '#34d399'].map((c) => <Box key={c} sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: c }} />)}
-        <Typography fontSize={11.5} color="text.disabled" noWrap sx={{ ml: 1 }}>{page?.url}</Typography>
+        <Typography fontSize={11.5} color="text.disabled" noWrap title={page?.url} sx={{ ml: 1, minWidth: 0, flex: 1 }}>{page?.url}</Typography>
       </Stack>}
       <Box sx={{ maxHeight, overflow: 'auto', position: 'relative' }}>
         {!page || !has ? (
@@ -65,9 +65,9 @@ export function ShotDialog({ page, device: initial = 'desktop', onClose }) {
   const [device, setDevice] = useState(initial);
   return (
     <Dialog open={!!page} onClose={onClose} maxWidth="md" fullWidth>
-      <DialogTitle sx={{ pr: 6, fontSize: 16 }}>
+      <DialogTitle sx={{ pr: 6, fontSize: 16, overflowWrap: 'anywhere' }}>
         {page?.title || page?.path}
-        <Typography fontSize={12} color="text.disabled" noWrap>{page?.url}</Typography>
+        <Typography fontSize={12} color="text.disabled" noWrap title={page?.url}>{page?.url}</Typography>
         <IconButton aria-label="關閉" onClick={onClose} sx={{ position: 'absolute', right: 10, top: 10 }}><CloseIcon fontSize="small" /></IconButton>
       </DialogTitle>
       <DialogContent>

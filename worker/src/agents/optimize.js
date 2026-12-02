@@ -12,13 +12,13 @@ export const OptimizeSchema = z.object({
   items: z.array(z.object({
     priority: z.enum(['P0', 'P1', 'P2']),
     area: z.enum(AREAS),
-    title: z.string().describe('建議標題，動詞開頭，20 字內'),
-    problem: z.string().describe('目前的問題（依事實描述，1–2 句）'),
-    solution: z.string().describe('具體改善方案（1–3 句）；參考競品時寫出是哪個網站的什麼做法'),
-    benefit: z.string().describe('預期效益（定性描述，不可寫百分比或金額）'),
+    title: z.string().describe('建議標題，動詞開頭，18 字內'),
+    problem: z.string().describe('目前的問題，一句話、40 字以內'),
+    solution: z.string().describe('具體改善方案，40 字以內；參考競品時寫出是哪個網站的什麼做法'),
+    benefit: z.string().describe('預期效益，一句話、30 字以內（定性描述，不可寫百分比或金額）'),
     cost: z.enum(['低', '中', '高']).describe('開發成本'),
     facts: z.array(z.string()).describe('支持此建議的事實編號，至少 1 個'),
-  })).describe('4–10 條，依優先級排序'),
+  })).describe('3–8 條，依優先級排序；相同或相似的建議合併成一條'),
   dataGaps: z.array(z.string()),
 });
 
@@ -30,6 +30,7 @@ const RULES = `共通規則（必須遵守）：
 - 「擷取頁面中未發現」不等於網站沒有，建議要寫成「確認並強化／補上」。
 - 優先級：P0＝明顯影響搜尋、預訂、聯絡等主要轉換，或造成使用障礙（高嚴重度問題）；P1＝對體驗與競爭力有明顯幫助；P2＝細節提升或長期規劃。P0 最多 3 條。
 - 開發成本：低＝文案、樣式、版面調整；中＝新增元件或調整流程；高＝新功能、後端或金流串接。
+- 相同或相似的問題只提一條建議（例如多個頁面的浮動元件遮擋合併為一條），不可重複；每條建議只寫重點，不要背景說明。
 - 無法判斷的項目寫進 dataGaps，最多 5 條。
 - 一律使用繁體中文。`;
 
@@ -65,8 +66,17 @@ export function buildOptimizeSpec({ project, sites, facts: F, compare, pagesById
         if (own && !r.valid.some((id) => F.factById.get(id).siteId === own.id)) { dropped++; return null; } // 我方建議必須有我方依據
         return { priority: it.priority, area: it.area, title: clean(it.title), problem: clean(it.problem), solution: clean(it.solution),
           benefit: clean(it.benefit), cost: it.cost, evidence: r.evidence, sites: r.siteIds.map(name) };
-      }).filter(Boolean).sort((a, b) => order[a.priority] - order[b.priority]).map((x, i) => ({ id: `o${i + 1}`, ...x }));
-      return { target: own ? { siteId: own.id, name: own.name } : null, items, dataGaps: dedupeGaps((o.dataGaps || []).map(clean)), _dropped: dropped };
+      }).filter(Boolean).sort((a, b) => order[a.priority] - order[b.priority]);
+      // 標題相同的建議合併（保留優先級較高的一條，依據合併）
+      const merged = [];
+      for (const it of items) {
+        const key = it.title.replace(/[\s，。、]/g, '');
+        const prev = merged.find((m) => m.title.replace(/[\s，。、]/g, '') === key);
+        if (prev) { dropped++; for (const e of it.evidence) if (!prev.evidence.some((x) => x.pageId === e.pageId && x.device === e.device)) prev.evidence.push(e); prev.sites = [...new Set([...prev.sites, ...it.sites])]; }
+        else merged.push(it);
+      }
+      const final = merged.map((x, i) => ({ id: `o${i + 1}`, ...x }));
+      return { target: own ? { siteId: own.id, name: own.name } : null, items: final, dataGaps: dedupeGaps((o.dataGaps || []).map(clean)), _dropped: dropped };
     },
   };
 }

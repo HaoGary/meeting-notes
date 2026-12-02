@@ -46,19 +46,19 @@ export function buildFacts({ sites, results, pagesById, perSiteLimit = 36 }) {
     const push = (f) => { const evidence = normEvidence(f.evidence, pagesById, s.id); if (evidence.length) list.push({ ...f, siteId: s.id, evidence }); };
     const ux = results.uiux?.[s.id]; const rwd = results.rwd?.[s.id]; const fn = results.function?.[s.id]; const rs = results.research?.[s.id];
     if (usable(ux)) {
-      for (const x of ux.issues || []) push({ area: 'UI/UX', kind: 'issue', severity: x.severity, text: cut(`${x.title}：${x.detail || ''}`, 170), evidence: x.evidence });
-      for (const x of ux.strengths || []) push({ area: 'UI/UX', kind: 'strength', text: cut(x.text ?? x, 140), evidence: x.evidence });
+      (ux.issues || []).forEach((x, i) => push({ src: `uiux:issue:${i}`, area: 'UI/UX', kind: 'issue', severity: x.severity, text: cut(`${x.title}：${x.detail || ''}`, 170), evidence: x.evidence }));
+      (ux.strengths || []).forEach((x, i) => push({ src: `uiux:strength:${i}`, area: 'UI/UX', kind: 'strength', text: cut(x.text ?? x, 140), evidence: x.evidence }));
     }
     if (usable(rwd)) {
-      for (const x of rwd.issues || []) push({ area: '響應式', kind: 'issue', severity: x.severity, text: cut(`${x.title}：${x.detail || ''}`, 170), evidence: x.evidence });
-      for (const x of rwd.strengths || []) push({ area: '響應式', kind: 'strength', text: cut(x.text ?? x, 140), evidence: x.evidence });
+      (rwd.issues || []).forEach((x, i) => push({ src: `rwd:issue:${i}`, area: '響應式', kind: 'issue', severity: x.severity, text: cut(`${x.title}：${x.detail || ''}`, 170), evidence: x.evidence }));
+      (rwd.strengths || []).forEach((x, i) => push({ src: `rwd:strength:${i}`, area: '響應式', kind: 'strength', text: cut(x.text ?? x, 140), evidence: x.evidence }));
     }
     if (usable(fn)) {
-      for (const fl of fn.flows || []) for (const fr of fl.frictions || []) push({ area: '功能', kind: 'issue', severity: 'medium', text: cut(`流程「${fl.name}」卡關點：${fr}`, 170), evidence: fl.evidence });
-      for (const f of fn.forms || []) for (const i of f.issues || []) push({ area: '功能', kind: 'issue', severity: 'low', text: cut(`表單「${f.name}」（${f.fields} 欄、必填 ${f.required}）：${i}`, 170), evidence: [f.pageId] });
-      for (const f of fn.features || []) if (f.value !== 'not_found') push({ area: '功能', kind: 'feature', text: cut(`${f.name}（${f.value === 'yes' ? '有' : '部分'}）：${f.detail || ''}`, 120), evidence: f.evidence, feature: f.name });
+      (fn.flows || []).forEach((fl, a) => (fl.frictions || []).forEach((fr, b) => push({ src: `function:friction:${a}:${b}`, area: '功能', kind: 'issue', severity: 'medium', text: cut(`流程「${fl.name}」卡關點：${fr}`, 170), evidence: fl.evidence })));
+      (fn.forms || []).forEach((f, a) => (f.issues || []).forEach((i, b) => push({ src: `function:form:${a}:${b}`, area: '功能', kind: 'issue', severity: 'low', text: cut(`表單「${f.name}」（${f.fields} 欄、必填 ${f.required}）：${i}`, 170), evidence: [f.pageId] })));
+      for (const f of fn.features || []) if (f.value !== 'not_found') push({ src: `function:feature:${f.name}`, area: '功能', kind: 'feature', text: cut(`${f.name}（${f.value === 'yes' ? '有' : '部分'}）：${f.detail || ''}`, 120), evidence: f.evidence, feature: f.name });
     }
-    if (usable(rs)) for (const x of rs.findings || []) push({ area: '架構', kind: 'finding', text: cut(`${x.title}：${x.detail || ''}`, 170), evidence: x.evidence });
+    if (usable(rs)) (rs.findings || []).forEach((x, i) => push({ src: `research:finding:${i}`, area: '架構', kind: 'finding', text: cut(`${x.title}：${x.detail || ''}`, 170), evidence: x.evidence }));
     // 每站上限：問題（依嚴重度）→ 優點 → 發現 → 功能
     const rank = (f) => (f.kind === 'issue' ? SEV_ORDER[f.severity] ?? 2 : f.kind === 'strength' ? 3 : f.kind === 'finding' ? 4 : 5);
     facts.push(...list.sort((a, b) => rank(a) - rank(b)).slice(0, perSiteLimit));
