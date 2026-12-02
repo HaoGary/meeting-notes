@@ -43,7 +43,7 @@ unzip -q meeting-notes.zip && cd meeting-notes/worker
 
 ```bash
 gcloud artifacts repositories create ca --repository-format=docker --location=$REGION --description="競品分析 Worker"
-gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.9.4 .
+gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.10.0 .
 ```
 
 （第一次建置約 5–8 分鐘；之後更新只要重跑 `gcloud builds submit`，版本號改成新的）
@@ -68,7 +68,7 @@ gcloud secrets add-iam-policy-binding ca-supabase-secret \
 
 ```bash
 gcloud run jobs create ca-worker \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.9.4 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.10.0 --region=$REGION \
   --service-account=ca-worker@$PROJECT_ID.iam.gserviceaccount.com \
   --cpu=2 --memory=4Gi --task-timeout=3600 --max-retries=0 --tasks=1 \
   --set-env-vars=SUPABASE_URL=https://lvfpljcpyajhkdpzxcde.supabase.co,CONCURRENCY=2,MAX_RUNTIME_MIN=50 \
@@ -104,7 +104,7 @@ gcloud secrets add-iam-policy-binding ca-trigger-secret \
 
 # 部署喚醒服務
 gcloud run deploy ca-trigger \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.9.4 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.10.0 --region=$REGION \
   --service-account=ca-dispatcher@$PROJECT_ID.iam.gserviceaccount.com \
   --command=node --args=src/trigger.js \
   --cpu=1 --memory=512Mi --min-instances=0 --max-instances=1 --concurrency=10 \
@@ -216,7 +216,13 @@ gcloud run jobs execute ca-worker --region=$REGION --wait \
 ## 分析結果呈現（0.9.0）
 
 - 後台分頁：總覽｜分析結果｜UI/UX 詳細｜功能流程詳細｜網站與截圖｜報告（舊網址 ~compare、~optimize 自動導向「分析結果」）
-- 「分析結果」與報告／PDF 同一順序：1 整體分析摘要 → 2 競品關鍵差異比較 → 3 各競品主要優勢與待改善 → 4 UI/UX、功能及流程重點發現 → 5 優先改善建議；PDF 附錄 A 網站概覽、B 評分理由與依據、C 完整功能檢核、D 資料不足與分析限制
+- 「分析結果」與報告／PDF 同一順序：1 整體分析摘要 → 2 競品關鍵差異比較 → 3 各競品主要優勢與待改善 → 4 響應式、功能及流程重點發現 → 5 優先改善建議；PDF 附錄 A 網站概覽、B 評分理由與依據、C 完整功能檢核、D 資料不足與分析限制
 - AI 輸出精簡：摘要 1–3 句＋最多 3 個重點；矩陣 3–6 個有差異的面向、每格 20 字內；優劣各最多 3 條；建議 3–8 條、標題相同自動合併
 - 不重複：compare 結果記錄已引用的單站發現（cited），第 4 節不再列出
 - 詳細內容預設收合（依據、評分理由、建議的問題／方案／效益），完整清單在詳細分頁與 PDF 附錄
+
+## UI/UX 分析停用（0.10.0）
+
+- 後台已移除「UI/UX 詳細」頁，正式分析不再執行 UI/UX Agent（舊專案設定中的 uiux 會被忽略，編輯分析範圍時自動去掉）
+- 體驗分數只剩「響應式」；第 4 節改為「響應式、功能及流程重點發現」
+- 舊的分析結果若有 UI/UX 資料仍可顯示；程式（agents/uiux.js）保留供測試與舊結果相容

@@ -1,5 +1,5 @@
 // 分析結果：依閱讀優先順序呈現（先結論、再差異、再建議），詳細內容預設收合
-// 1. 整體分析摘要  2. 競品關鍵差異比較  3. 各競品主要優勢與待改善項目  4. UI/UX、功能及流程重點發現  5. 優先改善建議
+// 1. 整體分析摘要  2. 競品關鍵差異比較  3. 各競品主要優勢與待改善項目  4. 響應式、功能及流程重點發現  5. 優先改善建議
 // - 相同的發現只出現一次：已在第 2、3 節引用的單站發現，第 4 節不再列出（依 compare.cited）
 // - 依據、評分理由、完整清單都收在「依據 n」、點開或詳細分頁中，不會刪除
 import { Fragment, useMemo, useState } from 'react';
@@ -21,10 +21,9 @@ const orderSites = (sites) => [...sites].sort((a, b) => Number(!!b.isOwn) - Numb
 
 // 單站發現清單（第 4 節用）：src 與 Worker 事實清單的來源編號一致，用來排除已引用的項目
 function findingsOf(results, siteId) {
-  const ux = results.uiux?.[siteId]; const rwd = results.rwd?.[siteId]; const fn = results.function?.[siteId];
+  const rwd = results.rwd?.[siteId]; const fn = results.function?.[siteId];
   const area = (d, build) => (!d ? { state: 'none', items: [] } : d.insufficient ? { state: 'insufficient', reason: d.reason, items: [] } : { state: 'ok', items: build(d) });
   return [
-    ['UI/UX', 'uiux', area(ux, (d) => (d.issues || []).map((x, i) => ({ src: `uiux:issue:${i}`, title: x.title, severity: x.severity, detail: x.detail, recommendation: x.recommendation, evidence: x.evidence })))],
     ['響應式', 'uiux', area(rwd, (d) => (d.issues || []).map((x, i) => ({ src: `rwd:issue:${i}`, title: x.title, severity: x.severity, detail: x.detail, recommendation: x.recommendation, evidence: x.evidence })))],
     ['功能與流程', 'function', area(fn, (d) => [
       ...(d.flows || []).flatMap((fl, a) => (fl.frictions || []).map((fr, b) => ({ src: `function:friction:${a}:${b}`, title: fr, context: `流程「${fl.name}」`, severity: 'medium', evidence: (fl.evidence || []).map((id) => ({ pageId: id })) }))),
@@ -232,13 +231,13 @@ function SitesSection({ sites, c }) {
   );
 }
 
-// ── 4. UI/UX、功能及流程重點發現（排除第 2、3 節已提到的發現；點項目看說明與依據） ──
+// ── 4. 響應式、功能及流程重點發現（排除第 2、3 節已提到的發現；點項目看說明與依據） ──
 function FindingsSection({ results, sites, c, chips }) {
   const cited = useMemo(() => new Set(c?.cited || []), [c]);
   const data = sites.map((s) => ({ s, areas: findingsOf(results, s.id) }));
   const areas = data[0]?.areas.map(([label]) => label) || [];
   return (
-    <Section title="4. UI/UX、功能及流程重點發現">
+    <Section title="4. 響應式、功能及流程重點發現">
       <Box sx={{ p: { xs: 1.5, sm: 2 } }}>
         <TableContainer>
           <Table size="small" sx={tableSx(150 + sites.length * 220)}>
@@ -354,7 +353,7 @@ export default function ResultsTab({ project, results, pages, report = false }) 
       <SitesSection sites={sites} c={c} />
       <FindingsSection results={results} sites={sites} c={c} chips={ev.chips} />
       <ActionsSection project={project} o={o} items={items} report={report} />
-      {!c && !o && !m && <Alert severity="info" sx={{ fontSize: 13 }}>這次分析沒有產生跨網站比較；各網站的分析可在「UI/UX 詳細」「功能流程詳細」查看。</Alert>}
+      {!c && !o && !m && <Alert severity="info" sx={{ fontSize: 13 }}>這次分析沒有產生跨網站比較；各網站的分析可在「功能流程詳細」查看。</Alert>}
       {ev.dialog}
     </Stack>
   );

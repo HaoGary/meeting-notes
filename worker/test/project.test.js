@@ -128,7 +128,7 @@ const router = ({ failCompare = false } = {}) => {
       uiux: () => ({ summary: 's', scores: { firstImpression: sc(site === 'a' ? 60 : 80, site), navigation: sc(70, site), readability: sc(70, site), cta: sc(60, site), trust: sc(60, site), accessibility: sc(60, site) },
         strengths: [{ text: '優點', evidence: [{ pageId: p('1'), device: 'desktop' }] }], issues: [{ title: '首屏問題', severity: 'high', detail: 'd', recommendation: 'r', evidence: [{ pageId: p('1'), device: 'desktop' }] }], dataGaps: [] }),
       function: () => ({ summary: 's', features: [{ name: '線上付款', value: site === 'b' ? 'yes' : 'not_found', detail: 'd', evidence: site === 'b' ? [{ pageId: 'b2' }] : [] }], flows: [], formIssues: [], dataGaps: [] }),
-      compare: () => { if (failCompare) throw Object.assign(new Error('boom'), { status: 500 }); return { summary: '比較摘要', rows: [{ topic: '首屏', takeaway: '差異', cells: [{ site: 'S1', verdict: 'lag', pros: [], cons: ['首屏問題'], facts: ['F1'] }, { site: 'S2', verdict: 'lead', pros: ['較好'], cons: [], facts: ['F5'] }] }], perSite: [{ site: 'S1', strengths: [], weaknesses: [{ text: '首屏', facts: ['F1'] }] }], dataGaps: [] }; },
+      compare: () => { if (failCompare) throw Object.assign(new Error('boom'), { status: 500 }); return { summary: '比較摘要', rows: [{ topic: '首屏', takeaway: '差異', cells: [{ site: 'S1', verdict: 'lag', pros: [], cons: ['首屏問題'], facts: ['F1'] }, { site: 'S2', verdict: 'lead', pros: ['較好'], cons: [], facts: ['F3'] }] }], perSite: [{ site: 'S1', strengths: [], weaknesses: [{ text: '首屏', facts: ['F1'] }] }], dataGaps: [] }; },
       optimize: () => ({ items: [{ priority: 'P0', area: '功能', title: '補上線上付款', problem: 'p', solution: 's', benefit: 'b', cost: '高', facts: ['M1'] }, { priority: 'P1', area: 'UI/UX', title: '首屏', problem: 'p', solution: 's', benefit: 'b', cost: '低', facts: ['F1'] }], dataGaps: [] }),
       master: () => ({ summary: '總結', keyPoints: ['重點一'] }),
     }[args.name]();
@@ -142,12 +142,14 @@ test('完整分析：依分析重點執行、跨網站分析、寫入報告、�
   const store = await mkProjectStore();
   const call = router();
   const out = await runAnalysis({ store, project: store.db.project, runNo: 1, budgetUsd: 2, models, callModel: call, log: () => {} });
-  assert.deepEqual(call.calls.map((c) => c.name), ['research', 'research', 'uiux', 'uiux', 'function', 'function', 'compare', 'optimize', 'master']);
+  // 舊專案設定含 uiux：UI/UX 分析已停用，不執行
+  assert.deepEqual(call.calls.map((c) => c.name), ['research', 'research', 'function', 'function', 'compare', 'optimize', 'master']);
   assert.deepEqual(call.calls.filter((c) => ['compare', 'optimize', 'master'].includes(c.name)).map((c) => c.model), ['gpt-5.5', 'gpt-5.5', 'gpt-5.5']);
   const R = (agent, site = null) => store.db.results.find((r) => r.agent === agent && (r.site_id || null) === site)?.data;
   assert.equal(R('design', 'a'), undefined, '不在分析重點的 Agent 不執行');
+  assert.equal(R('uiux', 'a'), undefined, '已停用的 UI/UX 不執行');
   const cmp = R('compare');
-  assert.equal(cmp.summary, '比較摘要'); assert.deepEqual(cmp.dimensions.find((d) => d.key === 'firstImpression').scores, { a: 60, b: 80 });
+  assert.equal(cmp.summary, '比較摘要'); assert.deepEqual(cmp.dimensions, []);
   assert.equal(cmp.perSite.a.weaknesses[0].evidence[0].pageId, 'a1');
   const opt = R('optimize');
   assert.deepEqual(opt.items.map((x) => x.title), ['補上線上付款', '首屏']);
@@ -156,7 +158,7 @@ test('完整分析：依分析重點執行、跨網站分析、寫入報告、�
   assert.ok(R('master').limitations.includes('未擷取 尚未擷取，未納入分析'));
   const rep = store.db.reports[0];
   assert.equal(rep.summary, '總結'); assert.equal(rep.site_count, 2); assert.equal(rep.run_no, 1);
-  assert.equal(rep.finding_count, 2 + 2);
+  assert.equal(rep.finding_count, 0 + 2);
   assert.equal(rep.cost_usd, Math.round(out.spent * 10000) / 10000);
   assert.ok(out.spent > 0 && out.spent < 2);
 });
@@ -223,7 +225,7 @@ test('報告 PDF：內容取自分析結果、附依據、跳脫 HTML、上傳�
   const html = buildReportHtml({ project: store.db.project, sites: Object.values(store.db.sites).filter((s) => s.pages_done), report: store.db.reports[0], agents, pages: new Map(store.db.pages.map((p) => [p.id, p])) });
   assert.ok(!html.includes('<script>')); assert.ok(html.includes('我方&lt;script&gt;'));
   assert.match(html, /總結/); assert.match(html, /補上線上付款/); assert.ok(!html.slice(html.indexOf('5. 優先改善建議'), html.indexOf('附錄')).includes('依據：'), '改善建議不附依據'); assert.match(html, /P0<\/span>/);
-  assert.match(html, /未擷取 尚未擷取，未納入分析/); assert.match(html, /B. 評分理由與依據/); assert.match(html, /2. 競品關鍵差異比較/); assert.match(html, /<th class="pro">優點<\/th>/); assert.match(html, /首屏問題/); assert.match(html, /5. 優先改善建議/); assert.match(html, /2026\/12\/01\s16:00/);
+  assert.match(html, /未擷取 尚未擷取，未納入分析/); assert.match(html, /A. 網站概覽/); assert.match(html, /B. 完整功能檢核/); assert.match(html, /2. 競品關鍵差異比較/); assert.match(html, /<th class="pro">優點<\/th>/); assert.match(html, /首屏問題/); assert.match(html, /5. 優先改善建議/); assert.match(html, /2026\/12\/01\s16:00/);
   const browser = await chromium.launch();
   try {
     const r = await processPdfJob({ project_id: 'p1', run_no: 1 }, { store, browser, log: () => {} });

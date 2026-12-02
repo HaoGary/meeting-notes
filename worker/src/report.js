@@ -91,22 +91,21 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
     </tbody></table>`);
   } else out.push('<p class="muted">資料不足</p>');
 
-  // 4. UI/UX、功能及流程重點發現（第 2、3 節已提到的不重複）
+  // 4. 響應式、功能及流程重點發現（第 2、3 節已提到的不重複）
   const cited = new Set(compare?.cited || []);
   const SEV = { high: '高', medium: '中', low: '低' }; const SO = { high: 0, medium: 1, low: 2 };
   const areaOf = (siteId) => {
-    const ux = agents.uiux?.[siteId]; const rw = agents.rwd?.[siteId]; const fn = agents.function?.[siteId];
+    const rw = agents.rwd?.[siteId]; const fn = agents.function?.[siteId];
     const pack = (d, build) => (!d ? null : d.insufficient ? 'insufficient' : build(d));
     return [
-      ['UI/UX', pack(ux, (d) => (d.issues || []).map((x, i) => ({ src: `uiux:issue:${i}`, t: x.title, sev: x.severity, ev: x.evidence })))],
       ['響應式', pack(rw, (d) => (d.issues || []).map((x, i) => ({ src: `rwd:issue:${i}`, t: x.title, sev: x.severity, ev: x.evidence })))],
       ['功能與流程', pack(fn, (d) => [...(d.flows || []).flatMap((fl, a) => (fl.frictions || []).map((fr, b) => ({ src: `function:friction:${a}:${b}`, t: `${fl.name}：${fr}`, sev: 'medium', ev: fl.evidence }))),
         ...(d.forms || []).flatMap((f, a) => (f.issues || []).map((i, b) => ({ src: `function:form:${a}:${b}`, t: `${f.name}：${i}`, sev: 'low', ev: [f.pageId] })))])],
     ];
   };
   const byArea = ordered.map((s) => [s, areaOf(s.id)]);
-  out.push(h2('4. UI/UX、功能及流程重點發現'));
-  out.push(`<table class="grid">${siteHead('面向')}<tbody>${['UI/UX', '響應式', '功能與流程'].map((label, ai) => `<tr><td class="lab"><b>${label}</b></td>${byArea.map(([s, areas]) => {
+  out.push(h2('4. 響應式、功能及流程重點發現'));
+  out.push(`<table class="grid">${siteHead('面向')}<tbody>${['響應式', '功能與流程'].map((label, ai) => `<tr><td class="lab"><b>${label}</b></td>${byArea.map(([s, areas]) => {
     const list = areas[ai][1];
     if (list == null) return '<td class="muted">未分析</td>';
     if (list === 'insufficient') return '<td class="muted">資料不足</td>';
@@ -131,7 +130,8 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
 
   // 附錄
   out.push('<h2 style="break-before:page">附錄</h2>');
-  out.push('<h3>A. 網站概覽</h3>');
+  let ax = 0; const ah = (t) => `<h3>${'ABCDEF'[ax++]}. ${t}</h3>`; // 附錄編號依實際有的項目排列
+  out.push(ah('網站概覽'));
   out.push(`<div class="sites">${ordered.map((s) => {
     const ux = ok(agents.uiux?.[s.id]) ? agents.uiux[s.id] : null; const rs = ok(agents.research?.[s.id]) ? agents.research[s.id] : null;
     return `<div class="site">${thumbs[s.id] ? `<img src="${thumbs[s.id]}" alt="">` : '<div class="noimg">沒有首頁截圖</div>'}
@@ -148,9 +148,9 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
     return rows.length ? `<div class="block"><h3>${esc(s.name)}</h3><table><thead><tr><th style="width:70px">面向</th><th class="c" style="width:44px">分數</th><th class="c" style="width:50px">信心度</th><th>理由與依據</th></tr></thead><tbody>${rows.map(([k, n, d]) =>
       `<tr><td>${LABELS[k]}</td><td class="c">${n ?? '—'}</td><td class="c">${esc(CONF[d?.confidence] || '—')}</td><td>${n == null ? `<div class="muted">${esc(d?.note || '資料不足，未評分')}</div>` : ''}${esc(d?.reason || '')}${ev(d?.evidence)}</td></tr>`).join('')}</tbody></table></div>` : '';
   }).filter(Boolean);
-  if (scoreRows.length) { out.push('<h3>B. 評分理由與依據</h3>'); out.push(scoreRows.join('')); }
-  if (compare?.matrix?.length) { out.push('<h3>C. 完整功能檢核</h3>'); out.push(featureTable(compare.matrix)); }
-  if (gaps.length) { out.push('<h3>D. 資料不足與分析限制</h3>'); out.push(`<ul>${gaps.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`); }
+  if (scoreRows.length) { out.push(ah('評分理由與依據')); out.push(scoreRows.join('')); }
+  if (compare?.matrix?.length) { out.push(ah('完整功能檢核')); out.push(featureTable(compare.matrix)); }
+  if (gaps.length) { out.push(ah('資料不足與分析限制')); out.push(`<ul>${gaps.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`); }
   out.push('<div class="foot">分析依據為擷取當下的公開頁面與截圖；評分與建議屬 AI 判讀，每條結論都附有依據頁面，建議搭配實際數據（轉換率、使用者訪談）一起評估。</div>');
 
   return `<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8"><title>${esc(project.name)}｜競品網站分析報告</title><style>
