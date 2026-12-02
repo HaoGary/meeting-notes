@@ -178,7 +178,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
       </ConfirmDialog>
       <ConfirmDialog open={dialog === 'delete'} title="刪除分析專案" onClose={() => setDialog(null)}
         onConfirm={async () => { try { await api.competitor.remove(p.id); toast(`已刪除「${p.name}」`); onBack(); } catch (e) { toast(e.message, 'error'); } }}>
-        <Typography fontSize={14}>確定要刪除「{p.name}」？擷取的頁面、截圖、分析結果與報告都會刪除，無法復原。</Typography>
+        <Typography fontSize={14}>確定要刪除「{p.name}」？擷取的頁面、截圖、分析結果與報告都會刪除，無法復原；已產生的 AI 費用紀錄會保留在「平台費用管理」。</Typography>
       </ConfirmDialog>
     </Box>
   );
