@@ -93,7 +93,7 @@ export default function CompetitorProjectsPage({ api, canManage, onOpen }) {
 
   return (
     <Box sx={{ flex: 1, overflow: 'auto' }}>
-      <PageHeader crumbs={CRUMBS} title="競品分析" subtitle="輸入 3～5 個競品網址，自動擷取網站、分析 UI/UX、功能流程與 Design System，產出比較與改善建議。"
+      <PageHeader crumbs={CRUMBS} title="競品分析" subtitle="輸入 3～5 個競品網址，自動擷取網站、分析 UI/UX、功能流程與響應式設計，產出比較與改善建議。"
         actions={<Tooltip title="設定"><IconButton onClick={() => setSettingsOpen(true)} aria-label="競品分析設定" sx={{ border: 1, borderColor: 'divider', borderRadius: 2 }}><SettingsOutlined /></IconButton></Tooltip>} />
       <Stack gap={2} sx={{ px: { xs: 1.5, sm: 2, md: 3 }, pb: 12 }}>
         {!IS_SUPABASE && <Alert severity="warning" sx={{ '& .MuiAlert-message': { fontSize: 13 } }}><b>預覽模式</b>・網站擷取為模擬流程（不會連線到外部網站），AI 分析不會執行。「示範」專案的分析結果是範例資料。</Alert>}
@@ -112,10 +112,10 @@ export default function CompetitorProjectsPage({ api, canManage, onOpen }) {
                 {Object.entries(PROJECT_STATUS).map(([k, s]) => <MenuItem key={k} value={k}>{s.label}</MenuItem>)}
               </TextField>,
             ]}
-            action={canManage && <Button variant="contained" startIcon={<Add />} onClick={() => setNewOpen(true)}>新增分析專案</Button>} />
+            action={canManage && <Button variant="contained" startIcon={<Add />} onClick={() => setNewOpen(true)}>新增專案</Button>} />
 
           {list && !list.length ? (
-            <Empty icon={TravelExploreOutlined} title="還沒有分析專案" action={canManage && <Button variant="contained" startIcon={<Add />} onClick={() => setNewOpen(true)}>新增分析專案</Button>}>
+            <Empty icon={TravelExploreOutlined} title="還沒有分析專案" action={canManage && <Button variant="contained" startIcon={<Add />} onClick={() => setNewOpen(true)}>新增專案</Button>}>
               建立專案後輸入 3～5 個競品網址，系統會擷取網站並產出分析報告。
             </Empty>
           ) : isMobile ? (

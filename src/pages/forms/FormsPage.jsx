@@ -23,7 +23,7 @@ import PageHeader from '../../components/common/PageHeader';
 import FilterBar from '../../components/common/FilterBar';
 import TablePager, { usePaged } from '../../components/common/TablePager';
 import PreviewDialog from '../../features/forms/PreviewDialog';
-import { AppDialog, ConfirmDialog, StatusSwitch, fmtRel, loadErrorMessage, useToast } from '../../components/common/ui';
+import { AppDialog, ConfirmDialog, StatusSwitch, loadErrorMessage, useToast } from '../../components/common/ui';
 import { useDevice } from '../../hooks/useDevice';
 import SortableList from '../../features/forms/Sortable';
 import { Field } from '../../features/forms/AttributeEditor';
@@ -36,8 +36,8 @@ const CRUMBS = [{ label: '表單中心' }, { label: '表單管理' }];
 export const forbiddenMessage = (e) => loadErrorMessage(e, { forbidden: '需要「表單設計」權限才能使用，請聯絡系統管理員。' });
 const STATUS = {
   draft: { label: '草稿', color: '#6b7280', bg: '#f3f4f6', hint: '尚未發布任何版本，無法填寫' },
-  active: { label: '啟用中', color: '#047857', bg: '#ecfdf5', hint: '使用者可以填寫' },
-  inactive: { label: '已停用', color: '#b45309', bg: '#fffbeb', hint: '不能新增資料，既有資料保留' },
+  active: { label: '啟用', color: '#047857', bg: '#ecfdf5', hint: '使用者可以填寫' },
+  inactive: { label: '停用', color: '#b45309', bg: '#fffbeb', hint: '不能新增資料，既有資料保留' },
 };
 const mono = { fontFamily: 'ui-monospace, SFMono-Regular, monospace' };
 
@@ -268,7 +268,6 @@ export default function FormsPage({ api, onDesign, canViewData, onData }) {
   const versionCell = (f) => (
     <Stack direction="row" alignItems="center" gap={0.75} flexWrap="wrap">
       <Typography fontSize={13.5} color={f.publishedVersion ? 'text.primary' : 'text.disabled'}>{f.publishedVersion ? `v${f.publishedVersion.versionNo}` : '未發布'}</Typography>
-      {f.hasDraft && f.publishedVersion && <Tooltip title={`草稿更新於 ${fmtDateTime(f.draftUpdatedAt)}`}><Chip size="small" label="有未發布變更" variant="outlined" sx={{ height: 20, fontSize: 11.5, borderStyle: 'dashed' }} /></Tooltip>}
     </Stack>
   );
   const nameCell = (f) => (
@@ -357,7 +356,7 @@ export default function FormsPage({ api, onDesign, canViewData, onData }) {
                         ? <Link component="button" underline="hover" onClick={() => onData(f.id)} aria-label={`查看「${f.name}」的 ${f.recordCount} 筆資料`} sx={{ fontSize: 14 }}>{f.recordCount.toLocaleString()}</Link>
                         : f.recordCount.toLocaleString()}</TableCell>
                       <TableCell>
-                        <Typography fontSize={13.5} color="text.secondary" noWrap>{fmtRel(f.updatedAt)}</Typography>
+                        <Typography fontSize={13.5} color="text.secondary" noWrap>{fmtDateTime(f.updatedAt)}</Typography>
                         {f.updatedByName && <Typography fontSize={12} color="text.disabled" noWrap>{f.updatedByName}</Typography>}
                       </TableCell>
                       <TableCell align="right">{menuBtn(f)}</TableCell>

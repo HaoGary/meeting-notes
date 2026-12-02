@@ -14,7 +14,8 @@ import CheckCircleOutline from '@mui/icons-material/CheckCircleOutline';
 import PageHeader from '../../components/common/PageHeader';
 import FilterBar from '../../components/common/FilterBar';
 import TablePager, { usePaged } from '../../components/common/TablePager';
-import { AppDialog, ConfirmDialog, StatusSwitch, fmtRel, useToast } from '../../components/common/ui';
+import { AppDialog, ConfirmDialog, StatusSwitch, useToast } from '../../components/common/ui';
+import { fmtDateTime } from '../../features/forms/format';
 import { useDevice } from '../../hooks/useDevice';
 import AttributeEditor, { TypeBadge } from '../../features/forms/AttributeEditor';
 import { ATTRIBUTE_TYPES, configSummary } from '../../features/forms/fieldTypes';
@@ -148,7 +149,7 @@ export default function AttributesPage({ api }) {
                       </TableCell>
                       <TableCell><UsageText a={a} onClick={() => setDialog({ type: 'usage', a })} /></TableCell>
                       <TableCell>{statusCell(a)}</TableCell>
-                      <TableCell sx={{ color: 'text.secondary', fontSize: 13.5, whiteSpace: 'nowrap' }}>{fmtRel(a.updatedAt)}</TableCell>
+                      <TableCell sx={{ color: 'text.secondary', fontSize: 13.5, whiteSpace: 'nowrap' }}>{fmtDateTime(a.updatedAt)}</TableCell>
                       <TableCell align="right">{menuBtn(a)}</TableCell>
                     </TableRow>
                   ))}

@@ -201,7 +201,7 @@ test('新表單：建立後設計並發布第一個版本，表單自動啟用',
   await page.getByRole('button', { name: '發布' }).click();
   await page.getByRole('dialog').getByRole('button', { name: '發布' }).click();
   await expect(page.getByText('已發布 v1，表單已啟用')).toBeVisible();
-  await expect(page.getByText('啟用中')).toBeVisible();
+  await expect(page.getByText('啟用', { exact: true })).toBeVisible();
   err.assertNone();
 });
 

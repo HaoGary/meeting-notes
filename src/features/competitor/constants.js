@@ -25,7 +25,7 @@ export const PROJECT_STATUS = {
   draft: { label: '尚未開始', color: '#6b7280', bg: '#f3f4f6' },
   crawling: { label: '擷取中', color: '#0369a1', bg: '#e0f2fe', busy: true },
   crawled: { label: '擷取完成', color: '#4338ca', bg: '#eef2ff' },
-  partial: { label: '部分擷取失敗', color: '#b45309', bg: '#fffbeb' },
+  partial: { label: '部分失敗', color: '#b45309', bg: '#fffbeb' },
   analyzing: { label: 'AI 分析中', color: '#7c3aed', bg: '#f5f3ff', busy: true },
   completed: { label: '分析完成', color: '#047857', bg: '#ecfdf5' },
   failed: { label: '失敗', color: '#b91c1c', bg: '#fef2f2' },

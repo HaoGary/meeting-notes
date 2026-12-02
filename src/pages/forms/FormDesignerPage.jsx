@@ -27,7 +27,7 @@ import PreviewDialog from '../../features/forms/PreviewDialog';
 import { fmtDateTime } from '../../features/forms/format';
 import { forbiddenMessage } from './FormsPage';
 
-const STATUS_LABEL = { draft: ['草稿', '#6b7280', '#f3f4f6'], active: ['啟用中', '#047857', '#ecfdf5'], inactive: ['已停用', '#b45309', '#fffbeb'] };
+const STATUS_LABEL = { draft: ['草稿', '#6b7280', '#f3f4f6'], active: ['啟用', '#047857', '#ecfdf5'], inactive: ['停用', '#b45309', '#fffbeb'] };
 const SAVE_DELAY = 800;
 
 // 拖拉判定：工具箱／屬性庫只看指標實際停留的位置；區塊只和區塊比較；欄位優先對準其他欄位

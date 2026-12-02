@@ -17,7 +17,7 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   await expect(page.getByText('示範資料').first()).toBeVisible();
   await expect(page.getByText('Competitor Comparison Agent')).toBeVisible();
   await shot(page, 'd-overview');
-  for (const [tab, text] of [['網站與截圖', '模擬截圖（預覽模式）'], ['UI/UX', '體驗評分'], ['功能與流程', '操作流程'], ['競品比較', '功能比較矩陣'], ['優化建議', '行動版首屏加入行程搜尋'], ['報告', '競品網站分析報告']]) {
+  for (const [tab, text] of [['網站與截圖', '模擬截圖（預覽模式）'], ['UI/UX', '體驗評分'], ['功能與流程', '操作流程'], ['競品比較', '功能比較矩陣'], ['優化建議', '行動版首屏加入行程搜尋'], ['報告', '一、結論摘要']]) {
     await page.getByRole('tab', { name: tab, exact: true }).click();
     await expect(page.getByText(text).first()).toBeVisible();
     await shot(page, `d-${tab.replace(/\W+/g, '') || tab}`);
@@ -46,7 +46,7 @@ test('建立專案：驗證、模擬擷取、失敗網站、AI 尚未啟用', as
   test.setTimeout(90_000);
   const errors = trackErrors(page);
   await login(page, 'competitor');
-  await page.getByRole('button', { name: '新增分析專案' }).first().click();
+  await page.getByRole('button', { name: '新增專案' }).first().click();
   const dlg = page.getByRole('dialog');
   await dlg.getByRole('button', { name: '下一步' }).click();
   await expect(dlg.getByText('請輸入專案名稱')).toBeVisible();
@@ -76,7 +76,7 @@ test('建立專案：驗證、模擬擷取、失敗網站、AI 尚未啟用', as
   await expect(page.getByText('擷取中').first()).toBeVisible();
   await shot(page, 'd-crawling');
   // 被防爬擋下的網站：標記無法擷取；整體為部分擷取失敗
-  await expect(page.getByText('部分擷取失敗')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('部分失敗', { exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText('網站啟用防機器人驗證', { exact: false })).toBeVisible();
   await shot(page, 'd-crawled');
   // AI 尚未啟用：按鈕停用、結果頁籤不顯示假資料
@@ -92,7 +92,7 @@ test('建立專案：驗證、模擬擷取、失敗網站、AI 尚未啟用', as
   await page.getByRole('button', { name: '更多操作' }).click();
   await page.getByRole('menuitem', { name: /重新擷取失敗頁面/ }).click();
   await expect(page.getByText('已開始重新擷取失敗的頁面')).toBeVisible();
-  await expect(page.getByText('部分擷取失敗')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('部分失敗', { exact: true })).toBeVisible({ timeout: 20_000 });
   // 刪除
   await page.getByRole('button', { name: '更多操作' }).click();
   await page.getByRole('menuitem', { name: '刪除專案' }).click();

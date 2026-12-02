@@ -39,8 +39,8 @@ function StatusChip({ status }) {
   const est = status === 'estimated';
   return (
     <Tooltip title={STATUS[status].hint}>
-      <Chip size="small" label={STATUS[status].label} variant="outlined"
-        sx={{ height: 22, fontSize: 12, fontWeight: 600, borderStyle: est ? 'dashed' : 'solid', borderColor: est ? '#d97706' : '#059669', color: est ? '#b45309' : '#047857', bgcolor: est ? '#fffbeb' : '#ecfdf5' }} />
+      <Chip size="small" label={STATUS[status].label}
+        sx={{ height: 22, fontSize: 12, fontWeight: 600, color: est ? '#b45309' : '#047857', bgcolor: est ? '#fffbeb' : '#ecfdf5' }} />
     </Tooltip>
   );
 }
@@ -158,8 +158,8 @@ export default function CostsPage({ api }) {
   const actions = (
     <>
       <Button variant="outlined" startIcon={syncing ? <CircularProgress size={16} /> : <SyncOutlined />} onClick={sync} disabled={syncing} sx={{ display: { xs: 'none', sm: 'inline-flex' } }}>重新同步</Button>
-      <Tooltip title="匯率、服務、匯入"><IconButton onClick={(e) => setMenu(e.currentTarget)} aria-label="更多設定" sx={{ border: 1, borderColor: 'divider', borderRadius: 2 }}><MoreHoriz /></IconButton></Tooltip>
       <Button variant="contained" startIcon={<Add />} onClick={() => setDialog({ type: 'record' })}>新增費用</Button>
+      <Tooltip title="匯率、服務、匯入"><IconButton onClick={(e) => setMenu(e.currentTarget)} aria-label="更多設定" sx={{ border: 1, borderColor: 'divider', borderRadius: 2 }}><MoreHoriz /></IconButton></Tooltip>
     </>
   );
 

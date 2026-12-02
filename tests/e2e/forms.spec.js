@@ -60,9 +60,9 @@ test('表單管理：頁籤、新增、編輯、複製、版本紀錄、啟用�
 
   // 停用 → 啟用
   await page.getByLabel('請假申請單 啟用狀態').click();
-  await expect(row(page, '請假申請單')).toContainText('已停用');
+  await expect(row(page, '請假申請單')).toContainText('停用');
   await page.getByLabel('請假申請單 啟用狀態').click();
-  await expect(row(page, '請假申請單')).toContainText('啟用中');
+  await expect(row(page, '請假申請單')).toContainText('啟用');
 
   // 有資料的表單不能刪除；沒有資料的可以
   await openMenu(page, '請假申請單');

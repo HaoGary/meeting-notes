@@ -27,8 +27,8 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
   let sec = 0; const h2 = (t) => `<h2>${['一', '二', '三', '四', '五', '六', '七', '八', '九', '十'][sec++]}、${esc(t)}</h2>`;
   const out = [];
 
-  out.push(`<header class="cover"><div class="kicker">競品網站分析報告・第 ${report.run_no} 次分析</div><h1>${esc(project.name)}</h1>
-    <div class="meta">產出時間 ${esc(fmtTime(report.created_at))}・${sites.length} 個網站・AI 費用 ${esc(fmtUsd(report.cost_usd))}</div>
+  out.push(`<header class="cover"><h1>${esc(project.name)}</h1>
+    <div class="meta">產出時間 ${esc(fmtTime(report.created_at))}・${sites.length} 個網站</div>
     <div class="chips">${sites.map((s) => `<span class="chip${s.is_own ? ' own' : ''}">${esc(s.name)}${s.is_own && !s.name.includes('我方') ? '（我方）' : ''}</span>`).join('')}</div></header>`);
 
   out.push(h2('結論摘要'));

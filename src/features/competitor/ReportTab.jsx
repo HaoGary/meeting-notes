@@ -64,9 +64,9 @@ export default function ReportTab({ api, project: p, results: current }) {
         <Button variant="contained" startIcon={pdfWait === r.runNo ? <CircularProgress size={16} color="inherit" /> : <PictureAsPdfOutlined />} disabled={pdfWait === r.runNo} onClick={exportPdf}>{pdfWait === r.runNo ? 'PDF 產生中…' : pdfReady ? '下載 PDF' : '匯出 PDF'}</Button>
       </Stack>
       <Paper id="ca-report" variant="outlined" sx={{ borderRadius: 2, p: { xs: 2.5, sm: 4 }, maxWidth: 960, mx: 'auto', width: '100%' }}>
-        <Typography fontSize={12} color="text.disabled">競品網站分析報告・第 {r.runNo} 次分析{p.demo ? '・示範資料' : ''}</Typography>
+        {p.demo && <Typography fontSize={12} color="text.disabled">示範資料</Typography>}
         <Typography fontSize={26} fontWeight={800} mt={0.5}>{p.name}</Typography>
-        <Typography fontSize={13} color="text.secondary" mt={0.5}>產出時間 {fmt(r.createdAt)}・{p.sites.length} 個網站・AI 費用 {fmtUsd(r.costUsd)}</Typography>
+        <Typography fontSize={13} color="text.secondary" mt={0.5}>產出時間 {fmt(r.createdAt)}・{p.sites.length} 個網站</Typography>
         <Stack direction="row" gap={0.75} flexWrap="wrap" mt={1.5}>
           {p.sites.map((s) => <Chip key={s.id} size="small" label={`${s.name}（${hostOf(s.url)}）`} color={s.isOwn ? 'primary' : 'default'} variant={s.isOwn ? 'filled' : 'outlined'} />)}
         </Stack>

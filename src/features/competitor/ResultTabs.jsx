@@ -52,7 +52,7 @@ const Bullets = ({ items = [], color, chips }) => (
 
 // 資料不足、無法判斷的項目（AI 不自行推測，明確列出）
 export const DataGaps = ({ items, title = '資料不足／無法判斷' }) => (items?.length ? (
-  <Section title={title}><Bullets items={items} color="text.secondary" /></Section>
+  <Section title={title}><Box sx={{ px: 2, py: 1.5 }}><Bullets items={items} color="text.secondary" /></Box></Section>
 ) : null);
 
 // 單一網站的結果資料不足時
