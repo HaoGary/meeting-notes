@@ -130,7 +130,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
     const props = { project: p, results: agents, pages };
     if (tab === 'uiux') return <UiuxTab {...props} />;
     if (tab === 'function') return <FunctionTab {...props} />;
-    if (tab === 'results') return <ResultsTab {...props} onTab={onTab} />;
+    if (tab === 'results') return <ResultsTab {...props} />;
     return <ReportTab api={api} project={p} pages={pages} results={{ ...agents, report: results.report }} />;
   };
 

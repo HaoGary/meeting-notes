@@ -4,10 +4,9 @@
 // - 依據、評分理由、完整清單都收在「依據 n」、點開或詳細分頁中，不會刪除
 import { Fragment, useMemo, useState } from 'react';
 import {
-  Alert, Box, Button, Chip, Collapse, IconButton, Popover, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tooltip, Typography,
+  Alert, Box, Chip, IconButton, Popover, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tooltip, Typography,
 } from '@mui/material';
 import ExpandMore from '@mui/icons-material/ExpandMore';
-import ArrowForward from '@mui/icons-material/ArrowForward';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
 import { PRIORITY } from './constants';
 import { Section } from './OverviewTab';
@@ -58,9 +57,7 @@ function FindingItem({ item, chips }) {
 }
 
 // ── 1. 整體分析摘要 ──
-function SummarySection({ project, c, o, m, gaps, items }) {
-  const [open, setOpen] = useState(false);
-  const count = (k) => items.filter((x) => x.priority === k).length;
+function SummarySection({ c, m }) {
   const summary = m?.summary || c?.summary;
   return (
     <Section title="1. 整體分析摘要">
@@ -69,18 +66,6 @@ function SummarySection({ project, c, o, m, gaps, items }) {
         {m?.keyPoints?.length > 0 && (
           <Box component="ul" sx={{ m: 0, mt: 1, pl: 2.25, '& li': { fontSize: 13.5, lineHeight: 1.8 } }}>{m.keyPoints.slice(0, 3).map((t, i) => <li key={i}>{t}</li>)}</Box>
         )}
-        <Stack direction="row" gap={1} mt={1.5} flexWrap="wrap" alignItems="center">
-          <Chip size="small" label={`${project.sites.length} 個網站`} sx={{ height: 22 }} />
-          {o && Object.keys(PRIORITY).map((k) => <Chip key={k} size="small" label={`${k} ${count(k)} 項`} sx={{ height: 22, fontWeight: 600, color: PRIORITY[k].color, bgcolor: PRIORITY[k].bg }} />)}
-          {gaps.length > 0 && (
-            <Button size="small" onClick={() => setOpen(!open)} endIcon={<ExpandMore sx={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }} />} sx={{ fontSize: 12.5, color: 'warning.dark' }}>
-              資料不足／分析限制 {gaps.length} 項
-            </Button>
-          )}
-        </Stack>
-        <Collapse in={open}>
-          <Box component="ul" sx={{ m: 0, mt: 1, pl: 2.25, '& li': { fontSize: 13, color: 'text.secondary', mb: 0.4 } }}>{gaps.map((t, i) => <li key={i}>{t}</li>)}</Box>
-        </Collapse>
       </Box>
     </Section>
   );
@@ -211,9 +196,6 @@ function DiffSection({ results, sites, c }) {
             </TableBody>
           </Table>
         </TableContainer>
-        <Typography fontSize={12} color="text.disabled" mt={1}>
-          優點、缺點為 AI 依擷取頁面與截圖整理；依據頁面可在「UI/UX 詳細」「功能流程詳細」及報告附錄查看。「—」表示此面向沒有觀察到；功能「未發現」代表擷取的頁面中沒有看到，不代表網站沒有。
-        </Typography>
       </Box>
     </Section>
   );
@@ -251,10 +233,10 @@ function SitesSection({ sites, c }) {
 }
 
 // ── 4. UI/UX、功能及流程重點發現（排除第 2、3 節已提到的發現；點項目看說明與依據） ──
-function FindingsSection({ results, sites, c, chips, onTab }) {
+function FindingsSection({ results, sites, c, chips }) {
   const cited = useMemo(() => new Set(c?.cited || []), [c]);
   const data = sites.map((s) => ({ s, areas: findingsOf(results, s.id) }));
-  const areas = data[0]?.areas.map(([label, tab]) => [label, tab]) || [];
+  const areas = data[0]?.areas.map(([label]) => label) || [];
   return (
     <Section title="4. UI/UX、功能及流程重點發現">
       <Box sx={{ p: { xs: 1.5, sm: 2 } }}>
@@ -262,11 +244,10 @@ function FindingsSection({ results, sites, c, chips, onTab }) {
           <Table size="small" sx={tableSx(150 + sites.length * 220)}>
             <SiteHead sites={sites} first="面向" />
             <TableBody>
-              {areas.map(([label, tab], ai) => (
+              {areas.map((label, ai) => (
                 <TableRow key={label}>
                   <TableCell sx={labelCell}>
                     <Typography fontSize={14.5} fontWeight={700}>{label}</Typography>
-                    {onTab && <Box component="button" type="button" onClick={() => onTab(tab)} sx={{ border: 0, bgcolor: 'transparent', p: 0, mt: 0.5, cursor: 'pointer', color: 'primary.main', fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 0.25 }}>完整清單<ArrowForward sx={{ fontSize: 13 }} /></Box>}
                   </TableCell>
                   {data.map(({ s, areas: list }) => {
                     const a = list[ai][2];
@@ -293,7 +274,6 @@ function FindingsSection({ results, sites, c, chips, onTab }) {
             </TableBody>
           </Table>
         </TableContainer>
-        <Typography fontSize={12} color="text.disabled" mt={1}>每格最多列 2 項，依影響程度排序；已在第 2、3 節提到的不重複列出。點項目可看說明、建議與依據截圖。</Typography>
       </Box>
     </Section>
   );
@@ -317,7 +297,7 @@ function ActionsSection({ project, o, items, report }) {
       </Stack>
     )}>
       <Box sx={{ p: { xs: 1.5, sm: 2 } }}>
-        <Typography fontSize={12.5} color="text.secondary" mb={1}>{own ? `以「${own.name}」為改善對象，參考其他網站的做法。` : '未指定我方網站：以下為各競品值得參考的做法。'}{!report && '點建議可展開問題、方案與效益。'}</Typography>
+        {own && <Typography fontSize={12.5} color="text.secondary" mb={1}>以「{own.name}」為改善對象，參考其他網站的做法。</Typography>}
         {!items.length ? <NoData>沒有產生有足夠依據的改善建議</NoData> : (
           <TableContainer>
             <Table size="small" sx={tableSx(600)}>
@@ -362,22 +342,17 @@ function ActionsSection({ project, o, items, report }) {
  * 分析結果（分頁與報告共用）
  * results：各 Agent 結果（{ agent: { siteId | 'project': data } }）；report：報告模式（建議預設展開、不顯示篩選）
  */
-export default function ResultsTab({ project, results, pages, onTab, report = false }) {
+export default function ResultsTab({ project, results, pages, report = false }) {
   const ev = useEvidence(pages, project.sites);
   const c = ok(results.compare?.project); const o = ok(results.optimize?.project); const m = ok(results.master?.project);
   const sites = orderSites(project.sites);
   const items = o?.items || [];
-  const gaps = [...new Set([
-    ...(m?.limitations || []),
-    ...[['compare', '競品比較'], ['optimize', '優化建議'], ['master', '結論摘要']].filter(([k]) => results[k]?.project?.insufficient).map(([k, l]) => `${l}資料不足：${results[k].project.reason}`),
-    ...(c?.dataGaps || []), ...(o?.dataGaps || []),
-  ])];
   return (
     <Stack gap={1.5}>
-      <SummarySection project={project} c={c} o={o} m={m} gaps={gaps} items={items} />
+      <SummarySection c={c} m={m} />
       <DiffSection results={results} sites={sites} c={c} />
       <SitesSection sites={sites} c={c} />
-      <FindingsSection results={results} sites={sites} c={c} chips={ev.chips} onTab={report ? null : onTab} />
+      <FindingsSection results={results} sites={sites} c={c} chips={ev.chips} />
       <ActionsSection project={project} o={o} items={items} report={report} />
       {!c && !o && !m && <Alert severity="info" sx={{ fontSize: 13 }}>這次分析沒有產生跨網站比較；各網站的分析可在「UI/UX 詳細」「功能流程詳細」查看。</Alert>}
       {ev.dialog}

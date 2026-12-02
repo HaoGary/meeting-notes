@@ -2,7 +2,7 @@
 // 每一條發現都附依據（頁面＋裝置），點擊可查看對應截圖
 import { Fragment, useMemo, useState } from 'react';
 import {
-  Accordion, AccordionDetails, AccordionSummary, Alert, Box, Chip, Popover, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tooltip, Typography,
+  Accordion, AccordionDetails, AccordionSummary, Alert, Box, Chip, Popover, Stack, Tooltip, Typography,
 } from '@mui/material';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import ArrowForward from '@mui/icons-material/ArrowForward';
@@ -11,7 +11,6 @@ import RemoveCircleOutline from '@mui/icons-material/RemoveCircleOutline';
 import HighlightOff from '@mui/icons-material/HighlightOff';
 import ImageSearchOutlined from '@mui/icons-material/ImageSearchOutlined';
 import HelpOutline from '@mui/icons-material/HelpOutline';
-import { tableHeadCellSx } from '../../components/common/tableStyles';
 import { SEVERITY, shortPath } from './constants';
 import { SitePicker } from './SitesTab';
 import { Section } from './OverviewTab';
@@ -123,7 +122,7 @@ export function UiuxTab({ project, results, pages }) {
           <Typography fontSize={12} color="text.disabled" sx={{ px: 2, pb: 1.5 }}>0–100，AI 依截圖與頁面判讀；點分數可查看理由與依據截圖。「—」表示資料不足或沒有有效依據，不評分。</Typography>
         </Section>
         <Stack gap={1.5}>
-          <Section title="摘要"><Box p={2}><Typography fontSize={14} lineHeight={1.8}>{d.summary}</Typography>{d.strengths?.length > 0 && <Box mt={1.5}><Typography fontSize={13} fontWeight={700} mb={0.5} color="success.dark">做得好的地方</Typography><Bullets items={d.strengths} chips={ev.chips} /></Box>}</Box></Section>
+          <Section title="摘要"><Box p={2}><Typography fontSize={14} lineHeight={1.8}>{d.summary}</Typography></Box></Section>
           <Section title={`使用者體驗問題（${d.issues.length + (rwd?.issues?.length || 0)}）`}>
             {[...d.issues, ...(rwd?.issues || []).map((x, i) => ({ ...x, id: `rwd${i}`, rwd: true }))].map((it) => (
               <Accordion key={it.id} disableGutters elevation={0} square sx={{ borderBottom: 1, borderColor: 'divider', '&:before': { display: 'none' }, '&:last-of-type': { borderBottom: 0 } }}>
@@ -159,7 +158,6 @@ export const ValIcon = ({ v, title }) => { const x = VAL[v] || VAL.none; const I
 export function FunctionTab({ project, results, pages }) {
   const { sites, site, setId, d } = usePickSite(project, results.function);
   const ev = useEvidence(pages);
-  const byId = useMemo(() => Object.fromEntries((pages || []).map((x) => [x.id, x])), [pages]);
   if (!d) return null;
   if (d.insufficient) return <Stack gap={1.5}><SitePicker sites={sites} value={site.id} onChange={setId} /><Insufficient site={site} d={d} /></Stack>;
   const groups = [...new Set(d.features.map((f) => f.category))];
@@ -199,23 +197,6 @@ export function FunctionTab({ project, results, pages }) {
                 {fl.evidence?.length > 0 && <Stack direction="row" gap={1} alignItems="center" mt={1}><Typography fontSize={12} color="text.disabled">依據</Typography>{ev.chips(fl.evidence)}</Stack>}
               </Box>
             ))}
-          </Section>
-          <Section title="表單與互動">
-            <TableContainer>
-              <Table size="small" sx={{ minWidth: 520, '& th': tableHeadCellSx }}>
-                <TableHead><TableRow><TableCell>表單</TableCell><TableCell align="right" sx={{ width: 70 }}>欄位</TableCell><TableCell align="right" sx={{ width: 70 }}>必填</TableCell><TableCell>問題</TableCell></TableRow></TableHead>
-                <TableBody>
-                  {!d.forms.length && <TableRow><TableCell colSpan={4} sx={{ color: 'text.disabled', textAlign: 'center', py: 2, borderBottom: 0 }}>擷取的頁面中沒有可分析的表單</TableCell></TableRow>}
-                  {d.forms.map((f, i) => (
-                    <TableRow key={`${f.pageId}-${i}`} sx={{ '&:last-child td': { borderBottom: 0 } }}>
-                      <TableCell sx={{ maxWidth: 260 }}><Typography fontSize={13.5} fontWeight={600} sx={{ overflowWrap: 'anywhere' }}>{f.name}</Typography>{byId[f.pageId] && <Tooltip title={byId[f.pageId].url || byId[f.pageId].path}><Typography fontSize={12} color="text.disabled" noWrap sx={{ fontFamily: 'ui-monospace, monospace' }}>{shortPath(byId[f.pageId].path, 32)}</Typography></Tooltip>}</TableCell>
-                      <TableCell align="right">{f.fields}</TableCell><TableCell align="right">{f.required}</TableCell>
-                      <TableCell>{f.issues.length ? <Bullets items={f.issues} /> : <Typography fontSize={13} color="text.disabled">沒有明顯問題</Typography>}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TableContainer>
           </Section>
           <DataGaps items={d.dataGaps} />
         </Stack>

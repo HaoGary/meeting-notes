@@ -89,13 +89,6 @@ export default function SitesTab({ project: p, pages }) {
                   <DeviceToggle value={device} onChange={setDevice} devices={p.settings.devices} />
                 </Stack>
                 <ShotFrame page={page} device={device} />
-                {page.status === 'done' && (
-                  <Stack direction="row" gap={2.5} mt={1.5} flexWrap="wrap">
-                    {[['分類', PAGE_CATEGORIES[page.category]], ['深度', `${page.depth} 層`], ['文字', `${(page.textLength || 0).toLocaleString()} 字`], ['連結', page.links], ['圖片', page.images], ['表單', page.forms]].map(([k, v]) => (
-                      <Box key={k}><Typography fontSize={11.5} color="text.disabled">{k}</Typography><Typography fontSize={13.5}>{v}</Typography></Box>
-                    ))}
-                  </Stack>
-                )}
               </>
             ) : <Typography color="text.disabled" fontSize={13} textAlign="center" py={6}>選擇左側頁面查看截圖</Typography>}
           </Paper>
