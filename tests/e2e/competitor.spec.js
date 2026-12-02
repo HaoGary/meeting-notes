@@ -156,3 +156,24 @@ test('預算權限：沒有「設定 AI 分析預算」的角色看不到預算�
   await expect(dlg.getByText('分析重點')).toBeVisible();
   await expect(dlg.getByLabel('預算上限')).toHaveCount(0);
 });
+
+test('操作流程圖：節點與連線、條件分支、點節點看詳細、橫向／縱向切換', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, 'competitor-cp_demo~function');
+  const fig = page.getByRole('figure', { name: /預約行程流程圖/ });
+  await expect(fig).toBeVisible();
+  await expect(fig.locator('.react-flow__node')).toHaveCount(7);
+  await expect(fig.locator('.react-flow__edge')).toHaveCount(8);
+  await expect(fig.getByText('未登入')).toBeVisible();
+  await expect(fig.getByText('返回修改')).toBeVisible();
+  await fig.getByText('是否已登入').click();
+  await expect(page.getByText('預約前需登入會員')).toBeVisible();
+  await expect(page.getByText('下一步：分支「已登入」 → 填寫預約表單')).toBeVisible();
+  await page.getByRole('button', { name: '縱向' }).first().click();
+  await expect(page.getByRole('button', { name: '縱向' }).first()).toHaveAttribute('aria-pressed', 'true');
+  await expect(fig.locator('.react-flow__node')).toHaveCount(7);
+  // 舊格式（只有步驟清單）也能畫成流程圖
+  await page.getByRole('tab', { name: '示範旅行社 B' }).click();
+  await expect(page.getByRole('figure', { name: /預約行程流程圖/ }).locator('.react-flow__node')).toHaveCount(5);
+  errors.assertNone();
+});

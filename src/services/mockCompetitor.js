@@ -355,7 +355,24 @@ export function buildCompetitorSeed(now = Date.now()) {
   for (const [sid, d] of Object.entries(research)) results.push(R('research', sid, d));
   const fn = {
     cs_a: { features: [['行程搜尋', '搜尋', 'partial'], ['線上預約', '轉換', 'yes'], ['會員登入', '會員', 'yes'], ['線上付款', '轉換', 'not_found'], ['即時客服', '服務', 'not_found'], ['旅客評價', '信任', 'not_found']],
-      flows: [{ name: '預約行程', steps: ['首頁', '行程列表', '行程頁', '預約表單', '送出'], frictions: ['表單 14 欄一次填寫', '送出後無確認信說明'], evidence: [pg('cs_a', '/booking')] }],
+      flows: [{ name: '預約行程', steps: ['首頁', '行程列表', '行程頁', '是否已登入', '登入', '預約表單', '送出'], frictions: ['表單 14 欄一次填寫', '送出後無確認信說明'], evidence: [pg('cs_a', '/booking')],
+        // 結構化流程圖（節點＋連線）：條件分支、合併與返回路徑
+        nodes: [
+          { id: 'n1', type: 'start', label: '進入首頁', detail: null, pageId: pg('cs_a', '/'), friction: null },
+          { id: 'n2', type: 'step', label: '行程列表', detail: '依目的地篩選行程', pageId: pg('cs_a', '/products'), friction: null },
+          { id: 'n3', type: 'step', label: '行程頁', detail: '查看行程內容與出發日期', pageId: pg('cs_a', '/products/featured'), friction: null },
+          { id: 'n4', type: 'decision', label: '是否已登入', detail: '預約前需登入會員', pageId: null, friction: null },
+          { id: 'n5', type: 'step', label: '會員登入', detail: '帳號密碼登入', pageId: pg('cs_a', '/login'), friction: null },
+          { id: 'n6', type: 'step', label: '填寫預約表單', detail: '14 個欄位一次填寫', pageId: pg('cs_a', '/booking'), friction: '表單 14 欄一次填寫' },
+          { id: 'n7', type: 'end', label: '送出預約', detail: '送出後沒有確認信說明', pageId: null, friction: null },
+        ],
+        edges: [
+          { id: 'e1', source: 'n1', target: 'n2', label: null, kind: 'next' }, { id: 'e2', source: 'n2', target: 'n3', label: null, kind: 'next' },
+          { id: 'e3', source: 'n3', target: 'n4', label: null, kind: 'next' },
+          { id: 'e4', source: 'n4', target: 'n5', label: '未登入', kind: 'branch' }, { id: 'e5', source: 'n4', target: 'n6', label: '已登入', kind: 'branch' },
+          { id: 'e6', source: 'n5', target: 'n6', label: null, kind: 'next' }, { id: 'e7', source: 'n6', target: 'n3', label: '返回修改', kind: 'back' },
+          { id: 'e8', source: 'n6', target: 'n7', label: null, kind: 'next' },
+        ] }],
       forms: [{ name: '線上預約', pageId: pg('cs_a', '/booking'), fields: 14, required: 9, issues: ['沒有欄位分組', '錯誤訊息只在送出後顯示'] }] },
     cs_b: { features: [['行程搜尋', '搜尋', 'yes'], ['線上預約', '轉換', 'yes'], ['會員登入', '會員', 'yes'], ['線上付款', '轉換', 'yes'], ['即時客服', '服務', 'yes'], ['旅客評價', '信任', 'partial']],
       flows: [{ name: '預約行程', steps: ['首頁搜尋', '結果列表', '行程頁', '選日期與人數', '付款'], frictions: ['付款前強制登入'], evidence: [pg('cs_b', '/booking')] }],

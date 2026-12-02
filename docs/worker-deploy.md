@@ -43,7 +43,7 @@ unzip -q meeting-notes.zip && cd meeting-notes/worker
 
 ```bash
 gcloud artifacts repositories create ca --repository-format=docker --location=$REGION --description="競品分析 Worker"
-gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.10.0 .
+gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.11.0 .
 ```
 
 （第一次建置約 5–8 分鐘；之後更新只要重跑 `gcloud builds submit`，版本號改成新的）
@@ -68,7 +68,7 @@ gcloud secrets add-iam-policy-binding ca-supabase-secret \
 
 ```bash
 gcloud run jobs create ca-worker \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.10.0 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.11.0 --region=$REGION \
   --service-account=ca-worker@$PROJECT_ID.iam.gserviceaccount.com \
   --cpu=2 --memory=4Gi --task-timeout=3600 --max-retries=0 --tasks=1 \
   --set-env-vars=SUPABASE_URL=https://lvfpljcpyajhkdpzxcde.supabase.co,CONCURRENCY=2,MAX_RUNTIME_MIN=50 \
@@ -104,7 +104,7 @@ gcloud secrets add-iam-policy-binding ca-trigger-secret \
 
 # 部署喚醒服務
 gcloud run deploy ca-trigger \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.10.0 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.11.0 --region=$REGION \
   --service-account=ca-dispatcher@$PROJECT_ID.iam.gserviceaccount.com \
   --command=node --args=src/trigger.js \
   --cpu=1 --memory=512Mi --min-instances=0 --max-instances=1 --concurrency=10 \
@@ -226,3 +226,27 @@ gcloud run jobs execute ca-worker --region=$REGION --wait \
 - 後台已移除「UI/UX 詳細」頁，正式分析不再執行 UI/UX Agent（舊專案設定中的 uiux 會被忽略，編輯分析範圍時自動去掉）
 - 體驗分數只剩「響應式」；第 4 節改為「響應式、功能及流程重點發現」
 - 舊的分析結果若有 UI/UX 資料仍可顯示；程式（agents/uiux.js）保留供測試與舊結果相容
+
+## 操作流程圖（0.11.0）
+
+Function Analysis Agent 的流程改為結構化 JSON（前端以 React Flow＋dagre 動態繪製，不使用圖片）：
+
+```json
+{
+  "name": "搜尋並預訂行程",
+  "nodes": [
+    { "id": "n1", "type": "start", "label": "進入首頁", "detail": null, "pageId": "<頁面ID>", "friction": null },
+    { "id": "n2", "type": "decision", "label": "是否已登入", "detail": "預約前需登入", "pageId": null, "friction": null }
+  ],
+  "edges": [
+    { "id": "e1", "source": "n1", "target": "n2", "label": null, "kind": "next" },
+    { "id": "e2", "source": "n2", "target": "n3", "label": "未登入", "kind": "branch" },
+    { "id": "e3", "source": "n5", "target": "n3", "label": "返回修改", "kind": "back" }
+  ],
+  "steps": ["進入首頁", "是否已登入"], "stepPages": ["<頁面ID>", null], "frictions": [], "evidence": ["<頁面ID>"]
+}
+```
+
+- type：start／step／decision／end；kind：next（下一步）／branch（條件分支）／back（返回）
+- Worker 檢查：節點代號不重複、連線兩端存在、頁面必須是擷取成功的頁面（否則顯示「未擷取頁面」），並補齊開始／結束節點
+- steps／stepPages 為依順序的步驟清單，給舊畫面與報告相容；舊資料只有 steps 時前端自動轉成直線流程圖

@@ -1,0 +1,247 @@
+// 操作流程圖（Flow Diagram）：以節點（Node）與連接線（Edge）呈現步驟順序、條件分支、合併與返回路徑
+// - 資料為 Worker 產生的結構化 JSON（flow.nodes / flow.edges），前端用 React Flow 動態繪製；舊資料（只有 steps）自動轉成直線流程
+// - dagre 自動排列避免重疊；支援橫向／縱向、拖曳畫布、縮放、適應畫面；點節點看詳細資訊
+import { useEffect, useMemo, useState } from 'react';
+import { Background, BaseEdge, Controls, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, useEdgesState, useNodesState, useReactFlow } from '@xyflow/react';
+import '@xyflow/react/dist/style.css';
+import dagre from '@dagrejs/dagre';
+import { Alert, Box, Chip, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import WarningAmberRounded from '@mui/icons-material/WarningAmberRounded';
+import { useDevice } from '../../hooks/useDevice';
+import { shortPath } from './constants';
+
+const SIZE = { start: [140, 44], end: [140, 44], step: [196, 66], decision: [168, 100] };
+const TYPE_LABEL = { start: '開始', end: '結束', step: '步驟', decision: '條件判斷' };
+const EDGE_COLOR = { next: '#64748b', branch: '#6d28d9', back: '#d97706' };
+
+// 舊格式（steps／stepPages）轉為節點與連線
+export function toGraph(flow) {
+  if (flow?.nodes?.length) return { nodes: flow.nodes, edges: flow.edges || [] };
+  const steps = flow?.steps || [];
+  const nodes = steps.map((label, i) => ({ id: `s${i}`, type: i === 0 ? 'start' : i === steps.length - 1 ? 'end' : 'step', label, detail: null, pageId: flow.stepPages?.[i] || null, friction: null }));
+  const edges = nodes.slice(1).map((n, i) => ({ id: `e${i}`, source: nodes[i].id, target: n.id, label: null, kind: 'next' }));
+  return { nodes, edges };
+}
+
+// dagre 自動排列：節點位置與連線路徑都由 dagre 計算，避免節點與連線重疊（返回路徑不參與排列，另外從側邊繞回）
+function layout(graph, dir) {
+  const g = new dagre.graphlib.Graph();
+  g.setGraph({ rankdir: dir, nodesep: dir === 'LR' ? 40 : 48, edgesep: 24, ranksep: dir === 'LR' ? 70 : 60, marginx: 16, marginy: 16 });
+  g.setDefaultEdgeLabel(() => ({}));
+  for (const n of graph.nodes) { const [w, h] = SIZE[n.type] || SIZE.step; g.setNode(n.id, { width: w, height: h }); }
+  for (const e of graph.edges) if (e.kind !== 'back') g.setEdge(e.source, e.target, e.label ? { width: e.label.length * 12 + 16, height: 20, labelpos: 'c' } : { width: 0, height: 0 });
+  dagre.layout(g);
+  const pos = new Map(graph.nodes.map((n) => { const p = g.node(n.id); const [w, h] = SIZE[n.type] || SIZE.step; return [n.id, { x: (p?.x ?? 0) - w / 2, y: (p?.y ?? 0) - h / 2 }]; }));
+  const routes = new Map();
+  for (const e of graph.edges) if (e.kind !== 'back') { const r = g.edge(e.source, e.target); if (r?.points?.length) routes.set(`${e.source}>${e.target}`, r); }
+  return { pos, routes };
+}
+
+// 折線轉圓角路徑
+function roundedPath(pts, r = 10) {
+  if (pts.length < 2) return '';
+  let d = `M ${pts[0].x} ${pts[0].y}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const p = pts[i]; const a = pts[i - 1]; const b = pts[i + 1];
+    const d1 = Math.hypot(p.x - a.x, p.y - a.y); const d2 = Math.hypot(b.x - p.x, b.y - p.y);
+    const k1 = Math.min(r, d1 / 2) / (d1 || 1); const k2 = Math.min(r, d2 / 2) / (d2 || 1);
+    d += ` L ${p.x - (p.x - a.x) * k1} ${p.y - (p.y - a.y) * k1} Q ${p.x} ${p.y} ${p.x + (b.x - p.x) * k2} ${p.y + (b.y - p.y) * k2}`;
+  }
+  const last = pts[pts.length - 1];
+  return `${d} L ${last.x} ${last.y}`;
+}
+// 依 dagre 路徑繪製的連線
+function RoutedEdge({ id, data, markerEnd, style, label, labelStyle, labelBgStyle, labelBgPadding, labelBgBorderRadius }) {
+  return <BaseEdge id={id} path={roundedPath(data.points)} markerEnd={markerEnd} style={style} label={label} labelX={data.lx} labelY={data.ly}
+    labelStyle={labelStyle} labelShowBg labelBgStyle={labelBgStyle} labelBgPadding={labelBgPadding} labelBgBorderRadius={labelBgBorderRadius} />;
+}
+const EDGE_TYPES = { routed: RoutedEdge };
+
+// ── 節點（統一樣式）──
+function Handles({ dir }) {
+  const lr = dir === 'LR';
+  const hidden = { opacity: 0, width: 6, height: 6, border: 0, pointerEvents: 'none' };
+  return (
+    <>
+      <Handle type="target" position={lr ? Position.Left : Position.Top} style={hidden} />
+      <Handle type="source" position={lr ? Position.Right : Position.Bottom} style={hidden} />
+      {/* 返回路徑從另一側繞回，避免與主線重疊 */}
+      <Handle id="back-s" type="source" position={lr ? Position.Bottom : Position.Right} style={hidden} />
+      <Handle id="back-t" type="target" position={lr ? Position.Bottom : Position.Right} style={hidden} />
+    </>
+  );
+}
+const ring = (selected) => (selected ? '0 0 0 3px rgba(79,70,229,.35)' : '0 1px 2px rgba(0,0,0,.06)');
+
+function StepNode({ data, selected }) {
+  const { node, page, dir } = data;
+  const [w, h] = SIZE.step;
+  return (
+    <Box sx={{ width: w, minHeight: h, boxSizing: 'border-box', px: 1.25, py: 0.85, borderRadius: 2, bgcolor: '#fff', cursor: 'pointer', boxShadow: ring(selected),
+      border: '1.5px solid', borderStyle: node.pageId ? 'solid' : 'dashed', borderColor: node.friction ? '#f59e0b' : node.pageId ? '#a5b4fc' : '#cbd5e1', position: 'relative' }}>
+      <Handles dir={dir} />
+      {node.friction && <WarningAmberRounded sx={{ position: 'absolute', top: 6, right: 6, fontSize: 15, color: '#d97706' }} aria-label="有卡關點" />}
+      <Typography fontSize={13} fontWeight={600} lineHeight={1.35} pr={node.friction ? 2 : 0} sx={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{node.label}</Typography>
+      <Typography fontSize={11} color={node.pageId ? 'text.secondary' : 'text.disabled'} noWrap mt={0.25} sx={{ fontFamily: node.pageId ? 'ui-monospace, monospace' : undefined }}>
+        {node.pageId ? shortPath(page?.path || '', 26) : '未擷取頁面'}
+      </Typography>
+    </Box>
+  );
+}
+function DecisionNode({ data, selected }) {
+  const { node, dir } = data;
+  const [w, h] = SIZE.decision;
+  return (
+    <Box sx={{ width: w, height: h, position: 'relative', cursor: 'pointer', filter: selected ? 'drop-shadow(0 0 4px rgba(79,70,229,.6))' : 'none' }}>
+      <Handles dir={dir} />
+      <svg width={w} height={h} style={{ position: 'absolute', inset: 0 }} aria-hidden>
+        <polygon points={`${w / 2},2 ${w - 2},${h / 2} ${w / 2},${h - 2} 2,${h / 2}`} fill="#f5f3ff" stroke={selected ? '#4f46e5' : '#8b5cf6'} strokeWidth="1.5" />
+      </svg>
+      <Box sx={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', px: 4.5, textAlign: 'center' }}>
+        <Typography fontSize={12.5} fontWeight={600} lineHeight={1.3} sx={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{node.label}</Typography>
+      </Box>
+    </Box>
+  );
+}
+function TerminalNode({ data, selected }) {
+  const { node, dir } = data;
+  const [w, h] = SIZE[node.type];
+  const start = node.type === 'start';
+  return (
+    <Box sx={{ width: w, height: h, boxSizing: 'border-box', borderRadius: 999, display: 'flex', alignItems: 'center', justifyContent: 'center', px: 1.5, cursor: 'pointer', boxShadow: ring(selected),
+      bgcolor: start ? '#ecfdf5' : '#f1f5f9', border: '1.5px solid', borderColor: start ? '#10b981' : '#64748b' }}>
+      <Handles dir={dir} />
+      <Typography fontSize={12.5} fontWeight={700} noWrap color={start ? '#047857' : '#334155'}>{node.label}</Typography>
+    </Box>
+  );
+}
+const NODE_TYPES = { step: StepNode, decision: DecisionNode, start: TerminalNode, end: TerminalNode };
+
+// ── 畫布 ──
+function Canvas({ graph, dir, pagesById, selected, onSelect, height }) {
+  const { fitView, getViewport, setViewport } = useReactFlow();
+  const built = useMemo(() => {
+    const { pos, routes } = layout(graph, dir);
+    const nodes = graph.nodes.map((n) => ({
+      id: n.id, type: NODE_TYPES[n.type] ? n.type : 'step', position: { x: pos.get(n.id).x, y: pos.get(n.id).y },
+      data: { node: n, page: n.pageId ? pagesById[n.pageId] : null, dir }, selected: n.id === selected,
+      ariaLabel: `${TYPE_LABEL[n.type] || '步驟'}：${n.label}`,
+    }));
+    const edges = graph.edges.map((e) => {
+      const kind = e.kind || 'next'; const color = EDGE_COLOR[kind] || EDGE_COLOR.next;
+      const route = routes.get(`${e.source}>${e.target}`);
+      const mid = route ? route.points[Math.floor(route.points.length / 2)] : null;
+      return {
+        id: e.id || `${e.source}-${e.target}`, source: e.source, target: e.target, label: e.label || (kind === 'back' ? '返回' : undefined),
+        ...(kind === 'back' || !route ? { type: 'smoothstep', sourceHandle: kind === 'back' ? 'back-s' : undefined, targetHandle: kind === 'back' ? 'back-t' : undefined }
+          : { type: 'routed', data: { points: route.points, lx: route.x ?? mid.x, ly: route.y ?? mid.y } }),
+        markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16, color },
+        style: { stroke: color, strokeWidth: 1.6, strokeDasharray: kind === 'back' ? '6 4' : undefined },
+        labelStyle: { fontSize: 11.5, fontWeight: 600, fill: color }, labelBgStyle: { fill: '#fff' }, labelBgPadding: [4, 2], labelBgBorderRadius: 4,
+        pathOptions: { borderRadius: 10, offset: kind === 'back' ? 28 : 16 },
+      };
+    });
+    return { nodes, edges };
+  }, [graph, dir, pagesById, selected]);
+  const [nodes, setNodes, onNodesChange] = useNodesState(built.nodes);
+  const [edges, setEdges, onEdgesChange] = useEdgesState(built.edges);
+  useEffect(() => { setNodes(built.nodes); setEdges(built.edges); }, [built, setNodes, setEdges]);
+  // 排列方向改變或資料更新時重新適應畫面
+  // 橫向流程太長、縮到最小仍放不下時，從開始節點（最左側）開始顯示，其餘可拖曳畫布查看
+  useEffect(() => {
+    const t = setTimeout(async () => {
+      await fitView({ padding: 0.15, minZoom: 0.55 });
+      const v = getViewport();
+      if (dir === 'LR' && v.zoom <= 0.56) setViewport({ x: 16, y: v.y, zoom: v.zoom });
+    }, 30);
+    return () => clearTimeout(t);
+  }, [graph, dir, fitView, getViewport, setViewport]);
+  return (
+    <Box sx={{ height, border: 1, borderColor: 'divider', borderRadius: 1.5, bgcolor: '#fafbfc', '& .react-flow__edge-textbg': { stroke: 'none' } }}>
+      <ReactFlow nodes={nodes} edges={edges} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} nodeTypes={NODE_TYPES} edgeTypes={EDGE_TYPES} nodesDraggable={false}
+        onNodeClick={(_, n) => onSelect(n.id)} onPaneClick={() => onSelect(null)}
+        fitView fitViewOptions={{ padding: 0.15, minZoom: 0.55 }} minZoom={0.3} maxZoom={1.8} nodesConnectable={false} edgesFocusable={false} panOnDrag zoomOnPinch zoomOnScroll={false} preventScrolling={false}>
+        <Background gap={18} size={1} color="#e5e7eb" />
+        <Controls showInteractive={false} position="bottom-right" />
+      </ReactFlow>
+    </Box>
+  );
+}
+
+// 節點詳細資訊
+function NodeDetail({ graph, nodeId, pagesById, chips }) {
+  const n = graph.nodes.find((x) => x.id === nodeId);
+  if (!n) return <Typography fontSize={13} color="text.disabled">點選流程圖中的節點，查看詳細資訊。</Typography>;
+  const label = (id) => graph.nodes.find((x) => x.id === id)?.label || id;
+  const out = graph.edges.filter((e) => e.source === n.id); const inc = graph.edges.filter((e) => e.target === n.id);
+  const page = n.pageId ? pagesById[n.pageId] : null;
+  const edgeText = (e, other) => `${e.kind === 'back' ? '返回' : e.kind === 'branch' ? '分支' : ''}${e.label ? `「${e.label}」` : ''}${e.kind === 'back' || e.kind === 'branch' || e.label ? ' → ' : ''}${other}`;
+  return (
+    <Stack gap={1}>
+      <Stack direction="row" gap={0.75} alignItems="center"><Chip size="small" label={TYPE_LABEL[n.type] || '步驟'} sx={{ height: 20, fontSize: 11 }} /></Stack>
+      <Typography fontSize={15} fontWeight={700}>{n.label}</Typography>
+      {n.detail && <Typography fontSize={13} color="text.secondary" lineHeight={1.7}>{n.detail}</Typography>}
+      {n.friction && <Alert severity="warning" icon={<WarningAmberRounded fontSize="small" />} sx={{ py: 0, fontSize: 12.5 }}>卡關點：{n.friction}</Alert>}
+      <Box>
+        <Typography fontSize={12} fontWeight={700} color="text.secondary" mb={0.25}>對應頁面</Typography>
+        {page ? <><Typography fontSize={12.5} mb={0.5}>{page.title || page.path}</Typography>{chips([{ pageId: n.pageId }])}</>
+          : <Typography fontSize={12.5} color="text.disabled">擷取的頁面中沒有對應頁面</Typography>}
+      </Box>
+      {(inc.length > 0 || out.length > 0) && (
+        <Box>
+          <Typography fontSize={12} fontWeight={700} color="text.secondary" mb={0.25}>連接</Typography>
+          {inc.map((e) => <Typography key={`i${e.id}`} fontSize={12.5} color="text.secondary">來自：{label(e.source)}{e.label ? `（${e.label}）` : ''}</Typography>)}
+          {out.map((e) => <Typography key={`o${e.id}`} fontSize={12.5}>下一步：{edgeText(e, label(e.target))}</Typography>)}
+        </Box>
+      )}
+    </Stack>
+  );
+}
+
+const LEGEND = [
+  ['開始／結束', { borderRadius: 999, border: '1.5px solid #10b981', bgcolor: '#ecfdf5' }],
+  ['步驟', { borderRadius: 1, border: '1.5px solid #a5b4fc', bgcolor: '#fff' }],
+  ['條件判斷', { transform: 'rotate(45deg) scale(.8)', border: '1.5px solid #8b5cf6', bgcolor: '#f5f3ff' }],
+  ['未擷取頁面', { borderRadius: 1, border: '1.5px dashed #cbd5e1', bgcolor: '#fff' }],
+];
+
+/**
+ * 單一流程的流程圖
+ * flow：{ name, nodes, edges, frictions } 或舊格式 { name, steps, stepPages }
+ */
+export default function FlowDiagram({ flow, pagesById, chips }) {
+  const { isMobile } = useDevice();
+  const [dir, setDir] = useState(isMobile ? 'TB' : 'LR');
+  const [selected, setSelected] = useState(null);
+  const graph = useMemo(() => toGraph(flow), [flow]);
+  const depth = graph.nodes.length;
+  const height = dir === 'LR' ? { xs: 320, md: 340 } : { xs: Math.min(620, 120 + depth * 70), md: Math.min(660, 140 + depth * 76) };
+  return (
+    <Box>
+      <Stack direction="row" alignItems="center" gap={1} mb={1} flexWrap="wrap">
+        <Typography fontWeight={700} fontSize={14} flex={1}>{flow.name}</Typography>
+        <ToggleButtonGroup size="small" exclusive value={dir} onChange={(_, v) => v && setDir(v)} aria-label={`${flow.name}排列方向`}>
+          <ToggleButton value="LR" sx={{ px: 1.25, py: 0.25, fontSize: 12 }}>橫向</ToggleButton>
+          <ToggleButton value="TB" sx={{ px: 1.25, py: 0.25, fontSize: 12 }}>縱向</ToggleButton>
+        </ToggleButtonGroup>
+      </Stack>
+      <Stack gap={1.25}>
+        <ReactFlowProvider>
+          <Box role="figure" aria-label={`${flow.name}流程圖：${graph.nodes.map((n) => n.label).join('、')}`}>
+            <Canvas graph={graph} dir={dir} pagesById={pagesById} selected={selected} onSelect={setSelected} height={height} />
+          </Box>
+        </ReactFlowProvider>
+        <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, p: 1.5, bgcolor: 'background.paper' }}>
+          <NodeDetail graph={graph} nodeId={selected} pagesById={pagesById} chips={chips} />
+        </Box>
+      </Stack>
+      <Stack direction="row" gap={1.75} mt={1} flexWrap="wrap" alignItems="center">
+        {LEGEND.map(([l, sx]) => <Stack key={l} direction="row" gap={0.6} alignItems="center"><Box sx={{ width: 14, height: 10, ...sx }} /><Typography fontSize={11.5} color="text.secondary">{l}</Typography></Stack>)}
+        {[['下一步', EDGE_COLOR.next, false], ['條件分支', EDGE_COLOR.branch, false], ['返回', EDGE_COLOR.back, true]].map(([l, c, dash]) => (
+          <Stack key={l} direction="row" gap={0.6} alignItems="center"><Box sx={{ width: 18, borderTop: `2px ${dash ? 'dashed' : 'solid'} ${c}` }} /><Typography fontSize={11.5} color="text.secondary">{l}</Typography></Stack>
+        ))}
+        <Stack direction="row" gap={0.5} alignItems="center"><WarningAmberRounded sx={{ fontSize: 14, color: '#d97706' }} /><Typography fontSize={11.5} color="text.secondary">卡關點</Typography></Stack>
+      </Stack>
+    </Box>
+  );
+}

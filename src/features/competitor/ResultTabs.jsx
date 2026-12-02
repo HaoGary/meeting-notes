@@ -1,10 +1,9 @@
 // 詳細分析：功能與流程；以及「分析結果」頁共用的元件（依據、分數、判定標籤）
 // 每一條發現都附依據（頁面＋裝置），點擊可查看對應截圖
-import { Fragment, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Alert, Box, Chip, Popover, Stack, Tooltip, Typography,
 } from '@mui/material';
-import ArrowForward from '@mui/icons-material/ArrowForward';
 import CheckCircle from '@mui/icons-material/CheckCircle';
 import RemoveCircleOutline from '@mui/icons-material/RemoveCircleOutline';
 import HighlightOff from '@mui/icons-material/HighlightOff';
@@ -13,6 +12,7 @@ import HelpOutline from '@mui/icons-material/HelpOutline';
 import { SEVERITY, shortPath } from './constants';
 import { SitePicker } from './SitesTab';
 import { Section } from './OverviewTab';
+import FlowDiagram from './FlowDiagram';
 import { ShotDialog } from './Screenshot';
 
 
@@ -82,6 +82,7 @@ export const ValIcon = ({ v, title }) => { const x = VAL[v] || VAL.none; const I
 export function FunctionTab({ project, results, pages }) {
   const { sites, site, setId, d } = usePickSite(project, results.function);
   const ev = useEvidence(pages);
+  const pagesById = useMemo(() => Object.fromEntries((pages || []).map((x) => [x.id, x])), [pages]);
   if (!d) return null;
   if (d.insufficient) return <Stack gap={1.5}><SitePicker sites={sites} value={site.id} onChange={setId} /><Insufficient site={site} d={d} /></Stack>;
   const groups = [...new Set(d.features.map((f) => f.category))];
@@ -104,21 +105,11 @@ export function FunctionTab({ project, results, pages }) {
           {d.summary && <Section title="摘要"><Typography fontSize={14} lineHeight={1.8} p={2}>{d.summary}</Typography></Section>}
           <Section title="操作流程">
             {!d.flows.length && <Typography fontSize={13} color="text.disabled" p={2}>擷取的頁面不足以還原操作流程。</Typography>}
-            {d.flows.map((fl) => (
-              <Box key={fl.name} sx={{ p: 2, borderBottom: 1, borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}>
-                <Typography fontWeight={700} fontSize={14} mb={1.25}>{fl.name}</Typography>
-                <Stack direction="row" alignItems="center" flexWrap="wrap" rowGap={1} aria-label={`${fl.name}流程`}>
-                  {fl.steps.map((s, i) => (
-                    <Fragment key={i}>
-                      <Box sx={{ px: 1.25, py: 0.75, borderRadius: 2, border: 1, borderColor: i === fl.steps.length - 1 ? 'primary.main' : 'divider', bgcolor: i === fl.steps.length - 1 ? '#eef2ff' : '#fff', fontSize: 13 }}>
-                        <Typography component="span" fontSize={11} color="text.disabled" mr={0.75}>{i + 1}</Typography>{s}
-                      </Box>
-                      {i < fl.steps.length - 1 && <ArrowForward sx={{ fontSize: 16, color: 'text.disabled', mx: 0.5 }} />}
-                    </Fragment>
-                  ))}
-                </Stack>
+            {d.flows.map((fl, i) => (
+              <Box key={`${fl.name}-${i}`} sx={{ p: 2, borderBottom: 1, borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}>
+                <FlowDiagram flow={fl} pagesById={pagesById} chips={ev.chips} />
                 {fl.frictions?.length > 0 && <Box mt={1.5}><Typography fontSize={12.5} fontWeight={700} color="warning.dark" mb={0.5}>卡關點</Typography><Bullets items={fl.frictions} /></Box>}
-                {fl.evidence?.length > 0 && <Stack direction="row" gap={1} alignItems="center" mt={1}><Typography fontSize={12} color="text.disabled">依據</Typography>{ev.chips(fl.evidence)}</Stack>}
+                {fl.evidence?.length > 0 && <Stack direction="row" gap={1} alignItems="center" mt={1} flexWrap="wrap"><Typography fontSize={12} color="text.disabled">依據</Typography>{ev.chips(fl.evidence)}</Stack>}
               </Box>
             ))}
           </Section>

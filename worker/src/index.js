@@ -13,7 +13,7 @@ import { runCleanup } from './cleanup.js';
 import { processAnalyzeJob, runTestMode } from './analyze.js';
 import { processPdfJob } from './report.js';
 
-export const VERSION = '0.10.0';
+export const VERSION = '0.11.0';
 const AGENTS_READY = true; // Phase 5.4 測試通過（2026-12-02）：有 OPENAI_API_KEY 就回報 AI 可用
 
 const env = process.env;
