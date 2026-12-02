@@ -131,7 +131,7 @@ export default function OverviewTab({ project: p, config, hasReport }) {
             ['截圖裝置', p.settings.devices.map((d) => (d === 'desktop' ? 'Desktop' : 'Mobile')).join('、')],
             ['分析重點', FOCUS.filter((f) => p.settings.focus.includes(f.key)).map((f) => f.label).join('、')],
             ['排除路徑', p.settings.exclude?.trim() ? p.settings.exclude.split('\n').filter(Boolean).join('、') : '無'],
-            ['預算上限', fmtUsd(p.settings.budgetUsd)],
+            ...(config?.canBudget ? [['預算上限', fmtUsd(p.settings.budgetUsd)]] : []),
           ].map(([k, v]) => [<Typography key={k} fontSize={13} color="text.disabled">{k}</Typography>, <Typography key={`${k}v`} fontSize={13.5}>{v}</Typography>])}
         </Box>
       </Section>

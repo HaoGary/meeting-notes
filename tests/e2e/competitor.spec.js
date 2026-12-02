@@ -73,6 +73,7 @@ test('建立專案：驗證、模擬擷取、失敗網站、AI 尚未啟用', as
   await dlg.getByRole('checkbox', { name: '我方網站' }).first().check();
   await shot(page, 'd-wizard-urls');
   await dlg.getByRole('button', { name: '下一步' }).click();
+  await expect(dlg.getByLabel('預算上限')).toBeVisible(); // 系統管理員有「設定 AI 分析預算」權限
   await dlg.getByRole('combobox', { name: '頁數上限' }).click();
   await page.getByRole('option', { name: '10 頁' }).click();
   await expect(dlg.getByText('預估')).toBeVisible();
@@ -136,4 +137,28 @@ test('依據標籤：長網址只顯示簡短路徑', async () => {
   expect(shortPath('/search?kwd=&edate=2026%2F09%2F11&regm=1')).toBe('/search?…');
   expect(shortPath('/webDM/Portal/webnote/index/anti-fraud/165.html')).toBe('/webDM/Portal/webnote/i…');
   expect(shortPath('/%E6%97%85%E9%81%8A')).toBe('/旅遊');
+});
+
+test('預算權限：沒有「設定 AI 分析預算」的角色看不到預算欄位', async ({ page }) => {
+  test.setTimeout(60_000);
+  await login(page, 'permissions');
+  // 只開「檢視」「建立與執行」給會議管理者，不開「設定 AI 分析預算」
+  await page.getByRole('checkbox', { name: '會議管理者：檢視競品分析' }).check();
+  await page.getByRole('checkbox', { name: '會議管理者：建立與執行競品分析' }).check();
+  await expect(page.getByRole('checkbox', { name: '會議管理者：設定 AI 分析預算' })).not.toBeChecked();
+  await page.getByRole('button', { name: '儲存變更' }).click();
+  await expect(page.getByText(/項權限變更尚未儲存/)).toHaveCount(0);
+  await page.getByRole('banner').getByText('Gary Chen').click();
+  await page.getByRole('menuitem', { name: '登出' }).click();
+  await login(page, 'competitor', { id: 'yijun', password: ADMIN.password });
+  await page.getByRole('button', { name: '新增專案' }).first().click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('專案名稱').fill('預算權限測試');
+  await dlg.getByRole('button', { name: '下一步' }).click();
+  await dlg.getByLabel('第 1 個網址', { exact: true }).fill('https://alpha-travel.example');
+  await dlg.getByLabel('第 2 個網址', { exact: true }).fill('https://beta-trip.example');
+  await dlg.getByLabel('第 3 個網址', { exact: true }).fill('https://gamma-tour.example');
+  await dlg.getByRole('button', { name: '下一步' }).click();
+  await expect(dlg.getByText('分析重點')).toBeVisible();
+  await expect(dlg.getByLabel('預算上限')).toHaveCount(0);
 });

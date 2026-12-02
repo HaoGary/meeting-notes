@@ -131,6 +131,7 @@ export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }
         ai: { enabled: false, reason: '預覽模式沒有 Worker 與 OpenAI API Key，AI 分析不會執行。', models: { fast: 'gpt-5-mini', strong: 'gpt-5.5' } },
         canConfigure: can(u, 'system.permissions'),
         canManage: can(u, 'ai.competitor_manage'),
+        canBudget: can(u, 'ai.competitor_budget'),
       });
     },
     async saveConfig(defaults) {
@@ -169,7 +170,8 @@ export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }
       const u = await guard('ai.competitor_manage'); await delay(200);
       const v = validateProject({ name, urls });
       if (!v.ok) throw new ApiError(422, v.errors.name || v.errors.count || '請修正網址欄位', { code: 'VALIDATION', errors: v.errors });
-      const st = { ...DEFAULT_SETTINGS, ...settings };
+      // 沒有「設定 AI 分析預算」權限：一律套用系統預設預算（與正式版 ca_budget_guard 相同）
+      const st = { ...DEFAULT_SETTINGS, ...settings, ...(can(u, 'ai.competitor_budget') ? {} : { budgetUsd: config().defaults.budgetUsd }) };
       const se = validateSettings(st);
       if (Object.keys(se).length) throw new ApiError(422, Object.values(se)[0], { code: 'VALIDATION', errors: { settings: se } });
       const s = store(); const now = Date.now();
@@ -180,7 +182,7 @@ export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }
       return structuredClone(summary(s, p));
     },
     async update(id, { name, description, settings }) {
-      await guard('ai.competitor_manage'); await delay(150);
+      const u = await guard('ai.competitor_manage'); await delay(150);
       const s = store(); const p = find(s, id);
       if (p.demo) throw new ApiError(409, '示範專案不能修改');
       if (['crawling', 'analyzing'].includes(p.status)) throw new ApiError(409, '執行中的專案不能修改設定，請先取消');
@@ -190,7 +192,7 @@ export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }
       }
       if (description !== undefined) p.description = String(description || '').trim().slice(0, 200);
       if (settings) {
-        const st = { ...p.settings, ...settings };
+        const st = { ...p.settings, ...settings, ...(can(u, 'ai.competitor_budget') ? {} : { budgetUsd: p.settings.budgetUsd }) };
         const se = validateSettings(st);
         if (Object.keys(se).length) throw new ApiError(422, Object.values(se)[0], { code: 'VALIDATION', errors: { settings: se } });
         p.settings = { ...st, maxPages: Number(st.maxPages), maxDepth: Number(st.maxDepth), budgetUsd: Number(st.budgetUsd) };

@@ -28,7 +28,8 @@ export function estimate(siteCount, s) {
   return { pages, shots, minutes, low, high: Math.max(low, high) };
 }
 
-export function SettingsFields({ value: s, onChange, errors = {} }) {
+// canBudget：有「設定 AI 分析預算」權限才顯示預算欄位（沒有權限時後端套用系統預設預算）
+export function SettingsFields({ value: s, onChange, errors = {}, canBudget = true }) {
   const set = (patch) => onChange({ ...s, ...patch });
   const toggle = (key, k) => set({ [key]: s[key].includes(k) ? s[key].filter((x) => x !== k) : [...s[key], k] });
   return (
@@ -65,15 +66,17 @@ export function SettingsFields({ value: s, onChange, errors = {} }) {
       <Field label="排除路徑（選填）" error={errors.exclude} hint="每行一個，以 / 開頭，例如 /blog、/en">
         <TextField fullWidth multiline minRows={2} value={s.exclude} onChange={(e) => set({ exclude: e.target.value })} placeholder={'/blog\n/en'} slotProps={{ htmlInput: { 'aria-label': '排除路徑', style: { fontFamily: 'ui-monospace, monospace', fontSize: 13 } } }} />
       </Field>
-      <Field label="AI 分析預算上限" error={errors.budgetUsd} hint="超過即停止分析並標記，不會繼續產生費用">
-        <TextField type="number" value={s.budgetUsd} onChange={(e) => set({ budgetUsd: e.target.value })} sx={{ width: 180 }}
-          slotProps={{ input: { startAdornment: <InputAdornment position="start">US$</InputAdornment> }, htmlInput: { min: 0.5, max: 20, step: 0.5, 'aria-label': '預算上限' } }} />
-      </Field>
+      {canBudget && (
+        <Field label="AI 分析預算上限" error={errors.budgetUsd} hint="超過即停止分析並標記，不會繼續產生費用">
+          <TextField type="number" value={s.budgetUsd} onChange={(e) => set({ budgetUsd: e.target.value })} sx={{ width: 180 }}
+            slotProps={{ input: { startAdornment: <InputAdornment position="start">US$</InputAdornment> }, htmlInput: { min: 0.5, max: 20, step: 0.5, 'aria-label': '預算上限' } }} />
+        </Field>
+      )}
     </Stack>
   );
 }
 
-export function NewProjectDialog({ open, api, defaults, aiEnabled, onClose, onCreated }) {
+export function NewProjectDialog({ open, api, defaults, aiEnabled, canBudget = true, onClose, onCreated }) {
   const toast = useToast();
   const { isMobile } = useDevice();
   const [step, setStep] = useState(0);
@@ -173,7 +176,7 @@ export function NewProjectDialog({ open, api, defaults, aiEnabled, onClose, onCr
         )}
         {step === 2 && (
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 1fr) 260px' }, gap: 3 }}>
-            <SettingsFields value={settings} onChange={setSettings} errors={errors.settings} />
+            <SettingsFields value={settings} onChange={setSettings} errors={errors.settings} canBudget={canBudget} />
             <Box sx={{ bgcolor: '#f9fafb', borderRadius: 2, p: 2, alignSelf: 'start' }}>
               <Typography fontSize={13} fontWeight={700} mb={1}>預估</Typography>
               {[['網站', `${filled} 個`], ['頁面上限', `${est.pages} 頁`], ['截圖', `最多 ${est.shots} 張`], ['擷取時間', `約 ${est.minutes}–${est.minutes * 2} 分鐘`]].map(([k, val]) => (

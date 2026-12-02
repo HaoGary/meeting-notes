@@ -172,7 +172,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
       <AppDialog open={dialog === 'scope'} title="分析範圍" onClose={() => setDialog(null)} maxWidth="sm"
         actions={<><Button color="inherit" onClick={() => setDialog(null)}>取消</Button><Button variant="contained" onClick={saveScope} disabled={acting}>儲存</Button></>}>
         <Typography fontSize={13} mb={2}>修改後需要重新擷取或重新分析才會套用。</Typography>
-        {scope && <SettingsFields value={scope} onChange={setScope} errors={scopeErr} />}
+        {scope && <SettingsFields value={scope} onChange={setScope} errors={scopeErr} canBudget={!!config?.canBudget} />}
       </AppDialog>
       <ConfirmDialog open={dialog === 'recrawl'} title="全部重新擷取" confirmText="重新擷取" onClose={() => setDialog(null)}
         onConfirm={() => { setDialog(null); run(() => api.competitor.startCrawl(p.id), '已開始重新擷取'); }}>
