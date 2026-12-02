@@ -222,7 +222,7 @@ test('報告 PDF：內容取自分析結果、附依據、跳脫 HTML、上傳�
   const agents = {}; for (const r of rows) (agents[r.agent] ||= {})[r.site_id || 'project'] = r.data;
   const html = buildReportHtml({ project: store.db.project, sites: Object.values(store.db.sites).filter((s) => s.pages_done), report: store.db.reports[0], agents, pages: new Map(store.db.pages.map((p) => [p.id, p])) });
   assert.ok(!html.includes('<script>')); assert.ok(html.includes('我方&lt;script&gt;'));
-  assert.match(html, /總結/); assert.match(html, /補上線上付款/); assert.match(html, /依據：競品B・\/b2/); assert.match(html, /P0<\/span>/);
+  assert.match(html, /總結/); assert.match(html, /補上線上付款/); assert.ok(!html.slice(html.indexOf('5. 優先改善建議'), html.indexOf('附錄')).includes('依據：'), '改善建議不附依據'); assert.match(html, /P0<\/span>/);
   assert.match(html, /未擷取 尚未擷取，未納入分析/); assert.match(html, /B. 評分理由與依據/); assert.match(html, /2. 競品關鍵差異比較/); assert.match(html, /<th class="pro">優點<\/th>/); assert.match(html, /首屏問題/); assert.match(html, /5. 優先改善建議/); assert.match(html, /2026\/12\/01\s16:00/);
   const browser = await chromium.launch();
   try {

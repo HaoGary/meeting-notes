@@ -11,7 +11,7 @@ import ArrowForward from '@mui/icons-material/ArrowForward';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
 import { PRIORITY } from './constants';
 import { Section } from './OverviewTab';
-import { EvidenceButton, Sev, VAL, ValIcon, scoreDetailOf, scoreTip, useEvidence } from './ResultTabs';
+import { Sev, VAL, ValIcon, scoreDetailOf, scoreTip, useEvidence } from './ResultTabs';
 
 const ok = (d) => (d && !d.insufficient ? d : null);
 const SEV_ORDER = { high: 0, medium: 1, low: 2 };
@@ -98,11 +98,34 @@ const Points = ({ items }) => (items?.length
   ? <Box component="ol" sx={{ m: 0, pl: 2.25, '& li': { mb: 0.25 } }}>{items.map((t, i) => <li key={i}>{t}</li>)}</Box>
   : <Typography fontSize={13.5} color="text.disabled">—</Typography>);
 
+const headGray = { ...gridCell, bgcolor: '#e5e7eb', textAlign: 'center', verticalAlign: 'middle', fontWeight: 700, fontSize: 14.5 };
+const siteColor = (i) => SITE_COLORS[i % SITE_COLORS.length];
+const siteName = (s) => `${s.name}${s.isOwn && !s.name.includes('我方') ? '（我方）' : ''}`;
+// 網站色標頭（sub：每站下分兩欄，例如 優點／缺點）
+function SiteHead({ sites, first, sub }) {
+  return (
+    <TableHead>
+      <TableRow>
+        <TableCell rowSpan={sub ? 2 : 1} sx={{ ...headGray, position: 'sticky', left: 0, zIndex: 2, width: { xs: 110, sm: 150 }, minWidth: { xs: 110, sm: 140 } }}>{first}</TableCell>
+        {sites.map((s, i) => <TableCell key={s.id} colSpan={sub ? 2 : 1} sx={{ ...gridCell, bgcolor: siteColor(i), color: '#fff', textAlign: 'center', fontWeight: 600, fontSize: 15, py: 1.1, minWidth: sub ? undefined : 220 }}>{siteName(s)}</TableCell>)}
+      </TableRow>
+      {sub && (
+        <TableRow>
+          {sites.flatMap((s) => [
+            <TableCell key={`${s.id}a`} sx={{ ...gridCell, bgcolor: '#5aa96b', color: '#fff', textAlign: 'center', fontWeight: 700, py: 0.6, minWidth: 170 }}>{sub[0]}</TableCell>,
+            <TableCell key={`${s.id}b`} sx={{ ...gridCell, bgcolor: '#eceef1', color: 'text.primary', textAlign: 'center', fontWeight: 700, py: 0.6, minWidth: 170 }}>{sub[1]}</TableCell>,
+          ])}
+        </TableRow>
+      )}
+    </TableHead>
+  );
+}
+const tableSx = (minWidth) => ({ minWidth, borderCollapse: 'collapse', border: `1px solid ${GRID}` });
+
 function DiffSection({ results, sites, c }) {
   const [allFeatures, setAllFeatures] = useState(false);
   if (!c) return <Section title="2. 競品關鍵差異比較"><Box p={2}><NoData>資料不足：{results.compare?.project?.reason || '沒有進行競品比較'}</NoData></Box></Section>;
   const cols = sites.length * 2 + 1;
-  const color = (i) => SITE_COLORS[i % SITE_COLORS.length];
   const best = (scores) => Math.max(...sites.map((s) => scores[s.id] ?? -1));
   const differs = (m) => new Set(sites.map((s) => m.values[s.id] ?? 'none')).size > 1;
   const features = (c.matrix || []).filter((m) => allFeatures || differs(m));
@@ -117,23 +140,8 @@ function DiffSection({ results, sites, c }) {
     <Section title="2. 競品關鍵差異比較">
       <Box sx={{ p: { xs: 1.5, sm: 2 } }}>
         <TableContainer>
-          <Table size="small" sx={{ minWidth: 150 + sites.length * 360, borderCollapse: 'collapse', border: `1px solid ${GRID}` }}>
-            <TableHead>
-              <TableRow>
-                <TableCell rowSpan={2} sx={{ ...gridCell, bgcolor: '#e5e7eb', textAlign: 'center', verticalAlign: 'middle', fontWeight: 700, fontSize: 15, position: 'sticky', left: 0, zIndex: 2 }}>比較面向</TableCell>
-                {sites.map((s, i) => (
-                  <TableCell key={s.id} colSpan={2} sx={{ ...gridCell, bgcolor: color(i), color: '#fff', textAlign: 'center', fontWeight: 600, fontSize: 15, py: 1.1 }}>
-                    {s.name}{s.isOwn && !s.name.includes('我方') ? '（我方）' : ''}
-                  </TableCell>
-                ))}
-              </TableRow>
-              <TableRow>
-                {sites.flatMap((s) => [
-                  <TableCell key={`${s.id}p`} sx={{ ...gridCell, bgcolor: '#5aa96b', color: '#fff', textAlign: 'center', fontWeight: 700, py: 0.6, minWidth: 170 }}>優點</TableCell>,
-                  <TableCell key={`${s.id}c`} sx={{ ...gridCell, bgcolor: '#eceef1', color: 'text.primary', textAlign: 'center', fontWeight: 700, py: 0.6, minWidth: 170 }}>缺點</TableCell>,
-                ])}
-              </TableRow>
-            </TableHead>
+          <Table size="small" sx={tableSx(150 + sites.length * 360)}>
+            <SiteHead sites={sites} first="比較面向" sub={['優點', '缺點']} />
             <TableBody>
               {c.rows?.length > 0 && c.rows.map((r, i) => (
                 <TableRow key={`r${i}`}>
@@ -211,94 +219,94 @@ function DiffSection({ results, sites, c }) {
   );
 }
 
-// ── 3. 各競品主要優勢與待改善項目 ──
-function SitesSection({ sites, c, chips }) {
-  const List = ({ items, color, label }) => (
-    <Box>
-      <Typography fontSize={12.5} fontWeight={700} color={color} mb={0.5}>{label}</Typography>
-      {items?.length ? (
-        <Box component="ul" sx={{ m: 0, pl: 2, '& li': { fontSize: 13, mb: 0.5, lineHeight: 1.6 } }}>
-          {items.slice(0, 3).map((x, i) => <li key={i}>{typeof x === 'string' ? x : x.text}{x?.evidence?.length > 0 && <Box component="span" ml={0.75}><EvidenceButton list={x.evidence} chips={chips} /></Box>}</li>)}
-        </Box>
-      ) : <NoData>沒有足夠依據</NoData>}
-    </Box>
-  );
+// ── 3. 各競品主要優勢與待改善項目（與第 2 節同樣的對照表樣式） ──
+function SitesSection({ sites, c }) {
   return (
     <Section title="3. 各競品主要優勢與待改善項目">
-      {!c?.perSite ? <Box p={2}><NoData /></Box> : (
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: `repeat(${Math.min(sites.length, 3)}, minmax(0, 1fr))` }, gap: 1.5, p: 1.5 }}>
-          {sites.map((s) => {
-            const ps = c.perSite[s.id];
-            return (
-              <Box key={s.id} sx={{ border: 1, borderColor: s.isOwn ? 'primary.light' : 'divider', borderRadius: 1.5, p: 1.5, bgcolor: s.isOwn ? '#f8f8ff' : 'background.paper' }}>
-                <Typography fontSize={14} fontWeight={700} mb={1}>{s.name}{s.isOwn && <Chip size="small" label="我方" color="primary" sx={{ ml: 0.75, height: 18, fontSize: 11 }} />}</Typography>
-                {ps ? <Stack gap={1.25}><List items={ps.strengths} color="success.dark" label="主要優勢" /><List items={ps.weaknesses} color="error.main" label="待改善" /></Stack> : <NoData />}
-              </Box>
-            );
-          })}
-        </Box>
-      )}
+      <Box sx={{ p: { xs: 1.5, sm: 2 } }}>
+        {!c?.perSite ? <NoData /> : (
+          <TableContainer>
+            <Table size="small" sx={tableSx(150 + sites.length * 340)}>
+              <SiteHead sites={sites} first="項目" sub={['主要優勢', '待改善']} />
+              <TableBody>
+                <TableRow>
+                  <TableCell sx={labelCell}><Typography fontSize={14.5} fontWeight={700}>整體評估</Typography><Typography fontSize={12} color="text.secondary" mt={0.5}>各站最具代表性的項目</Typography></TableCell>
+                  {sites.flatMap((s) => {
+                    const ps = c.perSite[s.id];
+                    if (!ps) return [<TableCell key={s.id} colSpan={2} sx={{ ...gridCell, textAlign: 'center', verticalAlign: 'middle', color: 'text.disabled' }}>資料不足</TableCell>];
+                    const txt = (arr) => (arr || []).slice(0, 3).map((x) => (typeof x === 'string' ? x : x.text));
+                    return [
+                      <TableCell key={`${s.id}a`} sx={gridCell}><Points items={txt(ps.strengths)} /></TableCell>,
+                      <TableCell key={`${s.id}b`} sx={gridCell}><Points items={txt(ps.weaknesses)} /></TableCell>,
+                    ];
+                  })}
+                </TableRow>
+              </TableBody>
+            </Table>
+          </TableContainer>
+        )}
+      </Box>
     </Section>
   );
 }
 
-// ── 4. UI/UX、功能及流程重點發現（排除第 2、3 節已提到的發現） ──
+// ── 4. UI/UX、功能及流程重點發現（排除第 2、3 節已提到的發現；點項目看說明與依據） ──
 function FindingsSection({ results, sites, c, chips, onTab }) {
   const cited = useMemo(() => new Set(c?.cited || []), [c]);
   const data = sites.map((s) => ({ s, areas: findingsOf(results, s.id) }));
   const areas = data[0]?.areas.map(([label, tab]) => [label, tab]) || [];
   return (
-    <Section title="4. UI/UX、功能及流程重點發現" extra={<Typography fontSize={12} color="text.disabled" sx={{ display: { xs: 'none', sm: 'block' } }}>每格最多 2 項；已在上方提到的不重複列出，點項目看說明與依據</Typography>}>
-      <TableContainer>
-        <Table size="small" sx={{ minWidth: 150 + sites.length * 200 }}>
-          <TableHead>
-            <TableRow>
-              <TableCell sx={{ ...tableHeadCellSx, width: 120 }}>面向</TableCell>
-              {sites.map((s) => <TableCell key={s.id} sx={{ ...tableHeadCellSx, color: s.isOwn ? 'primary.main' : tableHeadCellSx.color, minWidth: 200 }}>{s.name}</TableCell>)}
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {areas.map(([label, tab], ai) => (
-              <TableRow key={label} sx={{ '&:last-child td': { borderBottom: 0 } }}>
-                <TableCell sx={{ verticalAlign: 'top' }}>
-                  <Typography fontSize={13.5} fontWeight={700}>{label}</Typography>
-                  {onTab && <Box component="button" type="button" onClick={() => onTab(tab)} sx={{ border: 0, bgcolor: 'transparent', p: 0, mt: 0.5, cursor: 'pointer', color: 'primary.main', fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 0.25 }}>完整清單<ArrowForward sx={{ fontSize: 13 }} /></Box>}
-                </TableCell>
-                {data.map(({ s, areas: list }) => {
-                  const a = list[ai][2];
-                  const items = a.items.slice().sort((x, y) => (SEV_ORDER[x.severity] ?? 2) - (SEV_ORDER[y.severity] ?? 2));
-                  const fresh = items.filter((x) => !cited.has(`${s.id}|${x.src}`));
-                  return (
-                    <TableCell key={s.id} sx={{ verticalAlign: 'top', bgcolor: s.isOwn ? '#f8f8ff' : undefined }}>
-                      {a.state === 'none' ? <NoData>未分析</NoData>
-                        : a.state === 'insufficient' ? <NoData>資料不足</NoData>
-                          : !items.length ? <NoData>沒有明顯問題</NoData>
-                            : !fresh.length ? <NoData>重點已列於上方</NoData>
-                              : (
-                                <>
-                                  {fresh.slice(0, 2).map((x) => <FindingItem key={x.src} item={x} chips={chips} />)}
-                                  {fresh.length > 2 && <Typography fontSize={12} color="text.disabled" mt={0.25}>另有 {fresh.length - 2} 項</Typography>}
-                                </>
-                              )}
-                    </TableCell>
-                  );
-                })}
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </TableContainer>
+    <Section title="4. UI/UX、功能及流程重點發現">
+      <Box sx={{ p: { xs: 1.5, sm: 2 } }}>
+        <TableContainer>
+          <Table size="small" sx={tableSx(150 + sites.length * 220)}>
+            <SiteHead sites={sites} first="面向" />
+            <TableBody>
+              {areas.map(([label, tab], ai) => (
+                <TableRow key={label}>
+                  <TableCell sx={labelCell}>
+                    <Typography fontSize={14.5} fontWeight={700}>{label}</Typography>
+                    {onTab && <Box component="button" type="button" onClick={() => onTab(tab)} sx={{ border: 0, bgcolor: 'transparent', p: 0, mt: 0.5, cursor: 'pointer', color: 'primary.main', fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 0.25 }}>完整清單<ArrowForward sx={{ fontSize: 13 }} /></Box>}
+                  </TableCell>
+                  {data.map(({ s, areas: list }) => {
+                    const a = list[ai][2];
+                    const items = a.items.slice().sort((x, y) => (SEV_ORDER[x.severity] ?? 2) - (SEV_ORDER[y.severity] ?? 2));
+                    const fresh = items.filter((x) => !cited.has(`${s.id}|${x.src}`));
+                    const muted = (t) => <Typography fontSize={13.5} color="text.disabled" textAlign="center">{t}</Typography>;
+                    return (
+                      <TableCell key={s.id} sx={gridCell}>
+                        {a.state === 'none' ? muted('未分析')
+                          : a.state === 'insufficient' ? muted('資料不足')
+                            : !items.length ? muted('沒有明顯問題')
+                              : !fresh.length ? muted('重點已列於上方')
+                                : (
+                                  <>
+                                    {fresh.slice(0, 2).map((x) => <FindingItem key={x.src} item={x} chips={chips} />)}
+                                    {fresh.length > 2 && <Typography fontSize={12} color="text.disabled" mt={0.25}>另有 {fresh.length - 2} 項</Typography>}
+                                  </>
+                                )}
+                      </TableCell>
+                    );
+                  })}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
+        <Typography fontSize={12} color="text.disabled" mt={1}>每格最多列 2 項，依影響程度排序；已在第 2、3 節提到的不重複列出。點項目可看說明、建議與依據截圖。</Typography>
+      </Box>
     </Section>
   );
 }
 
-// ── 5. 優先改善建議 ──
-function ActionsSection({ project, o, items, chips, report }) {
+// ── 5. 優先改善建議（同樣的格線表格樣式；點列展開問題、方案、效益） ──
+function ActionsSection({ project, o, items, report }) {
   const [filter, setFilter] = useState('all');
   const [open, setOpen] = useState({});
   const own = project.sites.find((s) => s.isOwn);
-  if (!o) return <Section title="5. 優先改善建議"><Box p={2}><NoData>資料不足：{project && 'AI 沒有產生改善建議'}</NoData></Box></Section>;
+  if (!o) return <Section title="5. 優先改善建議"><Box p={2}><NoData>資料不足：AI 沒有產生改善建議</NoData></Box></Section>;
   const list = filter === 'all' ? items : items.filter((x) => x.priority === filter);
+  const th = (label, w) => <TableCell sx={{ ...headGray, width: w }}>{label}</TableCell>;
   return (
     <Section title="5. 優先改善建議" extra={!report && (
       <Stack direction="row" gap={0.5}>
@@ -308,45 +316,44 @@ function ActionsSection({ project, o, items, chips, report }) {
         ))}
       </Stack>
     )}>
-      <Typography fontSize={12.5} color="text.secondary" sx={{ px: 2, pt: 1.25 }}>{own ? `以「${own.name}」為改善對象，參考其他網站的做法。` : '未指定我方網站：以下為各競品值得參考的做法。'}點建議可展開問題、方案與依據。</Typography>
-      {!items.length ? <Box p={2}><NoData>沒有產生有足夠依據的改善建議</NoData></Box> : (
-        <TableContainer>
-          <Table size="small" sx={{ minWidth: 560 }}>
-            <TableHead><TableRow>
-              <TableCell sx={{ ...tableHeadCellSx, width: 64 }}>優先級</TableCell><TableCell sx={tableHeadCellSx}>建議</TableCell>
-              <TableCell sx={{ ...tableHeadCellSx, width: 110 }}>面向</TableCell><TableCell sx={{ ...tableHeadCellSx, width: 70 }}>成本</TableCell><TableCell sx={{ ...tableHeadCellSx, width: 44 }} />
-            </TableRow></TableHead>
-            <TableBody>
-              {list.map((it) => {
-                const pr = PRIORITY[it.priority]; const expanded = report || !!open[it.id];
-                return (
-                  <Fragment key={it.id}>
-                    <TableRow hover={!report} onClick={report ? undefined : () => setOpen({ ...open, [it.id]: !open[it.id] })} sx={{ cursor: report ? 'default' : 'pointer', '& td': { borderBottom: expanded ? 0 : undefined } }}>
-                      <TableCell><Chip size="small" label={it.priority} sx={{ height: 22, fontWeight: 700, color: pr.color, bgcolor: pr.bg }} /></TableCell>
-                      <TableCell><Typography fontSize={14} fontWeight={600}>{it.title}</Typography></TableCell>
-                      <TableCell><Typography fontSize={13} color="text.secondary">{it.area}</Typography></TableCell>
-                      <TableCell><Typography fontSize={13} color="text.secondary">{it.cost}</Typography></TableCell>
-                      <TableCell>{!report && <IconButton size="small" aria-label={expanded ? '收合' : '展開'} aria-expanded={expanded}><ExpandMore sx={{ fontSize: 18, transform: expanded ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }} /></IconButton>}</TableCell>
-                    </TableRow>
-                    <TableRow>
-                      <TableCell colSpan={5} sx={{ py: 0, borderBottom: expanded ? undefined : 0 }}>
-                        <Collapse in={expanded} unmountOnExit={!report}>
-                          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(3, 1fr)' }, gap: 1.5, py: 1.25 }}>
-                            {[['問題', it.problem], ['改善方案', it.solution], ['預期效益', it.benefit]].map(([k, v]) => (
-                              <Box key={k}><Typography fontSize={12} fontWeight={700} color="text.secondary" mb={0.25}>{k}</Typography><Typography fontSize={13} lineHeight={1.7}>{v}</Typography></Box>
-                            ))}
-                          </Box>
-                          {it.evidence?.length > 0 && <Box pb={1.25}><EvidenceButton list={it.evidence} chips={chips} /></Box>}
-                        </Collapse>
-                      </TableCell>
-                    </TableRow>
-                  </Fragment>
-                );
-              })}
-            </TableBody>
-          </Table>
-        </TableContainer>
-      )}
+      <Box sx={{ p: { xs: 1.5, sm: 2 } }}>
+        <Typography fontSize={12.5} color="text.secondary" mb={1}>{own ? `以「${own.name}」為改善對象，參考其他網站的做法。` : '未指定我方網站：以下為各競品值得參考的做法。'}{!report && '點建議可展開問題、方案與效益。'}</Typography>
+        {!items.length ? <NoData>沒有產生有足夠依據的改善建議</NoData> : (
+          <TableContainer>
+            <Table size="small" sx={tableSx(600)}>
+              <TableHead><TableRow>{th('優先級', 90)}{th('建議')}{th('面向', 110)}{th('成本', 80)}{!report && th('', 48)}</TableRow></TableHead>
+              <TableBody>
+                {list.map((it) => {
+                  const pr = PRIORITY[it.priority]; const expanded = report || !!open[it.id];
+                  const toggle = () => setOpen({ ...open, [it.id]: !open[it.id] });
+                  return (
+                    <Fragment key={it.id}>
+                      <TableRow hover={!report} onClick={report ? undefined : toggle} sx={{ cursor: report ? 'default' : 'pointer' }}>
+                        <TableCell sx={{ ...labelCell, position: 'static' }}><Chip size="small" label={it.priority} sx={{ height: 22, fontWeight: 700, color: pr.color, bgcolor: '#fff', border: `1px solid ${pr.color}` }} /></TableCell>
+                        <TableCell sx={{ ...gridCell, verticalAlign: 'middle' }}><Typography fontSize={14} fontWeight={600}>{it.title}</Typography></TableCell>
+                        <TableCell sx={{ ...gridCell, textAlign: 'center', verticalAlign: 'middle' }}>{it.area}</TableCell>
+                        <TableCell sx={{ ...gridCell, textAlign: 'center', verticalAlign: 'middle' }}>{it.cost}</TableCell>
+                        {!report && <TableCell sx={{ ...gridCell, textAlign: 'center', verticalAlign: 'middle', px: 0.5 }}><IconButton size="small" aria-label={expanded ? '收合' : '展開'} aria-expanded={expanded} onClick={(e) => { e.stopPropagation(); toggle(); }}><ExpandMore sx={{ fontSize: 18, transform: expanded ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }} /></IconButton></TableCell>}
+                      </TableRow>
+                      {expanded && (
+                        <TableRow>
+                          <TableCell colSpan={report ? 4 : 5} sx={{ ...gridCell, bgcolor: '#fafafa' }}>
+                            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(3, 1fr)' }, gap: 1.5 }}>
+                              {[['問題', it.problem], ['改善方案', it.solution], ['預期效益', it.benefit]].map(([k, v]) => (
+                                <Box key={k}><Typography fontSize={12} fontWeight={700} color="text.secondary" mb={0.25}>{k}</Typography><Typography fontSize={13} lineHeight={1.7}>{v}</Typography></Box>
+                              ))}
+                            </Box>
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        )}
+      </Box>
     </Section>
   );
 }
@@ -369,9 +376,9 @@ export default function ResultsTab({ project, results, pages, onTab, report = fa
     <Stack gap={1.5}>
       <SummarySection project={project} c={c} o={o} m={m} gaps={gaps} items={items} />
       <DiffSection results={results} sites={sites} c={c} />
-      <SitesSection sites={sites} c={c} chips={ev.chips} />
+      <SitesSection sites={sites} c={c} />
       <FindingsSection results={results} sites={sites} c={c} chips={ev.chips} onTab={report ? null : onTab} />
-      <ActionsSection project={project} o={o} items={items} chips={ev.chips} report={report} />
+      <ActionsSection project={project} o={o} items={items} report={report} />
       {!c && !o && !m && <Alert severity="info" sx={{ fontSize: 13 }}>這次分析沒有產生跨網站比較；各網站的分析可在「UI/UX 詳細」「功能流程詳細」查看。</Alert>}
       {ev.dialog}
     </Stack>
