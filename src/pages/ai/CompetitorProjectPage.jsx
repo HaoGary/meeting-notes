@@ -21,7 +21,7 @@ import { Empty, PreviewNotice, ProjectStatusChip } from '../../features/competit
 import { SettingsFields } from '../../features/competitor/dialogs';
 import OverviewTab from '../../features/competitor/OverviewTab';
 import SitesTab from '../../features/competitor/SitesTab';
-import { FunctionTab, UiuxTab } from '../../features/competitor/ResultTabs';
+import { FunctionTab } from '../../features/competitor/ResultTabs';
 import ResultsTab from '../../features/competitor/ResultsTab';
 import ReportTab from '../../features/competitor/ReportTab';
 
@@ -29,13 +29,12 @@ import ReportTab from '../../features/competitor/ReportTab';
 const TABS = [
   { key: 'overview', label: '總覽' },
   { key: 'results', label: '分析結果', results: true },
-  { key: 'uiux', label: 'UI/UX 詳細', agent: 'uiux' },
   { key: 'function', label: '功能流程詳細', agent: 'function' },
   { key: 'sites', label: '網站與截圖' },
   { key: 'report', label: '報告', report: true },
 ];
-// 舊網址相容：原「競品比較」「優化建議」併入「分析結果」
-const TAB_ALIAS = { compare: 'results', optimize: 'results' };
+// 舊網址相容：原「競品比較」「優化建議」「UI/UX 詳細」併入「分析結果」
+const TAB_ALIAS = { compare: 'results', optimize: 'results', uiux: 'results' };
 const POLL_MS = 2000;
 
 export default function CompetitorProjectPage({ api, projectId, tab: tabKey, canManage, onTab, onBack }) {
@@ -116,7 +115,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
         ? <Empty icon={HourglassEmptyOutlined} title="AI 分析進行中">完成後會顯示在這裡，可以在「總覽」查看各 Agent 的執行狀態。</Empty>
         : !aiOn && !p.demo
           ? <Empty icon={SmartToyOutlined} title="AI 分析尚未啟用">{config?.ai.reason || '尚未設定 OpenAI API Key。'}系統不會用模擬資料代替分析結果。</Empty>
-          : tabMeta.agent && p.runNo && !p.settings.focus.includes(tabMeta.agent) && ['uiux', 'function'].includes(tabMeta.agent)
+          : tabMeta.agent && p.runNo && !p.settings.focus.includes(tabMeta.agent) && ['function'].includes(tabMeta.agent)
             ? <Empty icon={SmartToyOutlined} title="這次分析沒有包含此項目">可以在「分析範圍」加入後重新分析。</Empty>
             : <Empty icon={SmartToyOutlined} title="尚未分析">{crawled ? '網站擷取完成後，按「啟動 AI 分析」產生結果。' : '請先完成網站擷取，再啟動 AI 分析。'}</Empty>}
     </Box>
@@ -128,9 +127,8 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
     if (!results) return <CircularProgress size={24} />;
     if (!hasResult) return resultEmpty();
     const props = { project: p, results: agents, pages };
-    if (tab === 'uiux') return <UiuxTab {...props} />;
     if (tab === 'function') return <FunctionTab {...props} />;
-    if (tab === 'results') return <ResultsTab {...props} onTab={onTab} />;
+    if (tab === 'results') return <ResultsTab {...props} />;
     return <ReportTab api={api} project={p} pages={pages} results={{ ...agents, report: results.report }} />;
   };
 

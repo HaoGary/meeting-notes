@@ -19,7 +19,8 @@ export function compareSchema(siteKeys) {
       cells: z.array(z.object({
         site: z.enum(siteKeys),
         verdict: z.enum(VERDICTS).describe('lead＝這個面向較好；par＝相近；lag＝較弱；unknown＝資料不足無法判斷'),
-        text: z.string().describe('這個網站在此面向的表現，20 字以內的關鍵字短句，不寫網站名稱'),
+        pros: z.array(z.string()).describe('這個網站在此面向的優點，0–2 點，每點 20 字以內的短句，不寫網站名稱；沒有就空陣列'),
+        cons: z.array(z.string()).describe('這個網站在此面向的缺點，0–2 點，每點 20 字以內的短句，不寫網站名稱；沒有就空陣列'),
         facts: z.array(z.string()).describe('支持這一格的事實編號（必須是該網站的事實）；unknown 可為空陣列'),
       })).describe('每個網站一格，順序與網站清單相同'),
     })).describe('競品分析矩陣：3–6 個網站之間有明顯差異的比較面向；沒有差異的面向不要列'),
@@ -32,7 +33,8 @@ const INSTRUCTIONS = `你是競品分析顧問，根據各網站的分析事實�
 共通規則（必須遵守）：
 - 只能使用輸入的「事實清單」「分數表」「功能矩陣」，不可依據你對品牌的既有印象，也不可推測看不到的內容（流量、轉換率、營收、載入速度）。
 - 每一個優勢、弱點、矩陣格子都必須在 facts 引用該網站的事實編號；沒有事實支持的格子 verdict 填 unknown、text 寫「資料不足」。
-- 矩陣是給主管快速閱讀的：面向要具體（不要「整體體驗」這種籠統名稱），每格只寫一句關鍵字短評，不要背景說明。
+- 矩陣是給主管快速閱讀的：面向要具體（不要「整體體驗」這種籠統名稱），每格分別列出該網站在此面向的「優點」與「缺點」（各 0–2 點短句），不要背景說明。
+- 優點、缺點都要有該網站的事實支持；沒有觀察到的就留空陣列，不要為了對稱硬寫。
 - 精簡但不可遺漏：同一件事只寫一次；矩陣已寫的差異，優勢／弱點只在它是該網站最具代表性的特點時才再列。
 - 沒有明顯差異就不要硬寫；網站間都相近的面向不列入矩陣。
 - verdict 是同一面向內各網站互相比較的結果；同一列至少要有 2 個網站不是 unknown。
@@ -81,10 +83,15 @@ export function buildCompareSpec({ project, sites, facts: F, pagesById, model, m
           const id = keyToId[c.site]; if (!id || cells[id]) continue;
           const mine = resolveFacts(c.facts, F.factById).valid.filter((fid) => F.factById.get(fid).siteId === id);
           const ev = resolveFacts(mine, F.factById).evidence;
-          if (c.verdict !== 'unknown' && !ev.length) { dropped++; cells[id] = { verdict: 'unknown', text: '資料不足', evidence: [] }; continue; }
-          cells[id] = { verdict: c.verdict, text: c.verdict === 'unknown' && !c.text ? '資料不足' : short(c.text, 40), evidence: ev };
+          const pros = (c.pros || []).map((t) => short(t, 30)).filter(Boolean).slice(0, 2);
+          const cons = (c.cons || []).map((t) => short(t, 30)).filter(Boolean).slice(0, 2);
+          const empty = !pros.length && !cons.length;
+          if (c.verdict !== 'unknown' && (!ev.length || empty)) { dropped++; cells[id] = { verdict: 'unknown', pros: [], cons: [], text: '資料不足', evidence: [] }; continue; }
+          // text：給報告、優化建議等舊格式使用的一句話摘要
+          cells[id] = c.verdict === 'unknown' ? { verdict: 'unknown', pros: [], cons: [], text: '資料不足', evidence: [] }
+            : { verdict: c.verdict, pros, cons, text: [...pros, ...cons.map((t) => `待改善：${t}`)].join('；'), evidence: ev };
         }
-        for (const s of sites) if (!cells[s.id]) cells[s.id] = { verdict: 'unknown', text: '資料不足', evidence: [] };
+        for (const s of sites) if (!cells[s.id]) cells[s.id] = { verdict: 'unknown', pros: [], cons: [], text: '資料不足', evidence: [] };
         if (Object.values(cells).filter((c) => c.verdict !== 'unknown').length < 2) { dropped++; return null; }
         return { topic: short(row.topic, 16), takeaway: short(row.takeaway, 60), cells };
       }).filter(Boolean);

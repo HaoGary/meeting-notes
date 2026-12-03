@@ -9,13 +9,12 @@ export const DEFAULT_SETTINGS = {
   maxDepth: 3,
   devices: ['desktop', 'mobile'],
   exclude: '',      // 每行一個路徑前綴，例如 /blog
-  focus: ['uiux', 'function', 'rwd'],
+  focus: ['function', 'rwd'],
   budgetUsd: 2,
 };
 
-// Design System 分析已移除；舊專案設定中的 'design' 會在編輯時自動去掉
+// Design System、UI/UX 分析已移除；舊專案設定中的 'design'、'uiux' 會在編輯時自動去掉
 export const FOCUS = [
-  { key: 'uiux', label: 'UI/UX', desc: '版面、資訊層級、可讀性、行動呼籲' },
   { key: 'function', label: '功能與流程', desc: '功能清單、操作流程、表單與互動' },
   { key: 'rwd', label: '響應式設計', desc: 'Desktop 與 Mobile 版面差異' },
 ];
@@ -50,7 +49,6 @@ export const PAGE_CATEGORIES = {
 export const AGENTS = [
   { key: 'master', label: 'Master Agent', desc: '統籌任務、分配工作、整合報告', scope: 'project' },
   { key: 'research', label: 'Website Research Agent', desc: '網站架構、頁面分類與導覽', scope: 'site' },
-  { key: 'uiux', label: 'UI/UX Agent', desc: '版面與使用者體驗（含截圖判讀）', scope: 'site', focus: 'uiux' },
   { key: 'function', label: 'Function Analysis Agent', desc: '功能清單、操作流程、表單與互動', scope: 'site', focus: 'function' },
   { key: 'rwd', label: 'RWD Agent', desc: 'Desktop／Mobile 響應式差異', scope: 'site', focus: 'rwd' },
   { key: 'compare', label: 'Competitor Comparison Agent', desc: '多網站比較矩陣', scope: 'project' },

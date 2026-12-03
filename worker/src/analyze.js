@@ -1,5 +1,5 @@
 // AI 分析流程（Master 統籌）
-// 1. 單站分析：research → uiux → function → rwd（依專案「分析重點」），每個 Agent 對各網站並行（預設 3）
+// 1. 單站分析：research → function → rwd（UI/UX 分析已於 0.10.0 停用）（依專案「分析重點」），每個 Agent 對各網站並行（預設 3）
 // 2. 跨網站比較 compare → 優化建議 optimize → 結論摘要 master
 // 3. 寫入報告 ca_reports（正式分析）；測試模式（run_no = 0）不寫報告
 // 預算：單站分析階段會保留跨網站分析所需的最高費用；所有呼叫前都以「預估輸入＋輸出上限」檢查
@@ -17,7 +17,8 @@ import { buildMasterSpec } from './agents/master.js';
 
 export const SITE_AGENTS = {
   research: { build: buildResearchSpec, normalize: null, model: 'fast' },
-  uiux: { build: buildUiuxSpec, normalize: normalizeUiux, model: 'fast', focus: 'uiux' },
+  // UI/UX 分析已停用（後台不再顯示 UI/UX 頁面）：正式分析不執行；保留程式供測試與舊結果相容
+  uiux: { build: buildUiuxSpec, normalize: normalizeUiux, model: 'fast', focus: 'uiux', retired: true },
   function: { build: buildFunctionSpec, model: 'fast', focus: 'function' },
   rwd: { build: buildRwdSpec, model: 'fast', focus: 'rwd' },
 };
@@ -41,11 +42,12 @@ async function pool(items, size, fn) {
  * opts.agents：要執行的 Agent（預設依分析重點全部執行）；opts.reuse：沿用同 run_no 已有的結果（中斷重跑、測試模式）
  * opts.writeReport：是否寫入 ca_reports；opts.countPrevSpent：沿用結果時是否把之前的費用計入預算（測試模式不計）
  */
-export async function runAnalysis({ store, project, runNo, budgetUsd, models, callModel, log = console.log, isCancelled, agents, reuse = true, writeReport = true, countPrevSpent = true, concurrency = 3 }) {
+export async function runAnalysis({ store, project, runNo, budgetUsd, models, callModel, log = console.log, isCancelled, agents, reuse = true, writeReport = true, countPrevSpent = true, concurrency = 3, allowRetired = false }) {
   const pricing = loadPricing();
-  const focus = project.settings?.focus || ['uiux', 'function', 'rwd']; // 舊專案設定中的 'design' 已不再執行（Design System 分析已移除）
+  const focus = project.settings?.focus || ['function', 'rwd']; // 舊專案設定中的 'design'、'uiux' 不再執行
   const devices = project.settings?.devices || ['desktop'];
-  const enabled = Object.entries(SITE_AGENTS).filter(([, d]) => !d.focus || focus.includes(d.focus)).map(([k]) => k);
+  // allowRetired（只用於測試的 runSiteAgents）：不受停用與分析重點限制
+  const enabled = Object.entries(SITE_AGENTS).filter(([, d]) => allowRetired || (!d.retired && (!d.focus || focus.includes(d.focus)))).map(([k]) => k);
   const want = new Set(agents || [...enabled, ...PROJECT_AGENTS]);
   const allSites = await store.sitesOf(project.id);
   const sites = allSites.filter((s) => s.pages_done > 0 || s.status !== 'pending');
@@ -126,7 +128,7 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
 
 // 只執行指定的單站 Agent（測試用；不沿用、不寫報告）
 export async function runSiteAgents({ store, project, runNo, agents, budgetUsd, models, callModel, log = console.log, isCancelled }) {
-  return runAnalysis({ store, project, runNo, budgetUsd, models, callModel, log, isCancelled, agents, reuse: false, writeReport: false, countPrevSpent: false });
+  return runAnalysis({ store, project, runNo, budgetUsd, models, callModel, log, isCancelled, agents, reuse: false, writeReport: false, countPrevSpent: false, allowRetired: true });
 }
 
 // 正式分析任務（ca_jobs.kind = 'analyze'）

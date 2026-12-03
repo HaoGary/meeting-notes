@@ -355,7 +355,24 @@ export function buildCompetitorSeed(now = Date.now()) {
   for (const [sid, d] of Object.entries(research)) results.push(R('research', sid, d));
   const fn = {
     cs_a: { features: [['行程搜尋', '搜尋', 'partial'], ['線上預約', '轉換', 'yes'], ['會員登入', '會員', 'yes'], ['線上付款', '轉換', 'not_found'], ['即時客服', '服務', 'not_found'], ['旅客評價', '信任', 'not_found']],
-      flows: [{ name: '預約行程', steps: ['首頁', '行程列表', '行程頁', '預約表單', '送出'], frictions: ['表單 14 欄一次填寫', '送出後無確認信說明'], evidence: [pg('cs_a', '/booking')] }],
+      flows: [{ name: '預約行程', steps: ['首頁', '行程列表', '行程頁', '是否已登入', '登入', '預約表單', '送出'], frictions: ['表單 14 欄一次填寫', '送出後無確認信說明'], evidence: [pg('cs_a', '/booking')],
+        // 結構化流程圖（節點＋連線）：條件分支、合併與返回路徑
+        nodes: [
+          { id: 'n1', type: 'start', label: '進入首頁', detail: null, pageId: pg('cs_a', '/'), friction: null },
+          { id: 'n2', type: 'step', label: '行程列表', detail: '依目的地篩選行程', pageId: pg('cs_a', '/products'), friction: null },
+          { id: 'n3', type: 'step', label: '行程頁', detail: '查看行程內容與出發日期', pageId: pg('cs_a', '/products/featured'), friction: null },
+          { id: 'n4', type: 'decision', label: '是否已登入', detail: '預約前需登入會員', pageId: null, friction: null },
+          { id: 'n5', type: 'step', label: '會員登入', detail: '帳號密碼登入', pageId: pg('cs_a', '/login'), friction: null },
+          { id: 'n6', type: 'step', label: '填寫預約表單', detail: '14 個欄位一次填寫', pageId: pg('cs_a', '/booking'), friction: '表單 14 欄一次填寫' },
+          { id: 'n7', type: 'end', label: '送出預約', detail: '送出後沒有確認信說明', pageId: null, friction: null },
+        ],
+        edges: [
+          { id: 'e1', source: 'n1', target: 'n2', label: null, kind: 'next' }, { id: 'e2', source: 'n2', target: 'n3', label: null, kind: 'next' },
+          { id: 'e3', source: 'n3', target: 'n4', label: null, kind: 'next' },
+          { id: 'e4', source: 'n4', target: 'n5', label: '未登入', kind: 'branch' }, { id: 'e5', source: 'n4', target: 'n6', label: '已登入', kind: 'branch' },
+          { id: 'e6', source: 'n5', target: 'n6', label: null, kind: 'next' }, { id: 'e7', source: 'n6', target: 'n3', label: '返回修改', kind: 'back' },
+          { id: 'e8', source: 'n6', target: 'n7', label: null, kind: 'next' },
+        ] }],
       forms: [{ name: '線上預約', pageId: pg('cs_a', '/booking'), fields: 14, required: 9, issues: ['沒有欄位分組', '錯誤訊息只在送出後顯示'] }] },
     cs_b: { features: [['行程搜尋', '搜尋', 'yes'], ['線上預約', '轉換', 'yes'], ['會員登入', '會員', 'yes'], ['線上付款', '轉換', 'yes'], ['即時客服', '服務', 'yes'], ['旅客評價', '信任', 'partial']],
       flows: [{ name: '預約行程', steps: ['首頁搜尋', '結果列表', '行程頁', '選日期與人數', '付款'], frictions: ['付款前強制登入'], evidence: [pg('cs_b', '/booking')] }],
@@ -377,17 +394,17 @@ export function buildCompetitorSeed(now = Date.now()) {
     matrix: fn.cs_a.features.map(([name, group], i) => ({ group, feature: name, values: Object.fromEntries(ids.map((id) => [id, fn[id].features[i][2]])) })),
     rows: [
       { topic: '首屏搜尋入口', takeaway: 'B 首屏即可搜尋；我方行動版搜尋落在第二屏。', cells: {
-        cs_a: { verdict: 'lag', text: '行動版搜尋框在第二屏', evidence: [{ siteId: 'cs_a', pageId: pg('cs_a', '/'), device: 'mobile' }] },
-        cs_b: { verdict: 'lead', text: '首屏搜尋＋熱門目的地快捷', evidence: [{ siteId: 'cs_b', pageId: pg('cs_b', '/'), device: 'mobile' }] },
-        cs_c: { verdict: 'par', text: '首屏有搜尋但不顯眼', evidence: [{ siteId: 'cs_c', pageId: pg('cs_c', '/'), device: 'desktop' }] } } },
+        cs_a: { verdict: 'lag', pros: ['桌機版搜尋框位置明顯'], cons: ['行動版搜尋框在第二屏', '輪播佔滿首屏'], evidence: [{ siteId: 'cs_a', pageId: pg('cs_a', '/'), device: 'mobile' }] },
+        cs_b: { verdict: 'lead', pros: ['首屏即有搜尋', '熱門目的地快捷入口'], cons: [], evidence: [{ siteId: 'cs_b', pageId: pg('cs_b', '/'), device: 'mobile' }] },
+        cs_c: { verdict: 'par', pros: ['首屏有搜尋欄'], cons: ['搜尋欄顏色不顯眼'], evidence: [{ siteId: 'cs_c', pageId: pg('cs_c', '/'), device: 'desktop' }] } } },
       { topic: '線上預訂與付款', takeaway: 'B 可直接付款；我方只能送出預約，C 只能詢問。', cells: {
-        cs_a: { verdict: 'par', text: '可預約，未發現線上付款', evidence: [{ siteId: 'cs_a', pageId: pg('cs_a', '/booking'), device: 'desktop' }] },
-        cs_b: { verdict: 'lead', text: '預約後直接線上付款', evidence: [{ siteId: 'cs_b', pageId: pg('cs_b', '/booking'), device: 'desktop' }] },
-        cs_c: { verdict: 'lag', text: '只能填詢問表單', evidence: [{ siteId: 'cs_c', pageId: pg('cs_c', '/contact'), device: 'desktop' }] } } },
+        cs_a: { verdict: 'par', pros: ['可線上送出預約'], cons: ['未發現線上付款', '預約表單 14 欄一次填寫'], evidence: [{ siteId: 'cs_a', pageId: pg('cs_a', '/booking'), device: 'desktop' }] },
+        cs_b: { verdict: 'lead', pros: ['預約後直接線上付款'], cons: ['付款前強制登入'], evidence: [{ siteId: 'cs_b', pageId: pg('cs_b', '/booking'), device: 'desktop' }] },
+        cs_c: { verdict: 'lag', pros: ['專人回覆行程詢問'], cons: ['無法直接預訂'], evidence: [{ siteId: 'cs_c', pageId: pg('cs_c', '/contact'), device: 'desktop' }] } } },
       { topic: '信任與保障', takeaway: 'C 的評價與保障資訊最完整。', cells: {
-        cs_a: { verdict: 'par', text: '品牌一致，未見評價', evidence: [{ siteId: 'cs_a', pageId: pg('cs_a', '/'), device: 'desktop' }] },
-        cs_b: { verdict: 'unknown', text: '資料不足', evidence: [] },
-        cs_c: { verdict: 'lead', text: '旅客評價與保障說明清楚', evidence: [{ siteId: 'cs_c', pageId: pg('cs_c', '/products/featured'), device: 'desktop' }] } } },
+        cs_a: { verdict: 'par', pros: ['品牌識別一致'], cons: ['未見旅客評價'], evidence: [{ siteId: 'cs_a', pageId: pg('cs_a', '/'), device: 'desktop' }] },
+        cs_b: { verdict: 'unknown', pros: [], cons: [], text: '資料不足', evidence: [] },
+        cs_c: { verdict: 'lead', pros: ['旅客評價完整', '保障說明清楚'], cons: [], evidence: [{ siteId: 'cs_c', pageId: pg('cs_c', '/products/featured'), device: 'desktop' }] } } },
     ],
     highlights: [{ title: '首屏搜尋入口', detail: 'B 首屏即可搜尋目的地；我方（A）行動版搜尋在第二屏。', evidence: [{ siteId: 'cs_a', pageId: pg('cs_a', '/'), device: 'mobile' }, { siteId: 'cs_b', pageId: pg('cs_b', '/'), device: 'mobile' }] }],
     perSite: { cs_a: { strengths: ux.cs_a.strengths, weaknesses: ['行動版首屏缺搜尋', '沒有線上付款'] }, cs_b: { strengths: ux.cs_b.strengths, weaknesses: ['付款前強制登入'] }, cs_c: { strengths: ux.cs_c.strengths, weaknesses: ['無法直接預訂'] } },

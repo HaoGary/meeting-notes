@@ -307,7 +307,11 @@ test('Function Agent：沒有依據的「有」改為「未發現」、流程步
   const { data, run } = await runOne(store, 'function', {
     summary: 's',
     features: [{ name: '行程搜尋', value: 'yes', detail: '首頁有搜尋', evidence: [{ pageId: 'home' }] }, { name: '線上付款', value: 'yes', detail: '猜的', evidence: [] }, { name: '旅客評價', value: 'partial', detail: 'x', evidence: [{ pageId: 'zz' }] }],
-    flows: [{ name: '預約', steps: [{ label: '首頁', pageId: 'home' }, { label: '付款', pageId: 'zz' }], frictions: ['欄位多'], evidence: [] }, { name: '編造流程', steps: [{ label: 'x', pageId: null }], frictions: [], evidence: [{ pageId: 'zz' }] }],
+    flows: [
+      { name: '預約', nodes: [{ id: 'n1', type: 'start', label: '首頁', detail: null, pageId: 'home', friction: null }, { id: 'n2', type: 'end', label: '付款', detail: null, pageId: 'zz', friction: null }],
+        edges: [{ from: 'n1', to: 'n2', label: null, kind: 'next' }], frictions: ['欄位多'], evidence: [] },
+      { name: '編造流程', nodes: [{ id: 'x', type: 'step', label: 'x', detail: null, pageId: null, friction: null }], edges: [], frictions: [], evidence: [{ pageId: 'zz' }] },
+    ],
     formIssues: [{ pageId: 'book', issues: ['必填未標示'] }, { pageId: 'zz', issues: ['x'] }], dataGaps: [],
   }, ['desktop']);
   assert.equal(data.features.length, FEATURES.length);
@@ -377,4 +381,43 @@ test('research：導覽以出現頁數排序，單頁大量項目不會蓋過', 
   const s = siteStats({ robots: {} }, done);
   assert.deepEqual(s.navigation, nav);
   assert.equal(s.fromSitemap, 1);
+});
+
+test('流程圖資料：節點與連線檢查、條件分支、返回路徑、開始結束補齊、步驟順序', async () => {
+  const { normalizeFlow } = await import('../src/agents/function.js');
+  const known = new Set(['home', 'list', 'book']);
+  const fl = normalizeFlow({
+    name: '搜尋並預訂',
+    nodes: [
+      { id: 'a', type: 'step', label: '首頁搜尋', detail: '首屏搜尋框', pageId: 'home', friction: null },
+      { id: 'b', type: 'step', label: '行程列表', detail: null, pageId: 'list', friction: null },
+      { id: 'c', type: 'decision', label: '是否登入', detail: null, pageId: null, friction: null },
+      { id: 'd', type: 'step', label: '登入', detail: null, pageId: 'zzz', friction: '登入欄位多' },
+      { id: 'e', type: 'step', label: '填寫預約', detail: null, pageId: 'book', friction: null },
+      { id: 'e', type: 'step', label: '重複代號', detail: null, pageId: null, friction: null },
+      { id: 'f', type: 'step', label: '完成', detail: null, pageId: null, friction: null },
+    ],
+    edges: [
+      { from: 'a', to: 'b', label: null, kind: 'next' }, { from: 'b', to: 'c', label: null, kind: 'next' },
+      { from: 'c', to: 'd', label: '未登入', kind: 'branch' }, { from: 'c', to: 'e', label: '已登入', kind: 'branch' },
+      { from: 'd', to: 'e', label: null, kind: 'next' }, { from: 'e', to: 'b', label: '返回修改', kind: 'back' },
+      { from: 'e', to: 'f', label: null, kind: 'next' }, { from: 'e', to: 'f', label: null, kind: 'next' },
+      { from: 'f', to: 'ghost', label: null, kind: 'next' }, { from: 'f', to: 'f', label: null, kind: 'next' },
+    ],
+    frictions: [], evidence: [],
+  }, known);
+  assert.equal(fl.nodes.length, 6, '重複代號的節點移除');
+  assert.equal(fl.nodes[0].type, 'start'); assert.equal(fl.nodes.at(-1).type, 'end');
+  assert.equal(fl.nodes.find((n) => n.id === 'd').pageId, null, '不存在的頁面改為 null');
+  assert.equal(fl.edges.length, 7, '重複、自我、指向不存在節點的連線移除');
+  assert.deepEqual(fl.edges.filter((e) => e.kind === 'branch').map((e) => e.label), ['未登入', '已登入']);
+  assert.equal(fl.edges.find((e) => e.kind === 'back').target, 'b');
+  assert.deepEqual(fl.steps, ['首頁搜尋', '行程列表', '是否登入', '登入', '填寫預約', '完成']);
+  assert.deepEqual(fl.evidence.sort(), ['book', 'home', 'list']);
+  assert.ok(fl.frictions.includes('登入：登入欄位多'));
+  // 沒有連線：依順序串接
+  const lin = normalizeFlow({ name: 'x', nodes: [{ id: '1', type: 'step', label: 'A', pageId: 'home' }, { id: '2', type: 'step', label: 'B', pageId: null }], edges: [], frictions: [], evidence: [] }, known);
+  assert.deepEqual(lin.edges.map((e) => [e.source, e.target]), [['1', '2']]);
+  assert.deepEqual(lin.nodes.map((n) => n.type), ['start', 'end']);
+  assert.equal(normalizeFlow({ name: 'x', nodes: [{ id: '1', type: 'step', label: 'A' }], edges: [] }, known), null);
 });

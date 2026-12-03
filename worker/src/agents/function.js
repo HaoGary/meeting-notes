@@ -26,8 +26,20 @@ export const FunctionSchema = z.object({
   features: z.array(Feature).describe(`逐一判斷全部 ${FEATURES.length} 個項目`),
   flows: z.array(z.object({
     name: z.string().describe('流程名稱，例如「搜尋並預訂行程」'),
-    steps: z.array(z.object({ label: z.string(), pageId: z.string().nullable().describe('此步驟對應的頁面；擷取資料中沒有對應頁面時填 null') })),
-    frictions: z.array(z.string()).describe('觀察到的卡關點'),
+    nodes: z.array(z.object({
+      id: z.string().describe('節點代號，例如 n1、n2'),
+      type: z.enum(['start', 'step', 'decision', 'end']).describe('start＝開始；step＝操作步驟或頁面；decision＝條件判斷（例如是否登入、是否有出發日期）；end＝結束'),
+      label: z.string().describe('節點名稱，12 字以內'),
+      detail: z.string().nullable().describe('這一步在頁面上看到的內容，40 字以內；沒有填 null'),
+      pageId: z.string().nullable().describe('此步驟對應的擷取頁面；擷取資料中沒有對應頁面時填 null'),
+      friction: z.string().nullable().describe('這一步觀察到的卡關點，30 字以內；沒有填 null'),
+    })).describe('流程節點 3–12 個，必須有 1 個 start 與至少 1 個 end'),
+    edges: z.array(z.object({
+      from: z.string(), to: z.string(),
+      label: z.string().nullable().describe('條件分支的說明，例如「已登入」「未登入」「返回修改」；一般順序填 null'),
+      kind: z.enum(['next', 'branch', 'back']).describe('next＝下一步；branch＝條件分支；back＝返回前面的步驟'),
+    })).describe('節點之間的連線（方向由 from 到 to）'),
+    frictions: z.array(z.string()).describe('整條流程觀察到的卡關點'),
     evidence: z.array(PageRef),
   })).describe('主要操作流程，1–3 條；只描述能從擷取頁面推得的步驟'),
   formIssues: z.array(z.object({ pageId: z.string(), issues: z.array(z.string()) })).describe('各表單的問題（依欄位標籤、必填、送出按鈕判斷）'),
@@ -38,7 +50,8 @@ const INSTRUCTIONS = `你是產品分析師，根據擷取的頁面資料判斷�
 ${COMMON_RULES}
 - 功能清單必須逐一判斷全部項目。只有在頁面資料中看到明確證據（按鈕、連結、表單、文字）才能判定 yes 或 partial，並引用該頁。
 - 擷取頁數有限，找不到的功能一律標 not_found（擷取頁面中未發現），不可判定網站沒有。
-- 流程步驟只能使用擷取到的頁面；中間無法確認的步驟 pageId 填 null 並在 frictions 或 dataGaps 說明。
+- 流程以節點（nodes）與連線（edges）描述：一般步驟用 step，條件判斷用 decision（至少 2 條 branch 連線並寫出條件），可返回前一步時用 back 連線，分支可在後面的節點合併。
+- 流程步驟只能使用擷取到的頁面；中間無法確認的步驟 pageId 填 null 並在 frictions 或 dataGaps 說明，不要猜測看不到的步驟。
 - 表單問題只能依提供的欄位資料（欄位數、必填數、標籤、送出文字）判斷。搜尋／篩選類表單本來就常不設必填，不要把「必填 0」列為問題。
 - summary 描述觀察到的功能；擷取頁面中未發現的功能寫「未發現」，不要寫「缺少」「沒有」。
 - dataGaps 最多 5 條，每條一句。`;
@@ -76,11 +89,7 @@ export async function buildFunctionSpec({ site, pages, devices, model, maxOutput
         return { name, category, value: f.value, detail: f.detail, evidence: f.value === 'not_found' ? [] : ev };
       });
       // 流程：步驟的 pageId 必須存在；整條流程至少要有 1 個有效頁面
-      const flows = o.flows.map((fl) => {
-        const steps = fl.steps.map((s) => ({ label: s.label, pageId: s.pageId && known.has(s.pageId) ? s.pageId : null }));
-        const evidence = [...new Set([...(fl.evidence || []).map((e) => e.pageId), ...steps.map((s) => s.pageId)])].filter((id) => id && known.has(id));
-        return { name: fl.name, steps: steps.map((s) => s.label), stepPages: steps.map((s) => s.pageId), frictions: fl.frictions, evidence };
-      }).filter((fl) => { if (fl.evidence.length) return true; dropped++; return false; });
+      const flows = o.flows.map((fl) => normalizeFlow(fl, known)).filter((fl) => { if (fl && fl.evidence.length) return true; dropped++; return false; });
       // 表單：數字由程式提供
       // 表單問題：「必填 0」是程式提供的數字不算問題；「無法判斷」屬於資料缺口，不列為問題
       const realIssue = (t) => t && !/必填(數)?\s*(為|標示)?\s*0|非必填|沒有必填|無必填|無法判斷|無法確認/.test(t);
@@ -89,4 +98,37 @@ export async function buildFunctionSpec({ site, pages, devices, model, maxOutput
       return { summary: o.summary.replace(/缺少/g, '未發現'), features, flows, forms: formsOut, dataGaps: dedupeGaps(o.dataGaps, gaps), _dropped: dropped };
     },
   };
+}
+
+// 流程圖資料整理（結構化 JSON，前端用 React Flow 動態繪製）
+// - 節點代號不可重複；連線兩端必須是存在的節點；頁面必須是擷取成功的頁面，否則改為 null（顯示「未擷取」）
+// - 保證有開始與結束節點；同時產生 steps／stepPages（依順序的步驟清單）給舊畫面與報告使用
+const cutText = (t, n) => { const s = String(t || '').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
+export function normalizeFlow(fl, known) {
+  const nodes = []; const ids = new Set();
+  for (const n of (fl.nodes || []).slice(0, 16)) {
+    const id = String(n.id || '').trim(); if (!id || ids.has(id)) continue;
+    ids.add(id);
+    nodes.push({ id, type: ['start', 'step', 'decision', 'end'].includes(n.type) ? n.type : 'step', label: cutText(n.label, 20) || '（未命名）',
+      detail: n.detail ? cutText(n.detail, 80) : null, pageId: n.pageId && known.has(n.pageId) ? n.pageId : null, friction: n.friction ? cutText(n.friction, 50) : null });
+  }
+  if (nodes.length < 2) return null;
+  const seen = new Set();
+  const edges = (fl.edges || []).filter((e) => ids.has(e.from) && ids.has(e.to) && e.from !== e.to).filter((e) => { const k = `${e.from}>${e.to}`; if (seen.has(k)) return false; seen.add(k); return true; })
+    .map((e, i) => ({ id: `e${i + 1}`, source: e.from, target: e.to, label: e.label ? cutText(e.label, 12) : null, kind: ['next', 'branch', 'back'].includes(e.kind) ? e.kind : 'next' }));
+  // 開始／結束：沒有標示時，以沒有進入連線的第一個節點當開始、沒有離開連線的最後一個節點當結束
+  const fwd = edges.filter((e) => e.kind !== 'back');
+  if (!nodes.some((n) => n.type === 'start')) { const n = nodes.find((x) => !fwd.some((e) => e.target === x.id)) || nodes[0]; if (n.type === 'step') n.type = 'start'; }
+  if (!nodes.some((n) => n.type === 'end')) { const n = [...nodes].reverse().find((x) => !fwd.some((e) => e.source === x.id)); if (n && n.type === 'step') n.type = 'end'; }
+  // 沒有任何連線時，依節點順序串接
+  if (!edges.length) for (let i = 1; i < nodes.length; i++) edges.push({ id: `e${i}`, source: nodes[i - 1].id, target: nodes[i].id, label: null, kind: 'next' });
+  // 依順序的步驟清單（從開始節點沿著非返回的連線走訪）
+  const order = []; const visit = new Set(); const start = nodes.find((n) => n.type === 'start') || nodes[0];
+  const queue = [start.id];
+  while (queue.length) { const id = queue.shift(); if (visit.has(id)) continue; visit.add(id); order.push(id); for (const e of edges) if (e.source === id && e.kind !== 'back') queue.push(e.target); }
+  for (const n of nodes) if (!visit.has(n.id)) order.push(n.id);
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const frictions = [...new Set([...(fl.frictions || []), ...nodes.filter((n) => n.friction).map((n) => `${n.label}：${n.friction}`)])].slice(0, 6);
+  const evidence = [...new Set([...(fl.evidence || []).map((e) => e.pageId), ...nodes.map((n) => n.pageId)])].filter((id) => id && known.has(id));
+  return { name: cutText(fl.name, 30), nodes, edges, steps: order.map((id) => byId.get(id).label), stepPages: order.map((id) => byId.get(id).pageId), frictions, evidence };
 }
