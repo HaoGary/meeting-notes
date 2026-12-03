@@ -76,7 +76,7 @@ export const VAL = {
   partial: { icon: RemoveCircleOutline, color: '#d97706', label: '部分' },
   not_found: { icon: HighlightOff, color: '#d1d5db', label: '未擷取' },
   no: { icon: HighlightOff, color: '#d1d5db', label: '沒有' },
-  none: { icon: HelpOutline, color: '#e5e7eb', label: '無分析資料' },
+  none: { icon: HelpOutline, color: '#e5e7eb', label: '無分析' },
 };
 export const ValIcon = ({ v, title }) => { const x = VAL[v] || VAL.none; const I = x.icon; return <Tooltip title={title || x.label}><I sx={{ fontSize: 20, color: x.color }} aria-label={x.label} /></Tooltip>; };
 

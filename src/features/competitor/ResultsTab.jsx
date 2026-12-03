@@ -279,28 +279,28 @@ function FindingsSection({ results, sites, c, chips }) {
 }
 
 // ── 5. 優先改善建議（同樣的格線表格樣式；點列展開問題、方案、效益） ──
-function ActionsSection({ project, o, items, report }) {
+const PRI_CHIP = { P0: ['#dc2626', '#fee2e2'], P1: ['#b45309', '#fef3c7'], P2: ['#4b5563', '#f3f4f6'] };
+
+function ActionsSection({ o, items, report }) {
   const [filter, setFilter] = useState('all');
   const [open, setOpen] = useState({});
-  const own = project.sites.find((s) => s.isOwn);
   if (!o) return <Section title="5. 優先改善建議"><Box p={2}><NoData>資料不足：AI 沒有產生改善建議</NoData></Box></Section>;
   const list = filter === 'all' ? items : items.filter((x) => x.priority === filter);
-  const th = (label, w) => <TableCell sx={{ ...headGray, width: w }}>{label}</TableCell>;
+  const th = (label, w, left) => <TableCell sx={{ ...headGray, width: w, ...(left && { textAlign: 'left' }) }}>{label}</TableCell>;
   return (
     <Section title="5. 優先改善建議" extra={!report && (
-      <Stack direction="row" gap={0.5}>
+      <Stack direction="row" gap={0.75}>
         {['all', ...Object.keys(PRIORITY)].map((k) => (
-          <Chip key={k} size="small" clickable onClick={() => setFilter(k)} label={k === 'all' ? `全部 ${items.length}` : `${k} ${items.filter((x) => x.priority === k).length}`}
-            variant={filter === k ? 'filled' : 'outlined'} color={filter === k ? 'primary' : 'default'} sx={{ height: 24 }} />
+          <Chip key={k} size="small" clickable onClick={() => setFilter(k)} label={k === 'all' ? `全部(${items.length})` : `${k}(${items.filter((x) => x.priority === k).length})`}
+            variant={filter === k ? 'filled' : 'outlined'} color={filter === k ? 'primary' : 'default'} sx={{ height: 28, borderRadius: 14, px: 0.5, fontSize: 13, fontWeight: filter === k ? 700 : 400, bgcolor: filter === k ? undefined : '#fff' }} />
         ))}
       </Stack>
     )}>
       <Box sx={{ p: { xs: 1.5, sm: 2 } }}>
-        {own && <Typography fontSize={12.5} color="text.secondary" mb={1}>以「{own.name}」為改善對象，參考其他網站的做法。</Typography>}
         {!items.length ? <NoData>沒有產生有足夠依據的改善建議</NoData> : (
           <TableContainer>
             <Table size="small" sx={tableSx(600)}>
-              <TableHead><TableRow>{th('優先級', 90)}{th('建議')}{th('面向', 110)}{th('成本', 80)}{!report && th('', 48)}</TableRow></TableHead>
+              <TableHead><TableRow>{th('優先級', 90)}{th('建議', undefined, true)}{th('面向', 110)}{th('成本', 80)}{!report && th('', 48)}</TableRow></TableHead>
               <TableBody>
                 {list.map((it) => {
                   const pr = PRIORITY[it.priority]; const expanded = report || !!open[it.id];
@@ -308,20 +308,23 @@ function ActionsSection({ project, o, items, report }) {
                   return (
                     <Fragment key={it.id}>
                       <TableRow hover={!report} onClick={report ? undefined : toggle} sx={{ cursor: report ? 'default' : 'pointer' }}>
-                        <TableCell sx={{ ...labelCell, position: 'static' }}><Chip size="small" label={it.priority} sx={{ height: 22, fontWeight: 700, color: pr.color, bgcolor: '#fff', border: `1px solid ${pr.color}` }} /></TableCell>
-                        <TableCell sx={{ ...gridCell, verticalAlign: 'middle' }}><Typography fontSize={14} fontWeight={600}>{it.title}</Typography></TableCell>
-                        <TableCell sx={{ ...gridCell, textAlign: 'center', verticalAlign: 'middle' }}>{it.area}</TableCell>
-                        <TableCell sx={{ ...gridCell, textAlign: 'center', verticalAlign: 'middle' }}>{it.cost}</TableCell>
+                        <TableCell sx={{ ...gridCell, textAlign: 'center', verticalAlign: 'middle' }}><Chip size="small" label={it.priority} sx={{ height: 22, fontWeight: 600, fontSize: 12, borderRadius: 1, color: PRI_CHIP[it.priority]?.[0] || pr.color, bgcolor: PRI_CHIP[it.priority]?.[1] || pr.bg }} /></TableCell>
+                        <TableCell sx={{ ...gridCell, verticalAlign: 'middle' }}><Typography fontSize={14} fontWeight={500}>{it.title}</Typography></TableCell>
+                        <TableCell sx={{ ...gridCell, textAlign: 'center', verticalAlign: 'middle', color: 'text.secondary' }}>{it.area}</TableCell>
+                        <TableCell sx={{ ...gridCell, textAlign: 'center', verticalAlign: 'middle', color: 'text.secondary' }}>{it.cost}</TableCell>
                         {!report && <TableCell sx={{ ...gridCell, textAlign: 'center', verticalAlign: 'middle', px: 0.5 }}><IconButton size="small" aria-label={expanded ? '收合' : '展開'} aria-expanded={expanded} onClick={(e) => { e.stopPropagation(); toggle(); }}><ExpandMore sx={{ fontSize: 18, transform: expanded ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }} /></IconButton></TableCell>}
                       </TableRow>
                       {expanded && (
                         <TableRow>
-                          <TableCell colSpan={report ? 4 : 5} sx={{ ...gridCell, bgcolor: '#fafafa' }}>
-                            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(3, 1fr)' }, gap: 1.5 }}>
+                          <TableCell colSpan={report ? 4 : 5} sx={{ ...gridCell, bgcolor: '#f9fafb', py: 1.25 }}>
+                            <Stack gap={0.5}>
                               {[['問題', it.problem], ['改善方案', it.solution], ['預期效益', it.benefit]].map(([k, v]) => (
-                                <Box key={k}><Typography fontSize={12} fontWeight={700} color="text.secondary" mb={0.25}>{k}</Typography><Typography fontSize={13} lineHeight={1.7}>{v}</Typography></Box>
+                                <Stack key={k} direction="row" gap={2} alignItems="flex-start">
+                                  <Typography fontSize={13} fontWeight={600} color="text.secondary" sx={{ width: 64, flex: 'none', lineHeight: 1.7 }}>{k}</Typography>
+                                  <Typography fontSize={13} lineHeight={1.7}>{v || '資料不足'}</Typography>
+                                </Stack>
                               ))}
-                            </Box>
+                            </Stack>
                           </TableCell>
                         </TableRow>
                       )}
