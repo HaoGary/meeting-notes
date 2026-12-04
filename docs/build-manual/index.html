@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>會議紀錄系統建置手冊</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work：給團隊查閱、可依步驟重建的參考文件
+   IDEA 規劃局的施工日誌：一本有編號階段、有來源印章的建置紀錄
+   PICTURE 首屏的「建置路線」：5 條階段軌道上的 21 個站點，實心＝有實際紀錄、空心＝依程式碼還原
+   COLOUR 石色底 #e7e4df、黑字、磚紅 #c8371e 標示實際紀錄、白色面板；夜間 #171513
+   TYPE Schibsted Grotesk（數字、英文）+ Noto Sans TC
+   LAYOUT 標題橫跨上方，下方路線圖滿寬；之後每章一條帶狀區，表格為主；手機改單欄 */
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#ffffff,#211e1b);--ink:light-dark(#141210,#ece8e2);--mute:light-dark(#5d5750,#a39c93);--rule:light-dark(#cfcac2,#3a3530);--brick:light-dark(#c8371e,#f0654b);--code:light-dark(#1d1a17,#0f0d0b);--r:#c8371e;--c:light-dark(#2f5d8a,#7fb0de);--s:light-dark(#9a6a00,#e2b54a);--q:light-dark(#6b655e,#a39c93)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 "Schibsted Grotesk","Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,4.6vw,50px);line-height:1.08;letter-spacing:-.02em;margin:0 0 14px;text-wrap:balance}
+h2{font-size:clamp(24px,2.8vw,32px);line-height:1.15;letter-spacing:-.01em;margin:0 0 6px}
+h3{font-size:19px;margin:28px 0 10px}
+p{margin:0 0 12px;max-width:72ch}
+.lead{font-size:18px;max-width:64ch}
+.mute{color:var(--mute)}
+.meta{display:flex;flex-wrap:wrap;gap:8px 22px;font-size:14px;color:var(--mute);margin:10px 0 0}
+.meta b{color:var(--ink);font-weight:600}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5em,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin:22px 0 0}
+.figs div{background:var(--panel);padding:12px 14px}
+.figs strong{display:block;font-size:clamp(22px,2.6vw,30px);line-height:1.1;font-variant-numeric:tabular-nums}
+.figs span{font-size:13px;color:var(--mute)}
+.route{background:var(--panel);border:1px solid var(--rule);margin-top:22px}
+.lane{display:grid;grid-template-columns:200px minmax(0,1fr);border-top:1px solid var(--rule)}
+.lane:first-child{border-top:0}
+.lane h4{margin:0;padding:14px 16px;font-size:14px;border-right:1px solid var(--rule)}
+.lane h4 small{display:block;font-weight:400;color:var(--mute)}
+.stops{display:flex;flex-wrap:wrap;align-items:center;gap:10px 0;padding:12px 16px;position:relative}
+.stop{display:flex;align-items:center;gap:8px;text-decoration:none;color:var(--ink);font-size:14px;padding-right:22px;position:relative}
+.stop:not(:last-child)::after{content:"";position:absolute;right:6px;top:50%;width:10px;border-top:2px solid var(--rule)}
+.dot{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700;flex:none;border:2px solid var(--brick);color:var(--brick)}
+.dot.real{background:var(--brick);color:#fff}
+.legend{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:13px;color:var(--mute);padding:10px 16px;border-top:1px solid var(--rule)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:50%;border:2px solid var(--brick);vertical-align:-1px;margin-right:6px}
+.legend i.real{background:var(--brick)}
+nav.toc{position:relative;background:var(--ink);color:var(--bg)}
+nav.toc .scroll{display:flex;gap:4px;padding:8px max(5vw,16px);max-width:1340px;margin:0 auto}
+nav.toc a{flex:none;color:inherit;text-decoration:none;font-size:14px;padding:8px 10px;border-radius:4px}
+nav.toc a:hover,nav.toc a:focus-visible{background:color-mix(in srgb,var(--bg) 18%,transparent);outline:none}
+@media(min-width:900px){nav.toc{position:sticky;top:0;z-index:5}}
+section.band{border-top:1px solid var(--rule)}
+section.band:nth-of-type(even){background:color-mix(in srgb,var(--panel) 45%,var(--bg))}
+.sec-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin-bottom:14px}
+.sec-head .no{font-weight:700;color:var(--brick)}
+.tag{display:inline-block;font-size:12px;font-weight:600;line-height:1;padding:5px 7px;border-radius:3px;white-space:nowrap;border:1px solid currentColor;margin:1px 4px 1px 0;vertical-align:1px}
+.tag.R{color:var(--r);background:color-mix(in srgb,var(--r) 10%,transparent)}
+:root[data-theme=dark] .tag.R{color:#f0654b}
+.tag.C{color:var(--c)}.tag.S{color:var(--s)}.tag.Q{color:var(--q)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;background:var(--panel);font-size:14px}
+th,td{border:1px solid var(--rule);padding:9px 11px;text-align:left;vertical-align:top}
+th{background:color-mix(in srgb,var(--ink) 7%,var(--panel));font-weight:600;white-space:nowrap}
+td code,p code,li code{font-size:13px;background:color-mix(in srgb,var(--ink) 7%,transparent);padding:1px 5px;border-radius:3px;overflow-wrap:anywhere}
+pre{margin:6px 0 4px;background:var(--code);color:#ece8e2;padding:12px 14px;font:13px/1.6 ui-monospace,"SFMono-Regular",Menlo,monospace;border-radius:4px;overflow-x:auto;white-space:pre}
+.code{position:relative}
+.copy{position:absolute;top:6px;right:6px;font:12px/1 inherit;padding:6px 9px;min-height:30px;border:1px solid #57514a;background:#2a2621;color:#ece8e2;border-radius:3px;cursor:pointer}
+.copy:focus-visible{outline:2px solid var(--brick)}
+ul{margin:0 0 12px;padding-left:1.3em;max-width:80ch}
+li{margin:3px 0;overflow-wrap:anywhere}
+p,dd{overflow-wrap:anywhere}
+.stage{background:var(--panel);border:1px solid var(--rule);margin:0 0 18px}
+.stage>header{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:12px 16px;border-bottom:2px solid var(--ink)}
+.stage>header .dot{width:34px;height:34px;font-size:12px}
+.stage>header h3{margin:0;font-size:18px;flex:1 1 260px}
+.stage>header .when{font-size:13px;color:var(--mute);white-space:nowrap}
+.stage dl{margin:0;display:grid;grid-template-columns:170px minmax(0,1fr)}
+.stage dt,.stage dd{margin:0;padding:10px 16px;border-top:1px solid var(--rule)}
+.stage dt{font-weight:600;font-size:14px;color:var(--mute)}
+.stage dt.next{color:var(--brick)}
+.stage dd p{margin:0 0 6px}
+.stage dd p:last-child{margin:0}
+.note{border-left:3px solid var(--brick);padding:8px 14px;background:var(--panel);margin:10px 0;max-width:80ch}
+.log td:first-child{white-space:nowrap;font-variant-numeric:tabular-nums}
+footer{font-size:13px;color:var(--mute)}
+@media(max-width:720px){.lane{grid-template-columns:1fr}.lane h4{border-right:0;border-bottom:1px solid var(--rule)}.stage dl{grid-template-columns:1fr}.stage dt{padding-bottom:0;border-top:1px solid var(--rule)}.stage dd{border-top:0;padding-top:4px}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:7px 6px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;color:var(--mute);font-size:12px}.stack td:empty{display:none}.stack table,.stack{background:var(--panel)}}
+@media(prefers-reduced-motion:no-preference){.stop .dot{transition:transform .15s}.stop:hover .dot{transform:scale(1.12)}}
+</style>
+</head>
+<body>
+<header class="band">
+ <div class="wrap">
+  <h1>會議紀錄系統建置手冊</h1>
+  <p class="lead">從專案初始化到 2026/12/04 的完整建置紀錄：21 個建置階段，每段寫明需求、原因、解決方案、指令、修改檔案、結果與下一步，並標示內容是實際紀錄還是依程式碼還原。</p>
+  <div class="meta"><span>最後更新 <b id="updated"></b></span><span>專案 <b>meeting-notes</b></span><span>Worker <b>0.11.1</b></span><span>Supabase <b>lvfpljcpyajhkdpzxcde（東京）</b></span></div>
+  <div class="figs" id="figs"></div>
+  <div class="route" id="route" aria-label="建置路線：21 個階段"></div>
+ </div>
+</header>
+<nav class="toc" aria-label="章節"><div class="scroll" id="toc"></div></nav>
+<main id="main"></main>
+<footer class="band"><div class="wrap">這份網頁的原始檔在專案 <code>docs/build-manual/index.html</code>。系統每次改動後會更新「更新紀錄」與相關章節。</div></footer>
+<script>
+{
+const UPDATED='2026/12/04';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const TAG={R:'實際紀錄',C:'依程式碼還原',S:'建議補充',Q:'待確認'};
+const tg=ks=>ks.split('').map(k=>`<span class="tag ${k}">${TAG[k]}</span>`).join('');
+// 行內格式：[R] 開頭轉標籤、`code` 轉程式碼、$ 開頭為指令區塊
+const inline=s=>{let ks='';s=String(s);while(/^\[[RCSQ]\]/.test(s)){ks+=s[1];s=s.slice(3).trimStart();}return (ks?tg(ks):'')+esc(s).replace(/`([^`]+)`/g,'<code>$1</code>');};
+const block=v=>(Array.isArray(v)?v:[v]).map(s=>s.startsWith('$')?`<div class="code"><pre>${esc(s.slice(1))}</pre><button class="copy" type="button">複製</button></div>`:`<p>${inline(s)}</p>`).join('');
+const table=(cols,rows,cls='stack')=>`<div class="scroll ${cls}"><table><thead><tr>${cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(c=>`<td>${/^@[RCSQ]+$/.test(c)?tg(c.slice(1)):inline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+const ul=a=>`<ul>${a.map(x=>`<li>${inline(x)}</li>`).join('')}</ul>`;
+const code=s=>block('$'+s);
+
+const PHASES=[
+ ['會議系統基礎','版本號 20261126–27',['S1','S2','S3','S4','S5','S6']],
+ ['文件工具與效能','版本號 20261128',['S7','S8','S9']],
+ ['費用與表單','版本號 20261201–02',['S10','S11']],
+ ['競品分析建置','Phase 1–4',['S12','S13','S14']],
+ ['AI 分析與優化','2026/12/02–12/04',['S15','S16','S17','S18','S19','S20','S21']],
+ ['文件工具擴充','2026/12/04',['S22']]];
+
+const S=[
+{no:'S1',t:'前端專案建立與後台骨架',d:'早於 2026/11/26（待確認）',src:'CQ',q:'要有一個可以登入、管理會議紀錄的後台：會議列表、編輯器、分享、帳號與權限。',why:'原本沒有系統；需要能在瀏覽器使用、可放在免費靜態主機的網站。',sol:'Vite + React 18 + MUI 6 建立前端；Tiptap 2 做編輯器；hash 路由；資料層用 `createApi()` 切換 mock（瀏覽器 localStorage 模擬後端）與 supabase 兩種後端，畫面程式完全相同。',cmd:['[Q][S] 當時的指令沒有紀錄。依現有設定可重現為：','$npm create vite@latest meeting-notes -- --template react\nnpm install\nnpm run dev:mock'],files:'`src/main.jsx`、`src/App.jsx`、`src/router/hashRoutes.js`、`src/services/api.js`、`src/services/mockServer.js`、`src/styles/theme.js`、`src/components/layout/AppShell.jsx`、`src/features/editor/`',res:'[C] `npm run dev:mock` 可用示範帳號（gary／Demo1234）登入並操作全部畫面。',why2:'hash 路由加 `base: \'./\'`，部署在 GitHub Pages 子路徑重新整理也不會 404；mock 後端讓設計審閱與 E2E 測試不碰正式資料。',next:'建立 Supabase 正式後端（S2）。'},
+{no:'S2',t:'Supabase 資料庫、RLS 與 RPC',d:'版本號 20261126',src:'RC',q:'正式使用需要多人共用的資料庫、登入與權限控管。',why:'mock 資料只存在單一瀏覽器；權限必須在伺服器端把關，不能只靠前端隱藏按鈕。',sol:'Supabase（東京）：資料表全部開啟 RLS；多步驟操作寫成 RPC，在同一個交易內完成；`has_perm()` 權限函式；預設角色與權限；圖片 bucket；Realtime。',cmd:['[R] 前 5 支 migration 透過 Supabase MCP 套用；20261126041300（含 delete 語句）在 Supabase SQL Editor 手動執行（`supabase/README.md` 記載）。','[S] README 建議第一次用 CLI 連結專案時先補紀錄（是否已執行：待確認）：','$npx supabase login\nnpx supabase link --project-ref lvfpljcpyajhkdpzxcde\nnpx supabase migration repair --status applied 20261126041300 20261126093700\nnpx supabase migration list'],files:'`supabase/migrations/20261126035823_schema.sql` 到 `20261126041300_functions_with_delete.sql`；`src/services/supabaseApi.js`；`.env.development`、`.env.production`',res:'[R] README 記載：migrations/ 已與遠端資料庫同步（2026-11-26）。',why2:'publishable key 本來就會出現在前端，資料安全改由 RLS 與 RPC 把關。含 delete 的函式在 SQL Editor 手動執行，遠端沒有版本紀錄，所以之後用 CLI 前要 migration repair。',next:'帳號管理 Edge Function 與寄信（S3）。'},
+{no:'S3',t:'帳號管理 Edge Function、中文信件、Gmail SMTP',d:'2026/11/26（截圖檔名）',src:'RC',q:'由系統管理員建立帳號並寄邀請／重設密碼信；不開放自行註冊。',why:'建立他人帳號需要 secret key，不能放在前端；Supabase 內建寄信每小時數量很少。',sol:'Edge Function `accounts` 在伺服器端使用 secret key；套用中文信件範本；SMTP 改用 Gmail（smtp.gmail.com:465＋應用程式密碼）；關閉 Allow new users to sign up。',cmd:['[R] Figma 說明區記載的 Gmail 設定：myaccount.google.com/apppasswords 產生應用程式密碼 → Supabase Authentication → SMTP 開啟 Enable Custom SMTP 後填入。密碼由使用者自己貼上。','[R][Q] 部署指令（README 記載；實際執行方式待確認）：','$npx supabase functions deploy accounts --no-verify-jwt'],files:'`supabase/functions/accounts/index.ts`；`supabase/templates/`（invite、recovery、email_change、confirmation）；`20261126071217_list_accounts_session_count.sql`',res:'[R] Figma 說明區留有 11/26 晚上的 SMTP 與信件設定截圖。',why2:'`--no-verify-jwt`：新版 API key 不是 JWT，平台的 JWT 檢查不適用，改由函式內向 Auth 驗證登入者。',next:'部署到 GitHub Pages（S4）。'},
+{no:'S4',t:'GitHub Pages 自動部署',d:'待確認',src:'CS',q:'網站要能從網址開啟，每次修改後自動更新。',why:'手動上傳容易出錯，也無法追蹤版本。',sol:'GitHub Actions：推送 main → `npm ci` → `npm run build` → 上傳 dist/ → 部署到 GitHub Pages。Settings → Pages → Source 選 GitHub Actions；Supabase → Authentication → URL Configuration 填入網址。',cmd:['[S][Q] 一般推送流程（實際 commit 紀錄無法取得）：','$git add .\ngit commit -m "說明這次修改"\ngit push origin main'],files:'`.github/workflows/deploy.yml`、`vite.config.js`',res:'[R] 網址 https://haogary.github.io/meeting-notes/（Figma 元件庫便利貼記載）。',why2:'GitHub Pages 免費、和程式碼放在一起；hash 路由不需要伺服器轉址設定。',next:'會議異動通知（S5）。'},
+{no:'S5',t:'系統內通知',d:'版本號 20261126',src:'RC',q:'會議時間、地點、參與人變更時，要通知相關的人。',why:'多人協作需要即時知道會議異動。',sol:'notifications 資料表＋RLS（只能讀、標記自己的通知）；由資料庫觸發器寫入；每日清除 30 天前通知；前端用 Realtime 推播。',cmd:'[R] 093408、093615 由 MCP 套用；093700 在 SQL Editor 手動執行（README 記載）。',files:'`20261126093408_notifications.sql`、`20261126093615_fix_notify_meeting_update.sql`、`20261126093700_notifications_manual.sql`',res:'[R] 第一版時間地點通知的寫法有錯，由 093615 修正（見第 10 章）。',why2:'通知由資料庫觸發器產生，不依賴前端是否開著。',next:'帳號安全與外部人員（S6）。'},
+{no:'S6',t:'強制登出立即生效、外部參與人員',d:'版本號 20261127',src:'RC',q:'停用帳號或強制登出後要立刻失效；會議要能記錄沒有系統帳號的人。',why:'原本 token 過期前仍可存取資料；外部客戶、廠商也會出席會議。',sol:'RLS 檢查 auth.sessions；前端每 60 秒與切回分頁時檢查。外部人員只記名字（guests、host_name），統一名單 external_members 可改名或移除。',cmd:'[R] 090000、100000、110000 由 MCP 套用；120000、130000 在 SQL Editor 手動執行（README 記載）。',files:'`20261127090000` 到 `20261127130000` 共 5 支 migration',res:'[C] 外部人員名字後標示「外部」，沒有任何存取權限。',why2:'權限仍由 host_id 與系統帳號決定，外部名字只做顯示。',next:'圖片向量化（S7）。'},
+{no:'S7',t:'圖片向量化與 AI 引擎（Recraft）',d:'版本號 20261128',src:'RC',q:'[R] Figma 需求便利貼：類似 Illustrator Image Trace，使用 VTracer + WebAssembly、Web Worker、SVGO，在瀏覽器處理並輸出真正的向量路徑；之後加入 AI 引擎。',why:'本機引擎免費且不上傳；複雜圖片需要品質更好的 AI 引擎，但要控管費用與金鑰。',sol:'本機：`vite/vtracerWeb.js` 把官方 Node 版轉成瀏覽器模組，Web Worker 依序執行前處理 → VTracer → SVGO。AI：Edge Function `vectorize-ai` 以 Secrets 的 RECRAFT_API_TOKEN 呼叫 Recraft，先預扣額度、失敗不計次；每人每日上限預設 20 次。',cmd:['[R] `20261128090000_ai_vectorize.sql` 在 SQL Editor 手動執行（README 記載）；RECRAFT_API_TOKEN 由使用者在 Edge Functions → Secrets 新增。','[Q] vectorize-ai 的部署指令沒有紀錄；README 只記載 verify_jwt = false。'],files:'`src/features/vectorize/`、`src/pages/tools/VectorizePage.jsx`、`vite/vtracerWeb.js`、`supabase/functions/vectorize-ai/index.ts`',res:'[C] 下載的 SVG 只含 <path>，可用 Illustrator、Figma 開啟；mock 模式不呼叫 Recraft。',why2:'金鑰只存在 Supabase，前端看不到；預扣額度可避免同時大量呼叫超出上限。',next:'效能檢測與優化（S8）。'},
+{no:'S8',t:'效能檢測與優化',d:'版本號 20261128',src:'R',q:'會議列表在資料量大時變慢；正式版開啟時載入太多程式。',why:'模擬 2,000 筆會議時，列表約 3.7–6 秒才出現。',sol:'只打包實際使用的後端；依頁面延後載入；`list_meetings` 改為整批計算權限；RLS 函式用 (select …) 包住只算一次；通知輪詢改 5 分鐘並在背景暫停；標誌改無損 WebP。',cmd:['[R] 量測方式（`docs/performance-2026-11.md`）：在正式資料庫交易內建立測試資料、最後全部還原；Chromium 模擬 1.6 Mbps／150 ms 與 CPU 降速 4 倍。20261128120000 在 SQL Editor 手動執行。','[Q] 量測腳本沒有保存。'],files:'`20261128120000_perf_list_meetings_rls.sql`、`src/services/api.js`、`src/App.jsx`、`docs/performance-2026-11.md`',res:'[R] list_meetings 6,075 ms → 194 ms，查詢結果完全相同。',why2:'原則是不改功能、資料結構、操作流程與畫面，只改計算方式。',next:'多媒體轉檔（S9）。'},
+{no:'S9',t:'多媒體轉檔與 GIF 拆影格',d:'待確認',src:'CR',q:'文件、圖片、影片、音訊格式轉換；GIF 動畫拆成影格。',why:'不想把檔案上傳到外部服務，也不增加後端費用。',sol:'全部在瀏覽器完成：mammoth、ExcelJS、PapaParse、pdf-lib、PDF.js；圖片用 Canvas＋Web Worker；影片優先用 Mediabunny＋WebCodecs，AVI 與音訊用 FFmpeg.wasm；GIF 用 gifuct-js。',cmd:'[Q] 安裝與建置指令沒有紀錄；套件版本見 package.json。',files:'`src/features/convert/`、`src/pages/tools/ConvertPage.jsx`、`src/components/common/FileDropzone.jsx`、`vite/ffmpegCore.js`、`public/fonts/noto-sans-tc-subset.ttf`',res:'[R] Figma 便利貼記載：轉完的檔案只在瀏覽器記憶體，Supabase 不留任何檔案或紀錄。',why2:'GitHub Pages 無法開啟多執行緒，所以用單執行緒 FFmpeg 核心；SheetJS 新版只能從官方 CDN 安裝，改用 ExcelJS。',next:'平台費用管理（S10）。'},
+{no:'S10',t:'平台費用管理',d:'版本號 20261201',src:'RC',q:'統計平台各服務與 API 費用，只給系統管理員看。',why:'已開始使用付費 API（Recraft），之後還有 OpenAI，需要掌握花費。',sol:'cost_services／cost_records／exchange_rates／cost_sync_runs；`is_system_admin` 檢查；`sync_platform_costs()` 依使用紀錄自動估算；手動新增、CSV 匯入；換算新台幣；「實際」與「估算」分開標示。',cmd:'[R] `20261201090000_platform_costs.sql` 在 SQL Editor 手動執行（README 記載）。',files:'`20261201090000_platform_costs.sql`、`src/pages/admin/CostsPage.jsx`',res:'[C] 只有系統管理員看得到選單；直接輸入網址顯示「沒有存取權限」。',why2:'刻意不開放給權限設定，避免費用資料被授權給其他角色。',next:'表單中心（S11）。'},
+{no:'S11',t:'表單中心與函式權限修正',d:'版本號 20261202',src:'RC',q:'[R] Figma 便利貼參考 Ragic：頁籤 → 表單 → 屬性 → 表單設計 → 表單資料。',why:'各部門需要自訂表單，不能每次都改程式。',sol:'分 4 輪：資料模型與管理頁 → 三欄式設計器 → 資料列表與表單頁 → Supabase 資料表、RLS 與後端驗證。所有讀寫經 security definer RPC。',cmd:['[R] 090000、100000 在 SQL Editor 手動執行（README 記載）。','[C] 資料庫測試：`supabase/tests/forms_center_test.sql`。'],files:'`20261202090000_forms_center.sql`、`20261202100000_forms_center_lock_helpers.sql`、`src/features/forms/`、`src/pages/forms/`、`src/services/mockForms.js`',res:'[R] 發現 Supabase 預設把新函式的 EXECUTE 授權給 authenticated，內部函式可被任何登入者呼叫，以 100000 收回。',why2:'資料以屬性 ID 儲存，調整版面不會破壞既有資料；前後端使用同一套驗證規則。',next:'競品分析規格與介面（S12）。'},
+{no:'S12',t:'競品分析 Phase 1–2：規格與後台介面',d:'待確認',src:'RC',q:'[R] Figma 便利貼「AI 競品網站深度分析」需求：3～5 個網址、多 Agent、Playwright 擷取、比較矩陣、P0/P1/P2 建議、PDF；不可用假資料冒充分析結果；API Key 不可在前端；7 個 Phase 逐一測試。',why:'長時間擷取與 AI 分析無法在瀏覽器或 Edge Function 內完成，要先決定架構。',sol:'Phase 1 架構：前端 → Supabase（任務佇列 ca_jobs）→ Cloud Run Job Worker。Phase 2 後台介面：專案列表、3 步驟新增精靈、專案頁分頁；mock 模式標示「預覽模式・模擬資料」。',cmd:'[Q] 沒有指令紀錄。',files:'`docs/ai-competitor-analysis.md`、`src/pages/ai/`、`src/features/competitor/`、`src/services/mockCompetitor.js`',res:'[C] 預覽模式可完整操作；正式版不產生任何模擬結果。',why2:'Worker 採標準 Docker 容器，之後可以改放公司主機。',next:'資料表與 RPC（S13）。'},
+{no:'S13',t:'競品分析 Phase 3：資料表與 RPC',d:'版本號 20261203',src:'CQ',q:'儲存專案、網站、頁面、任務、Agent 紀錄、分析結果與報告。',why:'前端與 Worker 都要透過資料庫交換狀態。',sol:'ca_projects、ca_sites、ca_pages、ca_jobs（SKIP LOCKED 領取）、ca_agent_runs、ca_results、ca_reports；權限 ai.competitor_view／manage；私有 bucket competitor-assets。',cmd:['[Q] 執行方式沒有紀錄（依專案規則應為 SQL Editor 手動）。','[C] 資料庫測試：`supabase/tests/ai_competitor_test.sql`。'],files:'`20261203090000_ai_competitor.sql`、`supabase/tests/ai_competitor_test.sql`',res:'[Q] 執行結果待確認。',why2:'所有讀寫經 RPC 檢查權限；Worker 只能用 service role 專用的 RPC。',next:'擷取 Worker 部署（S14）。'},
+{no:'S14',t:'競品分析 Phase 4：擷取 Worker 與 Cloud Run',d:'待確認',src:'RC',q:'用 Playwright 擷取網站、Desktop／Mobile 截圖，並能從後台自動喚醒。',why:'擷取需要數分鐘到數十分鐘，要在伺服器端執行並控制費用。',sol:'Cloud Run Job ca-worker（有任務才啟動）；Edge Function competitor-dispatch 呼叫喚醒服務 ca-trigger 啟動 Job；金鑰放 Secret Manager；遵守 robots.txt、擋下內部位址。',cmd:['[R] `docs/worker-deploy.md` 記載、在 Google Cloud Shell 執行（完整參數見第 9 章）：','$gcloud services enable run.googleapis.com artifactregistry.googleapis.com cloudbuild.googleapis.com secretmanager.googleapis.com iam.googleapis.com\ngcloud artifacts repositories create ca --repository-format=docker --location=$REGION\ngcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:版本 .\ngcloud run jobs create ca-worker …\ngcloud run deploy ca-trigger …','[Q] 每一步的實際輸出沒有保存。'],files:'`worker/`（Dockerfile、src/index.js、crawl.js、discover.js、extract.js、netguard.js、trigger.js）、`supabase/functions/competitor-dispatch/index.ts`',res:'[R] 文件記載：手動執行一次後，後台設定顯示 Worker「連線中」。',why2:'[R] 新專案的組織政策禁止建立服務帳號金鑰（iam.disableServiceAccountKeyCreation），所以改用 ca-trigger 以自己的執行身分啟動 Job。',next:'AI Agent 分析（S15）。'},
+{no:'S15',t:'Phase 5：AI Agent、測試模式與品質修正',d:'本次對話・Worker 0.5.x',src:'R',q:'[R] 使用者規則：結論必須引用真實頁面或截圖；加入 Token 限制、預算上限、費用紀錄；資料不足要標記；每階段測試成功才進下一階段；測試完成前不可把 AGENTS_READY 設為 true。',why:'AI 容易編造內容，也可能產生超出預期的 API 費用。',sol:'@openai/agents＋zod 嚴格 JSON；gpt-5-mini 與 gpt-5.5；預算預檢與保留；事實編號由程式換回真實頁面；migration 20261205 補 Agent 欄位與 OpenAI 費用；測試模式只寫第 0 次分析。',cmd:['[R] 使用者在 Cloud Shell 執行測試模式：','$gcloud run jobs execute ca-worker --region=$REGION --wait \\\n  --update-env-vars=\'^@^CA_TEST_PROJECT=專案ID@CA_TEST_AGENTS=research,uiux,function,design,rwd@CA_TEST_BUDGET=0.3\'','[R] 雲端工作環境：','$cd worker && node --test'],files:'`worker/src/analyze.js`、`worker/src/agents/`、`20261205090000_ai_competitor_agents.sql`',res:['[R] 第一次回報「跑完了」時 Logs 沒有 [test]，代表參數沒帶入；改用完整指令重跑。','[R] 5.3 品質修正後 Worker 為 0.5.4。'],why2:'[R] Cloud Run 顯示成功不代表 AI 有執行，要在 Logs 確認 [test]（Figma 說明區記載）。',next:'跨網站分析（S16）。'},
+{no:'S16',t:'跨網站分析、報告 PDF 與歷史紀錄',d:'2026/12/02 測試通過・Worker 0.6.0 → 0.7.1',src:'R',q:'需要競品比較、優化建議、整體摘要，以及報告 PDF 與歷史紀錄。',why:'單站結果要整合成能做決策的比較與建議。',sol:['0.6.0：compare、optimize、master 與報告。使用者選「先寫完，最後一起測」→ 0.7.0：Playwright 產生 A4 PDF 與歷史紀錄。','5.4 測試通過後，0.7.1 才把 AGENTS_READY 設為 true。'],cmd:['[R] 使用者以測試模式執行並回報「跑完了」；當次完整參數沒有保存（待確認）。','[R] 雲端：`node --test`、`npx playwright test`'],files:'`worker/src/report.js`、`agents/compare.js`、`optimize.js`、`master.js`、`facts.js`、`src/features/competitor/ReportTab.jsx`',res:'[R] 測試 18 次 Agent 執行，費用約 US$0.24；程式註解記載測試通過日期 2026-12-02。',why2:'依使用者規則，測試完成前不開放「啟動 AI 分析」。',next:'評分依據（S17）。'},
+{no:'S17',t:'評分依據、移除 Design System、畫面修正',d:'Worker 0.8.0 → 0.8.3',src:'R',q:['[R] 使用者問「體驗評分是否有依據？」並要求移除 Design System。','[R] Figma「20261202_修改內容」標註多處畫面問題；長網址爆版；競品比較難讀。'],why:'分數沒有引用頁面就無法查證。',sol:'0.8.0 分數必須附 1–3 個有效依據；空頁面不當樣本；移除 Design System Agent。0.8.1 依標註修正畫面；0.8.2 依據顯示簡短路徑；0.8.3 比較改矩陣。',cmd:'[R] 雲端：`node --test`、`npx playwright test`',files:'`worker/src/agents/uiux.js`、`rwd.js`、`context.js`（design.js 刪除）；`src/features/competitor/constants.js`；`FormsPage.jsx`、`AttributesPage.jsx`、`CostsPage.jsx`',res:'[R] 測試通過後交付。',why2:'遵守「所有分析結論必須引用真實頁面或截圖」。',next:'資料保留（S18）。'},
+{no:'S18',t:'刪除專案後保留 AI 費用紀錄',d:'版本號 20261206',src:'RQ',q:'[R] 使用者問「刪除後的資料是否有保留？」',why:'刪除專案會一起刪掉 Agent 紀錄，平台費用會變少。',sol:'[R] 使用者選方案 1「只保留費用紀錄」：ca_cost_log＋刪除前觸發器；費用同步合併此表；補登 36 筆已刪除專案的費用。',cmd:['[R] 依專案規則：先說明 → 確認 → 提供 SQL，由使用者在 SQL Editor 執行，再按「重新同步」。','[Q] 是否已執行：待確認。'],files:'`20261206090000_ai_competitor_cost_log.sql`',res:'[Q] 待確認。',why2:'截圖、頁面照舊刪除，只保留計費需要的欄位。',next:'呈現優化（S19）。'},
+{no:'S19',t:'分析結果呈現優化、權限控制',d:'Worker 0.9.x・版本號 20261207、20261208',src:'RQ',q:['[R] 使用者提出「優化分析結果呈現」規格：5 段、精簡、表格、可展開、不重複，不得刪除關鍵依據。','[R] 預算欄位、AI 向量化每日上限要由權限管理控制（只有系統管理員）。'],why:'比較內容太長、重複；費用設定不應開放給所有人。',sol:'先提出方案，確認後實作 0.9.0 五段式；0.9.1–0.9.4 表格樣式。新增權限 ai.competitor_budget、tools.vectorize_limit。',cmd:['[R] SQL 檔交由使用者在 SQL Editor 執行。','[Q] 是否已執行：待確認。'],files:'`ResultsTab.jsx`（新增）、`ResultTabs.jsx`、`dialogs.jsx`、`OverviewTab.jsx`、`AiPanel.jsx`、`RolesTab.jsx`；20261207、20261208 migration',res:'[R] E2E 新增預算與每日上限權限測試並通過。',why2:'詳細內容保留在可展開區與 PDF 附錄。',next:'流程圖（S20）。'},
+{no:'S20',t:'停用 UI/UX 分析、操作流程圖',d:'Worker 0.10.0 → 0.11.0',src:'R',q:['[R] 刪除「UI/UX 詳細」頁，使用者確認刪除後也不需要分析。','[R] 功能流程改為可互動流程圖，使用結構化 JSON 而不是圖片。'],why:'減少不需要的 AI 費用；文字步驟無法表達分支與返回。',sol:'retired 旗標停用 UI/UX Agent；Function Agent 輸出 nodes／edges，normalizeFlow 檢查；前端 React Flow＋dagre 自動排版。',cmd:['[R] 雲端安裝 @xyflow/react、@dagrejs/dagre（package.json 已記錄；輸出未保存）。','[R] `node --test`、`npx playwright test`'],files:'`worker/src/agents/function.js`、`analyze.js`；`src/features/competitor/FlowDiagram.jsx`（新增）；`package.json`',res:'[R] 單元測試 47 項通過；流程圖 E2E（7 節點、8 連線）通過。',why2:'流程圖資料可被檢查與重繪。',next:'Figma 同步（S21）。'},
+{no:'S21',t:'CSP 檢查、Figma 同步、文案與樣式調整',d:'2026/12/03–12/04・Worker 0.11.1',src:'R',q:['[R] Chrome 出現「CSP blocks eval」警告。','[R] 把新畫面放到 Figma，並依設計稿調整：移除圖例、卡關點樣式、「未擷取」「無分析」、對齊、優先改善建議樣式。'],why:'確認警告是否影響系統；讓設計稿與畫面一致。',sol:['CSP：專案沒有設定 CSP、競品分析不使用 eval；可能是擴充功能（待確認）。','Figma：以可編輯圖層建立「AI工具」區塊與元件。程式依設計稿修改，PDF 同步，Worker 0.11.1。'],cmd:['[R] 本次實際執行：','$npm run build:mock\nnpx playwright test tests/e2e/competitor.spec.js\ncd worker && node --test'],files:'`FlowDiagram.jsx`、`ResultTabs.jsx`、`ResultsTab.jsx`、`worker/src/report.js`、`worker/src/index.js`',res:'[R] E2E 7 項通過；單元測試 48 項通過；交付 meeting-notes.zip。',why2:'之後改版以 Figma 設計稿為準。',next:'[Q] 使用者端：推送 GitHub；執行 20261206–20261208；部署 Worker 0.11.1；重新分析一次。'},
+{no:'S22',t:'文件工具 › Notion 文件同步',d:'2026/12/04・版本號 20261209',src:'R',q:['[R] 新增「Notion 文件同步」：貼 Notion 網址與 Google Drive 資料夾網址，自動建立 Google 文件，Notion 變更時更新同一份文件。','[R] 需要 OAuth、任務管理、手動與排程同步、格式轉換、狀態與執行紀錄、略過未變更內容、重試、防重複執行；RLS、只透過 RPC、憑證存在後端。','[R] 使用者選擇：Google 範圍 drive.file＋資料夾選擇器；預設只有系統管理員；確認規劃後開始開發。'],why:'會議資料在 Notion 撰寫，但需要以 Google 文件分享；手動複製容易過期、網址會變。',sol:['資料庫：ns_connections、ns_auth_states、ns_tasks、ns_runs；RLS 開啟且不直接授權，前端只用 ns_* RPC；Token 存 Supabase Vault。','排程：pg_cron 每 5 分鐘檢查到期任務，透過 pg_net 呼叫 notion-sync-run；ns_claim（SKIP LOCKED＋10 分鐘鎖）防重複；失敗 5／15／60 分鐘重試，3 次後轉「錯誤」。','同步：Notion 區塊轉 HTML，Drive 上傳轉成 Google 文件；之後以同一個 fileId 更新，網址不變；last_edited_time＋內容雜湊判斷是否略過；圖片嵌入，失敗改連結。','前端：連結卡片、任務表格（手機卡片）、新增／編輯對話框、執行紀錄；mock 模式可完整預覽。'],cmd:['[R] 本次實際執行：','$deno check supabase/functions/notion-sync-*/index.ts\ndeno test supabase/functions/_shared/notionSync.test.ts\nnode --test supabase/functions/_shared/notionHtml.test.js\nnpm run build:mock && npm run build\nnpx playwright test','[R] migration 以 PGlite 模擬測試（權限、鎖定、重試、暫停、刪除）。'],files:'`supabase/migrations/20261209090000_notion_sync.sql`；`supabase/functions/notion-sync-auth`、`notion-sync-api`、`notion-sync-run`、`_shared/notionSync.ts`、`_shared/notionHtml.js`；`src/pages/tools/NotionSyncPage.jsx`、`src/features/notion-sync/*`、`src/services/mockNotionSync.js`、`supabaseApi.js`、`AppShell.jsx`、`App.jsx`；`docs/notion-sync.md`',res:'[R] Deno 測試 8 項、轉換測試 3 項通過；E2E 全部 77 項通過（新增 4 項）；交付 meeting-notes.zip。[Q] 尚未以真實 Notion／Google 帳號測試。',why2:'Token 不經過前端；排程與鎖定都在資料庫，避免重複建立文件。',next:'[Q] 使用者端：建立 Notion 整合與 Google OAuth 用戶端、設定 Secrets、執行 20261209、部署 3 支函式、推送 GitHub，再依 docs/notion-sync.md 測試清單驗證。'}];
+
+const LAB=[['q','需求或問題'],['why','為什麼需要處理'],['sol','採用的解決方案'],['cmd','實際使用的程式指令'],['files','修改的程式碼或檔案'],['res','執行後的結果'],['why2','這樣做的原因'],['next','下一個建置步驟']];
+const isReal=s=>s.src.includes('R');
+
+// 數字
+const figs=[[S.length,'建置階段'],[S.filter(isReal).length,'個階段含實際紀錄'],['26','支 migration'],['6','個 Edge Function'],['48','項單元測試通過'],['7／7','競品 E2E 通過']];
+document.getElementById('figs').innerHTML=figs.map(([n,l])=>`<div><strong>${esc(n)}</strong><span>${esc(l)}</span></div>`).join('');
+document.getElementById('updated').textContent=UPDATED;
+// 路線圖
+const byNo=Object.fromEntries(S.map(s=>[s.no,s]));
+document.getElementById('route').innerHTML=PHASES.map(([n,d,ids])=>`<div class="lane"><h4>${esc(n)}<small>${esc(d)}</small></h4><div class="stops">${ids.map(id=>{const s=byNo[id];return `<a class="stop" href="#${id.toLowerCase()}" title="${esc(s.t)}"><span class="dot ${isReal(s)?'real':''}">${id}</span>${esc(s.t.split('、')[0].split('：').pop())}</a>`}).join('')}</div></div>`).join('')+`<div class="legend"><span><i class="real"></i>含實際紀錄（對話、當時的文件、Figma）</span><span><i></i>只能依程式碼還原</span><span>點站點跳到該階段</span></div>`;
+
+const SECTIONS=[
+['readme','閱讀說明',()=>`
+<p>第 5 章的每個階段依「需求或問題 → 為什麼需要處理 → 採用的解決方案 → 實際使用的程式指令 → 修改的程式碼或檔案 → 執行後的結果 → 這樣做的原因 → 下一個建置步驟」整理。每段都標示來源，推測的內容不會寫成真實紀錄。</p>
+${table(['標示','意思','例子'],[['@R','有當時留下的紀錄：本次對話、開發當時寫的文件（supabase/README.md、docs/）、Figma 的截圖與需求便利貼','「20261126041300 在 SQL Editor 手動執行」'],['@C','沒有當時的操作紀錄，從現有程式碼、設定檔、migration 推回來','「前端用 Vite + React 建立」'],['@S','文件建議的做法，或為了讓別人能重建而補的步驟，不代表當時有執行','「npm create vite@latest …」'],['@Q','目前無法確認，需要補資料','「Git commit 紀錄」']])}
+<h3>可取得的資料來源</h3>
+${table(['來源','可取得程度','標示'],[['本次工作階段對話（競品分析 Phase 5.3 到 12/04）','最近的對話完整；較早部分只有工作階段摘要','@R'],['先前工作階段（約 11/24–12/02）','無法取得完整對話','@C'],['supabase/README.md','開發當時撰寫，記錄每支 migration 的套用方式','@R'],['docs/worker-deploy.md、docs/ai-competitor-analysis.md、docs/performance-2026-11.md','開發當時撰寫','@R'],['Figma「說明」區、需求便利貼、「20261202_修改內容」','使用者提供','@R'],['程式碼、package.json、vite.config.js、deploy.yml、.env.*','現有檔案','@C'],['Git commit 紀錄','雲端工作環境的專案沒有 .git，commit 在你的電腦或 GitHub','@Q'],['終端機紀錄','只有雲端工作環境內執行的指令；你在電腦、Cloud Shell、SQL Editor 的操作沒有輸出紀錄','@Q']])}
+<h3>整理時發現的注意事項</h3>
+${ul(['migration 檔名的日期是版本號，不一定是執行日期。例如 20261205～20261208 在 12/04 前就已建立。','`worker/package.json` 的 version 仍是 0.5.3，實際版本以 `worker/src/index.js` 的 VERSION（0.11.1）為準（未修改）。','`docs/worker-deploy.md` 第 5 節寫「連線中・0.5.0」，是當時的版本。','20261206、20261207、20261208 與 Worker 0.11.0／0.11.1 是否已執行、部署，對話中沒有確認紀錄。'])}`],
+['overview','1. 系統概述',()=>`<p>${tg('C')}公司內部使用的後台：前端放在 GitHub Pages，資料在 Supabase；長時間執行的競品分析交給 Google Cloud Run 上的 Worker。</p>
+${table(['模組','主要功能','選單'],[['登入與帳號','登入、忘記／重設密碼、受邀設定密碼、首次登入改密碼、帳號設定','—'],['會議管理','會議列表、Tiptap 編輯器、自動儲存與衝突處理、分享頁、通知、外部成員','會議管理 › 會議紀錄'],['文件工具','圖片向量化（本機 VTracer／AI Recraft）、多媒體轉檔、GIF 拆影格','文件工具'],['表單中心','頁籤、表單、共用屬性、表單設計器、版本發布、表單資料','表單中心'],['AI工具','競品分析：網站擷取、AI Agent 分析、報告與 PDF','AI工具 › 競品分析'],['系統設定','帳號管理、權限管理、平台費用管理','系統設定']])}`],
+['stack','2. 技術架構與開發工具',()=>`${code('瀏覽器（React 18 + MUI 6）\n └ GitHub Pages（GitHub Actions 自動建置）\n    ├ Supabase：PostgreSQL（RLS＋RPC）、Auth、Storage、Realtime\n    │  └ Edge Functions：accounts／vectorize-ai／competitor-dispatch／notion-sync-*\n    │     ├ Notion API、Google Drive／Docs API（Notion 文件同步）\n    │     ├ Recraft API（AI 圖片向量化）\n    │     └ Cloud Run 服務 ca-trigger → Cloud Run Job ca-worker\n    │        └ Playwright 擷取網站、OpenAI Agents 分析')}
+${table(['類別','工具與版本（依 package.json）','用途'],[['建置','Vite ^8.0.0、@vitejs/plugin-react ^6.0.0','開發伺服器與打包'],['畫面','React ^18.3.1、MUI ^6.5.0、@mui/x-date-pickers ^7.29.4','UI 元件與主題'],['編輯器','Tiptap ^2.27.3','會議紀錄編輯'],['後端','@supabase/supabase-js ^2.119.2','資料庫、登入、檔案'],['流程圖','@xyflow/react ^12.12.1、@dagrejs/dagre ^1.1.8','競品分析操作流程圖'],['轉檔','@ffmpeg/ffmpeg、mediabunny、pdf-lib、exceljs、mammoth、papaparse','多媒體轉檔'],['向量化','@visioncortex/vtracer、SVGO','圖片向量化'],['測試','@playwright/test 1.63.0；Worker 用 node --test','E2E 與單元測試'],['Worker','Node.js 22、playwright 1.63.0、@openai/agents 0.23.0、zod、sharp','擷取與 AI'],['部署','GitHub Actions、Supabase CLI（npx）、gcloud（Cloud Shell）','部署']])}`],
+['init','3. 專案初始化流程',()=>`<p>${tg('CQ')}早期建立專案的操作沒有紀錄。以下是依現有檔案整理的結構，以及重建時建議的步驟。</p>
+${code('meeting-notes/\n ├ .github/workflows/deploy.yml   GitHub Pages 自動部署\n ├ src/        main.jsx、App.jsx、router/、pages/、components/、features/、services/、styles/\n ├ public/     靜態檔、中文字型\n ├ vite/       VTracer、FFmpeg 建置外掛\n ├ supabase/   migrations/、functions/、templates/、tests/\n ├ worker/     競品分析 Worker（Dockerfile、src/、test/）\n ├ tests/e2e/  Playwright 測試\n └ docs/       部署與架構文件、本手冊')}
+<h3>重建步驟 ${tg('S')}</h3>
+${code('# 1. 建立 Vite + React 專案（無法確認當初是否用此指令）\nnpm create vite@latest meeting-notes -- --template react\ncd meeting-notes\n# 2. 安裝主要套件（實際版本以 package.json 為準）\nnpm install @mui/material @mui/icons-material @emotion/react @emotion/styled @supabase/supabase-js @tiptap/react @tiptap/starter-kit dayjs\nnpm install -D @playwright/test\n# 3. 取得現有專案時只要執行\nnpm install')}
+<h3>重點設定 ${tg('C')}</h3>
+${ul(['`vite.config.js`：`base: \'./\'`，部署在子路徑不需另外設定。','三種建置：build（dist/）、build:mock（dist-mock/）、build:local（preview/index.html 單一檔案）。','路由使用 hash（#meetings、#competitor-<id>），重新整理不會 404。'])}`],
+['env','4. 開發環境建置',()=>`${table(['項目','設定','來源'],[['Node.js','20.19 以上（建議 22）；Worker 需要 22','@C'],['安裝套件','根目錄 `npm install`；Worker：`cd worker && npm install`','@C'],['環境變數檔','.env.development（dev）、.env.production（build）、.env.mock、.env.standalone、.env.example（範本）','@C'],['變數','VITE_BACKEND=supabase 或 mock、VITE_SUPABASE_URL、VITE_SUPABASE_PUBLISHABLE_KEY','@C'],['金鑰規則','publishable key 可放前端；secret key、OpenAI、Recraft 金鑰只放 Supabase Secrets／Google Secret Manager','@R'],['測試瀏覽器','`npm run test:e2e:install`（第一次）','@C']])}
+${code('npm install\ncp .env.example .env.development   # 填入 Supabase 網址與 publishable key\nnpm run dev         # http://localhost:5173，連 Supabase\nnpm run dev:mock    # 不連後端，示範帳號 gary／Demo1234（只存在預覽模式）')}`],
+['stages','5. 後台功能建置流程',()=>`<p>順序依 migration 版本號、開發當時的文件與對話整理。S1–S14 主要依文件與程式碼還原；S15 起有本次對話紀錄。</p>`+S.map(s=>`<article class="stage" id="${s.no.toLowerCase()}"><header><span class="dot ${isReal(s)?'real':''}">${s.no}</span><h3>${esc(s.t)}</h3><span class="when">${esc(s.d)}</span><span>${tg(s.src)}</span></header><dl>${LAB.map(([k,l])=>s[k]?`<dt class="${k==='next'?'next':''}">${l}</dt><dd>${block(s[k])}</dd>`:'').join('')}</dl></article>`).join('')],
+['commands','6. 程式指令與用途',()=>`<p>只列出文件記載或本次實際執行過的指令。來源為「建議補充／待確認」的，代表沒有紀錄可以證明當時執行過。</p>`+table(['程式指令','執行時機','執行目的','為何使用','執行結果','注意事項','來源'],[
+['`npm install`','第一次取得專案；package.json 變更後','安裝前端套件','依 package-lock.json 安裝固定版本','產生 node_modules/','需要 Node.js 20.19 以上','@C'],
+['`npm run dev`','開發時','啟動開發伺服器並連 Supabase','存檔即時更新','http://localhost:5173','連到正式資料庫，操作會改到真實資料','@C'],
+['`npm run dev:mock`','不想動正式資料時','啟動模擬後端','資料存在瀏覽器','示範帳號可登入','資料與正式版互相獨立','@C'],
+['`npm run build`','部署前；GitHub Actions 自動執行','輸出 dist/','GitHub Pages 使用','dist/','dist/index.html 雙擊會空白','@C'],
+['`npm run build:mock`','E2E、截圖前','輸出 dist-mock/','測試不碰正式資料','dist-mock/','—','@R'],
+['`npm run build:local`','給別人雙擊預覽','輸出 preview/index.html','不需安裝','單一檔案','資料存在瀏覽器','@C'],
+['`npx playwright test tests/e2e/competitor.spec.js`','修改競品分析後','只跑競品分析測試','比跑全部快','12/04：7 項通過','會自動 build:mock','@R'],
+['`npm run test:e2e`','大範圍修改後','全部 E2E','確認沒影響其他頁面','摘要記載 73 項','費用頁測試偶有 1 秒逾時','@R'],
+['`cd worker && node --test`','修改 Worker 後','Worker 單元測試','不需連網或金鑰','12/04：48 項通過','需要 Node.js 22','@R'],
+['`npx supabase migration repair --status applied 20261126041300 20261126093700`','第一次 db push 前','補記手動執行的 migration','避免重複套用','本機與遠端一致','README 建議；是否執行過待確認','@SQ'],
+['`npx supabase functions deploy notion-sync-auth --no-verify-jwt`（-api、-run 同）','Notion 文件同步上線','部署 3 支 Edge Function','OAuth 回呼與排程沒有 JWT，函式自行驗證','—','尚未執行','@RQ'],
+['`npx supabase functions deploy accounts --no-verify-jwt`','修改 accounts 後','部署 Edge Function','由函式自行驗證登入','—','執行方式待確認','@RQ'],
+['`gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.11.1 .`','更新 Worker','雲端建置映像','不需本機 Docker','映像存在 Artifact Registry','在 worker/ 執行，版本號每次要改','@R'],
+['`gcloud run jobs update ca-worker --region=$REGION --image=…:0.11.1`','建置後','Job 使用新映像','下次喚醒就是新版','—','映像路徑與上一步一致','@R'],
+['`gcloud run jobs execute ca-worker --region=$REGION --wait`','部署後確認','手動執行一次','確認連線與版本','後台顯示 Worker 版本','失敗看 Cloud Run 記錄','@R'],
+['`git add .` `git commit -m "說明"` `git push origin main`','每次修改後','推送並觸發部署','main 觸發 Actions','部署到 Pages','不要提交 secret；commit 紀錄待確認','@SQ']])],
+['database','7. 資料庫與 API 串接',()=>`<p>${tg('C')}所有資料表開啟 RLS。頁面只透過 <code>createApi()</code> 取得資料，<code>supabaseApi.js</code> 與 <code>mockServer.js</code> 提供相同方法；寫入經 security definer RPC，每支都檢查權限。</p>
+<h3>Migration 清單（依版本號）</h3>`+table(['版本','內容','套用方式','來源'],[['20261126035823_schema','資料表、索引、RLS、基本授權','MCP','@R'],['20261126035929_access_rls','權限函式、RLS 政策、觸發器','MCP','@R'],['20261126041135_meeting_rpc','會議 RPC','MCP','@R'],['20261126041207_admin_rpc','帳號、角色 RPC','MCP','@R'],['20261126041225_seed_storage_realtime','預設權限、圖片 bucket、Realtime','MCP','@R'],['20261126041300_functions_with_delete','參與人、角色權限、刪除角色','SQL Editor 手動','@R'],['20261126071217_list_accounts_session_count','帳號列表登入裝置數','MCP','@R'],['20261126093408_notifications','通知','MCP','@R'],['20261126093615_fix_notify_meeting_update','修正通知','MCP','@R'],['20261126093700_notifications_manual','參與人通知、30 天清除','SQL Editor 手動','@R'],['20261127090000_session_check_realtime_attendees','強制登出立即失效','MCP','@R'],['20261127100000_meeting_guests','外部參與人員','MCP','@R'],['20261127110000_meeting_host_name','外部主持人','MCP','@R'],['20261127120000_external_members','外部成員名單','SQL Editor 手動','@R'],['20261127130000_external_members_edit','外部成員改名、移除','SQL Editor 手動','@R'],['20261128090000_ai_vectorize','AI 向量化權限、上限、紀錄','SQL Editor 手動','@R'],['20261128120000_perf_list_meetings_rls','列表與 RLS 效能','SQL Editor 手動','@R'],['20261201090000_platform_costs','平台費用管理','SQL Editor 手動','@R'],['20261202090000_forms_center','表單中心','SQL Editor 手動','@R'],['20261202100000_forms_center_lock_helpers','收回內部函式權限','SQL Editor 手動','@R'],['20261203090000_ai_competitor','競品分析資料表與 RPC','未記載','@Q'],['20261205090000_ai_competitor_agents','Agent 欄位、OpenAI 費用','未記載','@Q'],['20261206090000_ai_competitor_cost_log','刪除專案保留費用','交付 SQL，由你執行','@Q'],['20261207090000_ai_competitor_budget_perm','預算改由權限控制','交付 SQL，由你執行','@Q'],['20261208090000_ai_vectorize_limit_perm','每日上限改由權限控制','交付 SQL，由你執行','@Q'],['20261209090000_notion_sync','Notion 文件同步資料表、RPC、Vault、pg_cron','交付 SQL，由你執行','@Q']])+`
+<h3>Edge Functions 與 Secrets ${tg('C')}</h3>`+table(['函式','用途','需要的 Secrets'],[['accounts','建立帳號、寄邀請／重設信、登入裝置','APP_URL（選用）'],['vectorize-ai','代為呼叫 Recraft、扣額度','RECRAFT_API_TOKEN'],['competitor-dispatch','建立任務後喚醒 Worker','CA_TRIGGER_URL、CA_TRIGGER_SECRET（或 GCP_SA_KEY、GCP_REGION、CA_JOB_NAME）'],['notion-sync-auth','Notion／Google OAuth、資料夾選擇器短效 Token','NOTION_CLIENT_ID、NOTION_CLIENT_SECRET、GOOGLE_CLIENT_ID、GOOGLE_CLIENT_SECRET、GOOGLE_PICKER_API_KEY、GOOGLE_PROJECT_NUMBER'],['notion-sync-api','驗證頁面與資料夾、刪除任務','同上'],['notion-sync-run','排程與立即同步','同上（排程密鑰自動存在 Vault）']])+`
+<h3>新增一組資料表與 API ${tg('C')}</h3>`+ul(['在 `supabase/migrations/` 新增 SQL：資料表＋RLS＋RPC（開頭檢查權限）；revoke 給 public、anon、authenticated，只 grant 前端要用的 RPC。','先說明變更，確認後在 SQL Editor 執行（本專案規則）。','`supabaseApi.js` 加方法，`mockServer.js` 加同名方法與相同回傳格式。','頁面用 `createApi()` 呼叫；畫面權限用 `can(\'權限代碼\')`。','加 E2E 測試並執行 `npm run test:e2e`。'])],
+['git','8. GitHub 版本控制',()=>`<p>${tg('RQ')}雲端工作環境的專案沒有 .git，無法列出 commit。實際流程：每次修改後交付 meeting-notes.zip，由你解壓覆蓋並推送到 GitHub。</p>
+<p>${tg('S')}建議指令：</p>${code('# 只在第一次\ngit init\ngit remote add origin https://github.com/<帳號>/meeting-notes.git\ngit branch -M main\n# 每次修改後\ngit status\ngit add .\ngit commit -m "競品分析：優先改善建議改為設計稿樣式"\ngit push origin main       # 推送後 GitHub Actions 自動部署')}
+${ul(['.gitignore 已排除 node_modules、dist、dist-mock、preview、測試輸出與 .env（.env.example、.env.production、.env.development、.env.mock、.env.standalone 例外）。','secret key、OpenAI、Recraft 金鑰不可放進任何檔案或 commit。'])}`],
+['deploy','9. 網頁部署流程',()=>`<h3>A. 前端（GitHub Pages）${tg('C')}</h3>${ul(['推送到 main。','第一次：Settings → Pages → Source 選「GitHub Actions」。','Actions 分頁看進度（npm ci → npm run build → deploy）。','Supabase → Authentication → URL Configuration 填入網址。'])}
+<h3>B. Supabase ${tg('RC')}</h3>${ul(['資料庫：migration SQL 在 SQL Editor 執行。','Auth：關閉 Allow new users to sign up；SMTP 用 Gmail；Emails 套用 supabase/templates/。','Edge Functions → Secrets：RECRAFT_API_TOKEN、CA_TRIGGER_URL、CA_TRIGGER_SECRET、APP_URL（選用）。'])}
+<h3>C. 競品分析 Worker（Google Cloud Shell）${tg('R')}</h3>${code('export PROJECT_ID=$(gcloud config get-value project) REGION=asia-east1\ncd worker\ngcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.11.1 .\ngcloud run jobs update ca-worker --region=$REGION --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.11.1\ngcloud run jobs execute ca-worker --region=$REGION --wait')}
+<p>${tg('RQ')}第一次建立的完整指令在 <code>docs/worker-deploy.md</code> 第 1–6 節。OPENAI_API_KEY 由 Worker 環境變數讀取，設定方式文件沒有記載。</p>
+<h3>D. 部署失敗排查 ${tg('C')}</h3>`+table(['現象','先檢查','處理方式'],[['GitHub Actions 失敗','Actions 錯誤訊息','本機 `npm ci && npm run build` 重現'],['網站還是舊版','Actions 是否完成','強制重新整理'],['邀請信回不到網站','URL Configuration','補上網址'],['AI 向量化「尚未設定」','Edge Functions Secrets','新增 RECRAFT_API_TOKEN'],['Worker 未連線','Cloud Run → ca-worker → 記錄','手動 execute；確認 ca-supabase-secret'],['「啟動 AI 分析」不能按','Worker 是否回報 AI 可用','部署後先執行一次；確認 OPENAI_API_KEY'],['成功但沒有結果','Logs 搜尋 [test] 或錯誤','確認參數與版本']])],
+['errors','10. 常見錯誤與排除',()=>table(['問題','現象','原因','排查與修復','如何避免','來源'],[
+['通知寫入錯誤','時間地點變更通知失敗','text[] 與字串用 || 串接','改用 array_append（093615）','陣列操作用 array_append','@R'],
+['含 delete 的 SQL','無法用 MCP 套用','README 記載的限制','SQL Editor 手動；CLI 前 migration repair','記下手動執行的版本','@R'],
+['內部函式可被直接呼叫','登入者可呼叫 form_json 等','新函式預設 EXECUTE 給 authenticated','20261202100000 收回','新函式先 revoke 再逐一 grant','@R'],
+['會議列表很慢','2,000 筆約 3.7–6 秒','每筆呼叫 5 個權限函式','整批計算：6,075 → 194 ms','避免逐列子查詢','@R'],
+['無法建立服務帳號金鑰','組織政策 iam.disableServiceAccountKeyCreation','新專案預設禁止','改用 ca-trigger','—','@R'],
+['測試模式沒執行','成功但 Logs 沒有 [test]','沒帶入 CA_TEST_* 參數','用含 ^@^ 的完整指令重跑','確認 [test] 與版本號','@R'],
+['截圖清理報錯','json 錯誤','空陣列查詢寫法','改用 .neq(\'shots\',\'{}\')','加單元測試','@R'],
+['時間格式比對失敗','抓不到「上午10:41」','窄的不換行空白','比對改用 \\s','—','@R'],
+['PDF 附錄編號錯位','字母跳號','附錄字母寫死','動態編號','—','@R'],
+['指定 Agent 沒執行','uiux 被略過','分析重點與停用旗標過濾','allowRetired 參數','—','@R'],
+['流程圖橫向重疊','節點太小、連線交錯','自動縮放到全部可見','dagre 路由、最小縮放 0.55','—','@R'],
+['E2E 找不到使用者選單','getByRole(\'button\') 失敗','選單不是按鈕','改用 banner 內文字','依實際 role 寫選擇器','@R'],
+['費用頁測試偶發失敗','1 秒逾時','等待太短','重跑通過','建議放寬等待（尚未修改）','@RS'],
+['CSP eval 警告','CSP blocks eval，沒有來源','專案沒有 CSP，疑似擴充功能','無痕視窗確認','—','@RQ'],
+['dist/index.html 雙擊空白','空白頁','file:// 不能載入 JS 模組','用 preview/index.html','—','@C'],
+['內建寄信額度不足','每小時可寄很少','Supabase 內建限制','改 Gmail SMTP','上線前設定 SMTP','@R']])],
+['sop','11. 後續功能開發 SOP',()=>`<p>${tg('CS')}依 README 開發慣例與本專案規則整理。</p>`+table(['要做的事','步驟','指令'],[
+['新增後台頁面','src/pages/ 新增元件 → src/router/hashRoutes.js 加網址 → App.jsx 加頁面切換 → 側邊選單與權限 → Figma 補畫面','`npm run dev:mock`'],
+['新增功能模組','放在 src/features/<模組>/；頁面延後載入；supabaseApi.js 與 mockServer.js 都要實作','`npm run build`'],
+['新增資料表','寫 migration（RLS＋RPC）→ 先說明 → 確認後在 SQL Editor 執行','SQL Editor'],
+['新增 API','supabaseApi.js 加方法、mockServer.js 加同名方法與相同回傳格式','`npm run test:e2e`'],
+['新增 UI 元件','共用放 src/components/common/；顏色字級用 src/styles/theme.js；同步加到 Figma 元件庫','—'],
+['修改既有功能','不影響現有流程與畫面、不刪除可能被呼叫的程式、不擅自換套件或改資料結構','`npm run test:e2e`'],
+['更新套件','查看可更新項目 → 指定版本安裝 → 建置與測試','`npm outdated` `npm install 套件@版本`'],
+['重新部署','前端推送 main；資料庫 SQL Editor；Edge Function 用 CLI；Worker 用 gcloud（第 9 章）','`git push origin main`'],
+['更新本手冊','每次改動後：在「更新紀錄」加一筆，修改相關章節，重新發布網頁','—']])],
+['summary','12. 總覽與待確認',()=>table(['階段','內容','版本／日期','狀態'],[['S1–S4','前端骨架、Supabase、帳號與寄信、GitHub Pages','20261126 前後','已完成'],['S5–S6','通知、強制登出、外部成員','20261126–27','已完成'],['S7–S9','圖片向量化、效能優化、多媒體轉檔','20261128 前後','已完成'],['S10–S11','平台費用管理、表單中心','20261201–02','已完成'],['S12–S14','競品分析規格、資料表、擷取 Worker','Phase 1–4','已完成'],['S15–S16','AI Agent、跨網站分析、PDF','2026/12/02 測試通過','已完成'],['S17–S21','評分依據、呈現優化、權限、流程圖、Figma 同步','12/02–12/04','程式已完成，部署待確認'],['S22','Notion 文件同步','12/04・20261209','程式已完成，待設定與實測']])+`
+<h3>尚未完成／待確認 ${tg('Q')}</h3>${ul(['20261203、20261205 的執行方式；20261206、20261207、20261208 是否已執行。','Worker 0.11.0／0.11.1 是否已部署；OPENAI_API_KEY 的設定方式。','GitHub commit 紀錄與最後一次推送內容。','CSP 警告的來源。','Notion 文件同步：20261209 是否已執行、3 支函式是否已部署、真實帳號測試結果。'])}
+<h3>建議做法 ${tg('S')}</h3>${ul(['每個建置階段至少一個 commit，訊息寫「模組：做了什麼」。','部署時把指令與輸出貼到 Figma「說明」區或 docs/。','worker/package.json 的 version 與 VERSION 一致；更新 worker-deploy.md 第 5 節版本號。','費用頁 E2E 測試放寬等待時間。'])}`],
+['changelog','更新紀錄',()=>`<p>系統每次改動後，在最上方加一筆，並同步修改相關章節。</p><div class="scroll log"><table><thead><tr><th>日期</th><th>改動</th><th>影響範圍</th><th>使用者端要做的事</th></tr></thead><tbody>${[
+['2026/12/04','新增「文件工具 › Notion 文件同步」：OAuth 連結、同步任務管理、手動／排程同步、執行紀錄（新增階段 S22）','資料庫 20261209（新資料表，不改既有）；Edge Functions notion-sync-auth／-api／-run；前端新頁面與選單','建立 Notion 整合與 Google OAuth、設定 Secrets、SQL Editor 執行 20261209、部署 3 支函式、推送 GitHub（見 docs/notion-sync.md）'],
+['2026/12/04','建立本手冊網頁版（內容同 Figma「系統建置操作手冊」）','docs/build-manual/index.html','—'],
+['2026/12/04','優先改善建議改為設計稿樣式：篩選膠囊「全部(5)／P0(2)」、移除改善對象說明、優先級淺底標籤、展開內容改左右排列','ResultsTab.jsx','推送 GitHub'],
+['2026/12/04','「無分析資料」改為「無分析」','ResultTabs.jsx','推送 GitHub'],
+['2026/12/04','功能差異「擷取頁面中未發現」改為「未擷取」，圖示統一對齊；PDF 同步','ResultTabs.jsx、ResultsTab.jsx、worker/src/report.js（Worker 0.11.1）','推送 GitHub；部署 Worker 0.11.1'],
+['2026/12/03','操作流程移除圖例；卡關點改淺橘底樣式','FlowDiagram.jsx、ResultTabs.jsx','推送 GitHub']
+].map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`]];
+
+document.getElementById('toc').innerHTML=SECTIONS.map(([id,t])=>`<a href="#${id}">${esc(t)}</a>`).join('');
+document.getElementById('main').innerHTML=SECTIONS.map(([id,t,f])=>`<section class="band" id="${id}"><div class="wrap"><div class="sec-head"><h2>${esc(t)}</h2></div>${f()}</div></section>`).join('');
+
+// 手機版表格標籤
+for(const t of document.querySelectorAll('.stack table')){const h=[...t.tHead.rows[0].cells].map(c=>c.textContent);for(const r of t.tBodies[0].rows)[...r.cells].forEach((c,i)=>c.dataset.l=h[i]||'');}
+// 複製
+document.addEventListener('click',async e=>{const b=e.target.closest('.copy');if(!b)return;const txt=b.previousElementSibling.textContent;try{await navigator.clipboard.writeText(txt);b.textContent='已複製';}catch(err){b.textContent='請手動選取';}setTimeout(()=>{b.textContent='複製';},1600);});
+}
+</script>
+</body>
+</html>

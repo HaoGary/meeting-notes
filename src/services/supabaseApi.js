@@ -458,6 +458,52 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
       };
     })(),
 
+    // ── 文件工具 › Notion 文件同步（RPC：ns_*；授權、網址驗證、同步經 Edge Function notion-sync-auth／-api／-run）──
+    // 授權憑證只存在後端（Supabase Vault）；Google 選擇器使用後端簽發的短期 drive.file 權杖
+    notionSync: (() => {
+      const call = async (name, body) => {
+        const { data, error } = await sb.functions.invoke(name, { body });
+        if (!error) return data;
+        let res = null;
+        try { res = await error.context?.json(); } catch { /* 非 JSON 回應 */ }
+        const status = error.context?.status || 0;
+        const er = res?.error || {};
+        if (status === 401) throw unauthorized(er.message, er.code);
+        throw new ApiError(status, er.message || (status ? '操作失敗，請稍後再試' : '網路連線失敗，請稍後再試'), { code: er.code });
+      };
+      const toP = (v) => ({ name: v.name, notionPageId: v.notionPageId, notionUrl: v.notionUrl, notionTitle: v.notionTitle, folderId: v.folderId, folderName: v.folderName, schedule: v.schedule });
+      return {
+        status: () => rpc('ns_status'),
+        // 導向 Notion／Google 授權頁；完成後回到 #notion-sync（網址帶 ?ns_auth=結果）
+        async connect(provider) {
+          const r = await call('notion-sync-auth', { action: 'start', provider, returnUrl: appUrl() });
+          window.location.assign(r.url);
+          return new Promise(() => {});
+        },
+        disconnect: (provider) => rpc('ns_disconnect', { p_provider: provider }),
+        checkNotion: (url) => call('notion-sync-api', { action: 'notion', url }),
+        checkFolder: (folderId) => call('notion-sync-api', { action: 'folder', folderId }),
+        async pickFolder(initialId) {
+          const t = await call('notion-sync-auth', { action: 'picker' });
+          const { openFolderPicker } = await import('../features/notion-sync/googlePicker');
+          return openFolderPicker({ ...t, initialId });
+        },
+        list: () => rpc('ns_list'),
+        get: (id) => rpc('ns_get', { p_id: id }),
+        create: (v) => rpc('ns_create', { p: toP(v) }),
+        update: (id, v) => rpc('ns_update', { p_id: id, p: toP(v) }),
+        setPaused: (id, paused) => rpc('ns_set_paused', { p_id: id, p_paused: paused }),
+        // 立即同步：Edge Function 無法連線時改為標記，由下一輪排程（5 分鐘內）執行
+        async runNow(id) {
+          try { return await call('notion-sync-run', { taskId: id }); } catch (e) {
+            if (e.status === 0 || e.status >= 500) { await rpc('ns_request_run', { p_id: id }); return { queued: true }; }
+            throw e;
+          }
+        },
+        remove: (id, { trashDoc = false } = {}) => (trashDoc ? call('notion-sync-api', { action: 'delete', taskId: id, trashDoc: true }) : rpc('ns_delete', { p_id: id })),
+      };
+    })(),
+
     // ── 個人帳號設定 ──
     // ── AI 圖片向量化（Recraft，經 Edge Function vectorize-ai） ──
     vectorizeAi: {

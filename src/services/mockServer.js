@@ -14,6 +14,7 @@ import { devFlags } from './devFlags';
 import { createFormsApi } from './mockForms';
 import { createCostsApi } from './mockCosts';
 import { createCompetitorApi } from './mockCompetitor';
+import { createNotionSyncApi } from './mockNotionSync';
 export { devFlags };
 
 function load() {
@@ -496,6 +497,7 @@ export function createApi(getToken, { onUnauthorized } = {}) {
     forms: createFormsApi({ getDb: () => db, persist, me: () => me(), can: (u, key) => permsOf(u).has(key), delay, ApiError }),
     costs: createCostsApi({ getDb: () => db, persist, me: () => me(), delay, ApiError }),
     competitor: createCompetitorApi({ getDb: () => db, persist, me: () => me(), can: (u, key) => permsOf(u).has(key), delay, ApiError }),
+    notionSync: createNotionSyncApi({ getDb: () => db, persist, me: () => me(), can: (u, key) => permsOf(u).has(key), delay, ApiError }),
 
     vectorizeAi: {
       async quota() {

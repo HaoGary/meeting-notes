@@ -36,6 +36,7 @@
 | 20261201090000_platform_costs | 平台費用管理：cost_services／cost_records／exchange_rates／cost_sync_runs，僅系統管理員（RLS + RPC 驗證）；Recraft 依使用紀錄自動估算 | SQL Editor 手動 |
 | 20261202090000_forms_center | 表單中心：頁籤、表單、版本、屬性、表單資料、列表檢視；權限 forms.design／forms.data_view／forms.data_edit；所有讀寫經 RPC（權限檢查＋後端驗證）；私有 bucket form-files | SQL Editor 手動 |
 | 20261202100000_forms_center_lock_helpers | 表單中心：收回內部輔助函式對 authenticated 的執行權限，只保留前端使用的 RPC | SQL Editor 手動 |
+| 20261209090000_notion_sync | Notion 文件同步：ns_connections／ns_auth_states／ns_tasks／ns_runs（RLS、僅 RPC）、Token 存 Vault、權限 tools.notion_sync、pg_cron 每 5 分鐘排程 | SQL Editor 手動 |
 
 標示「SQL Editor 手動」的兩筆含 delete 語句，是在後台手動執行的，遠端沒有它們的版本紀錄。第一次用 CLI 連結專案時，請先補記錄，避免 `db push` 重複套用：
 

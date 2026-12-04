@@ -12,5 +12,6 @@ export const features = {
   loginLock: !IS_SUPABASE,     // 密碼錯誤鎖定
   demoPanel: !IS_SUPABASE,     // 右下角預覽控制台
   formsCenter: true,           // 表單中心（正式版需先執行 20261202090000_forms_center.sql）
+  notionSync: true,            // 文件工具 › Notion 文件同步（正式版需先執行 20261209090000_notion_sync.sql；未執行時沒有權限，選單不顯示）
   aiCompetitor: true,          // AI工具 › 競品分析（正式版需先執行 20261203090000_ai_competitor.sql；未執行時沒有權限，選單不顯示）
 };

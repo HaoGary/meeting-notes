@@ -17,6 +17,7 @@ export const PERMISSIONS = [
   { key: 'ai.competitor_manage', group: 'AI工具', label: '建立與執行競品分析', desc: '建立專案、啟動網站擷取與 AI 分析（會產生 OpenAI 費用）' },
   { key: 'ai.competitor_budget', group: 'AI工具', label: '設定 AI 分析預算', desc: '新增或修改分析專案時設定 AI 分析預算上限；沒有此權限時套用系統預設預算' },
   { key: 'tools.vectorize_ai', group: '文件工具', label: 'AI 圖片向量化', desc: '使用 Recraft AI 轉換圖片（圖片會上傳到 Recraft，按次計費，有每日上限）' },
+  { key: 'tools.notion_sync', group: '文件工具', label: 'Notion 文件同步', desc: '連結自己的 Notion 與 Google 帳號，把 Notion 頁面定時同步成 Google 文件' },
   { key: 'tools.vectorize_limit', group: '文件工具', label: '調整 AI 向量化每日上限', desc: '設定每人每日可使用 AI 圖片向量化的次數（設為 0 即暫停使用）' },
 ];
 const ALL = PERMISSIONS.map((p) => p.key);

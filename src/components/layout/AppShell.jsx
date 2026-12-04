@@ -21,6 +21,7 @@ import ManageAccountsOutlined from '@mui/icons-material/ManageAccountsOutlined';
 import PeopleAltOutlined from '@mui/icons-material/PeopleAltOutlined';
 import PolylineOutlined from '@mui/icons-material/PolylineOutlined';
 import TransformOutlined from '@mui/icons-material/TransformOutlined';
+import CloudSyncOutlined from '@mui/icons-material/CloudSyncOutlined';
 import TravelExploreOutlined from '@mui/icons-material/TravelExploreOutlined';
 import { features } from '../../services/config';
 import { useDevice } from '../../hooks/useDevice';
@@ -37,6 +38,7 @@ export const NAV = [
   { section: '文件工具', items: [
     { key: 'vectorize', label: '圖片向量化', icon: PolylineOutlined },
     { key: 'convert', label: '多媒體轉檔', icon: TransformOutlined },
+    { key: 'notion-sync', label: 'Notion 文件同步', icon: CloudSyncOutlined, perm: 'tools.notion_sync', hidden: !features.notionSync },
   ] },
   { section: '表單中心', items: [
     { key: 'data', label: '表單資料', icon: TableViewOutlined, perm: 'forms.data_view', match: ['data', 'data-list', 'data-record'] },

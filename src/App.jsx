@@ -27,6 +27,7 @@ const PermissionsPage = lazy(loadPermissions);
 const AccountSettingsPage = lazy(loadAccountSettings);
 const VectorizePage = lazy(() => import('./pages/tools/VectorizePage'));
 const ConvertPage = lazy(() => import('./pages/tools/ConvertPage'));
+const NotionSyncPage = lazy(() => import('./pages/tools/NotionSyncPage'));
 const CostsPage = lazy(() => import('./pages/admin/CostsPage'));
 const FormsPage = lazy(() => import('./pages/forms/FormsPage'));
 const AttributesPage = lazy(() => import('./pages/forms/AttributesPage'));
@@ -347,6 +348,9 @@ export default function App() {
         : noAccess('帳號管理'))}
       {route.page === 'vectorize' && <VectorizePage api={api} canUseAi={can('tools.vectorize_ai')} />}
       {route.page === 'convert' && <ConvertPage />}
+      {route.page === 'notion-sync' && (features.notionSync && can('tools.notion_sync')
+        ? <NotionSyncPage key={currentUser.id + reloadKey} api={api} />
+        : noAccess('Notion 文件同步', features.notionSync ? null : 'Notion 文件同步將在資料庫與授權設定完成後開放。'))}
       {route.page === 'forms' && (features.formsCenter && can('forms.design')
         ? <FormsPage key={currentUser.id + reloadKey} api={api} onDesign={(id) => navigate({ page: 'form-design', id })} canViewData={can('forms.data_view')} onData={(formId) => navigate({ page: 'data-list', formId })} />
         : noAccess('表單設計', features.formsCenter ? null : '表單中心將在資料庫串接完成後開放。'))}
