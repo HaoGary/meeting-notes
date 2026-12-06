@@ -23,6 +23,8 @@
    - 公司 Google Workspace 帳號 → 類型選「內部」。
    - 否則選「外部」並維持「測試中」，把要使用的帳號加入「測試使用者」。
    - 範圍只需要 `openid`、`email`、`.../auth/drive.file`（非敏感範圍，不需要 Google 審查）。
+   - 要讓所有 Google 帳號都能使用：類型選「外部」，發布狀態按「發布應用程式」改成「正式版」。
+   - 「品牌」填：應用程式首頁 `https://haogary.github.io/meeting-notes/`、隱私權政策 `https://haogary.github.io/meeting-notes/privacy.html`、已授權網域 `haogary.github.io`。不上傳 Logo 可免品牌驗證。
 3. 「憑證 › 建立 OAuth 用戶端 ID」，類型「網頁應用程式」：
    - 已授權的 JavaScript 來源：`https://haogary.github.io`（本機測試可加 `http://localhost:5173`）
    - 已授權的重新導向 URI：`https://lvfpljcpyajhkdpzxcde.supabase.co/functions/v1/notion-sync-auth`

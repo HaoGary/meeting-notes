@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>隱私權政策｜Meeting Notes</title>
+<meta name="description" content="Meeting Notes 隱私權政策：說明 Google 與 Notion 授權資料的使用目的、儲存、保護、撤銷與刪除方式。">
+<meta name="robots" content="index,follow">
+<link rel="icon" href="./favicon.svg" type="image/svg+xml">
+<style>
+  :root{--ink:#1f2330;--sub:#5b6170;--line:#e6e8ef;--bg:#f7f8fb;--brand:#4f46e5;--soft:#eef0ff}
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.75 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
+  a{color:var(--brand);overflow-wrap:anywhere}
+  header{background:#fff;border-bottom:1px solid var(--line)}
+  .bar{max-width:880px;margin:0 auto;padding:14px 20px;display:flex;align-items:center;gap:10px}
+  .bar img{width:28px;height:28px}
+  .bar b{font-size:17px}
+  main{max-width:880px;margin:0 auto;padding:28px 20px 56px}
+  h1{font-size:30px;line-height:1.3;margin:0 0 6px}
+  .meta{color:var(--sub);font-size:14px;margin:0 0 24px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:22px 24px;margin:0 0 16px}
+  h2{font-size:20px;margin:0 0 10px}
+  h3{font-size:16px;margin:18px 0 6px}
+  p,li,td,th{overflow-wrap:anywhere}
+  p{margin:0 0 10px}
+  ul,ol{margin:0 0 10px;padding-left:1.4em}
+  li{margin:3px 0}
+  .note{background:var(--soft);border-radius:8px;padding:12px 14px;margin:10px 0}
+  .warn{background:#fff7ed;border-radius:8px;padding:12px 14px;margin:10px 0}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9em;background:#f1f2f6;border-radius:4px;padding:1px 5px}
+  .tbl{overflow-x:auto;margin:8px 0 12px}
+  table{border-collapse:collapse;width:100%;font-size:15px}
+  th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+  th{background:#f3f4f8;font-weight:600;white-space:nowrap}
+  nav.toc ol{columns:2;column-gap:28px;margin:0}
+  nav.toc li{margin:0 0 6px;break-inside:avoid}
+  footer{color:var(--sub);font-size:13px;text-align:center;padding:0 20px 32px}
+  [lang="en"] p,[lang="en"] li{line-height:1.6}
+  @media (max-width:640px){
+    body{font-size:15px}
+    h1{font-size:24px}
+    .card{padding:18px 16px;border-radius:10px}
+    nav.toc ol{columns:1}
+    th{white-space:normal}
+    /* 手機：表格改成卡片 */
+    .stack table,.stack tbody,.stack tr,.stack td{display:block;width:100%}
+    .stack thead{display:none}
+    .stack tr{border:1px solid var(--line);border-radius:8px;margin:0 0 10px;padding:4px 0}
+    .stack td{border:0;padding:4px 12px}
+    .stack td::before{content:attr(data-th);display:block;color:var(--sub);font-size:12px}
+  }
+  @media print{header,footer,nav.toc{display:none}.card{border:0;padding:0}}
+</style>
+</head>
+<body>
+<header><div class="bar"><img src="./favicon.svg" alt=""><b>Meeting Notes</b></div></header>
+<main>
+  <h1>隱私權政策</h1>
+  <p class="meta">生效與最後更新日期：2026 年 12 月 6 日</p>
+
+  <nav class="card toc" aria-label="目錄">
+    <h2>目錄</h2>
+    <ol>
+      <li><a href="#scope">適用範圍與營運者</a></li>
+      <li><a href="#google">從 Google 取得的資料與用途</a></li>
+      <li><a href="#notion">從 Notion 取得的資料與用途</a></li>
+      <li><a href="#sync">同步方式</a></li>
+      <li><a href="#stored">系統儲存的資料</a></li>
+      <li><a href="#token">授權憑證的儲存與保護</a></li>
+      <li><a href="#revoke">中斷連結與撤銷授權</a></li>
+      <li><a href="#retention">資料保存與刪除</a></li>
+      <li><a href="#share">資料分享與服務供應商</a></li>
+      <li><a href="#limited">Google API 資料使用限制（Limited Use）</a></li>
+      <li><a href="#other">其他事項</a></li>
+      <li><a href="#contact">聯絡我們與政策更新</a></li>
+      <li><a href="#en">English summary</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="scope">
+    <h2>1. 適用範圍與營運者</h2>
+    <p>本政策適用於 Meeting Notes 會議紀錄後台系統（<a href="https://haogary.github.io/meeting-notes/">https://haogary.github.io/meeting-notes/</a>，以下稱「本系統」），由 <b>Meeting Notes 開發者</b>營運。</p>
+    <p>本系統是內部使用的後台：帳號由系統管理員建立，不開放自行註冊。本政策主要說明「文件工具 › Notion 文件同步」功能如何取得、使用、儲存與刪除你在 Google 與 Notion 授權給本系統的資料。</p>
+    <p>本系統的後台帳號資料（例如姓名、Email、角色權限、登入狀態）僅用於登入驗證與權限控管。</p>
+  </section>
+
+  <section class="card" id="google">
+    <h2>2. 從 Google 取得的資料與用途</h2>
+    <p>你在「Notion 文件同步」頁按「連結 Google」時，本系統只會要求下列授權範圍：</p>
+    <div class="tbl stack"><table>
+      <thead><tr><th>授權範圍</th><th>取得的資料</th><th>使用目的</th></tr></thead>
+      <tbody>
+        <tr><td data-th="授權範圍"><code>openid</code>、<code>email</code></td><td data-th="取得的資料">Google 帳號的 Email 與帳號識別碼</td><td data-th="使用目的">在頁面上顯示目前連結的是哪個 Google 帳號，並辨識連結對象。</td></tr>
+        <tr><td data-th="授權範圍"><code>https://www.googleapis.com/auth/drive.file</code></td><td data-th="取得的資料">只限<b>你在 Google 資料夾選擇器中選取的資料夾</b>，以及<b>本系統建立的 Google 文件</b></td><td data-th="使用目的">讀取所選資料夾的名稱與是否可新增檔案；在資料夾中建立 Google 文件；以 Notion 內容更新同一份文件；確認文件是否仍存在；在你刪除任務並勾選「同時移到垃圾桶」時，把該文件移到垃圾桶。</td></tr>
+      </tbody>
+    </table></div>
+    <p>本系統另外使用：</p>
+    <ul>
+      <li><b>Google Picker API</b>：開啟資料夾選擇器，讓你選擇要存放文件的資料夾。開啟時，後端會發一組短效存取權杖（約 1 小時失效）給你的瀏覽器，只供選擇器使用，不會存入資料庫或瀏覽器儲存空間。</li>
+      <li><b>Google Docs API</b>：寫入後讀取本系統建立的文件的標題與版本識別碼，確認文件可正常開啟。</li>
+    </ul>
+    <div class="note">本系統<b>不會</b>讀取、列出或修改你 Google 雲端硬碟中其他的檔案，也不會存取 Gmail、日曆、聯絡人等其他 Google 服務。</div>
+  </section>
+
+  <section class="card" id="notion">
+    <h2>3. 從 Notion 取得的資料與用途</h2>
+    <ul>
+      <li>你按「連結 Notion」時，Notion 會讓你選擇要分享給本系統的頁面。本系統只要求讀取內容的權限，只能讀取你分享的頁面。</li>
+      <li>同步時讀取頁面標題、最後編輯時間與頁面內容（文字、標題、清單、表格、圖片、連結等），轉換成文件格式後寫入你的 Google 文件。</li>
+      <li>頁面內容只在同步過程中於後端記憶體處理，<b>不會存入本系統資料庫</b>。圖片會暫時下載以內嵌到 Google 文件中，處理完即不保留。</li>
+      <li>資料庫只保留判斷「內容是否變更」所需的資訊：頁面 ID、網址、標題、最後編輯時間，以及內容的 SHA-256 雜湊值（無法還原成原文）。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="sync">
+    <h2>4. 同步方式</h2>
+    <ol>
+      <li>你建立同步任務時，填入 Notion 頁面網址，並在 Google 選擇器中選取資料夾。</li>
+      <li>第一次同步時，本系統在該資料夾建立一份 Google 文件；之後的同步都更新<b>同一份文件</b>，文件網址不變。</li>
+      <li>同步是<b>單向</b>的（Notion → Google 文件），以 Notion 內容為準覆蓋文件；在 Google 文件中所做的修改，會在下次同步時被覆蓋。本系統不會把任何資料寫回 Notion。</li>
+      <li>可手動按「立即同步」，或設定排程頻率（每 15 分鐘到每 12 小時、每天或每週指定時間）。Notion 內容沒有變更時會略過，不更新文件。</li>
+      <li>建立的 Google 文件存放在你的雲端硬碟，由你擁有與管理。</li>
+    </ol>
+  </section>
+
+  <section class="card" id="stored">
+    <h2>5. 系統儲存的資料</h2>
+    <div class="tbl stack"><table>
+      <thead><tr><th>類別</th><th>內容</th></tr></thead>
+      <tbody>
+        <tr><td data-th="類別">帳號連結</td><td data-th="內容">Notion 工作區名稱、Google Email、帳號識別碼、授權範圍、連結時間與狀態，以及加密授權憑證的參照編號。</td></tr>
+        <tr><td data-th="類別">授權憑證</td><td data-th="內容">Notion：存取權杖與更新權杖（若 Notion 有提供）。Google：只儲存更新權杖（refresh token）；需要時才換取短效存取權杖，存取權杖不寫入資料庫。</td></tr>
+        <tr><td data-th="類別">同步任務</td><td data-th="內容">任務名稱、Notion 頁面 ID／網址／標題、Google 資料夾 ID 與名稱、Google 文件 ID、同步頻率、狀態、最後同步時間、錯誤訊息、內容雜湊值。</td></tr>
+        <tr><td data-th="類別">執行紀錄</td><td data-th="內容">每次同步的時間、觸發方式、結果、區塊與圖片數量、說明或錯誤訊息。不含頁面內容。</td></tr>
+        <tr><td data-th="類別">授權流程暫存</td><td data-th="內容">防偽用的一次性代碼與返回網址，10 分鐘後失效，使用後立即刪除。</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section class="card" id="token">
+    <h2>6. 授權憑證的儲存與保護</h2>
+    <ul>
+      <li><b>加密儲存</b>：Notion 與 Google 的授權憑證存放在本系統資料庫（Supabase）的 <b>Supabase Vault</b> 中，以加密形式保存；一般資料表只記錄參照編號。</li>
+      <li><b>只在後端使用</b>：只有本系統的後端函式（Supabase Edge Functions）能解密並使用授權憑證；長期憑證（更新權杖）從不傳送到瀏覽器。</li>
+      <li><b>存取控管</b>：相關資料表啟用資料列層級安全（RLS），且不開放前端直接讀寫；前端只能透過會檢查登入與權限的資料庫函式操作自己的任務。</li>
+      <li><b>功能權限</b>：只有具備「Notion 文件同步」權限的帳號能使用此功能，預設只開放給系統管理員。</li>
+      <li><b>最小權限</b>：Google 只要求 <code>drive.file</code>，無法存取你未選取的檔案；Notion 只要求讀取權限。</li>
+      <li><b>傳輸加密</b>：本系統與 Google、Notion、Supabase 之間的連線都使用 HTTPS。</li>
+      <li><b>防止偽造</b>：授權流程使用一次性、10 分鐘內有效的隨機代碼，避免授權回呼被冒用。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="revoke">
+    <h2>7. 中斷連結與撤銷授權</h2>
+    <h3>在本系統中斷連結</h3>
+    <p>在「Notion 文件同步」頁的帳號卡片按「中斷連結」，本系統會立即刪除該服務的連結紀錄與加密授權憑證。中斷後，相關同步任務會因沒有授權而無法執行，直到重新連結。</p>
+    <div class="warn">本系統的「中斷連結」只會刪除本系統保存的憑證，<b>不會自動通知 Google 或 Notion 撤銷授權</b>。如要完全撤銷，請同時到下列位置移除本系統：</div>
+    <ul>
+      <li><b>Google</b>：到 <a href="https://myaccount.google.com/permissions" rel="noopener">Google 帳戶 › 第三方應用程式和服務</a>，找到「Meeting Notes」並移除存取權。</li>
+      <li><b>Notion</b>：在 Notion 的「設定 › 我的連線」（Settings › My connections）中中斷本系統的整合；也可在個別頁面右上角「⋯ › 連線」移除。</li>
+    </ul>
+    <p>在 Google 或 Notion 撤銷授權後，下一次同步會失敗，任務會顯示「授權已失效」，本系統會停止使用該授權並標示為失效。</p>
+  </section>
+
+  <section class="card" id="retention">
+    <h2>8. 資料保存與刪除</h2>
+    <ul>
+      <li><b>同步任務</b>：保存到你刪除任務為止。刪除任務時，任務與其執行紀錄會一併刪除。</li>
+      <li><b>Google 文件</b>：存放在你的雲端硬碟，刪除任務時預設<b>保留</b>；若你勾選「同時把 Google 文件移到垃圾桶」，本系統會把該文件移到垃圾桶。你也可以隨時在 Google 雲端硬碟自行刪除。</li>
+      <li><b>執行紀錄</b>：每個任務只保留最近 200 筆、且 90 天內的紀錄，較舊的紀錄會自動刪除。</li>
+      <li><b>授權憑證與連結紀錄</b>：保存到你中斷連結為止；中斷時立即刪除。</li>
+      <li><b>授權流程暫存</b>：10 分鐘內失效，使用後立即刪除。</li>
+      <li><b>Notion 頁面內容</b>：不保存，只在同步當下處理。</li>
+    </ul>
+    <p>如需刪除本系統保存的與你有關的全部資料，可自行中斷連結並刪除任務，或以第 12 節的聯絡方式提出請求，我們會儘速處理並回覆。</p>
+    <p class="note">本系統的資料庫由 Supabase 託管。已刪除的資料可能仍會在 Supabase 平台的資料庫備份中保留一段時間，並依其備份保留期限自動移除。</p>
+  </section>
+
+  <section class="card" id="share">
+    <h2>9. 資料分享與服務供應商</h2>
+    <p>本系統<b>不會出售</b>你的資料，不會用於廣告，也不會分享給第三方，除非是提供本功能所必要、依法律要求，或經你明確同意。</p>
+    <p>本系統使用下列服務提供功能：</p>
+    <ul>
+      <li><b>Supabase</b>：資料庫、Vault 加密儲存、後端函式與排程（東京區域）。</li>
+      <li><b>GitHub Pages</b>：託管本系統的網頁介面。</li>
+      <li><b>Google API</b>（Drive、Docs、Picker、OAuth）與 <b>Notion API</b>：依你的授權讀取 Notion 內容並寫入你的 Google 文件。</li>
+    </ul>
+    <p>從 Google 或 Notion 取得的資料<b>不會</b>傳送給任何人工智慧服務，也不會用來訓練人工智慧或機器學習模型。</p>
+  </section>
+
+  <section class="card" id="limited">
+    <h2>10. Google API 資料使用限制（Limited Use）</h2>
+    <p lang="en"><b>Meeting Notes' use and transfer to any other app of information received from Google APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy" rel="noopener">Google API Services User Data Policy</a>, including the Limited Use requirements.</b></p>
+    <p>本系統使用與傳輸從 Google API 取得的資訊，將遵守 Google API 服務使用者資料政策（Google API Services User Data Policy），包括有限使用（Limited Use）規定。具體而言：</p>
+    <ol>
+      <li>只將 Google 使用者資料用於提供或改善本政策所述、使用者看得到的功能（建立與更新 Google 文件、選擇資料夾、顯示連結帳號）。</li>
+      <li>不會將 Google 使用者資料移轉給他人，除非是提供或改善上述功能所必要、為遵守法律，或作為合併、收購或資產出售的一部分並事先通知使用者。</li>
+      <li>不會讓任何人閱讀 Google 使用者資料，除非已取得你對特定資料的同意、為安全目的（例如調查濫用）所必要、為遵守法律，或資料已彙整匿名化並僅供內部營運使用。</li>
+      <li>不會將 Google 使用者資料用於或移轉作為廣告用途，包括再行銷、個人化或依興趣投放的廣告。</li>
+      <li>不會出售 Google 使用者資料，也不會用於判斷信用或放貸資格。</li>
+      <li>不會使用 Google 使用者資料開發、改善或訓練通用型的人工智慧或機器學習模型。</li>
+    </ol>
+  </section>
+
+  <section class="card" id="other">
+    <h2>11. 其他事項</h2>
+    <ul>
+      <li>本系統是內部工作用的後台，不以兒童為對象，不會刻意蒐集兒童的個人資料。</li>
+      <li>本頁面不使用追蹤或分析用的 Cookie。</li>
+    </ul>
+  </section>
+
+  <section class="card" id="contact">
+    <h2>12. 聯絡我們與政策更新</h2>
+    <p>營運者：Meeting Notes 開發者<br>Email：<a href="mailto:chen.hao.tsung@gmail.com">chen.hao.tsung@gmail.com</a></p>
+    <p>本政策若有修改，會更新本頁面上方的日期；涉及資料使用方式的重大變更，會在使用者重新授權或使用相關功能前於系統中告知。</p>
+    <p class="meta">最後更新日期：2026 年 12 月 6 日</p>
+  </section>
+
+  <section class="card" id="en" lang="en">
+    <h2>13. English summary</h2>
+    <ul>
+      <li><b>Who we are.</b> Meeting Notes (https://haogary.github.io/meeting-notes/) is an internal meeting-notes admin system operated by the Meeting Notes developer. Accounts are created by administrators; there is no public sign-up.</li>
+      <li><b>Google data.</b> We request only <code>openid</code>, <code>email</code> and <code>drive.file</code>. We use your Google email and account ID to show which account is connected. With <code>drive.file</code> we can access only the folders you pick in the Google Picker and the Google Docs this app creates, in order to create a Doc in your chosen folder, update that same Doc, check that it still exists, and move it to trash only if you choose to when deleting a task. We do not access any other Drive files or Google services.</li>
+      <li><b>Notion data.</b> We read only the Notion pages you share with the integration. Page content is processed in memory during each sync and is not stored in our database; we store only the page ID, URL, title, last-edited time and a SHA-256 hash used to detect changes.</li>
+      <li><b>Tokens.</b> OAuth tokens are stored encrypted in Supabase Vault and used only by server-side functions. The Google refresh token never reaches the browser; the Picker receives a short-lived (about 1 hour) access token only. Tables use row-level security and are not directly accessible from the frontend; the feature is limited to administrators by default.</li>
+      <li><b>Revocation.</b> “Disconnect” in the app deletes the stored tokens immediately but does not revoke access at the provider. To revoke fully, remove Meeting Notes at <a href="https://myaccount.google.com/permissions" rel="noopener">myaccount.google.com/permissions</a> and in Notion › Settings › My connections.</li>
+      <li><b>Retention.</b> Tasks are kept until you delete them (run history is deleted with them and otherwise limited to the latest 200 entries within 90 days). Google Docs stay in your Drive unless you choose to trash them. Deleted data may remain in Supabase platform backups until they expire.</li>
+      <li><b>Sharing.</b> We do not sell data, use it for advertising, send it to AI services, or use it to train AI/ML models.</li>
+      <li><b>Limited Use.</b> Meeting Notes' use and transfer to any other app of information received from Google APIs will adhere to the Google API Services User Data Policy, including the Limited Use requirements.</li>
+      <li><b>Contact.</b> <a href="mailto:chen.hao.tsung@gmail.com">chen.hao.tsung@gmail.com</a>. Last updated: December 6, 2026.</li>
+    </ul>
+  </section>
+</main>
+<footer>© 2026 Meeting Notes</footer>
+</body>
+</html>

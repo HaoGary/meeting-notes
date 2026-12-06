@@ -240,6 +240,8 @@ ${ul(['.gitignore 已排除 node_modules、dist、dist-mock、preview、測試�
 <h3>尚未完成／待確認 ${tg('Q')}</h3>${ul(['20261203、20261205 的執行方式；20261206、20261207、20261208 是否已執行。','Worker 0.11.0／0.11.1 是否已部署；OPENAI_API_KEY 的設定方式。','GitHub commit 紀錄與最後一次推送內容。','CSP 警告的來源。','Notion 文件同步：20261209 是否已執行、3 支函式是否已部署、真實帳號測試結果。'])}
 <h3>建議做法 ${tg('S')}</h3>${ul(['每個建置階段至少一個 commit，訊息寫「模組：做了什麼」。','部署時把指令與輸出貼到 Figma「說明」區或 docs/。','worker/package.json 的 version 與 VERSION 一致；更新 worker-deploy.md 第 5 節版本號。','費用頁 E2E 測試放寬等待時間。'])}`],
 ['changelog','更新紀錄',()=>`<p>系統每次改動後，在最上方加一筆，並同步修改相關章節。</p><div class="scroll log"><table><thead><tr><th>日期</th><th>改動</th><th>影響範圍</th><th>使用者端要做的事</th></tr></thead><tbody>${[
+['2026/12/06','新增公開隱私權政策頁 privacy.html（不需登入，供 Google OAuth 正式發布）；內容依實際資料處理方式撰寫，含 Limited Use 聲明','public/privacy.html（建置後為 dist/privacy.html，不經過 React 與登入、路由）；README、docs/notion-sync.md','推送 GitHub；在 Google Auth Platform「品牌」填入隱私權政策網址'],
+['2026/12/06','補部署 Edge Function notion-sync-run（先前未部署，立即同步與排程無法執行）','notion-sync-run','—（已用 Supabase MCP 部署）'],
 ['2026/12/04','新增「文件工具 › Notion 文件同步」：OAuth 連結、同步任務管理、手動／排程同步、執行紀錄（新增階段 S22）','資料庫 20261209（新資料表，不改既有）；Edge Functions notion-sync-auth／-api／-run；前端新頁面與選單','建立 Notion 整合與 Google OAuth、設定 Secrets、SQL Editor 執行 20261209、部署 3 支函式、推送 GitHub（見 docs/notion-sync.md）'],
 ['2026/12/04','建立本手冊網頁版（內容同 Figma「系統建置操作手冊」）','docs/build-manual/index.html','—'],
 ['2026/12/04','優先改善建議改為設計稿樣式：篩選膠囊「全部(5)／P0(2)」、移除改善對象說明、優先級淺底標籤、展開內容改左右排列','ResultsTab.jsx','推送 GitHub'],
