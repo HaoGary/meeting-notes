@@ -224,7 +224,7 @@ npm run test:e2e           # 以模擬後端建置並執行冒煙測試（不會
 - 任務可新增、編輯、暫停、刪除（預設保留文件）；顯示狀態、最後同步時間與執行紀錄。
 - 權限 `tools.notion_sync`（預設只有系統管理員）。OAuth Token 存在 Supabase Vault，前端只透過 RPC。
 - 設定與部署步驟：`docs/notion-sync.md`。
-- 公開隱私權政策（Google OAuth 正式發布用，不需登入）：`public/privacy.html` → https://haogary.github.io/meeting-notes/privacy.html；資料處理方式有改動時要同步更新此頁與日期。
+- 公開隱私權政策（Google OAuth 正式發布用，不需登入）：`public/privacy.html` → https://haogary.github.io/meeting-notes/privacy.html；後台入口：側欄「系統設定 › 隱私權政策」、登入頁底部連結；資料處理方式有改動時要同步更新此頁與日期。
 
 ## 表單中心（動態表單設計器）
 

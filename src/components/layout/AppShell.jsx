@@ -23,6 +23,7 @@ import PolylineOutlined from '@mui/icons-material/PolylineOutlined';
 import TransformOutlined from '@mui/icons-material/TransformOutlined';
 import CloudSyncOutlined from '@mui/icons-material/CloudSyncOutlined';
 import TravelExploreOutlined from '@mui/icons-material/TravelExploreOutlined';
+import PolicyOutlined from '@mui/icons-material/PolicyOutlined';
 import { features } from '../../services/config';
 import { useDevice } from '../../hooks/useDevice';
 
@@ -52,6 +53,8 @@ export const NAV = [
     { key: 'accounts', label: '帳號管理', icon: PeopleAltOutlined, perm: 'system.accounts' },
     { key: 'permissions', label: '權限管理', icon: ShieldOutlined, perm: 'system.permissions' },
     { key: 'costs', label: '平台費用管理', icon: PaidOutlined, perm: '__sysadmin' },
+    // 公開的靜態頁（public/privacy.html，不需登入），另開分頁
+    { key: 'privacy', label: '隱私權政策', icon: PolicyOutlined, href: './privacy.html' },
   ] },
 ];
 
@@ -90,7 +93,7 @@ export default function AppShell({ page, onNavigate, badges = {}, user, permissi
               const badge = it.badgeKey ? badges[it.badgeKey] : 0;
               return (
                 <Tooltip key={it.key} title={collapsed ? it.label : ''} placement="right">
-                  <ListItemButton selected={active} onClick={() => go(it.key)}
+                  <ListItemButton selected={active} {...(it.href ? { component: 'a', href: it.href, target: '_blank', rel: 'noopener' } : { onClick: () => go(it.key) })}
                     sx={{ mb: collapsed ? 0.75 : 0.5, py: 1, px: collapsed ? 0 : 1.75, minHeight: { xs: 48, sm: 40 }, justifyContent: collapsed ? 'center' : 'flex-start',
                       '&.Mui-selected': { bgcolor: 'primary.light', color: 'primary.dark', '& .MuiListItemIcon-root': { color: 'primary.main' } },
                       '&.Mui-selected:hover': { bgcolor: 'primary.light' } }}>

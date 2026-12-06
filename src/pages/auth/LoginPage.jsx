@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, Button, Checkbox, Divider, FormControlLabel, Stack, Typography } from '@mui/material';
+import { Alert, Button, Checkbox, Divider, FormControlLabel, Link, Stack, Typography } from '@mui/material';
 import { useForm } from '../../hooks/useForm';
 import { loginSchema } from '../../utils/validators';
 import { getLastIdentifier, setLastIdentifier } from '../../services/session';
@@ -69,6 +69,9 @@ export default function LoginPage({ api, go, onLoggedIn, notice, prefill }) {
           需要帳號請聯絡系統管理員
         </Typography>
       )}
+      <Typography textAlign="center" fontSize={12.5} color="text.disabled" mt={2}>
+        <Link href="./privacy.html" target="_blank" rel="noopener" underline="hover" color="inherit">隱私權政策</Link>
+      </Typography>
     </AuthLayout>
   );
 }
