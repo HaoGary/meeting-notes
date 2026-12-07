@@ -37,6 +37,7 @@
 | 20261202090000_forms_center | 表單中心：頁籤、表單、版本、屬性、表單資料、列表檢視；權限 forms.design／forms.data_view／forms.data_edit；所有讀寫經 RPC（權限檢查＋後端驗證）；私有 bucket form-files | SQL Editor 手動 |
 | 20261202100000_forms_center_lock_helpers | 表單中心：收回內部輔助函式對 authenticated 的執行權限，只保留前端使用的 RPC | SQL Editor 手動 |
 | 20261209090000_notion_sync | Notion 文件同步：ns_connections／ns_auth_states／ns_tasks／ns_runs（RLS、僅 RPC）、Token 存 Vault、權限 tools.notion_sync、pg_cron 每 5 分鐘排程 | SQL Editor 手動 |
+| 20261210090000_notion_sync_hardening | Notion 文件同步強化：執行中斷時把殘留「同步中」紀錄改為失敗並計入連續失敗（3 次停止排程）；刪除連結時一併刪除 Vault 憑證、清除遺留憑證 | SQL Editor 手動 |
 
 標示「SQL Editor 手動」的兩筆含 delete 語句，是在後台手動執行的，遠端沒有它們的版本紀錄。第一次用 CLI 連結專案時，請先補記錄，避免 `db push` 重複套用：
 

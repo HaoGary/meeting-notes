@@ -8,7 +8,7 @@
 // - 長期憑證（refresh token、Notion access token）只存在 Vault，不回傳給前端；
 //   選擇器需要的 Google 存取權杖約 1 小時失效、範圍只有 drive.file
 // - Secrets：NOTION_CLIENT_ID、NOTION_CLIENT_SECRET、GOOGLE_CLIENT_ID、GOOGLE_CLIENT_SECRET、GOOGLE_PICKER_API_KEY、GOOGLE_PROJECT_NUMBER
-import { ApiError, CORS, ENV, GOOGLE_SCOPE, Google, REDIRECT_URI, errorResponse, json, svcRpc, userClient, userRpc } from '../_shared/notionSync.ts';
+import { ApiError, CORS, ENV, GOOGLE_SCOPE, Google, REDIRECT_URI, errorResponse, json, svcRpc, userClient, userRpc, isAllowedReturnUrl } from '../_shared/notionSync.ts';
 
 const page = (title: string, msg: string) => new Response(
   `<!DOCTYPE html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title>`
@@ -75,7 +75,9 @@ Deno.serve(async (req) => {
       const provider = body.provider;
       if (provider === 'notion' && !(ENV.notionId && ENV.notionSecret)) throw new ApiError(503, 'Notion 整合尚未設定，請聯絡系統管理員', 'NOT_CONFIGURED');
       if (provider === 'google' && !(ENV.googleId && ENV.googleSecret)) throw new ApiError(503, 'Google 授權尚未設定，請聯絡系統管理員', 'NOT_CONFIGURED');
-      const state = await userRpc(auth, 'ns_auth_start', { p_provider: provider, p_return_url: String(body.returnUrl || '') });
+      const returnUrl = String(body.returnUrl || '');
+      if (!isAllowedReturnUrl(returnUrl)) throw new ApiError(422, '返回網址不是本系統的網址', 'BAD_RETURN_URL');
+      const state = await userRpc(auth, 'ns_auth_start', { p_provider: provider, p_return_url: returnUrl });
       const target = provider === 'notion'
         ? `https://api.notion.com/v1/oauth/authorize?${new URLSearchParams({ client_id: ENV.notionId, response_type: 'code', owner: 'user', redirect_uri: REDIRECT_URI, state })}`
         : `https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({ client_id: ENV.googleId, redirect_uri: REDIRECT_URI, response_type: 'code', scope: GOOGLE_SCOPE, access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true', state })}`;

@@ -71,6 +71,14 @@ const requirePerm = (me: Caller, key: string, label: string) => {
   if (!me.perms.has(key)) throw new ApiError(403, `沒有「${label}」權限`, 'FORBIDDEN');
 };
 
+// 對系統管理員帳號的操作（改資料、停用、重設密碼、強制登出、重寄邀請）需要「權限管理」權限，
+// 避免只有「帳號管理」權限的人重設管理員密碼或改掉管理員 Email 來取得管理員身分
+const guardAdminTarget = (me: Caller, t: { role_id?: unknown }) => {
+  if (t.role_id === 'admin' && !me.perms.has('system.permissions')) {
+    throw new ApiError(403, '操作系統管理員帳號需要「權限管理」權限', 'FORBIDDEN');
+  }
+};
+
 async function getTarget(userId: string) {
   if (!userId) throw new ApiError(422, '缺少使用者', 'VALIDATION');
   const [t] = await sql`
@@ -160,6 +168,7 @@ const actions: Record<string, (me: Caller, b: Record<string, any>) => Promise<un
   async update(me, b) {
     requirePerm(me, 'system.accounts', '帳號管理');
     const t = await getTarget(b.userId);
+    guardAdminTarget(me, t);
     const { name, email, username } = validateAccount(b);
     await assertUnique(username, email, t.id);
     const changes: string[] = [];
@@ -178,6 +187,7 @@ const actions: Record<string, (me: Caller, b: Record<string, any>) => Promise<un
   async setActive(me, b) {
     requirePerm(me, 'system.accounts', '帳號管理');
     const t = await getTarget(b.userId);
+    guardAdminTarget(me, t);
     const active = !!b.active;
     // 由資料庫函式檢查（不可停用自己、至少保留一位管理員）並寫入異動紀錄
     const userClient = createClient(SUPABASE_URL, PUBLISHABLE_KEY,
@@ -193,6 +203,7 @@ const actions: Record<string, (me: Caller, b: Record<string, any>) => Promise<un
   async resetPassword(me, b) {
     requirePerm(me, 'system.accounts', '帳號管理');
     const t = await getTarget(b.userId);
+    guardAdminTarget(me, t);
     if (t.id === me.id) throw new ApiError(403, '請至「帳號設定」變更自己的密碼', 'SELF');
     let temp: string | null = null;
     if (b.method === 'temp') {
@@ -216,6 +227,7 @@ const actions: Record<string, (me: Caller, b: Record<string, any>) => Promise<un
   async revokeSessions(me, b) {
     requirePerm(me, 'system.accounts', '帳號管理');
     const t = await getTarget(b.userId);
+    guardAdminTarget(me, t);
     if (t.id === me.id) throw new ApiError(403, '請至「帳號設定」管理自己的登入裝置', 'SELF');
     await revokeAllSessions(t.id);
     await audit(me.id, `強制登出「${t.name}」的所有裝置`);
@@ -225,6 +237,7 @@ const actions: Record<string, (me: Caller, b: Record<string, any>) => Promise<un
   async resendInvite(me, b) {
     requirePerm(me, 'system.accounts', '帳號管理');
     const t = await getTarget(b.userId);
+    guardAdminTarget(me, t);
     if (t.last_sign_in_at) throw new ApiError(409, '此帳號已登入過，請改用「重設密碼」', 'ALREADY_ACTIVE');
     const { error } = await admin.auth.admin.inviteUserByEmail(t.email, { redirectTo: APP_URL });
     if (error) throw new ApiError(400, `重寄邀請信失敗：${error.message}`, 'AUTH_ERROR');

@@ -51,9 +51,11 @@ Supabase Dashboard › Edge Functions › Secrets，新增：
 
 `SUPABASE_URL`、`SUPABASE_SERVICE_ROLE_KEY` 是平台內建的，不用另外設定。
 
+選用：`NS_ALLOWED_ORIGINS`（逗號分隔）。授權完成後只會導回 `https://haogary.github.io` 與本機開發網址；網站改用其他網域時，把新網域（例如 `https://notes.example.com`）加在這裡。
+
 ## 4. 執行資料庫變更
 
-在 SQL Editor 執行 `supabase/migrations/20261209090000_notion_sync.sql`（只新增，不修改既有資料表）：
+在 SQL Editor 依序執行 `supabase/migrations/20261209090000_notion_sync.sql`、`20261210090000_notion_sync_hardening.sql`（只新增，不修改既有資料表）：
 
 - 權限 `tools.notion_sync`（預設只有系統管理員）
 - 資料表 `ns_connections`、`ns_auth_states`、`ns_tasks`、`ns_runs`（RLS 開啟，前端不能直接讀寫）
@@ -96,6 +98,8 @@ npx supabase functions deploy notion-sync-run  --no-verify-jwt --project-ref lvf
 - 圖片：下載後嵌入（單張 5MB、總共 25MB 內），失敗時改放連結。
 - 文件被刪除：下次同步會重新建立，並在執行紀錄註明。
 - 防重複：同一任務同時只會有一個執行（鎖定 10 分鐘）。
+- 寫入文件後若執行被中斷（逾時等），下次同步會用文件上的任務標記（appProperties.nsTaskId）找回同一份文件，不會重複建立；被中斷的執行計入失敗次數（需執行 `20261210090000_notion_sync_hardening.sql`）。
+- 圖片只下載公開的 https 網址，轉址時每一站都會檢查，內部位址一律改放連結。
 - 失敗重試：5 → 15 → 60 分鐘；連續 3 次失敗或授權失效 → 狀態「錯誤」，修正後按「重新啟用排程」。
 - 刪除任務：預設保留 Google 文件；可勾選「同時移到垃圾桶」。
 - 執行紀錄保留最近 200 筆、90 天。

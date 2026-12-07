@@ -36,6 +36,35 @@ export const REDIRECT_URI = `${SUPABASE_URL}/functions/v1/notion-sync-auth`;
 export const NOTION_VERSION = '2022-06-28';
 export const GOOGLE_SCOPE = 'openid email https://www.googleapis.com/auth/drive.file';
 
+// 授權完成後只能導回系統自己的網址（避免被當成任意轉址）：
+// 預設 GitHub Pages 與本機開發；其他網址以 Secret NS_ALLOWED_ORIGINS（逗號分隔的 origin）加入
+const DEFAULT_ORIGINS = ['https://haogary.github.io'];
+export function isAllowedReturnUrl(raw: string, extra = Deno.env.get('NS_ALLOWED_ORIGINS') || '') {
+  let u: URL;
+  try { u = new URL(raw); } catch { return false; }
+  if (u.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(u.hostname)) return true;
+  if (u.protocol !== 'https:' || u.username || u.password) return false;
+  const allowed = [...DEFAULT_ORIGINS, ...extra.split(',').map((x) => x.trim().replace(/\/$/, '')).filter(Boolean)];
+  return allowed.includes(u.origin);
+}
+
+// 後端下載圖片時只連公開網址（避免頁面中的圖片網址被用來存取內部服務）
+export function isPublicImageUrl(raw: string) {
+  let u: URL;
+  try { u = new URL(raw); } catch { return false; }
+  if (u.protocol !== 'https:') return false;
+  const h = u.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  if (/^(localhost|metadata|metadata\.google\.internal)$|\.(internal|local|localhost)$/.test(h)) return false;
+  const v4 = h.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    return !(a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+      || (a === 100 && b >= 64 && b <= 127) || a >= 224);
+  }
+  if (h.includes(':')) return false; // IPv6 位址一律不下載（Notion 圖片網址都是網域名稱）
+  return true;
+}
+
 export class ApiError extends Error {
   constructor(public status: number, message: string, public code = 'ERROR', public retryable = false) { super(message); }
 }
@@ -193,10 +222,19 @@ export class Google {
       return !f.trashed;
     } catch (e) { if (e instanceof ApiError && e.code === 'GOOGLE_NOT_FOUND') return false; throw e; }
   }
+  // 找出這個任務先前建立、但沒來得及記錄到資料庫的文件（例如寫入後執行被中斷），避免重複建立
+  async findTaskDoc(folderId: string, taskId: string): Promise<string | null> {
+    const q = `appProperties has { key='nsTaskId' and value='${taskId}' } and '${folderId}' in parents and trashed = false`;
+    const r = await this.call(`https://www.googleapis.com/drive/v3/files?${new URLSearchParams({
+      q, fields: 'files(id)', pageSize: '1', orderBy: 'createdTime', supportsAllDrives: 'true', includeItemsFromAllDrives: 'true' })}`);
+    return r?.files?.[0]?.id || null;
+  }
   // HTML 上傳後由 Google Drive 轉成 Google 文件；docId 有值時覆寫同一份文件（ID、網址不變）
-  async writeDoc({ docId, folderId, name, html }: { docId?: string | null; folderId: string; name: string; html: string }) {
+  // 文件帶 appProperties.nsTaskId，之後可用 findTaskDoc 找回
+  async writeDoc({ docId, folderId, name, html, taskId }: { docId?: string | null; folderId: string; name: string; html: string; taskId: string }) {
     const boundary = `ns${crypto.randomUUID().replace(/-/g, '')}`;
-    const meta = docId ? { name } : { name, mimeType: 'application/vnd.google-apps.document', parents: [folderId] };
+    const appProperties = { nsTaskId: taskId };
+    const meta = docId ? { name, appProperties } : { name, mimeType: 'application/vnd.google-apps.document', parents: [folderId], appProperties };
     const body = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n`
       + `--${boundary}\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n${html}\r\n--${boundary}--`;
     const url = docId
@@ -215,6 +253,20 @@ export class Google {
   }
 }
 
+// 只下載公開 https 網址；轉址時每一站都重新檢查（最多 3 次）
+async function fetchPublic(url: string): Promise<Response | null> {
+  for (let i = 0; i < 4; i++) {
+    if (!isPublicImageUrl(url)) return null;
+    const res = await fetch(url, { signal: AbortSignal.timeout(15_000), redirect: 'manual' });
+    if (res.status < 300 || res.status >= 400) return res;
+    const next = res.headers.get('location');
+    await res.body?.cancel();
+    if (!next) return null;
+    url = new URL(next, url).toString();
+  }
+  return null;
+}
+
 // ── 圖片：下載後內嵌（Notion 檔案網址 1 小時失效）；單張 5MB、全部 25MB 以內 ──
 const toB64 = (buf: Uint8Array) => { let s = ''; for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode(...buf.subarray(i, i + 0x8000)); return btoa(s); };
 async function embedImages(blocks: any[]) {
@@ -225,7 +277,8 @@ async function embedImages(blocks: any[]) {
   let total = 0;
   for (const im of imgs.slice(0, 60)) {
     try {
-      const res = await fetch(im.url, { signal: AbortSignal.timeout(15_000) });
+      const res = await fetchPublic(im.url);
+      if (!res) continue; // 不是公開網址或轉址過多：改放連結
       const type = res.headers.get('content-type') || '';
       if (!res.ok || !/^image\/(png|jpe?g|gif|webp|bmp)/i.test(type)) continue;
       const buf = new Uint8Array(await res.arrayBuffer());
@@ -252,30 +305,36 @@ export async function runClaimed(job: any) {
     let docId: string | null = job.docId;
     let recreated = false;
     if (docId && !(await google.docExists(docId))) { docId = null; recreated = true; }
+    let adopted = false;
+    if (!docId) { // 沒有紀錄時，先找是否已有這個任務建立的文件（上次寫入後被中斷）
+      const found = await google.findTaskDoc(job.folderId, job.taskId);
+      if (found) { docId = found; adopted = true; recreated = false; }
+    }
     const renamed = !!docId && job.syncedName !== job.name;
 
     // 快速判斷：頁面編輯時間沒變、文件還在、名稱沒改 → 不讀內容
-    if (docId && !renamed && job.notionEditedAt && Date.parse(job.notionEditedAt) === Date.parse(page.editedAt)) {
+    if (docId && !adopted && !renamed && job.notionEditedAt && Date.parse(job.notionEditedAt) === Date.parse(page.editedAt)) {
       await finish({ result: 'skipped', notionTitle: page.title, message: 'Notion 頁面沒有編輯' });
       return { taskId: job.taskId, result: 'skipped' };
     }
     const blocks = await notion.blocks(job.notionPageId);
     const hash = await sha256(contentKey({ title: job.name, blocks }));
-    if (docId && !renamed && hash === job.contentHash) {
+    if (docId && !adopted && !renamed && hash === job.contentHash) {
       await finish({ result: 'skipped', notionTitle: page.title, notionEditedAt: page.editedAt, blocks: countBlocks(blocks), message: '內容沒有變更，未更新文件' });
       return { taskId: job.taskId, result: 'skipped' };
     }
     const { images, count } = await embedImages(blocks);
     const { html, unsupported, missingImages } = notionToHtml({ title: job.name, blocks, images });
     if (html.length > 40 * 1024 * 1024) throw new ApiError(413, '內容超過 40MB（多半是圖片太多），請拆成多個頁面', 'TOO_LARGE');
-    const id = await google.writeDoc({ docId, folderId: job.folderId, name: job.name, html });
+    const id = await google.writeDoc({ docId, folderId: job.folderId, name: job.name, html, taskId: job.taskId });
     await google.docInfo(id).catch(() => null); // 以 Docs API 確認文件可讀（失敗不影響結果）
     const notes = [
       recreated ? '原文件已被刪除，已重新建立（網址已變更）' : '',
+      adopted ? '找到上次中斷時建立的文件，已沿用並更新' : '',
       missingImages ? `${missingImages} 張圖片無法內嵌，已改為連結` : '',
       unsupported.length ? `不支援的區塊：${unsupported.join('、')}` : '',
     ].filter(Boolean).join('；');
-    const result = docId ? 'updated' : 'created';
+    const result = docId && !adopted ? 'updated' : 'created';
     await finish({ result, docId: id, contentHash: hash, notionEditedAt: page.editedAt, notionTitle: page.title, syncedName: job.name,
       blocks: countBlocks(blocks), images: count, message: notes || null });
     return { taskId: job.taskId, result };

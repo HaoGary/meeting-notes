@@ -130,6 +130,11 @@ function permsOf(user) {
 function requirePerm(user, key) {
   if (!permsOf(user).has(key)) throw new ApiError(403, `沒有「${permLabel(key)}」權限`);
 }
+// 與後端 accounts 函式一致：操作系統管理員帳號需要「權限管理」權限
+function guardAdminTarget(user, target) {
+  if (target?.roleId === 'admin' && !permsOf(user).has('system.permissions'))
+    throw new ApiError(403, '操作系統管理員帳號需要「權限管理」權限', { code: 'FORBIDDEN' });
+}
 
 // ── 會議層級權限：角色權限 + 參與者設定 ─────────
 function meetingAccess(user, m) {
@@ -867,6 +872,7 @@ export function createApi(getToken, { onUnauthorized } = {}) {
         const t = db.users.find((x) => x.id === userId);
         if (!t) throw new ApiError(404, '找不到使用者');
         if (userId === u.id) throw new ApiError(403, '無法變更自己的角色或狀態，以免失去管理權限');
+        if ('active' in patch) guardAdminTarget(u, t);
         const adminsLeft = db.users.filter((x) => x.id !== userId && x.active && x.roleId === 'admin').length;
         if (t.roleId === 'admin' && (patch.roleId && patch.roleId !== 'admin' || patch.active === false) && adminsLeft < 1)
           throw new ApiError(409, '至少需保留一位啟用中的系統管理員');
@@ -939,6 +945,7 @@ export function createApi(getToken, { onUnauthorized } = {}) {
         requirePerm(u, 'system.accounts');
         const t = db.users.find((x) => x.id === userId);
         if (!t) throw new ApiError(404, '找不到使用者');
+        guardAdminTarget(u, t);
         const errs = validateAll({ name: adminUserSchema.name, email: adminUserSchema.email, username: adminUserSchema.username }, data);
         if (Object.keys(errs).length) throw new ApiError(422, '資料格式有誤', { code: 'VALIDATION', fields: errs });
         if (db.users.some((x) => x.id !== userId && x.username.toLowerCase() === data.username.trim().toLowerCase()))
@@ -962,6 +969,7 @@ export function createApi(getToken, { onUnauthorized } = {}) {
         requirePerm(u, 'system.accounts');
         const t = db.users.find((x) => x.id === userId);
         if (!t) throw new ApiError(404, '找不到使用者');
+        guardAdminTarget(u, t);
         if (t.id === u.id) throw new ApiError(403, '請至「帳號設定」變更自己的密碼');
         let temp = null;
         if (method === 'temp') {
@@ -984,6 +992,7 @@ export function createApi(getToken, { onUnauthorized } = {}) {
         const u = await me();
         requirePerm(u, 'system.accounts');
         const t = db.users.find((x) => x.id === userId);
+        guardAdminTarget(u, t);
         t.lockedUntil = null; t.failedAttempts = 0;
         audit(u.id, `解除「${t.name}」的登入鎖定`);
         persist();
@@ -995,6 +1004,7 @@ export function createApi(getToken, { onUnauthorized } = {}) {
         const u = await me();
         requirePerm(u, 'system.accounts');
         const t = db.users.find((x) => x.id === userId);
+        guardAdminTarget(u, t);
         if (t.id === u.id) throw new ApiError(403, '請至「帳號設定」管理自己的登入裝置');
         revokeSessions(t.id);
         audit(u.id, `強制登出「${t.name}」的所有裝置`);
@@ -1007,6 +1017,7 @@ export function createApi(getToken, { onUnauthorized } = {}) {
         const u = await me();
         requirePerm(u, 'system.accounts');
         const t = db.users.find((x) => x.id === userId);
+        guardAdminTarget(u, t);
         if (t.pendingInvite) {
           const { raw } = await issueToken(t, 'reset', 72 * 3600e3);
           sendMail(t.email, '您的帳號已建立，請設定密碼', `${t.name} 您好，\n\n這是重新寄送的帳號邀請（帳號：${t.username}）。請於 72 小時內點擊下方連結設定密碼後登入。`, { link: `#reset-${raw}`, linkLabel: '設定密碼' });

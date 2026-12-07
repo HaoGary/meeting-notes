@@ -37,8 +37,10 @@ globalThis.fetch = async (input: string | URL | Request, init: RequestInit = {})
       { id: 'b3', type: 'image', has_children: false, image: { type: 'file', file: { url: 'https://s3.example/img.png?sig=' + Math.random() } } },
     ], has_more: false });
   }
+  if (url.startsWith('https://s3.example/redirect')) return new Response(null, { status: 302, headers: { location: 'https://169.254.169.254/latest/meta-data' } });
   if (url.startsWith('https://s3.example/')) return new Response(new Uint8Array([137, 80, 78, 71]), { status: 200, headers: { 'content-type': 'image/png' } });
   if (url === 'https://oauth2.googleapis.com/token') return res(200, { access_token: 'ga', expires_in: 3600 });
+  if (url.startsWith('https://www.googleapis.com/drive/v3/files?')) return res(200, { files: state.taskDoc ? [{ id: state.taskDoc }] : [] });
   if (url.startsWith('https://www.googleapis.com/drive/v3/files/')) return state.docExists ? res(200, { id: 'x', trashed: false }) : res(404, { error: { message: 'nf' } });
   if (url.startsWith('https://www.googleapis.com/upload/drive/v3/files')) {
     if (state.googleStatus !== 200) return res(state.googleStatus, { error: { message: 'busy', errors: [{ reason: 'backendError' }] } });
@@ -48,7 +50,7 @@ globalThis.fetch = async (input: string | URL | Request, init: RequestInit = {})
   return res(500, { error: 'unexpected ' + url });
 };
 
-const { runClaimed } = await import('./notionSync.ts');
+const { runClaimed, isAllowedReturnUrl, isPublicImageUrl } = await import('./notionSync.ts');
 const job = (over: any = {}) => ({ runId: 1, lockToken: 'L', taskId: 'T', ownerId: 'U', name: '週報', notionPageId: PAGE, folderId: 'FolderId12345', docId: null, syncedName: null, contentHash: null, notionEditedAt: null, ...over });
 const finished = () => calls.filter((c) => c.url.includes('/rpc/ns_finish')).map((c) => c.body.p).at(-1);
 const has = (part: string, method?: string) => calls.some((c) => c.url.includes(part) && (!method || c.method === method));
@@ -117,4 +119,58 @@ Deno.test('Google 暫時錯誤：失敗並標記可重試', async () => {
   const r = await runClaimed(job());
   assertEquals(r.result, 'failed');
   const f = finished(); assertEquals(f.errorCode, 'GOOGLE_BUSY'); assertEquals(f.retryable, true);
+});
+
+Deno.test('上次寫入後被中斷（文件已建立但沒記錄）：找回同一份文件更新，不重複建立', async () => {
+  reset({ taskDoc: 'OrphanDoc123456' });
+  const r = await runClaimed(job());
+  assertEquals(r.result, 'created');
+  const list = calls.find((c) => c.url.startsWith('https://www.googleapis.com/drive/v3/files?'))!;
+  assert(decodeURIComponent(list.url).includes("value='T'"));
+  assert(!has('/upload/drive/v3/files?', 'POST'));
+  assert(has('/upload/drive/v3/files/OrphanDoc123456', 'PATCH'));
+  const f = finished();
+  assertEquals(f.docId, 'OrphanDoc123456'); assert(String(f.message).includes('沿用'));
+});
+
+Deno.test('新建文件帶 nsTaskId，之後可以找回', async () => {
+  reset();
+  await runClaimed(job());
+  const up = calls.find((c) => c.url.includes('/upload/drive/v3/files') && c.method === 'POST')!;
+  assert(String(up.body).includes('"appProperties":{"nsTaskId":"T"}'));
+});
+
+Deno.test('授權返回網址只允許系統網址', () => {
+  assert(isAllowedReturnUrl('https://haogary.github.io/meeting-notes/', ''));
+  assert(isAllowedReturnUrl('http://localhost:5173/', ''));
+  assert(!isAllowedReturnUrl('https://evil.example/', ''));
+  assert(!isAllowedReturnUrl('https://haogary.github.io.evil.example/', ''));
+  assert(!isAllowedReturnUrl('http://haogary.github.io/', ''));
+  assert(!isAllowedReturnUrl('javascript:alert(1)', ''));
+  assert(isAllowedReturnUrl('https://notes.example.com/app/', 'https://notes.example.com/, https://x.example'));
+});
+
+Deno.test('圖片下載只允許公開 https 網址', () => {
+  assert(isPublicImageUrl('https://prod-files-secure.s3.us-west-2.amazonaws.com/a.png?x=1'));
+  for (const u of ['http://example.com/a.png', 'https://localhost/a.png', 'https://10.0.0.5/a.png', 'https://169.254.169.254/latest',
+    'https://192.168.1.1/a.png', 'https://[::1]/a.png', 'https://metadata.google.internal/x', 'https://db.local/a.png']) assert(!isPublicImageUrl(u), u);
+});
+
+Deno.test('圖片轉址到內部位址：不下載，改放連結', async () => {
+  reset();
+  const orig = globalThis.fetch;
+  globalThis.fetch = async (input: any, init: any = {}) => {
+    const url = typeof input === 'string' ? input : input.url;
+    if (url.startsWith('https://api.notion.com/v1/blocks/')) {
+      calls.push({ method: 'GET', url, body: null });
+      return res(200, { results: [{ id: 'b9', type: 'image', has_children: false, image: { type: 'external', external: { url: 'https://s3.example/redirect.png' } } }], has_more: false });
+    }
+    return orig(input, init);
+  };
+  try {
+    await runClaimed(job());
+    assert(!calls.some((c) => c.url.startsWith('https://169.254.169.254')));
+    const up = calls.find((c) => c.url.includes('/upload/drive/v3/files') && c.method === 'POST')!;
+    assert(!String(up.body).includes('data:image')); assert(String(up.body).includes('https://s3.example/redirect.png'));
+  } finally { globalThis.fetch = orig; }
 });
