@@ -24,7 +24,7 @@ export function createSupabaseStore({ url, key }) {
     async getSite(id) { return ok(await sb.from('ca_sites').select('*').eq('id', id).single(), 'site'); },
     async updateSite(id, patch) { ok(await sb.from('ca_sites').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', id), 'site update'); },
     async deletePages(ids) { if (ids.length) ok(await sb.from('ca_pages').delete().in('id', ids), 'delete pages'); },
-    async listPages(siteId) { return ok(await sb.from('ca_pages').select('id, url, status').eq('site_id', siteId).neq('source', 'manual'), 'pages'); }, // 手動上傳的截圖不參與擷取
+    async listPages(siteId) { return ok(await sb.from('ca_pages').select('id, url, status, category').eq('site_id', siteId).neq('source', 'manual'), 'pages'); }, // 手動上傳的截圖不參與擷取
     async upsertPage(row) { ok(await sb.from('ca_pages').upsert(row, { onConflict: 'id' }), 'page upsert'); }, // id 以網址鍵（去 www）對應既有頁面
     async upload(path, body, contentType) {
       ok(await sb.storage.from(BUCKET).upload(path, body, { contentType, upsert: true, cacheControl: '3600' }), `upload ${path}`);

@@ -1,7 +1,7 @@
 // 網站探索與擷取（一個 crawl 任務 = 一個網站）
 // 流程：robots.txt → Sitemap → 首頁與內部連結（廣度優先）→ 每頁擷取文字／結構／樣式 → Desktop／Mobile 截圖 → 寫入 ca_pages
 import { randomUUID } from 'node:crypto';
-import { bareHost, classify, crawlable, depthOf, diversify, inScope, looksEmpty, normalizeUrl, parseExclude, parseRobots, parseSitemap, pathOf, scopePrefixOf, shouldScope, urlPriority } from './discover.js';
+import { CONVERT_URL, TASK_CATS, bareHost, classify, crawlable, depthOf, diversify, inScope, looksEmpty, normalizeUrl, parseExclude, parseRobots, parseSitemap, pathOf, patternOf, scopePrefixOf, shouldScope, urlPriority } from './discover.js';
 import { extractInPage, looksLikeChallenge } from './extract.js';
 
 export const USER_AGENT_TOKEN = 'BesttourCompetitorBot';
@@ -153,7 +153,7 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
     if (!url || !crawlable(url, ctx) || !robots.allowed(url)) return;
     if (source !== 'key' && depth > maxDepth) return;
     const k = keyOf(url);
-    if (seen.has(k)) { const q = queue.find((x) => keyOf(x.url) === k); if (q && extra.hinted && !q.done) q.hinted = true; return; }
+    if (seen.has(k)) { const q = queue.find((x) => keyOf(x.url) === k); if (q && !q.done) { if (extra.hinted) q.hinted = true; if (extra.convert) q.convert = true; } return; }
     // 同一路徑的查詢參數變化（搜尋、篩選）最多 2 個，避免佔滿頁數
     const u = new URL(url);
     if (source !== 'key' && u.search) { const vk = bareHost(u.hostname) + u.pathname; const n = variants.get(vk) || 0; if (n >= 2) return; variants.set(vk, n + 1); }
@@ -170,9 +170,14 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
   const prefix = s.scopePath === false ? null : scopePrefixOf(startUrl);
   let scope = null;
   const startPath = pathOf(startUrl).split('?')[0];
-  const cap = Math.ceil(budget * 0.4); const catCount = {}; let sitemapCount = 0; const detailTitles = new Map();
+  const cap = Math.ceil(budget * 0.4); const catCount = {}; let sitemapCount = 0;
+  // 覆蓋率：分析任務需要的頁面類型還沒擷取到時，可能是該類型的頁面優先；同一種網址樣式最多 2 頁（避免新聞、出發日佔滿頁數）
+  const tasks = (Array.isArray(s.tasks) && s.tasks.length ? s.tasks : ['find', 'detail', 'convert']).filter((k) => TASK_CATS[k]);
+  const gotCat = {}; const patCount = {};
+  for (const p of existing.values()) if (p.status === 'done' && p.category) gotCat[p.category] = (gotCat[p.category] || 0) + 1;
+  const neededCats = () => new Set(tasks.filter((k) => !TASK_CATS[k].some((c) => gotCat[c] > 0)).flatMap((k) => TASK_CATS[k])); const detailTitles = new Map();
   const pickNext = () => {
-    let best = -1; let bestV = -Infinity;
+    let best = -1; let bestV = -Infinity; const need = neededCats();
     for (let i = 0; i < queue.length; i++) {
       const q = queue[i];
       if (q.done) continue;
@@ -182,6 +187,8 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
       if (q.source === 'sitemap' && sitemapCount >= cap) v -= 100;
       const t = classify(q.url);
       if (q.source !== 'key' && q.source !== 'start' && (catCount[t] || 0) >= cap) v -= 100;
+      if (need.size && q.source !== 'key' && (need.has(t) || ((need.has('form') || need.has('contact')) && (q.convert || CONVERT_URL.test(pathOf(q.url)))) || (need.has('detail') && ['listing', 'search'].includes(q.parentCat)))) v += 120;
+      if (q.source !== 'key' && (patCount[patternOf(q.url)] || 0) >= 2) v -= 150;
       if (v > bestV) { bestV = v; best = i; }
     }
     return best;
@@ -259,12 +266,14 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
           const cat = classify(item.url, data.features, { startPath });
           if (cat === 'detail' && data.title && !detailTitles.has(data.title)) detailTitles.set(data.title, item.url);
           if (item.source !== 'key' && item.source !== 'start') catCount[cat] = (catCount[cat] || 0) + 1;
+          gotCat[cat] = (gotCat[cat] || 0) + 1; patCount[patternOf(item.url)] = (patCount[patternOf(item.url)] || 0) + 1;
           if (item.source === 'start' && prefix && !scope) {
             scope = shouldScope(prefix, sameLinks) ? prefix : null;
             log(`[crawl] 起始路徑 ${prefix}：${scope ? '只擷取此路徑下的頁面' : '連結多在路徑外，不限制'}`);
           }
           const hints = new Set((data.linkHints || []).map((l) => normalizeUrl(l)).filter(Boolean));
-          if (!keyOnly) for (const l of sameLinks) push(l, item.depth + 1, 'link', { hinted: hints.has(l), parentCat: cat });
+          const conv = new Set((data.convertHints || []).map((l) => normalizeUrl(l)).filter(Boolean));
+          if (!keyOnly) for (const l of sameLinks) push(l, item.depth + 1, 'link', { hinted: hints.has(l), convert: conv.has(l), parentCat: cat });
           const found = Math.min(Math.max(maxPages, keyCount), (retry || keyOnly ? doneUrls.size : 0) + queue.filter((q) => !doneUrls.has(keyOf(q.url))).length);
           await store.updateSite(site.id, { pages_found: found });
         }

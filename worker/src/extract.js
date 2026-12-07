@@ -14,6 +14,9 @@ export function extractInPage({ maxText = 8000 } = {}) {
   const SEARCH_SUBMIT = /^(搜尋|搜索|查詢|篩選|search|find|filter|go|開始搜尋|立即搜尋|找行程)$/i;
   const BOOK_CTA = /(報名|立即訂購|立即預訂|立即購買|馬上訂|我要訂|加入購物車|book now|buy now|add to cart|reserve now)/i;
   const PAGER = /^(next|下一頁|下頁|›|»|>|最後一頁)$/i;
+  // 轉換類連結（聯絡、加盟、預約、報名…）：覆蓋率缺少「轉換」頁面時優先擷取
+  const CONVERT = /(聯絡|聯繫|客服|加盟|合作|洽詢|詢問|諮詢|預約|報名|訂購|填寫|表單|contact|join|franchise|inquiry|enquiry|apply|booking|reserve)/i;
+  const convertHints = [...new Set([...document.querySelectorAll('a[href]')].filter((a) => /^https?:/i.test(a.href) && CONVERT.test(clean(a.innerText || a.getAttribute('aria-label') || a.title || '').slice(0, 30))).map((a) => a.href))].slice(0, 100);
   const navOf = (sel) => [...document.querySelectorAll(sel)].filter(vis).map((a) => clean(a.innerText)).filter((t) => t && t.length <= 20);
   let nav = navOf('header nav a, nav a, [role=navigation] a');
   // 沒有 <nav> 標記的網站：改用頁首區域（header 或頁面最上方 220px 內）的連結
@@ -92,7 +95,7 @@ export function extractInPage({ maxText = 8000 } = {}) {
     title: clean(document.title).slice(0, 200),
     description: clean(document.querySelector('meta[name=description]')?.content).slice(0, 300),
     lang: document.documentElement.lang || null,
-    text, headings, links, linkHints, nav: [...new Set(nav)].slice(0, 30), forms, ctas, images, imagesNoAlt,
+    text, headings, links, linkHints, convertHints, nav: [...new Set(nav)].slice(0, 30), forms, ctas, images, imagesNoAlt,
     viewportMeta: document.querySelector('meta[name=viewport]')?.content || null,
     scrollHeight: document.documentElement.scrollHeight,
     features: {

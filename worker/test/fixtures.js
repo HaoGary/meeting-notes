@@ -35,9 +35,15 @@ export function startSite({ blocked = false, refuseAfterHome = false } = {}) {
       case '/hall': return send(200, layout('區域館', '<form><select name="depart"><option>不限</option></select><input placeholder="請選擇目的地"><input placeholder="請輸入日期"><input placeholder="請輸入日期"><input name="group_keyword"><button type="submit">搜尋</button></form><p>' + '冬季限定行程介紹。'.repeat(80) + '</p><a href="/dep/A1">團 A1</a><a href="/dep/A2">團 A2</a><a href="/blank">空白</a><button>Previous</button><button>Next</button><button>1</button><button>2</button><button>3</button>'));
       case '/dep/A1': case '/dep/A2': return send(200, layout('關島自由行4天', '<table><tr><td>2026.12.16</td><td>31,400</td><td><button>報名</button></td></tr></table>'));
       case '/blank': return send(200, '<!doctype html><html><head><title>每日行程</title></head><body><main></main></body></html>');
+      // 覆蓋率測試（依希望好茶實際結構簡化）：首頁連到多個新聞列表與新聞內容；加盟表單連結沒有關鍵字網址
+      case '/drink': return send(200, layout('飲料首頁', [1, 2, 3, 4, 5].map((i) => `<a href="/load_page/get_news_list/${i}">消息 ${i}</a>`).join('') + [1, 2, 3, 4, 5, 6].map((i) => `<a href="/load_page/get_news_content/1/${i}">新聞 ${i}</a>`).join('') + '<a href="/load_page/get_menu_page">飲品菜單</a><a href="/load_page/get_has_navi_page/2/11">加盟洽詢</a>'));
+      case '/load_page/get_menu_page': return send(200, layout('飲品菜單', '<ul>' + [1, 2, 3, 4, 5, 6, 7].map((i) => `<li><div class="item">飲品 ${i}</div></li>`).join('') + '</ul>'));
+      case '/load_page/get_has_navi_page/2/11': return send(200, layout('加盟創業', '<form><input name="name" placeholder="姓名" required><input type="tel" name="tel" placeholder="電話" required><input type="email" name="email"><input name="city"><button type="submit">確認送出</button></form>'));
       case '/outside': return send(200, layout('其他區塊', '<p>不在範圍內</p>'));
       case '/booking': return send(200, layout('線上預約', '<form>' + Array.from({ length: 8 }, (_, i) => `<input name="f${i}" placeholder="欄位${i}" ${i < 5 ? 'required' : ''}>`).join('') + '<button>送出</button></form>'));
       default:
+        if (url.pathname.startsWith('/load_page/get_news_list/')) return send(200, layout(`消息列表 ${url.pathname.slice(-1)}`, [1, 2, 3].map((i) => `<a href="/load_page/get_news_content/1/${i + 10 * Number(url.pathname.slice(-1))}">新聞</a>`).join('')));
+        if (url.pathname.startsWith('/load_page/get_news_content/')) return send(200, layout(`新聞 ${url.pathname}`, `<p>${'最新消息內容。'.repeat(40)}</p>`));
         if (url.pathname.startsWith('/tours/t')) return send(200, layout(`行程 ${url.pathname.slice(8)}`, '<p>NT$ 30,000 起</p>'));
         return send(404, layout('找不到頁面', '<p>404</p>'));
     }
@@ -62,7 +68,7 @@ export function memoryStore({ project, sites }) {
     getSite: async (id) => db.sites[id],
     updateSite: async (id, patch) => Object.assign(db.sites[id], patch),
     deletePages: async (ids) => { db.pages = db.pages.filter((p) => !ids.includes(p.id)); },
-    listPages: async (siteId) => db.pages.filter((p) => p.site_id === siteId && p.source !== 'manual').map(({ id, url, status }) => ({ id, url, status })),
+    listPages: async (siteId) => db.pages.filter((p) => p.site_id === siteId && p.source !== 'manual').map(({ id, url, status, category }) => ({ id, url, status, category })),
     upsertPage: async (row) => { const i = db.pages.findIndex((p) => p.id === row.id); if (i >= 0) db.pages[i] = { ...db.pages[i], ...row }; else db.pages.push({ id: randomUUID(), ...row }); },
     upload: async (path, body, type) => { db.files[path] = { size: body.length, type }; return path; },
     cleanupPrefixes: async () => db.cleanup.map((prefix) => ({ prefix })),

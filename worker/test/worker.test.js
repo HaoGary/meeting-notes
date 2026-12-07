@@ -94,12 +94,13 @@ test('擷取網站：Sitemap、robots、去重、失敗頁、截圖與樣式', {
     assert.ok(!paths.some((p) => p.includes('utm_')), '追蹤參數去除');
     // P0：頁數優先用在詳情、搜尋、表單；同一種頁面類型不超過 40%（4.8 → 5 頁）
     const done = pages.filter((p) => p.status === 'done');
+    if (process.env.DBG) console.log(pages.map((p) => [p.path, p.category, p.status, p.source]));
     assert.ok(done.some((p) => p.category === 'detail'), '應擷取到詳情頁');
     assert.ok(done.some((p) => p.category === 'form'), '應擷取到表單頁');
     const byCat = done.reduce((m, p) => ({ ...m, [p.category]: (m[p.category] || 0) + 1 }), {});
     assert.ok(Object.values(byCat).every((n) => n <= 5), JSON.stringify(byCat));
     assert.ok(!site.hits.includes('/private/secret'), '不應請求被 robots 禁止的頁面');
-    assert.ok(pages.length <= 12);
+    assert.ok(pages.filter((p) => p.status !== 'skipped').length <= 12, '略過的頁面（同標題、已下架）不計入頁數');
     assert.ok(pages.filter((p) => p.path.startsWith('/search?')).length <= 2, '同一路徑的查詢參數最多 2 個');
     const old = pages.find((p) => p.path === '/old-page');
     assert.equal(old.status, 'failed'); assert.equal(old.http_status, 404); assert.equal(old.error, '頁面不存在（404）');
@@ -276,3 +277,22 @@ test('手動上傳截圖：重新擷取失敗頁時不計入頁數、不被刪�
     assert.equal(store.db.sites.s1.pages_done, 3);
   } finally { await site.close(); }
 });
+
+test('覆蓋率優先：缺少轉換頁時加盟／聯絡連結優先；同一種網址樣式最多 2 頁（希望好茶實測：10 頁有 9 頁是新聞）', { timeout: 120_000 }, async () => {
+  const site = await startSite();
+  try {
+    const store = memoryStore({ project: { id: 'p1', status: 'crawling', settings: { maxPages: 6, maxDepth: 2, devices: ['desktop'], exclude: '', focus: ['function'], budgetUsd: 2, scopePath: false, tasks: ['find', 'detail', 'convert'] } },
+      sites: [{ id: 's1', project_id: 'p1', url: `${site.origin}/drink`, origin: site.origin, name: 'A', key_pages: [] }] });
+    store.db.jobs = [{ id: 'j1', project_id: 'p1', site_id: 's1', kind: 'crawl', status: 'queued', payload: {} }];
+    await run(store, { concurrency: 1 });
+    const done = store.db.pages.filter((p) => p.status === 'done' && !/robots|sitemap/.test(p.path));
+    const paths = done.map((p) => p.path);
+    if (process.env.DBG) console.log(done.map((p) => [p.path, p.category, p.source]));
+    assert.ok(paths.includes('/load_page/get_has_navi_page/2/11'), `加盟表單應優先擷取：${paths.join(',')}`);
+    assert.equal(done.find((p) => p.path === '/load_page/get_has_navi_page/2/11').category, 'form');
+    assert.ok(paths.includes('/load_page/get_menu_page'), '菜單（列表）');
+    assert.ok(paths.filter((p) => p.startsWith('/load_page/get_news_content/')).length <= 2, paths.join(','));
+    assert.ok(paths.filter((p) => p.startsWith('/load_page/get_news_list/')).length <= 2, paths.join(','));
+  } finally { await site.close(); }
+});
+

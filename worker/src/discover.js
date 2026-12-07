@@ -112,6 +112,12 @@ export function classify(url, features = {}, { startPath = null } = {}) {
   return 'other';
 }
 
+// 分析任務需要的頁面類型（與前端 constants.js 的 TASKS 一致）
+export const TASK_CATS = { find: ['search', 'listing'], detail: ['detail'], convert: ['form', 'contact'], member: ['auth'] };
+export const CONVERT_URL = /(^|[/_-])(contact|join|franchise|inquiry|enquiry|apply|booking|reserve|order|quote|form|service|support)([/_-]|\.|$)/i;
+// 同一種網址樣式（例如 /news-detail/123、/get_news_content/1/453）：含數字的路徑片段視為同一種
+export const patternOf = (url) => { try { return new URL(url).pathname.split('/').map((s) => (/\d/.test(s) ? ':id' : s)).join('/'); } catch { return url; } };
+
 // 探索順序：首頁 → Sitemap 依第一層路徑輪流挑選（涵蓋不同區塊）→ 頁面中的連結（廣度優先）
 export function diversify(urls) {
   const buckets = new Map();
