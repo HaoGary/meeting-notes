@@ -127,10 +127,11 @@ test('Optimize（市場研究模式）：假設語氣的做法剔除', () => {
 });
 
 test('未驗證：卡關點分 observed／unverified；無法確認的不進事實清單、比較中的移到未驗證項目', () => {
-  const r = { ...siteResults, function: { ...siteResults.function, a: { ...siteResults.function.a, flows: [normalizeFlow({ name: '預約', nodes: [{ id: 'n1', type: 'start', label: '首頁', pageId: 'a1' }, { id: 'n2', type: 'end', label: '付款', pageId: null, friction: '付款步驟無法確認' }], edges: [], frictions: [{ text: '欄位多', type: 'observed' }, { text: '是否需登入', type: 'unverified' }, '預訂後續未確認'], evidence: [{ pageId: 'a2' }] }, new Set(['a1', 'a2']))] } } };
+  const r = { ...siteResults, function: { ...siteResults.function, a: { ...siteResults.function.a, flows: [normalizeFlow({ name: '預約', nodes: [{ id: 'n1', type: 'start', label: '首頁', pageId: 'a1' }, { id: 'n2', type: 'end', label: '付款', pageId: null, friction: '付款步驟無法確認' }], edges: [], frictions: [{ text: '欄位多', type: 'observed' }, { text: '是否需登入', type: 'unverified' }, '預訂後續未確認', { text: '送出後是否有回覆信未在擷取頁面中顯示（unverified）', type: 'observed' }, { text: 'unverified: 列表頁無法核實', type: 'unverified' }], evidence: [{ pageId: 'a2' }] }, new Set(['a1', 'a2']))] } } };
   const fl = r.function.a.flows[0];
   assert.deepEqual(fl.frictions, ['欄位多']);
-  assert.deepEqual(fl.unverified, ['是否需登入', '預訂後續未確認', '付款：付款步驟無法確認']);
+  // 實測（手搖飲料官網）：模型把類型寫進文字、標成 observed 但內容是未擷取 → 移到未驗證並去掉標記
+  assert.deepEqual(fl.unverified, ['是否需登入', '預訂後續未確認', '送出後是否有回覆信未在擷取頁面中顯示', '列表頁無法核實', '付款：付款步驟無法確認']);
   assert.equal(fl.nodes[1].friction, null);
   const F = buildFacts({ sites, results: r, pagesById });
   assert.ok(!F.facts.some((f) => /無法確認|未確認|是否需登入/.test(f.text)));

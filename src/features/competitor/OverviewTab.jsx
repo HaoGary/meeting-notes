@@ -24,7 +24,7 @@ export const Section = ({ title, extra, children, sx }) => (
   </Paper>
 );
 
-export default function OverviewTab({ project: p, config, hasReport, onAddKeyPages }) {
+export default function OverviewTab({ project: p, config, hasReport, pages, onAddKeyPages, onManual }) {
   const { isMobile } = useDevice();
   const step = flowStep(p, hasReport);
   const aiOn = !!config?.ai.enabled;
@@ -89,6 +89,8 @@ export default function OverviewTab({ project: p, config, hasReport, onAddKeyPag
             {p.sites.filter((s) => (s.pagesDone || 0) > 0 && !['queued', 'crawling'].includes(s.status)).map((s) => {
               const cov = coverageOf(s, p.settings.tasks);
               const missing = cov.filter((c) => !c.ok);
+              // 手動上傳的張數（依任務需要的頁面類型）
+              const manualOf = (key) => (pages || []).filter((x) => x.siteId === s.id && x.source === 'manual' && TASK[key].cats.includes(x.category)).length;
               return (
                 <Box component="li" key={s.id} data-testid={`coverage-${s.id}`} sx={{ px: 2, py: 1.5, borderBottom: 1, borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}>
                   <Stack direction={{ xs: 'column', md: 'row' }} gap={{ xs: 1, md: 2 }} alignItems={{ md: 'center' }}>
@@ -96,11 +98,14 @@ export default function OverviewTab({ project: p, config, hasReport, onAddKeyPag
                     <Stack direction="row" gap={0.75} flexWrap="wrap" flex={1}>
                       {cov.map((c) => (
                         <Chip key={c.key} size="small" variant="outlined" icon={c.ok ? <CheckCircleRounded sx={{ fontSize: '16px !important', color: '#059669 !important' }} /> : <CancelOutlined sx={{ fontSize: '16px !important', color: '#b45309 !important' }} />}
-                          label={c.ok ? `${c.label}（${c.count} 頁）` : `${c.label}：未擷取${c.need}`}
+                          label={c.ok ? `${c.label}（${[c.count - manualOf(c.key) > 0 && `${c.count - manualOf(c.key)} 頁`, manualOf(c.key) > 0 && `手動 ${manualOf(c.key)} 張`].filter(Boolean).join('・')}）` : `${c.label}：未擷取${c.need}`}
                           sx={{ height: 26, fontSize: 12.5, borderColor: c.ok ? '#a7f3d0' : '#fde68a', bgcolor: c.ok ? '#fff' : '#fffbeb', color: c.ok ? 'text.primary' : '#92400e' }} />
                       ))}
                     </Stack>
-                    {onAddKeyPages && <Button size="small" variant={missing.length ? 'outlined' : 'text'} onClick={() => onAddKeyPages(s)} sx={{ flex: 'none', alignSelf: { xs: 'flex-start', md: 'center' } }}>補上關鍵頁面</Button>}
+                    <Stack direction="row" gap={0.5} flex="none" alignSelf={{ xs: 'flex-start', md: 'center' }}>
+                      {onAddKeyPages && <Button size="small" variant={missing.length ? 'outlined' : 'text'} onClick={() => onAddKeyPages(s)}>補上關鍵頁面</Button>}
+                      {onManual && missing.length > 0 && <Button size="small" variant="text" onClick={() => onManual(s)}>手動上傳截圖</Button>}
+                    </Stack>
                   </Stack>
                   {s.keyPages?.length > 0 && (
                     <Typography fontSize={12} color="text.secondary" mt={0.75} sx={{ overflowWrap: 'anywhere' }}>關鍵頁面：{s.keyPages.map((u) => { try { return shortPath(new URL(u).pathname + new URL(u).search, 40); } catch { return u; } }).join('、')}</Typography>
@@ -110,7 +115,7 @@ export default function OverviewTab({ project: p, config, hasReport, onAddKeyPag
             })}
           </Box>
           <Box sx={{ px: 2, py: 1.25, bgcolor: '#f9fafb', borderTop: 1, borderColor: 'divider' }}>
-            <Typography fontSize={12.5} color="text.secondary">未擷取的項目在分析結果中會標示為「未驗證」，不會被當成網站的缺點。可以貼上該網站的搜尋結果、商品詳情或預訂頁網址，只擷取這幾頁。</Typography>
+            <Typography fontSize={12.5} color="text.secondary">未擷取的項目在分析結果中會標示為「未驗證」，不會被當成網站的缺點。可以貼上該網站的搜尋結果、商品詳情或預訂頁網址，只擷取這幾頁；需要登入或被網站阻擋的頁面，可以手動上傳截圖。</Typography>
           </Box>
         </Section>
       )}

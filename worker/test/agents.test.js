@@ -440,3 +440,25 @@ test('市場研究模式：刪除含「我方」的句子，建議標題被刪�
   const c = marketClean('compare', { perSite: { a: { strengths: [{ text: '我方較弱', evidence: [] }, { text: 'B 篩選完整', evidence: [] }] } } });
   assert.deepEqual(c.perSite.a.strengths.map((x) => x.text), ['B 篩選完整']);
 });
+
+test('手動上傳截圖：功能分析附上截圖與說明；不當成首頁；擷取時不計入', async () => {
+  const { buildFunctionSpec } = await import('../src/agents/function.js');
+  const { isHome } = await import('../src/agents/context.js');
+  const img = await sharp({ create: { width: 1280, height: 2000, channels: 3, background: '#eee' } }).png().toBuffer();
+  const pg = (id, extra) => ({ id, site_id: 's1', url: `https://a.example/${id}`, path: `/${id}`, title: id, depth: 1, category: 'other', status: 'done', source: 'link', shots: { desktop: `${id}.jpg` }, meta: {}, ...extra });
+  const pages = [pg('home', { depth: 0, category: 'home' }), pg('list', { category: 'listing' }),
+    pg('m1', { url: 'manual://m1', path: '/tour/9', title: '商品詳情（需登入）', category: 'detail', source: 'manual', shots: { mobile: 'p1/manual/s1/m1.png' }, meta: { manual: true, note: '商品詳情（需登入）', forUrl: 'https://a.example/tour/9', textLength: 0 } })];
+  const store = memoryStore({ project: { id: 'p1', settings: {} }, sites: [{ id: 's1' }] });
+  store.db.blobs = { 'p1/manual/s1/m1.png': img };
+  const spec = await buildFunctionSpec({ site: { id: 's1', name: 'A', origin: 'https://a.example' }, pages, devices: ['desktop'], store, model: 'gpt-5-mini' });
+  const content = spec.input[0].content;
+  assert.match(content[0].text, /來源: 使用者手動上傳的截圖（沒有原始碼與文字，只能依截圖判斷；原始網址 https:\/\/a.example\/tour\/9；說明：商品詳情（需登入））/);
+  assert.equal(content.filter((c) => c.type === 'input_image').length, 1);
+  assert.match(content[1].text, /\[手動上傳截圖\] pageId=m1 device=mobile/);
+  assert.equal(spec.meta.tiles, 1);
+  assert.match(spec.instructions, /依手動截圖/);
+  assert.equal(spec.maxOutputTokens, 8000);
+  assert.ok(!isHome({ depth: 0, source: 'manual', category: 'detail' }));
+  assert.ok(!isHome({ depth: 0, source: 'key', category: 'detail' }));
+  assert.ok(isHome({ depth: 0, source: 'start', category: 'other' }));
+});

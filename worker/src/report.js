@@ -239,7 +239,7 @@ export async function processPdfJob(job, { store, browser, log = console.log }) 
   const pages = new Map(pageRows.map((p) => [p.id, p]));
   const thumbs = {};
   for (const s of sites) {
-    const home = pageRows.filter((p) => p.site_id === s.id && p.status === 'done').sort((a, b) => a.depth - b.depth)[0];
+    const home = pageRows.filter((p) => p.site_id === s.id && p.status === 'done' && p.source !== 'manual').sort((a, b) => a.depth - b.depth)[0];
     const t = await thumbOf(store, home); if (t) thumbs[s.id] = t;
   }
   // 建議縮圖：每項建議的我方、競品第一張有截圖的依據頁

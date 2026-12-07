@@ -4,6 +4,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { supabase as sb, setRemember, appUrl, SUPABASE_URL, SUPABASE_KEY } from './supabaseClient';
 import { validateAll, resetSchema, changePasswordSchema, profileSchema, EMAIL_RE } from '../utils/validators';
+import { MANUAL_TYPES, validateManualFiles } from '../features/competitor/constants';
 
 export class ApiError extends Error {
   constructor(status, message, data) { super(message); this.status = status; this.data = data; this.code = data?.code; }
@@ -431,6 +432,25 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
         startCrawl: async (id, { retryFailed = false } = {}) => dispatch(await rpc('ca_start_crawl', { p_id: id, p_retry_failed: retryFailed })),
         cancel: (id) => rpc('ca_cancel', { p_id: id }),
         addKeyPages: async (siteId, urls) => dispatch(await rpc('ca_add_key_pages', { p_site: siteId, p_urls: urls })),
+        // 手動上傳截圖：先上傳到 <專案>/manual/<網站>/<uuid>.<副檔名>（Storage 權限限制路徑），再登記；登記失敗時刪除剛上傳的檔案
+        async addManualPages(projectId, siteId, items) {
+          const err = validateManualFiles(items.map((x) => x.file));
+          if (err) throw new ApiError(422, err);
+          const uploaded = [];
+          try {
+            for (const it of items) {
+              const path = `${projectId}/manual/${siteId}/${crypto.randomUUID()}.${MANUAL_TYPES[it.file.type]}`;
+              const { error } = await sb.storage.from(ASSETS).upload(path, it.file, { contentType: it.file.type, upsert: false });
+              if (error) throw new ApiError(400, `「${it.file.name}」上傳失敗：${error.message}`);
+              uploaded.push(path);
+            }
+            return await rpc('ca_add_manual_page', { p_site: siteId, p_items: items.map((it, i) => ({ path: uploaded[i], device: it.device, category: it.category, note: it.note || null, forUrl: it.forUrl || null, step: it.step ?? null })) });
+          } catch (e) {
+            if (uploaded.length) await sb.storage.from(ASSETS).remove(uploaded).catch(() => {});
+            throw e;
+          }
+        },
+        removeManualPage: (pageId) => rpc('ca_remove_manual_page', { p_page: pageId }),
         startAnalysis: async (id) => dispatch(await rpc('ca_start_analysis', { p_id: id })),
         async pages(id, { siteId } = {}) {
           const list = await rpc('ca_pages', { p_id: id, p_site: siteId || null });

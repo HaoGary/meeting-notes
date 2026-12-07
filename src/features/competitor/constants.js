@@ -37,6 +37,21 @@ export function unverifiedOf(...maps) {
   return out;
 }
 export const MAX_KEY_PAGES = 5;
+// 手動上傳截圖（與資料庫 ca_add_manual_page、Storage bucket 限制一致）
+export const MAX_MANUAL_SHOTS = 10;
+export const MAX_MANUAL_MB = 10;
+export const MANUAL_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
+export function validateManualFiles(files, existing = 0) {
+  if (!files.length) return '請選擇要上傳的截圖';
+  if (existing + files.length > MAX_MANUAL_SHOTS) return `每個網站最多 ${MAX_MANUAL_SHOTS} 張手動截圖（已有 ${existing} 張）`;
+  const bad = files.find((f) => !MANUAL_TYPES[f.type]);
+  if (bad) return `「${bad.name}」格式不支援，只能上傳 PNG、JPG、WebP`;
+  const big = files.find((f) => f.size > MAX_MANUAL_MB * 1024 * 1024);
+  if (big) return `「${big.name}」超過 ${MAX_MANUAL_MB}MB`;
+  return null;
+}
+// 頁面不存在（404、410）：不開放上傳，改用「補上關鍵頁面」換網址
+export const isGonePage = (pg) => [404, 410].includes(pg?.httpStatus);
 
 // 覆蓋率：依分析任務檢查各網站已擷取的頁面類型（categories：{ category: 頁數 }）
 export function coverageOf(site, tasks = DEFAULT_SETTINGS.tasks) {

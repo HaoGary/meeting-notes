@@ -16,7 +16,7 @@ import PageError from '../../components/common/PageError';
 import { AppDialog, ConfirmDialog, loadErrorMessage, useToast } from '../../components/common/ui';
 import { useDevice } from '../../hooks/useDevice';
 import { IS_SUPABASE } from '../../services/config';
-import { MAX_KEY_PAGES, cleanFocus, isBusy, missingCoverage, parseKeyPages, validateSettings } from '../../features/competitor/constants';
+import { MAX_KEY_PAGES, TASK, cleanFocus, isBusy, missingCoverage, parseKeyPages, validateSettings } from '../../features/competitor/constants';
 import { Empty, PreviewNotice, ProjectStatusChip } from '../../features/competitor/common';
 import { SettingsFields } from '../../features/competitor/dialogs';
 import OverviewTab from '../../features/competitor/OverviewTab';
@@ -24,6 +24,7 @@ import SitesTab from '../../features/competitor/SitesTab';
 import { FunctionTab } from '../../features/competitor/ResultTabs';
 import ResultsTab from '../../features/competitor/ResultsTab';
 import ReportTab from '../../features/competitor/ReportTab';
+import ManualUploadDialog from '../../features/competitor/ManualUploadDialog';
 
 // 分析結果（摘要 → 差異 → 優劣 → 重點發現 → 建議）放在前面；UI/UX、功能流程為詳細內容
 const TABS = [
@@ -53,6 +54,8 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
   const [keySite, setKeySite] = useState(null); // 補上關鍵頁面的網站
   const [keyText, setKeyText] = useState('');
   const [keyErr, setKeyErr] = useState('');
+  const [manual, setManual] = useState(null); // 手動上傳截圖：{ site, defaults }
+  const [delPage, setDelPage] = useState(null); // 刪除手動截圖
   const tab = TABS.find((t) => t.key === (TAB_ALIAS[tabKey] || tabKey)) ? (TAB_ALIAS[tabKey] || tabKey) : 'overview';
   const lastStatus = useRef(null);
 
@@ -125,8 +128,8 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
   );
   const hasResult = tabMeta.report ? !!results?.report : tabMeta.results ? Object.keys(agents).length > 0 : tabMeta.agent ? !!agents[tabMeta.agent] : true;
   const body = () => {
-    if (tab === 'overview') return <OverviewTab project={p} config={config} hasReport={!!results?.report} onAddKeyPages={canCrawl ? openKey : null} />;
-    if (tab === 'sites') return pages ? <SitesTab project={p} pages={pages} /> : <CircularProgress size={24} />;
+    if (tab === 'overview') return <OverviewTab project={p} config={config} hasReport={!!results?.report} pages={pages} onAddKeyPages={canCrawl ? openKey : null} onManual={canCrawl ? openManual : null} />;
+    if (tab === 'sites') return pages ? <SitesTab project={p} pages={pages} onManual={canCrawl ? openManual : null} onRemoveManual={canCrawl ? setDelPage : null} /> : <CircularProgress size={24} />;
     if (!results) return <CircularProgress size={24} />;
     if (!hasResult) return resultEmpty();
     const props = { project: p, results: agents, pages };
@@ -145,6 +148,28 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
     await run(() => api.competitor.addKeyPages(keySite.id, r.urls), `已開始擷取「${keySite.name}」的關鍵頁面`);
   };
   const missing = missingCoverage(p);
+  // 手動上傳截圖：預設頁面類型取第一個未擷取任務需要的類型
+  const openManual = (site, defaults = {}) => {
+    const miss = missingCoverage(p).find((x) => x.site.id === site.id)?.missing[0];
+    setManual({ site, defaults: { category: miss ? TASK[miss.key].cats[0] : 'other', ...defaults } });
+  };
+  const refreshPages = () => api.competitor.pages(p.id).then(setPages).catch(() => {});
+  const saveManual = async (items) => {
+    const site = manual.site;
+    setActing(true);
+    try {
+      const r = await api.competitor.addManualPages(p.id, site.id, items);
+      toast(`已上傳 ${r.added} 張截圖到「${site.name}」${p.runNo ? '，重新 AI 分析後納入' : ''}`);
+      setManual(null);
+      await Promise.all([load(), refreshPages()]);
+    } catch (e) { toast(e.message, 'error'); } finally { setActing(false); }
+  };
+  const removeManual = async () => {
+    const pg = delPage; setDelPage(null);
+    setActing(true);
+    try { await api.competitor.removeManualPage(pg.id); toast('已刪除手動截圖'); await Promise.all([load(), refreshPages()]); } catch (e) { toast(e.message, 'error'); } finally { setActing(false); }
+  };
+  const manualCount = (siteId) => (pages || []).filter((x) => x.siteId === siteId && x.source === 'manual').length;
 
   const saveScope = async () => {
     const errs = validateSettings(scope);
@@ -196,6 +221,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
       <AppDialog open={dialog === 'coverage'} title="部分頁面尚未擷取" onClose={() => setDialog(null)} maxWidth="sm"
         actions={<>
           <Button color="inherit" onClick={() => { const first = missing[0]?.site; setDialog(null); if (first) openKey(first); }}>補上關鍵頁面</Button>
+          <Button color="inherit" onClick={() => { const first = missing[0]?.site; setDialog(null); if (first) openManual(first); }}>手動上傳截圖</Button>
           <Button variant="contained" disabled={acting} onClick={() => { setDialog(null); run(() => api.competitor.startAnalysis(p.id), '已開始 AI 分析'); }}>仍要分析</Button>
         </>}>
         <Typography fontSize={14} mb={1}>以下項目未擷取到需要的頁面：</Typography>
@@ -204,9 +230,13 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
         </Box>
         <Typography fontSize={13} color="text.secondary">仍要分析時，未擷取的部分會標示為「未驗證」，不會列為缺點。</Typography>
       </AppDialog>
+      <ManualUploadDialog open={!!manual} site={manual?.site} defaults={manual?.defaults} existing={manual ? manualCount(manual.site.id) : 0} busy={acting} onClose={() => setManual(null)} onSubmit={saveManual} />
+      <ConfirmDialog open={!!delPage} title="刪除手動截圖" confirmText="刪除" onClose={() => setDelPage(null)} onConfirm={removeManual}>
+        <Typography fontSize={14}>確定要刪除「{delPage?.title || delPage?.path}」？截圖檔案會一併刪除，無法復原；已產生的分析結果不受影響。</Typography>
+      </ConfirmDialog>
       <ConfirmDialog open={dialog === 'recrawl'} title="全部重新擷取" confirmText="重新擷取" onClose={() => setDialog(null)}
         onConfirm={() => { setDialog(null); run(() => api.competitor.startCrawl(p.id), '已開始重新擷取'); }}>
-        <Typography fontSize={14}>目前擷取的頁面與截圖會被取代。已產生的分析報告會保留在歷史紀錄。</Typography>
+        <Typography fontSize={14}>目前擷取的頁面與截圖會被取代（手動上傳的截圖保留）。已產生的分析報告會保留在歷史紀錄。</Typography>
       </ConfirmDialog>
       <ConfirmDialog open={dialog === 'delete'} title="刪除分析專案" onClose={() => setDialog(null)}
         onConfirm={async () => { try { await api.competitor.remove(p.id); toast(`已刪除「${p.name}」`); onBack(); } catch (e) { toast(e.message, 'error'); } }}>

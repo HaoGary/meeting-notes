@@ -256,6 +256,34 @@ test('P0：我方網站必填、市場研究模式、關鍵頁面與覆蓋率檢
   // 頁面清單標示「關鍵頁面」
   await page.getByRole('tab', { name: '網站與截圖' }).click();
   await expect(page.getByText('關鍵頁面', { exact: true }).first()).toBeVisible();
+  // P1-M 手動上傳截圖：從覆蓋率進入，格式、個資確認檢查；上傳後覆蓋率顯示「手動 n 張」
+  await page.getByRole('tab', { name: '總覽' }).click();
+  const gamma = page.getByTestId(/coverage-/).filter({ hasText: 'gamma-tour.example' });
+  await gamma.getByRole('button', { name: '手動上傳截圖' }).click();
+  const md = page.getByRole('dialog');
+  await expect(md.getByText('手動上傳截圖：gamma-tour.example')).toBeVisible();
+  await md.getByLabel('頁面類型').click();
+  await page.getByRole('option', { name: '內容／商品頁' }).click();
+  await md.getByTestId('manual-file').setInputFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('x') });
+  await expect(md.getByText('「note.txt」格式不支援，只能上傳 PNG、JPG、WebP')).toBeVisible();
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  await md.getByTestId('manual-file').setInputFiles({ name: 'detail.png', mimeType: 'image/png', buffer: png });
+  await md.getByLabel('說明（選填）').fill('行程詳情（需登入）');
+  await md.getByRole('button', { name: '上傳' }).click();
+  await expect(md.getByText('請確認截圖不含個人資料')).toBeVisible();
+  await md.getByRole('checkbox', { name: /截圖不含個人資料/ }).check();
+  await md.getByRole('button', { name: '上傳' }).click();
+  await expect(page.getByText('已上傳 1 張截圖到「gamma-tour.example」')).toBeVisible();
+  await expect(gamma).toContainText('查看詳情（手動 1 張）');
+  // 頁面清單：標示「手動上傳」，可刪除
+  await page.getByRole('tab', { name: '網站與截圖' }).click();
+  await page.getByRole('tab', { name: 'gamma-tour.example' }).click();
+  await page.getByRole('button', { name: /行程詳情（需登入）/ }).click();
+  await expect(page.getByText('沒有原始網址')).toBeVisible();
+  await page.getByRole('button', { name: '刪除', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '刪除' }).click();
+  await expect(page.getByText('已刪除手動截圖')).toBeVisible();
+  await expect(page.getByRole('button', { name: /行程詳情（需登入）/ })).toHaveCount(0);
   errors.assertNone();
 });
 

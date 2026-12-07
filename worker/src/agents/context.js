@@ -6,7 +6,7 @@ const PRIORITY = ['home', 'listing', 'detail', 'form', 'contact', 'article', 'se
 
 // 依分類輪流挑選，涵蓋不同類型頁面；只挑成功且有截圖的頁面（needShots）
 // 起始網址（深度 0）一律視為首頁，不論頁面分類
-export const isHome = (p) => p.depth === 0 || p.category === 'home';
+export const isHome = (p) => (p.depth === 0 && !['key', 'manual'].includes(p.source)) || p.category === 'home'; // 關鍵頁面、手動截圖不是首頁
 // 空頁面（查無資料、找不到、404）不適合當分析樣本
 export const isEmptyPage = (p) => /無.{0,4}資料|查無|找不到|不存在|已下架|not\s*found|\b404\b/i.test(p.title || '');
 export function pickKeyPages(pages, { max = 5, needShots = true } = {}) {
@@ -34,7 +34,7 @@ export function pageBrief(p, { textChars = 1200, headings = 15 } = {}) {
   const m = p.meta || {};
   const lines = [
     `pageId: ${p.id}`,
-    `網址: ${p.url}`,
+    p.source === 'manual' ? `來源: 使用者手動上傳的截圖（沒有原始碼與文字，只能依截圖判斷${m.forUrl ? `；原始網址 ${m.forUrl}` : ''}${m.note ? `；說明：${cut(m.note, 120)}` : ''}）` : `網址: ${p.url}`,
     `分類: ${isHome(p) ? 'home（首頁）' : p.category}｜深度: ${p.depth}｜截圖: ${Object.keys(p.shots || {}).join('、') || '無'}`,
     p.title ? `標題: ${cut(p.title, 120)}` : null,
     m.description ? `描述: ${cut(m.description, 200)}` : null,

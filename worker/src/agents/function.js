@@ -4,9 +4,9 @@
 // - 表單欄位數、必填數由程式從擷取資料計算；AI 只描述問題
 import { z } from 'zod';
 import { COMMON_RULES, PageRef, cleanDeep, dedupeGaps, knownGapsText } from './common.js';
-import { estimateTextTokens, pageBrief } from './context.js';
+import { estimateImageTokens, estimateTextTokens, pageBrief, screenshotTiles } from './context.js';
 import { sampleGaps, sufficiency } from './evidence.js';
-import { isUnverified } from './verify.js';
+import { isUnverified, stripTypeTags } from './verify.js';
 
 // 功能檢核表（通用，適用各產業；舊版為旅遊專用清單）
 export const FEATURES = [
@@ -44,7 +44,7 @@ export const FunctionSchema = z.object({
       kind: z.enum(['next', 'branch', 'back']).describe('next＝下一步；branch＝條件分支；back＝返回前面的步驟'),
     })).describe('節點之間的連線（方向由 from 到 to）'),
     frictions: z.array(z.object({
-      text: z.string().describe('卡關點，一句話'),
+      text: z.string().describe('卡關點，一句話、40 字以內；不要在文字中寫 observed、unverified'),
       type: z.enum(['observed', 'unverified']).describe('observed＝在截圖或頁面中實際看到的阻礙；unverified＝擷取頁面中看不到、無法確認的步驟或資訊'),
     })).describe('整條流程的卡關點；看不到、無法確認的一律標 unverified，不可當成問題'),
     evidence: z.array(PageRef),
@@ -63,9 +63,10 @@ ${COMMON_RULES}
 - 卡關點分兩種：observed 只能是截圖或頁面中實際看到的阻礙（例如按鈕被遮擋、必填欄位過多、找不到入口）；「未確認」「無法確認」「證據不足」這類看不到的內容一律標 unverified，它們不是網站的缺點。
 - 表單問題只能依提供的欄位資料（欄位數、必填數、標籤、送出文字）判斷。搜尋／篩選類表單本來就常不設必填，不要把「必填 0」列為問題。
 - summary 描述觀察到的功能；擷取頁面中未發現的功能寫「未發現」，不要寫「缺少」「沒有」。
-- dataGaps 最多 5 條，每條一句。`;
+- dataGaps 最多 5 條，每條一句。
+- 「來源: 使用者手動上傳的截圖」的頁面沒有原始碼與文字，只能依附上的截圖判斷；依這類頁面得到的判斷，detail 或卡關點文字結尾加註「（依手動截圖）」。`;
 
-export async function buildFunctionSpec({ site, pages, devices, model, maxOutputTokens = 8000 }) {
+export async function buildFunctionSpec({ site, pages, devices, store, model, maxOutputTokens = 8000, maxManualShots = 4 }) {
   const sitePages = pages.filter((p) => p.site_id === site.id);
   const pagesById = new Map(sitePages.map((p) => [p.id, p]));
   const base = { agent: 'function', siteId: site.id, model, maxOutputTokens, schema: FunctionSchema, instructions: INSTRUCTIONS,
@@ -82,9 +83,20 @@ export async function buildFunctionSpec({ site, pages, devices, model, maxOutput
     `功能檢核表：${FEATURES.map(([n, c]) => `${n}（${c}）`).join('、')}`,
     ...done.slice(0, 30).map((p) => `\n── 頁面 ──\n${pageBrief(p, { textChars: 500, headings: 10 })}`)].join('\n');
   const known = new Set(done.map((p) => p.id));
+  // 手動上傳的截圖：沒有文字資料，附上截圖讓模型判斷（每站最多 4 張）
+  const content = [{ type: 'input_text', text }]; let est = estimateTextTokens(INSTRUCTIONS + text) + 100; let tiles = 0;
+  for (const p of done.filter((x) => x.source === 'manual').slice(0, maxManualShots)) {
+    const device = Object.keys(p.shots || {})[0]; if (!device || !store) continue;
+    let buf; try { buf = await store.download(p.shots[device]); } catch { gaps.push(`手動截圖「${p.title || p.path}」無法讀取`); continue; }
+    const [t] = await screenshotTiles(buf, device, { maxTiles: 1 }).catch(() => []);
+    if (!t) continue;
+    content.push({ type: 'input_text', text: `[手動上傳截圖] pageId=${p.id} device=${device}${p.meta?.note ? ` 說明：${p.meta.note}` : ''}` });
+    content.push({ type: 'input_image', image: t.dataUrl, detail: 'high' });
+    est += estimateImageTokens(t); tiles++;
+  }
   return {
-    ...base, input: [{ role: 'user', content: [{ type: 'input_text', text }] }], estInputTokens: estimateTextTokens(INSTRUCTIONS + text) + 100, gaps,
-    meta: { pages: done.map((p) => p.id), tiles: 0 },
+    ...base, input: [{ role: 'user', content }], estInputTokens: est, gaps,
+    meta: { pages: done.map((p) => p.id), tiles },
     postProcess: (out) => {
       const o = cleanDeep(out, pagesById);
       let dropped = 0;
@@ -140,10 +152,11 @@ export function normalizeFlow(fl, known) {
   // 卡關點：observed 才是問題；unverified 或含「無法確認」等字眼的移到 unverified（舊資料為字串陣列）
   const observed = []; const unverified = [];
   for (const f of fl.frictions || []) {
-    const text = String(typeof f === 'string' ? f : f?.text || '').trim(); if (!text) continue;
-    ((typeof f === 'object' && f?.type === 'unverified') || isUnverified(text) ? unverified : observed).push(text);
+    const raw = String(typeof f === 'string' ? f : f?.text || '').trim(); if (!raw) continue;
+    const text = stripTypeTags(raw);
+    ((typeof f === 'object' && f?.type === 'unverified') || isUnverified(raw) ? unverified : observed).push(text);
   }
-  for (const n of nodes) if (n.friction) { if (isUnverified(n.friction)) { unverified.push(`${n.label}：${n.friction}`); n.friction = null; } else observed.push(`${n.label}：${n.friction}`); }
+  for (const n of nodes) if (n.friction) { const t = stripTypeTags(n.friction); if (isUnverified(n.friction)) { unverified.push(`${n.label}：${t}`); n.friction = null; } else { n.friction = t; observed.push(`${n.label}：${t}`); } }
   const frictions = [...new Set(observed)].slice(0, 6);
   const evidence = [...new Set([...(fl.evidence || []).map((e) => e.pageId), ...nodes.map((n) => n.pageId)])].filter((id) => id && known.has(id));
   return { name: cutText(fl.name, 30), nodes, edges, steps: order.map((id) => byId.get(id).label), stepPages: order.map((id) => byId.get(id).pageId), frictions, unverified: [...new Set(unverified)].slice(0, 6), evidence };

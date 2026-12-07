@@ -39,7 +39,7 @@ export function siteStats(site, sitePages) {
   // 導覽：以「出現在幾頁」計數（每頁只算一次），出現 2 頁以上的優先；同次數時依首頁順序
   const navCount = new Map();
   for (const p of done) for (const n of new Set(p.meta?.nav || [])) navCount.set(n, (navCount.get(n) || 0) + 1);
-  const home = done.find((p) => p.depth === 0) || done[0];
+  const home = done.find((p) => p.depth === 0 && !['key', 'manual'].includes(p.source)) || done[0];
   const homeOrder = new Map((home?.meta?.nav || []).map((n, i) => [n, i]));
   const rank = (n) => (homeOrder.has(n) ? homeOrder.get(n) : 999);
   const shared = [...navCount.entries()].filter(([, c]) => c >= 2).sort((a, b) => b[1] - a[1] || rank(a[0]) - rank(b[0])).map(([n]) => n);

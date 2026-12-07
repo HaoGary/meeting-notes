@@ -260,3 +260,19 @@ test('分類修正：搜尋欄不算表單、報名按鈕為詳情、同標題�
     assert.equal(by('/blank').status, 'skipped');
   } finally { await site.close(); }
 });
+
+test('手動上傳截圖：重新擷取失敗頁時不計入頁數、不被刪除或覆蓋', { timeout: 120_000 }, async () => {
+  const site = await startSite();
+  try {
+    const store = memoryStore({ project: { id: 'p1', status: 'crawling', settings: { maxPages: 3, maxDepth: 1, devices: ['desktop'], exclude: '', focus: ['function'], budgetUsd: 2 } },
+      sites: [{ id: 's1', project_id: 'p1', url: `${site.origin}/`, origin: site.origin, name: 'A', key_pages: [] }] });
+    const manual = { id: 'm1', site_id: 's1', project_id: 'p1', url: 'manual://m1', path: '/tour/9', category: 'detail', status: 'done', source: 'manual', depth: 1, shots: { mobile: 'p1/manual/s1/m1.png' }, meta: { manual: true } };
+    store.db.pages = [{ ...manual }, { id: 'f1', site_id: 's1', project_id: 'p1', url: `${site.origin}/about`, path: '/about', status: 'failed', source: 'link', depth: 1, shots: {}, meta: {} }];
+    store.db.jobs = [{ id: 'j1', project_id: 'p1', site_id: 's1', kind: 'crawl', status: 'queued', payload: { retryFailed: true } }];
+    await run(store, { concurrency: 1 });
+    assert.deepEqual(store.db.pages.find((p) => p.id === 'm1'), manual, '手動頁面不變');
+    // 重新擷取的頁數上限只扣除擷取到的頁面（3 頁），手動頁面不佔名額
+    assert.equal(store.db.pages.filter((p) => p.source !== 'manual' && p.status === 'done').length, 3);
+    assert.equal(store.db.sites.s1.pages_done, 3);
+  } finally { await site.close(); }
+});

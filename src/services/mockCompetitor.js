@@ -3,7 +3,10 @@
 // - AI 分析在預覽模式一律「尚未啟用」（沒有 Worker 與 OpenAI Key），不會產生分析結果
 // - 唯一有分析結果的是「示範專案」（demo: true），使用虛構網域，畫面會標示「示範資料」
 // 規則（驗證、狀態轉換、權限）與正式版 RPC 相同，見 docs/ai-competitor-analysis.md
-import { AGENTS, DEFAULT_SETTINGS, MAX_KEY_PAGES, originOf, parseKeyPages, validateProject, validateSettings } from '../features/competitor/constants';
+import { AGENTS, DEFAULT_SETTINGS, MAX_KEY_PAGES, MAX_MANUAL_SHOTS, PAGE_CATEGORIES, originOf, parseKeyPages, validateManualFiles, validateProject, validateSettings } from '../features/competitor/constants';
+
+// 手動上傳的截圖（預覽模式）：只保留在這次瀏覽（object URL），重新整理後只剩線框示意
+const manualBlobs = new Map();
 
 const uid = (p = 'ca') => `${p}${Math.random().toString(36).slice(2, 10)}`;
 const PAGE_MS = 650;     // 模擬：每頁擷取時間
@@ -92,7 +95,7 @@ export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }
         if (it.fail?.http === 403) { plan.cursor = plan.items.length; plan.items = plan.items.slice(0, i + 1); break; }
       }
       plan.cursor = Math.max(plan.cursor, done);
-      const pages = s.pages.filter((x) => x.siteId === site.id);
+      const pages = s.pages.filter((x) => x.siteId === site.id && x.source !== 'manual');
       site.pagesDone = pages.filter((x) => x.status === 'done').length;
       site.pagesFailed = pages.filter((x) => x.status === 'failed').length;
       if (plan.cursor >= plan.items.length) {
@@ -241,7 +244,7 @@ export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }
           items = all.filter((x) => !ok.has(x.url));
           if (!items.length) continue;
         } else {
-          s.pages = s.pages.filter((x) => x.siteId !== site.id);
+          s.pages = s.pages.filter((x) => x.siteId !== site.id || x.source === 'manual'); // 手動上傳的截圖保留
           Object.assign(site, { pagesFound: 0, pagesDone: 0, pagesFailed: 0, error: null });
         }
         site.status = 'queued';
@@ -283,6 +286,44 @@ export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }
       persist();
       return structuredClone(summary(s, p));
     },
+    // 手動上傳截圖（與正式版 ca_add_manual_page 相同規則）：items [{ file, device, category, note, forUrl }]
+    async addManualPages(projectId, siteId, items) {
+      await guard('ai.competitor_manage'); await delay(200);
+      const s = store(); const site = s.sites.find((x) => x.id === siteId);
+      if (!site) throw new ApiError(404, '找不到這個網站', { code: 'NOT_FOUND' });
+      const p = find(s, site.projectId);
+      if (p.demo) throw new ApiError(409, '示範專案不能上傳截圖');
+      tick(s, p);
+      if (['crawling', 'analyzing'].includes(p.status)) throw new ApiError(409, '專案正在執行中，請完成後再上傳');
+      const have = s.pages.filter((x) => x.siteId === siteId && x.source === 'manual').length;
+      const err = validateManualFiles((items || []).map((x) => x.file), have);
+      if (err) throw new ApiError(422, err, { code: 'VALIDATION' });
+      for (const it of items) {
+        if (!PAGE_CATEGORIES[it.category]) throw new ApiError(422, '請選擇頁面類型', { code: 'VALIDATION' });
+        if (it.forUrl && originOf(it.forUrl)?.replace(/\/\/www\./, '//') !== site.origin.replace(/\/\/www\./, '//')) throw new ApiError(422, '原始網址需與網站同網域', { code: 'VALIDATION' });
+      }
+      for (const it of items) {
+        const id = uid('pg');
+        let path = '/（手動上傳）'; try { if (it.forUrl) { const u = new URL(it.forUrl); path = u.pathname + u.search; } } catch { /* 保留預設 */ }
+        s.pages.push({ id, siteId, projectId: p.id, url: `manual://${id}`, path, title: `${it.note || '手動上傳截圖'}${it.step ? `（步驟 ${it.step}）` : ''}`, category: it.category, depth: 1, source: 'manual', status: 'done',
+          httpStatus: null, error: null, textLength: 0, links: 0, images: 0, forms: 0, shots: [it.device || 'desktop'], note: it.note || null, forUrl: it.forUrl || null, crawledAt: Date.now() });
+        try { if (typeof URL.createObjectURL === 'function') manualBlobs.set(id, URL.createObjectURL(it.file)); } catch { /* 沒有預覽 */ }
+      }
+      p.updatedAt = Date.now();
+      persist();
+      return { added: items.length, total: have + items.length, max: MAX_MANUAL_SHOTS };
+    },
+    async removeManualPage(pageId) {
+      await guard('ai.competitor_manage'); await delay(120);
+      const s = store(); const pg = s.pages.find((x) => x.id === pageId);
+      if (!pg) throw new ApiError(404, '找不到這個頁面', { code: 'NOT_FOUND' });
+      if (pg.source !== 'manual') throw new ApiError(422, '只能刪除手動上傳的截圖', { code: 'VALIDATION' });
+      const p = find(s, pg.projectId); tick(s, p);
+      if (['crawling', 'analyzing'].includes(p.status)) throw new ApiError(409, '專案正在執行中');
+      s.pages = s.pages.filter((x) => x.id !== pageId); manualBlobs.delete(pageId);
+      persist();
+      return { ok: true };
+    },
     async startAnalysis(id) {
       await guard('ai.competitor_manage'); await delay(150);
       const s = store(); const p = find(s, id);
@@ -296,7 +337,8 @@ export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }
       await guard(); await delay(100);
       const s = store(); const p = find(s, id); tick(s, p);
       const ids = new Set(sitesOf(s, id).filter((x) => !siteId || x.id === siteId).map((x) => x.id));
-      return structuredClone(s.pages.filter((x) => ids.has(x.siteId)).sort((a, b) => (a.depth - b.depth) || a.path.localeCompare(b.path)));
+      return structuredClone(s.pages.filter((x) => ids.has(x.siteId)).sort((a, b) => (a.depth - b.depth) || a.path.localeCompare(b.path)))
+        .map((x) => (manualBlobs.has(x.id) ? { ...x, shotUrls: { [x.shots[0]]: manualBlobs.get(x.id) } } : x));
     },
     async results(id, { runNo } = {}) {
       await guard(); await delay(120);

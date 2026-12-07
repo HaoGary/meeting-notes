@@ -55,14 +55,14 @@ export function memoryStore({ project, sites }) {
     finish: async (id, status, error) => { db.finished.push({ id, status, error }); const j = db.jobs.find((x) => x.id === id); if (j) j.status = status; },
     siteCounts: async (siteId) => {
       const ps = db.pages.filter((p) => p.site_id === siteId); const s = db.sites[siteId];
-      s.pages_done = ps.filter((p) => p.status === 'done').length; s.pages_failed = ps.filter((p) => p.status === 'failed').length; s.pages_found = Math.max(s.pages_found, ps.length);
+      s.pages_done = ps.filter((p) => p.status === 'done' && p.source !== 'manual').length; s.pages_failed = ps.filter((p) => p.status === 'failed').length; s.pages_found = Math.max(s.pages_found, ps.length);
     },
     getConfig: async () => db.config,
     getProject: async (id) => { if (id !== db.project.id) throw new Error('not found'); return db.project; },
     getSite: async (id) => db.sites[id],
     updateSite: async (id, patch) => Object.assign(db.sites[id], patch),
     deletePages: async (ids) => { db.pages = db.pages.filter((p) => !ids.includes(p.id)); },
-    listPages: async (siteId) => db.pages.filter((p) => p.site_id === siteId).map(({ id, url, status }) => ({ id, url, status })),
+    listPages: async (siteId) => db.pages.filter((p) => p.site_id === siteId && p.source !== 'manual').map(({ id, url, status }) => ({ id, url, status })),
     upsertPage: async (row) => { const i = db.pages.findIndex((p) => p.id === row.id); if (i >= 0) db.pages[i] = { ...db.pages[i], ...row }; else db.pages.push({ id: randomUUID(), ...row }); },
     upload: async (path, body, type) => { db.files[path] = { size: body.length, type }; return path; },
     cleanupPrefixes: async () => db.cleanup.map((prefix) => ({ prefix })),
