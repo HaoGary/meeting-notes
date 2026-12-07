@@ -384,7 +384,7 @@ export function buildCompetitorSeed(now = Date.now()) {
   };
   for (const [sid, d] of Object.entries(research)) results.push(R('research', sid, d));
   const fn = {
-    cs_a: { features: [['行程搜尋', '搜尋', 'partial'], ['線上預約', '轉換', 'yes'], ['會員登入', '會員', 'yes'], ['線上付款', '轉換', 'not_found'], ['即時客服', '服務', 'not_found'], ['旅客評價', '信任', 'not_found']],
+    cs_a: { features: [['站內搜尋', '搜尋', 'partial'], ['線上購買／預訂', '轉換', 'yes'], ['會員登入／註冊', '會員', 'yes'], ['線上付款', '轉換', 'not_found'], ['即時客服／聊天', '服務', 'not_found'], ['評價／口碑', '信任', 'not_found']],
       flows: [{ name: '預約行程', steps: ['首頁', '行程列表', '行程頁', '是否已登入', '登入', '預約表單', '送出'], frictions: ['表單 14 欄一次填寫', '送出後無確認信說明'], evidence: [pg('cs_a', '/booking')],
         // 結構化流程圖（節點＋連線）：條件分支、合併與返回路徑
         nodes: [
@@ -404,10 +404,10 @@ export function buildCompetitorSeed(now = Date.now()) {
           { id: 'e8', source: 'n6', target: 'n7', label: null, kind: 'next' },
         ] }],
       forms: [{ name: '線上預約', pageId: pg('cs_a', '/booking'), fields: 14, required: 9, issues: ['沒有欄位分組', '錯誤訊息只在送出後顯示'] }] },
-    cs_b: { features: [['行程搜尋', '搜尋', 'yes'], ['線上預約', '轉換', 'yes'], ['會員登入', '會員', 'yes'], ['線上付款', '轉換', 'yes'], ['即時客服', '服務', 'yes'], ['旅客評價', '信任', 'partial']],
+    cs_b: { features: [['站內搜尋', '搜尋', 'yes'], ['線上購買／預訂', '轉換', 'yes'], ['會員登入／註冊', '會員', 'yes'], ['線上付款', '轉換', 'yes'], ['即時客服／聊天', '服務', 'yes'], ['評價／口碑', '信任', 'partial']],
       flows: [{ name: '預約行程', steps: ['首頁搜尋', '結果列表', '行程頁', '選日期與人數', '付款'], frictions: ['付款前強制登入'], evidence: [pg('cs_b', '/booking')] }],
       forms: [{ name: '預約與付款', pageId: pg('cs_b', '/booking'), fields: 8, required: 6, issues: [] }] },
-    cs_c: { features: [['行程搜尋', '搜尋', 'yes'], ['線上預約', '轉換', 'partial'], ['會員登入', '會員', 'not_found'], ['線上付款', '轉換', 'not_found'], ['即時客服', '服務', 'partial'], ['旅客評價', '信任', 'yes']],
+    cs_c: { features: [['站內搜尋', '搜尋', 'yes'], ['線上購買／預訂', '轉換', 'partial'], ['會員登入／註冊', '會員', 'not_found'], ['線上付款', '轉換', 'not_found'], ['即時客服／聊天', '服務', 'partial'], ['評價／口碑', '信任', 'yes']],
       flows: [{ name: '詢問行程', steps: ['行程頁', '聯絡表單', '專人回覆'], frictions: ['無法直接預訂'], evidence: [pg('cs_c', '/contact')] }],
       forms: [{ name: '行程詢問', pageId: pg('cs_c', '/contact'), fields: 6, required: 4, issues: ['沒有預估回覆時間'] }] },
   };

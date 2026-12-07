@@ -24,8 +24,8 @@ const siteResults = {
       issues: [{ title: '手機截圖不存在', severity: 'low', detail: 'x', evidence: [{ pageId: 'b2', device: 'mobile' }] }] },
   },
   function: {
-    a: { features: [feat('行程搜尋', 'partial', [{ pageId: 'a1' }]), feat('線上付款', 'not_found', [])], flows: [{ name: '預約', frictions: ['欄位多'], evidence: ['a2'] }], forms: [] },
-    b: { features: [feat('行程搜尋', 'yes', [{ pageId: 'b1' }]), feat('線上付款', 'yes', [{ pageId: 'b2' }])], flows: [], forms: [] },
+    a: { features: [feat('站內搜尋', 'partial', [{ pageId: 'a1' }]), feat('線上付款', 'not_found', [])], flows: [{ name: '預約', frictions: ['欄位多'], evidence: ['a2'] }], forms: [] },
+    b: { features: [feat('站內搜尋', 'yes', [{ pageId: 'b1' }]), feat('線上付款', 'yes', [{ pageId: 'b2' }])], flows: [], forms: [] },
   },
   rwd: { a: { score: 58, issues: [], strengths: [] }, b: { insufficient: true, reason: 'x' } },
 };

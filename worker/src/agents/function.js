@@ -7,12 +7,15 @@ import { COMMON_RULES, PageRef, cleanDeep, dedupeGaps, knownGapsText } from './c
 import { estimateTextTokens, pageBrief } from './context.js';
 import { sampleGaps, sufficiency } from './evidence.js';
 
+// 功能檢核表（通用，適用各產業；舊版為旅遊專用清單）
 export const FEATURES = [
-  ['行程搜尋', '搜尋'], ['篩選與排序', '搜尋'], ['線上預訂', '轉換'], ['線上付款', '轉換'], ['優惠／促銷專區', '轉換'],
-  ['會員登入／註冊', '會員'], ['訂單查詢', '會員'], ['收藏／比較行程', '會員'],
+  ['站內搜尋', '搜尋'], ['篩選與排序', '搜尋'],
+  ['商品／服務詳情', '內容'], ['價格資訊', '內容'], ['最新消息／公告', '內容'],
+  ['線上購買／預訂', '轉換'], ['線上付款', '轉換'], ['詢問／聯絡表單', '轉換'], ['優惠／促銷', '轉換'],
+  ['會員登入／註冊', '會員'], ['訂單／紀錄查詢', '會員'], ['收藏／比較', '會員'],
   ['即時客服／聊天', '服務'], ['客服電話／門市資訊', '服務'], ['常見問題', '服務'],
-  ['旅客評價', '信任'], ['保障／認證資訊', '信任'],
-  ['電子報／LINE 訂閱', '行銷'], ['App 下載', '行銷'], ['多語系', '行銷'],
+  ['評價／口碑', '信任'], ['保障／認證資訊', '信任'],
+  ['電子報／社群訂閱', '行銷'], ['App 下載', '行銷'], ['多語系', '行銷'],
 ];
 
 const Feature = z.object({
@@ -25,7 +28,7 @@ export const FunctionSchema = z.object({
   summary: z.string().describe('功能面摘要，2–4 句'),
   features: z.array(Feature).describe(`逐一判斷全部 ${FEATURES.length} 個項目`),
   flows: z.array(z.object({
-    name: z.string().describe('流程名稱，例如「搜尋並預訂行程」'),
+    name: z.string().describe('流程名稱，例如「搜尋並購買商品」「填寫詢問表單」'),
     nodes: z.array(z.object({
       id: z.string().describe('節點代號，例如 n1、n2'),
       type: z.enum(['start', 'step', 'decision', 'end']).describe('start＝開始；step＝操作步驟或頁面；decision＝條件判斷（例如是否登入、是否有出發日期）；end＝結束'),
@@ -49,6 +52,7 @@ export const FunctionSchema = z.object({
 const INSTRUCTIONS = `你是產品分析師，根據擷取的頁面資料判斷競品網站提供的功能與操作流程。
 ${COMMON_RULES}
 - 功能清單必須逐一判斷全部項目。只有在頁面資料中看到明確證據（按鈕、連結、表單、文字）才能判定 yes 或 partial，並引用該頁。
+- 功能清單是適用各產業的通用名稱，請依網站類型對應判斷（例如旅遊網站的行程、課程網站的課程都算「商品／服務詳情」；遊戲官網的預購或平台購買連結算「線上購買／預訂」）。
 - 擷取頁數有限，找不到的功能一律標 not_found（擷取頁面中未發現），不可判定網站沒有。
 - 流程以節點（nodes）與連線（edges）描述：一般步驟用 step，條件判斷用 decision（至少 2 條 branch 連線並寫出條件），可返回前一步時用 back 連線，分支可在後面的節點合併。
 - 流程步驟只能使用擷取到的頁面；中間無法確認的步驟 pageId 填 null 並在 frictions 或 dataGaps 說明，不要猜測看不到的步驟。

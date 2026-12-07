@@ -42,7 +42,7 @@ export function buildOptimizeSpec({ project, sites, facts: F, compare, pagesById
   if (!own && !F.facts.some((f) => f.kind === 'strength' || f.kind === 'feature')) return { ...base, instructions: '', insufficient: '沒有可參考的競品優點' };
   const instructions = own
     ? `你是網站優化顧問，要為「${own.name}」（我方）提出改善建議，並參考競品做得好的地方。\n${RULES}\n- 每條建議至少引用 1 個我方的事實（我方問題、觀察或功能差距 M 編號）；參考競品做法時，再引用該競品的事實。`
-    : `你是網站優化顧問。本專案沒有標示我方網站，請整理各競品值得參考的做法，作為一般旅遊網站的改善建議。\n${RULES}\n- 每條建議引用展示該做法的網站事實；problem 寫「常見的問題或缺口」，solution 寫可參考的具體做法與網站。`;
+    : `你是網站優化顧問。本專案沒有標示我方網站，請整理各競品值得參考的做法，作為同類網站的參考做法。\n${RULES}\n- 每條建議引用展示該做法的網站事實；problem 寫「常見的問題或缺口」，solution 寫可參考的具體做法與網站。`;
   const name = (id) => sites.find((s) => s.id === id)?.name;
   const text = [
     `專案：${project.name}`,

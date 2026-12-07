@@ -306,7 +306,7 @@ test('Function Agent：沒有依據的「有」改為「未發現」、流程步
   const { FEATURES } = await import('../src/agents/function.js');
   const { data, run } = await runOne(store, 'function', {
     summary: 's',
-    features: [{ name: '行程搜尋', value: 'yes', detail: '首頁有搜尋', evidence: [{ pageId: 'home' }] }, { name: '線上付款', value: 'yes', detail: '猜的', evidence: [] }, { name: '旅客評價', value: 'partial', detail: 'x', evidence: [{ pageId: 'zz' }] }],
+    features: [{ name: '站內搜尋', value: 'yes', detail: '首頁有搜尋', evidence: [{ pageId: 'home' }] }, { name: '線上付款', value: 'yes', detail: '猜的', evidence: [] }, { name: '評價／口碑', value: 'partial', detail: 'x', evidence: [{ pageId: 'zz' }] }],
     flows: [
       { name: '預約', nodes: [{ id: 'n1', type: 'start', label: '首頁', detail: null, pageId: 'home', friction: null }, { id: 'n2', type: 'end', label: '付款', detail: null, pageId: 'zz', friction: null }],
         edges: [{ from: 'n1', to: 'n2', label: null, kind: 'next' }], frictions: ['欄位多'], evidence: [] },
@@ -316,8 +316,8 @@ test('Function Agent：沒有依據的「有」改為「未發現」、流程步
   }, ['desktop']);
   assert.equal(data.features.length, FEATURES.length);
   const f = Object.fromEntries(data.features.map((x) => [x.name, x]));
-  assert.equal(f['行程搜尋'].value, 'yes'); assert.equal(f['線上付款'].value, 'not_found'); assert.equal(f['旅客評價'].value, 'not_found'); assert.equal(f['App 下載'].value, 'not_found');
-  assert.equal(f['行程搜尋'].category, '搜尋');
+  assert.equal(f['站內搜尋'].value, 'yes'); assert.equal(f['線上付款'].value, 'not_found'); assert.equal(f['評價／口碑'].value, 'not_found'); assert.equal(f['App 下載'].value, 'not_found');
+  assert.equal(f['站內搜尋'].category, '搜尋');
   assert.deepEqual(data.flows.map((x) => x.name), ['預約']);
   assert.deepEqual(data.flows[0].stepPages, ['home', null]);
   assert.deepEqual(data.forms, [{ name: '線上預約', pageId: 'book', fields: 8, required: 5, submit: '送出', issues: ['必填未標示'] }]);

@@ -7,9 +7,9 @@ import { sampleGaps, sufficiency } from './evidence.js';
 
 export const ResearchSchema = z.object({
   summary: z.string().describe('網站本身的架構與定位摘要，3–5 句；直接描述網站，不要寫「根據提供資料」「本分析」等字眼'),
-  audience: z.string().nullable().describe('此網站要服務的顧客（例如：家庭旅客、商務客、自由行旅客），依頁面內容推測；不是本報告的讀者；無法判斷填 null'),
+  audience: z.string().nullable().describe('此網站要服務的顧客（例如：家庭客群、企業客戶、年輕玩家），依頁面內容推測；不是本報告的讀者；無法判斷填 null'),
   sections: z.array(z.object({
-    name: z.string().describe('內容區塊或產品線名稱，例如「團體旅遊」「機票」「會員」'),
+    name: z.string().describe('內容區塊或產品線名稱，例如「主要商品」「服務方案」「會員」'),
     description: z.string(),
     evidence: z.array(PageRef),
   })).describe('網站主要區塊，3–8 個'),
@@ -24,7 +24,7 @@ export const ResearchSchema = z.object({
 const INSTRUCTIONS = `你是資訊架構分析師，根據擷取到的頁面清單與各頁資料，整理競品網站的架構。
 ${COMMON_RULES}
 - 「擷取統計」是程式計算的事實，直接引用，不要改數字。
-- audience 是「這個網站要賣給誰」（旅客類型），不是這份分析的讀者。
+- audience 是「這個網站要賣給誰」（顧客類型），不是這份分析的讀者。
 - 擷取頁數有限（每站約 10–50 頁），未擷取到的區塊不代表網站沒有，不要下「網站缺少 X」的結論，只能寫「擷取的頁面中未發現 X」。`;
 
 // 客群必須描述網站的顧客；模型若寫成「本分析的讀者」（產品團隊、競品分析師等）則不採用

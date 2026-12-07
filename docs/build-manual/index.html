@@ -242,6 +242,7 @@ ${ul(['.gitignore 已排除 node_modules、dist、dist-mock、preview、測試�
 <h3>尚未完成／待確認 ${tg('Q')}</h3>${ul(['20261203、20261205 的執行方式；20261206、20261207、20261208 是否已執行。','Worker 0.11.0／0.11.1 是否已部署；OPENAI_API_KEY 的設定方式。','GitHub commit 紀錄與最後一次推送內容。','CSP 警告的來源。','Notion 文件同步：20261209 是否已執行、3 支函式是否已部署、真實帳號測試結果。'])}
 <h3>建議做法 ${tg('S')}</h3>${ul(['每個建置階段至少一個 commit，訊息寫「模組：做了什麼」。','部署時把指令與輸出貼到 Figma「說明」區或 docs/。','worker/package.json 的 version 與 VERSION 一致；更新 worker-deploy.md 第 5 節版本號。','費用頁 E2E 測試放寬等待時間。'])}`],
 ['changelog','更新紀錄',()=>`<p>系統每次改動後，在最上方加一筆，並同步修改相關章節。</p><div class="scroll log"><table><thead><tr><th>日期</th><th>改動</th><th>影響範圍</th><th>使用者端要做的事</th></tr></thead><tbody>${[
+['2026/12/07','競品分析功能差異表改為通用清單（20 項，不限旅遊業）；AI 提示詞改為依網站類型對應判斷；研究、優化提示詞移除旅遊專用範例','worker/src/agents/function.js、research.js、optimize.js（併入 Worker 0.12.0）；預覽模式示範資料','部署 Worker 0.12.0（與 P0 階段 A 一起）'],
 ['2026/12/07','競品分析 P0 階段 A：擷取改為優先順序（詳情、搜尋、表單優先）、起始路徑限制、已下架頁略過、關鍵頁面；建立精靈加分析模式與我方必填、分析任務；總覽頁面覆蓋率與補上關鍵頁面；市場研究模式（新增階段 S23）','資料庫 20261211；Worker 0.12.0；競品分析前端','SQL Editor 執行 20261211；部署 Worker 0.12.0；推送 GitHub'],
 ['2026/12/07','完成競品分析 UX 評估並提出 P0 改善規格（docs/competitor-p0-spec.md）','文件','—'],
 ['2026/12/07','競品分析報告列印版面重新設計：A4 橫式、只印報告、解除捲動區裁切、寬表格填滿頁寬（4–5 個網站自動分組成多張表，比較面向欄每張都有）、表頭跨頁重複、列不被切斷、頁尾頁碼；畫面顯示不變','ReportTab.jsx、ResultsTab.jsx、OverviewTab.jsx（Section 加 class）、constants.js；E2E 新增列印測試','推送 GitHub'],
