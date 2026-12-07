@@ -364,3 +364,33 @@ test('截圖分析：建立（需求＋比較對象）、上傳截圖、每個�
   await expect(page.getByText('手動上傳截圖（步驟 2）')).toBeVisible();
   errors.assertNone();
 });
+
+test.describe('手機版（390px）', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  test('分析結果、報告、總覽都不需要左右滑動；改用卡片呈現', async ({ page }) => {
+    const errors = trackErrors(page);
+    await login(page, 'competitor-cp_demo~results');
+    await expect(page.getByTestId('ca-mobile-diff')).toBeVisible();
+    await expect(page.getByTestId('ca-mobile-sites')).toBeVisible();
+    await expect(page.getByTestId('ca-mobile-findings')).toBeVisible();
+    await expect(page.getByTestId('ca-mobile-actions')).toBeVisible();
+    // 建議：點標題展開
+    await page.getByRole('button', { name: /行動版首屏加入行程搜尋/ }).click();
+    await expect(page.getByText('搜尋使用率、進入行程頁比例')).toBeVisible();
+    const overflow = () => page.evaluate(() => {
+      const vw = document.documentElement.clientWidth;
+      const wide = [...document.querySelectorAll('main *')].filter((e) => e.scrollWidth > e.clientWidth + 4 && ['auto', 'scroll'].includes(getComputedStyle(e).overflowX));
+      return { page: document.documentElement.scrollWidth > vw, scrollers: wide.length };
+    });
+    expect(await overflow()).toEqual({ page: false, scrollers: 0 });
+    for (const tab of ['報告', '總覽', '截圖', '功能流程']) {
+      await page.getByRole('tab', { name: tab, exact: true }).click();
+      await page.waitForTimeout(500);
+      expect(await overflow(), tab).toEqual({ page: false, scrollers: 0 });
+    }
+    await expect(page.getByTestId('ca-mobile-flow')).toHaveCount(0); // 功能流程分頁沒有總覽進度
+    await page.getByRole('tab', { name: '總覽', exact: true }).click();
+    await expect(page.getByTestId('ca-mobile-flow')).toContainText('已完成 5 個步驟');
+    errors.assertNone();
+  });
+});

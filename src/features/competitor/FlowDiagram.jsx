@@ -171,7 +171,7 @@ function Canvas({ graph, dir, pagesById, selected, onSelect, height }) {
 // 節點詳細資訊
 function NodeDetail({ graph, nodeId, pagesById, chips }) {
   const n = graph.nodes.find((x) => x.id === nodeId);
-  if (!n) return <Typography fontSize={13} color="text.disabled">點選流程圖中的節點，查看詳細資訊。</Typography>;
+  if (!n) return null;
   const label = (id) => graph.nodes.find((x) => x.id === id)?.label || id;
   const out = graph.edges.filter((e) => e.source === n.id); const inc = graph.edges.filter((e) => e.target === n.id);
   const page = n.pageId ? pagesById[n.pageId] : null;

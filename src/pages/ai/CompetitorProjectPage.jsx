@@ -31,8 +31,8 @@ import ShotsOverview from '../../features/competitor/ShotsOverview';
 const TABS = [
   { key: 'overview', label: '總覽' },
   { key: 'results', label: '分析結果', results: true },
-  { key: 'function', label: '功能流程詳細', agent: 'function' },
-  { key: 'sites', label: '網站與截圖' },
+  { key: 'function', label: '功能流程詳細', short: '功能流程', agent: 'function' },
+  { key: 'sites', label: '網站與截圖', short: '截圖' },
   { key: 'report', label: '報告', report: true },
 ];
 // 舊網址相容：原「競品比較」「優化建議」「UI/UX 詳細」併入「分析結果」
@@ -203,9 +203,10 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
       <Box sx={{ px: { xs: 1.5, sm: 2, md: 3 }, pb: 12 }}>
         {isMobile && canManage && !p.demo && <Stack direction="row" gap={1} mb={1.5} sx={{ '& > span, & > button:first-of-type': { flex: 1 }, '& .MuiButton-root': { width: '100%' } }}>{actions}</Stack>}
         {(p.demo || !IS_SUPABASE) && <Box mb={1.5}><PreviewNotice demo={p.demo} preview={!IS_SUPABASE} /></Box>}
-        <Tabs value={tab} onChange={(_, v) => onTab(v)} variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile
-          sx={{ mb: 2, borderBottom: 1, borderColor: 'divider', minHeight: 44, '& .MuiTab-root': { minHeight: 44, fontSize: 14, px: 1.75 } }}>
-          {tabs.map((t) => <Tab key={t.key} value={t.key} label={t.label} />)}
+        {/* 手機：分頁用短名稱並平均分配寬度，不需左右滑動 */}
+        <Tabs value={tab} onChange={(_, v) => onTab(v)} variant={isMobile ? 'fullWidth' : 'scrollable'} scrollButtons={isMobile ? false : 'auto'}
+          sx={{ mb: 2, borderBottom: 1, borderColor: 'divider', minHeight: 44, '& .MuiTab-root': { minHeight: 44, fontSize: 14, px: isMobile ? 0.5 : 1.75, minWidth: 0 } }}>
+          {tabs.map((t) => <Tab key={t.key} value={t.key} label={isMobile ? (t.short || t.label) : t.label} />)}
         </Tabs>
         {body()}
       </Box>

@@ -13,6 +13,8 @@ import { tableHeadCellSx } from '../../components/common/tableStyles';
 import { PRIORITY, UNVERIFIED_RE, chunkSites, cleanUnverified, featureValue, unverifiedOf } from './constants';
 import { Section } from './OverviewTab';
 import { Sev, VAL, ValIcon, scoreDetailOf, scoreTip, useEvidence } from './ResultTabs';
+import { MobileDiff, MobileFindings, MobileSites } from './MobileResults';
+import { useDevice } from '../../hooks/useDevice';
 
 const ok = (d) => (d && !d.insufficient ? d : null);
 const SEV_ORDER = { high: 0, medium: 1, low: 2 };
@@ -152,6 +154,7 @@ function SiteTables({ sites, report, render }) {
 
 function DiffSection({ results, sites, c, report, title = '2. 競品關鍵差異比較' }) {
   const [allFeatures, setAllFeatures] = useState(false);
+  const { isMobile } = useDevice();
   if (!c) return <Section title={title}><Box p={2}><NoData>資料不足：{results.compare?.project?.reason || '沒有進行競品比較'}</NoData></Box></Section>;
   const best = (scores) => Math.max(...sites.map((s) => scores[s.id] ?? -1)); // 最高分以全部網站比較
   const differs = (m) => new Set(sites.map((s) => m.values[s.id] ?? 'none')).size > 1;
@@ -233,7 +236,6 @@ function DiffSection({ results, sites, c, report, title = '2. 競品關鍵差異
                     </TableRow>
                   ))}
                   {!features.length && <TableRow><TableCell colSpan={cols} sx={{ ...center, color: 'text.disabled' }}>各網站功能檢核結果相同</TableCell></TableRow>}
-                  <TableRow><TableCell colSpan={cols} sx={{ ...gridCell, fontSize: 12, color: 'text.secondary', py: 0.75 }}>「未擷取」：擷取頁面中未發現，不代表網站沒有。「未驗證」：該網站沒有擷取到能確認此功能的頁面類型（例如詳情頁、表單頁）。</TableCell></TableRow>
                 </>
               )}
             </TableBody>
@@ -244,7 +246,8 @@ function DiffSection({ results, sites, c, report, title = '2. 競品關鍵差異
   return (
     <Section title={title}>
       <Box sx={{ p: { xs: 1.5, sm: 2 } }}>
-        <SiteTables sites={sites} report={report} render={table} />
+        {isMobile ? <MobileDiff c={c} sites={sites} results={results} features={features} hidden={hidden} allFeatures={allFeatures} onToggleFeatures={() => setAllFeatures(!allFeatures)} scoreDetailOf={scoreDetailOf} />
+          : <SiteTables sites={sites} report={report} render={table} />}
       </Box>
     </Section>
   );
@@ -252,6 +255,7 @@ function DiffSection({ results, sites, c, report, title = '2. 競品關鍵差異
 
 // ── 3. 各競品主要優勢與待改善項目（與第 2 節同樣的對照表樣式） ──
 function SitesSection({ sites, c, report, unverified = {}, title = '3. 各競品主要優勢與待改善項目' }) {
+  const { isMobile } = useDevice();
   const anyUnv = sites.some((s) => unverified[s.id]?.length);
   const table = (sites, all) => (
           <TableContainer>
@@ -285,7 +289,7 @@ function SitesSection({ sites, c, report, unverified = {}, title = '3. 各競品
   return (
     <Section title={title}>
       <Box sx={{ p: { xs: 1.5, sm: 2 } }}>
-        {!c?.perSite ? <NoData /> : <SiteTables sites={sites} report={report} render={table} />}
+        {!c?.perSite ? <NoData /> : isMobile ? <MobileSites c={c} sites={sites} unverified={unverified} /> : <SiteTables sites={sites} report={report} render={table} />}
       </Box>
     </Section>
   );
@@ -294,6 +298,7 @@ function SitesSection({ sites, c, report, unverified = {}, title = '3. 各競品
 // ── 4. 響應式、功能及流程重點發現（排除第 2、3 節已提到的發現；點項目看說明與依據） ──
 function FindingsSection({ results, sites, c, chips, report }) {
   const cited = useMemo(() => new Set(c?.cited || []), [c]);
+  const { isMobile } = useDevice();
   const data = sites.map((s) => ({ s, areas: findingsOf(results, s.id) }));
   const areas = data[0]?.areas.map(([label]) => label) || [];
   const table = (subset, all) => (
@@ -335,7 +340,10 @@ function FindingsSection({ results, sites, c, chips, report }) {
   return (
     <Section title="4. 響應式、功能及流程重點發現">
       <Box sx={{ p: { xs: 1.5, sm: 2 } }}>
-        <SiteTables sites={sites} report={report} render={table} />
+        {isMobile ? (
+          <MobileFindings sites={sites} cited={cited} data={data.map(({ s, areas: a }) => ({ s, areas: a.map(([label, k, x]) => [label, k, { ...x, items: x.items.slice().sort((p, q) => (SEV_ORDER[p.severity] ?? 2) - (SEV_ORDER[q.severity] ?? 2)) }]) }))}
+            renderItem={(fresh) => <>{fresh.slice(0, 2).map((x) => <FindingItem key={x.src} item={x} chips={chips} />)}{fresh.length > 2 && <Typography fontSize={12} color="text.disabled" mt={0.25}>另有 {fresh.length - 2} 項</Typography>}</>} />
+        ) : <SiteTables sites={sites} report={report} render={table} />}
       </Box>
     </Section>
   );
@@ -348,27 +356,71 @@ const PRI_CHIP = { P0: ['#dc2626', '#fee2e2'], P1: ['#b45309', '#fef3c7'], P2: [
 function ActionsSection({ o, items: all, report, market, thumb, num = 5 }) {
   const [filter, setFilter] = useState('all');
   const [open, setOpen] = useState({});
+  const { isMobile } = useDevice();
   const title = market ? `${num}. 值得參考的做法` : `${num}. 優先改善建議`;
   if (!o) return <Section title={title}><Box p={2}><NoData>資料不足：AI 沒有產生{market ? '可參考的做法' : '改善建議'}</NoData></Box></Section>;
   const items = market ? all.slice().sort((a, b) => (b.sites?.length || 0) - (a.sites?.length || 0)) : all;
   const list = market || filter === 'all' ? items : items.filter((x) => x.priority === filter);
-  const th = (label, w, left) => <TableCell sx={{ ...headGray, width: w, ...(left && { textAlign: 'left' }) }}>{label}</TableCell>;
-  return (
-    <Section title={title} extra={!report && !market && (
-      <Stack direction="row" gap={0.75}>
-        {['all', ...Object.keys(PRIORITY)].map((k) => (
-          <Chip key={k} size="small" clickable onClick={() => setFilter(k)} label={k === 'all' ? `全部(${items.length})` : `${k}(${items.filter((x) => x.priority === k).length})`}
-            variant={filter === k ? 'filled' : 'outlined'} color={filter === k ? 'primary' : 'default'} sx={{ height: 28, borderRadius: 14, px: 0.5, fontSize: 13, fontWeight: filter === k ? 700 : 400, bgcolor: filter === k ? undefined : '#fff' }} />
+  // 展開後的內容（桌機表格與手機卡片共用）
+  const detailOf = (it) => (
+    <>
+      {it.current && (
+        <Stack direction="row" gap={1.5} mb={1.25} className="ca-rec-thumbs">
+          {thumb(it.ownEvidence, '我方現況')}
+          {it.competitor && thumb(it.compEvidence, '競品做法')}
+        </Stack>
+      )}
+      <Stack gap={0.5}>
+        {(market ? [['常見缺口', it.problem], ['參考做法', it.solution], ['效益', it.benefit]]
+          : it.current ? [['我方現況', it.current], ...(it.competitor ? [['競品做法', it.competitor]] : []), ['差距', it.gap], ['改善做法', it.solution], ['影響任務', it.taskLabel], ['驗證指標', it.metric], ['判斷依據', it.basis]]
+          : [['問題', it.problem], ['改善方案', it.solution], ['預期效益', it.benefit]]).map(([k, v]) => (
+          <Stack key={k} direction="row" gap={{ xs: 1.25, sm: 2 }} alignItems="flex-start">
+            <Typography fontSize={13} fontWeight={600} color="text.secondary" sx={{ width: 64, flex: 'none', lineHeight: 1.7 }}>{k}</Typography>
+            <Typography fontSize={13} lineHeight={1.7} sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>{v || '資料不足'}</Typography>
+          </Stack>
         ))}
       </Stack>
-    )}>
+    </>
+  );
+  const priChip = (it) => <Chip size="small" label={it.priority} sx={{ height: 22, minWidth: 34, fontWeight: 600, fontSize: 12, borderRadius: 1, color: PRI_CHIP[it.priority]?.[0] || PRIORITY[it.priority]?.color, bgcolor: PRI_CHIP[it.priority]?.[1] || PRIORITY[it.priority]?.bg }} />;
+  const filters = !report && !market && (
+    <Stack direction="row" gap={0.75} flexWrap="wrap">
+      {['all', ...Object.keys(PRIORITY)].map((k) => (
+        <Chip key={k} size="small" clickable onClick={() => setFilter(k)} label={k === 'all' ? `全部(${items.length})` : `${k}(${items.filter((x) => x.priority === k).length})`}
+          variant={filter === k ? 'filled' : 'outlined'} color={filter === k ? 'primary' : 'default'} sx={{ height: 28, borderRadius: 14, px: 0.5, fontSize: 13, fontWeight: filter === k ? 700 : 400, bgcolor: filter === k ? undefined : '#fff' }} />
+      ))}
+    </Stack>
+  );
+  // 手機：每項建議一張卡，點標題展開
+  const mobileList = (
+    <Stack gap={1.25} data-testid="ca-mobile-actions">
+      {list.map((it) => { const expanded = report || !!open[it.id]; const toggle = () => setOpen({ ...open, [it.id]: !open[it.id] }); return (
+        <Box key={it.id} sx={{ border: 1, borderColor: '#e5e7eb', borderRadius: 2, bgcolor: '#fff', overflow: 'hidden' }}>
+          <Box component={report ? 'div' : 'button'} type={report ? undefined : 'button'} onClick={report ? undefined : toggle} aria-expanded={report ? undefined : expanded}
+            sx={{ all: 'unset', boxSizing: 'border-box', width: '100%', display: 'flex', gap: 1, alignItems: 'flex-start', px: 1.5, py: 1.25, minHeight: 44, cursor: report ? 'default' : 'pointer', '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 } }}>
+            {!market && <Box sx={{ flex: 'none', pt: 0.1 }}>{priChip(it)}</Box>}
+            <Box flex={1} minWidth={0}>
+              <Typography fontSize={14.5} fontWeight={600} lineHeight={1.5}>{it.title}</Typography>
+              <Typography fontSize={12.5} color="text.secondary" mt={0.25}>{market ? `${(it.sites || []).join('、') || '—'}・` : ''}{it.area}・成本{it.cost}</Typography>
+            </Box>
+            {!report && <ExpandMore aria-hidden sx={{ flex: 'none', mt: 0.25, fontSize: 20, color: 'text.secondary', transform: expanded ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }} />}
+          </Box>
+          {expanded && <Box sx={{ px: 1.5, pb: 1.5, pt: 1.25, bgcolor: '#f9fafb', borderTop: 1, borderColor: '#f0f1f3' }}>{detailOf(it)}</Box>}
+        </Box>
+      ); })}
+    </Stack>
+  );
+  const th = (label, w, left) => <TableCell sx={{ ...headGray, width: w, ...(left && { textAlign: 'left' }) }}>{label}</TableCell>;
+  return (
+    <Section title={title} extra={!isMobile && filters}>
       <Box sx={{ p: { xs: 1.5, sm: 2 } }}>
+        {isMobile && filters && <Box mb={1.25}>{filters}</Box>}
         {!market && items.some((x) => x.current) && (
           <Typography fontSize={12} color="text.secondary" mb={1}>
             優先順序由系統依影響程度與依據計算：影響高且可信度不是低 → P0（最多 3 項）；影響中，或影響高但可信度低 → P1；其他 → P2。{o.rejected > 0 && ` 已剔除 ${o.rejected} 項依據不足或語氣為假設的建議。`}
           </Typography>
         )}
-        {!items.length ? <NoData>沒有產生有足夠依據的改善建議</NoData> : (
+        {!items.length ? <NoData>沒有產生有足夠依據的改善建議</NoData> : isMobile ? mobileList : (
           <TableContainer>
             <Table size="small" sx={tableSx(600)}>
               <TableHead><TableRow>{market ? th('採用網站', 150) : th('優先級', 90)}{th(market ? '做法' : '建議', undefined, true)}{th('面向', 110)}{th('成本', 80)}{!report && th('', 48)}</TableRow></TableHead>
@@ -389,22 +441,7 @@ function ActionsSection({ o, items: all, report, market, thumb, num = 5 }) {
                       {expanded && (
                         <TableRow>
                           <TableCell colSpan={report ? 4 : 5} sx={{ ...gridCell, bgcolor: '#f9fafb', py: 1.25 }}>
-                            {it.current && (
-                              <Stack direction={{ xs: 'column', sm: 'row' }} gap={1.5} mb={1.25} className="ca-rec-thumbs">
-                                {thumb(it.ownEvidence, '我方現況')}
-                                {it.competitor && thumb(it.compEvidence, '競品做法')}
-                              </Stack>
-                            )}
-                            <Stack gap={0.5}>
-                              {(market ? [['常見缺口', it.problem], ['參考做法', it.solution], ['效益', it.benefit]]
-                                : it.current ? [['我方現況', it.current], ...(it.competitor ? [['競品做法', it.competitor]] : []), ['差距', it.gap], ['改善做法', it.solution], ['影響任務', it.taskLabel], ['驗證指標', it.metric], ['判斷依據', it.basis]]
-                                : [['問題', it.problem], ['改善方案', it.solution], ['預期效益', it.benefit]]).map(([k, v]) => (
-                                <Stack key={k} direction="row" gap={2} alignItems="flex-start">
-                                  <Typography fontSize={13} fontWeight={600} color="text.secondary" sx={{ width: 64, flex: 'none', lineHeight: 1.7 }}>{k}</Typography>
-                                  <Typography fontSize={13} lineHeight={1.7}>{v || '資料不足'}</Typography>
-                                </Stack>
-                              ))}
-                            </Stack>
+                            {detailOf(it)}
                           </TableCell>
                         </TableRow>
                       )}

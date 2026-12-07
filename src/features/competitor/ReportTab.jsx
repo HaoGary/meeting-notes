@@ -76,7 +76,6 @@ export default function ReportTab({ api, project: p, results: current, pages }) 
         </Stack>
         <Divider sx={{ my: 2.5 }} />
         <ResultsTab project={p} results={results} pages={pages} report />
-        <Typography fontSize={12} color="text.disabled" mt={3}>{p.settings?.mode === 'shots' ? '分析依據為使用者上傳的截圖；' : '分析依據為擷取當下的公開頁面與截圖；'}評分屬 AI 判讀，建議搭配實際數據（轉換率、使用者訪談）一起評估。</Typography>
       </Paper>
 
       <Section title="歷史紀錄">

@@ -43,7 +43,7 @@ export function useEvidence(pages, sites) {
     const device = ev?.device && pg?.shots?.includes(ev.device) ? ev.device : pg?.shots?.[0] || 'desktop';
     const url = pg?.shotUrls?.[device];
     return (
-      <Box component="figure" sx={{ m: 0, width: { xs: '100%', sm: 220 }, flex: 'none' }}>
+      <Box component="figure" sx={{ m: 0, width: { xs: 'auto', sm: 220 }, flex: { xs: '1 1 0', sm: 'none' }, minWidth: 0, maxWidth: 220 }}>
         <Box component={pg ? 'button' : 'div'} type={pg ? 'button' : undefined} onClick={pg ? () => setOpen({ page: pg, device }) : undefined} aria-label={pg ? `放大截圖：${label}・${pg.title || pg.path}` : undefined}
           sx={{ all: 'unset', boxSizing: 'border-box', display: 'block', width: '100%', aspectRatio: '16 / 10', border: 1, borderColor: 'divider', borderRadius: 1, overflow: 'hidden', bgcolor: '#f3f4f6', cursor: pg ? 'zoom-in' : 'default', '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' } }}>
           {url ? <Box component="img" src={url} alt="" loading="lazy" sx={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'top', display: 'block' }} />

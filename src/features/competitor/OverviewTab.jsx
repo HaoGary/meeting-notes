@@ -19,7 +19,7 @@ function flowStep(p, hasReport) {
 
 export const Section = ({ title, extra, children, sx }) => (
   <Paper variant="outlined" className="ca-section" sx={{ borderRadius: 1.5, overflow: 'hidden', ...sx }}>
-    {title && <Stack className="ca-section-head" direction="row" alignItems="center" gap={1} sx={{ px: 2, py: 1.5, borderBottom: 1, borderColor: 'divider' }}><Typography fontWeight={700} fontSize={15} flex={1}>{title}</Typography>{extra}</Stack>}
+    {title && <Stack className="ca-section-head" direction="row" alignItems="center" gap={1} flexWrap="wrap" sx={{ px: 2, py: 1.5, borderBottom: 1, borderColor: 'divider' }}><Typography fontWeight={700} fontSize={15} flex={1} minWidth={0}>{title}</Typography>{extra}</Stack>}
     {children}
   </Paper>
 );
@@ -50,7 +50,19 @@ export default function OverviewTab({ project: p, config, hasReport, pages, onAd
         <Alert severity="info" sx={{ '& .MuiAlert-message': { fontSize: 13 } }}>第 {p.analysisJob.runNo} 次 AI 分析已取消，已完成的部分結果仍可查看。</Alert>
       )}
       <Section>
-        <Box sx={{ px: { xs: 1, sm: 2 }, py: 2.5, overflowX: 'auto' }}>
+        <Box sx={{ px: { xs: 1.5, sm: 2 }, py: { xs: 1.5, sm: 2.5 }, overflowX: 'auto' }}>
+          {/* 手機：精簡進度列（5 段色條＋目前步驟），不需左右滑動 */}
+          {isMobile ? (
+            <Box data-testid="ca-mobile-flow">
+              <Stack direction="row" gap={0.5} aria-hidden>
+                {FLOW.map((l, i) => <Box key={l} sx={{ flex: 1, height: 6, borderRadius: 3, bgcolor: i < step || step >= FLOW.length ? 'primary.main' : i === step ? '#a5b4fc' : '#e5e7eb' }} />)}
+              </Stack>
+              <Typography fontSize={13} mt={1} color="text.secondary">
+                {step >= FLOW.length ? `已完成 ${FLOW.length} 個步驟` : `第 ${step + 1}／${FLOW.length} 步：`}<Box component="span" sx={{ color: 'text.primary', fontWeight: 600 }}>{step >= FLOW.length ? '' : FLOW[step]}</Box>
+                {step === 2 && !aiOn && !p.demo && <Box component="span" sx={{ color: 'warning.dark' }}>（尚未啟用）</Box>}
+              </Typography>
+            </Box>
+          ) : (
           <Stepper activeStep={step} alternativeLabel sx={{ minWidth: 560 }}>
             {FLOW.map((l, i) => (
               <Step key={l} completed={i < step}>
@@ -58,6 +70,7 @@ export default function OverviewTab({ project: p, config, hasReport, pages, onAd
               </Step>
             ))}
           </Stepper>
+          )}
         </Box>
       </Section>
 
@@ -84,7 +97,7 @@ export default function OverviewTab({ project: p, config, hasReport, pages, onAd
 
       {/* 覆蓋率檢查：依分析任務確認各網站是否擷取到需要的頁面類型；缺少時可補上關鍵頁面（只擷取這幾頁） */}
       {p.sites.some((s) => (s.pagesDone || 0) > 0 && !['queued', 'crawling'].includes(s.status)) && (
-        <Section title="頁面覆蓋率" extra={<Typography fontSize={12.5} color="text.secondary">依分析任務檢查是否擷取到需要的頁面</Typography>}>
+        <Section title="頁面覆蓋率">
           <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
             {p.sites.filter((s) => (s.pagesDone || 0) > 0 && !['queued', 'crawling'].includes(s.status)).map((s) => {
               const cov = coverageOf(s, p.settings.tasks);
@@ -113,9 +126,6 @@ export default function OverviewTab({ project: p, config, hasReport, pages, onAd
                 </Box>
               );
             })}
-          </Box>
-          <Box sx={{ px: 2, py: 1.25, bgcolor: '#f9fafb', borderTop: 1, borderColor: 'divider' }}>
-            <Typography fontSize={12.5} color="text.secondary">未擷取的項目在分析結果中會標示為「未驗證」，不會被當成網站的缺點。可以貼上該網站的搜尋結果、商品詳情或預訂頁網址，只擷取這幾頁；需要登入或被網站阻擋的頁面，可以手動上傳截圖。</Typography>
           </Box>
         </Section>
       )}
