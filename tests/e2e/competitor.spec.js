@@ -17,13 +17,14 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   await expect(page.getByText('示範資料').first()).toBeVisible();
   await expect(page.getByText('Competitor Comparison Agent')).toBeVisible();
   await shot(page, 'd-overview');
-  for (const [tab, text] of [['分析結果', '1. 整體分析摘要'], ['功能流程詳細', '操作流程'], ['網站與截圖', '模擬截圖（預覽模式）'], ['報告', '5. 優先改善建議']]) {
+  await expect(page.getByRole('tablist').first().getByRole('tab')).toHaveText(['總覽', '網站截圖', '分析結果', '功能流程', '報告']);
+  for (const [tab, text] of [['網站截圖', '模擬截圖（預覽模式）'], ['分析結果', '1. 整體分析摘要'], ['功能流程', '操作流程'], ['報告', '5. 優先改善建議']]) {
     await page.getByRole('tab', { name: tab, exact: true }).click();
     await expect(page.getByText(text).first()).toBeVisible();
     await shot(page, `d-${tab.replace(/\W+/g, '') || tab}`);
   }
   // 方案 2：由安全互動取得的頁面標示來源
-  await page.getByRole('tab', { name: '網站與截圖', exact: true }).click();
+  await page.getByRole('tab', { name: '網站截圖', exact: true }).click();
   await expect(page.getByText('互動取得・更多').first()).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Design System' })).toHaveCount(0);
   await expect(page.getByRole('tab', { name: /UI\/UX/ })).toHaveCount(0);
@@ -97,11 +98,11 @@ test('建立專案：驗證、模擬擷取、失敗網站、AI 尚未啟用', as
   await shot(page, 'd-crawled');
   // AI 尚未啟用：按鈕停用、結果頁籤不顯示假資料
   await expect(page.getByRole('button', { name: '啟動 AI 分析' })).toBeDisabled();
-  await page.getByRole('tab', { name: '功能流程詳細', exact: true }).click();
+  await page.getByRole('tab', { name: '功能流程', exact: true }).click();
   await expect(page.getByText('AI 分析尚未啟用').first()).toBeVisible();
   await expect(page.getByText('系統不會用模擬資料代替分析結果', { exact: false })).toBeVisible();
   // 頁面清單：網址正規化（去掉追蹤參數）
-  await page.getByRole('tab', { name: '網站與截圖' }).click();
+  await page.getByRole('tab', { name: '網站截圖' }).click();
   await expect(page.getByText('alpha-travel.example').first()).toBeVisible();
   await shot(page, 'd-sites');
   // 重新擷取失敗頁面 → 仍被擋（不嘗試繞過）
@@ -258,7 +259,7 @@ test('P0：我方網站必填、市場研究模式、關鍵頁面與覆蓋率檢
   await expect(page.getByText(/已開始擷取「alpha-travel.example」的關鍵頁面/)).toBeVisible();
   await expect(page.getByTestId(/coverage-/).first()).toContainText('查看詳情（1 頁）', { timeout: 20_000 });
   // 頁面清單標示「關鍵頁面」
-  await page.getByRole('tab', { name: '網站與截圖' }).click();
+  await page.getByRole('tab', { name: '網站截圖' }).click();
   await expect(page.getByText('關鍵頁面', { exact: true }).first()).toBeVisible();
   // P1-M 手動上傳截圖：從覆蓋率進入，格式、個資確認檢查；上傳後覆蓋率顯示「手動 n 張」
   await page.getByRole('tab', { name: '總覽' }).click();
@@ -280,7 +281,7 @@ test('P0：我方網站必填、市場研究模式、關鍵頁面與覆蓋率檢
   await expect(page.getByText('已上傳 1 張截圖到「gamma-tour.example」')).toBeVisible();
   await expect(gamma).toContainText('查看詳情（手動 1 張）');
   // 頁面清單：標示「手動上傳」，可刪除
-  await page.getByRole('tab', { name: '網站與截圖' }).click();
+  await page.getByRole('tab', { name: '網站截圖' }).click();
   await page.getByRole('tab', { name: 'gamma-tour.example' }).click();
   await page.getByRole('button', { name: /行程詳情（需登入）/ }).click();
   await expect(page.getByText('沒有原始網址')).toBeVisible();
@@ -338,7 +339,7 @@ test('截圖分析：建立（需求＋比較對象）、上傳截圖、每個�
   // 總覽：需求、比較對象；沒有擷取相關分頁與按鈕
   await expect(page.getByText('這兩張是同一個報名功能的兩種流程圖')).toBeVisible();
   await expect(page.getByRole('tab', { name: '截圖' })).toBeVisible();
-  await expect(page.getByRole('tab', { name: '功能流程詳細' })).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: '功能流程' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '分析', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: '更多操作' }).click();
   await expect(page.getByRole('menuitem', { name: '全部重新擷取' })).toHaveCount(0);

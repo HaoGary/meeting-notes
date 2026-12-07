@@ -1,4 +1,4 @@
-// 網站與截圖：各網站擷取的頁面清單（分類、狀態、來源）＋截圖檢視
+// 網站截圖：各網站擷取的頁面清單（分類、狀態、來源）＋截圖檢視
 import { useEffect, useMemo, useState } from 'react';
 import { Box, Button, Chip, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
 import ErrorOutline from '@mui/icons-material/ErrorOutline';

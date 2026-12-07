@@ -1,4 +1,4 @@
-// AI工具 › 競品分析 › 專案頁：總覽、網站與截圖、各項分析結果、報告
+// AI工具 › 競品分析 › 專案頁：總覽、網站截圖、分析結果、功能流程、報告
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Box, Button, CircularProgress, IconButton, ListItemIcon, Menu, MenuItem, Stack, Tab, Tabs, TextField, Tooltip, Typography } from '@mui/material';
 import PlayArrowRounded from '@mui/icons-material/PlayArrowRounded';
@@ -27,12 +27,12 @@ import ReportTab from '../../features/competitor/ReportTab';
 import ManualUploadDialog from '../../features/competitor/ManualUploadDialog';
 import ShotsOverview from '../../features/competitor/ShotsOverview';
 
-// 分析結果（摘要 → 差異 → 優劣 → 重點發現 → 建議）放在前面；UI/UX、功能流程為詳細內容
+// 順序：總覽 → 網站截圖 → 分析結果（摘要 → 差異 → 優劣 → 重點發現 → 建議）→ 功能流程 → 報告
 const TABS = [
   { key: 'overview', label: '總覽' },
+  { key: 'sites', label: '網站截圖', short: '截圖' },
   { key: 'results', label: '分析結果', results: true },
-  { key: 'function', label: '功能流程詳細', short: '功能流程', agent: 'function' },
-  { key: 'sites', label: '網站與截圖', short: '截圖' },
+  { key: 'function', label: '功能流程', agent: 'function' },
   { key: 'report', label: '報告', report: true },
 ];
 // 舊網址相容：原「競品比較」「優化建議」「UI/UX 詳細」併入「分析結果」
@@ -57,7 +57,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
   const [keyErr, setKeyErr] = useState('');
   const [manual, setManual] = useState(null); // 手動上傳截圖：{ site, defaults }
   const [delPage, setDelPage] = useState(null); // 刪除手動截圖
-  // 截圖分析：沒有功能流程分頁，「網站與截圖」改為「截圖」
+  // 截圖分析：沒有功能流程分頁，「網站截圖」改為「截圖」
   const tabs = p && isShotsProject(p) ? TABS.filter((t) => t.key !== 'function').map((t) => (t.key === 'sites' ? { ...t, label: '截圖' } : t)) : TABS;
   const tab = tabs.find((t) => t.key === (TAB_ALIAS[tabKey] || tabKey)) ? (TAB_ALIAS[tabKey] || tabKey) : 'overview';
   const lastStatus = useRef(null);
