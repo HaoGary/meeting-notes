@@ -330,3 +330,23 @@ test('方案 1：等程式產生的內容與捲動載入的內容；檔案下載
   } finally { await site.close(); }
 });
 
+test('方案 2：安全互動只送出 GET 搜尋表單、展開分頁籤與 details、載入更多；不送出聯絡表單與 POST、不點購買', { timeout: 120_000 }, async () => {
+  const site = await startSite();
+  try {
+    const store = memoryStore({ project: { id: 'p1', status: 'crawling', settings: { maxPages: 4, maxDepth: 2, devices: ['desktop'], exclude: '/tours\n/about\n/blog\n/contact\n/old-page\n/booking\n/search', focus: ['function'], budgetUsd: 2, scopePath: false } },
+      sites: [{ id: 's1', project_id: 'p1', url: `${site.origin}/i`, origin: site.origin, name: 'A', key_pages: [] }] });
+    store.db.jobs = [{ id: 'j1', project_id: 'p1', site_id: 's1', kind: 'crawl', status: 'queued', payload: {} }];
+    await run(store, { concurrency: 1 });
+    const by = (p) => store.db.pages.find((x) => x.path === p || x.path.startsWith(`${p}?`));
+    const home = by('/i');
+    assert.match(home.text_excerpt, /\[互動後出現的內容\]/);
+    assert.match(home.text_excerpt, /分頁籤裡的優惠內容/); assert.match(home.text_excerpt, /展開後的退費說明/);
+    const stores = by('/i/stores');
+    assert.ok(stores, `搜尋結果頁應被擷取：${store.db.pages.map((p) => p.path).join(',')}`);
+    assert.equal(stores.meta.via, 'search'); assert.match(stores.path, /city=tpe/, '下拉選單用第一個有值的選項');
+    assert.ok(by('/i/more-item'), '載入更多出現的連結');
+    assert.ok(!site.hits.some((h) => h.startsWith('POST')), `不應送出任何 POST：${site.hits.join(',')}`);
+    assert.ok(!site.hits.some((h) => h.startsWith('/i/contact') || h.startsWith('/i/buy')), '不送出聯絡表單、不點購買');
+  } finally { await site.close(); }
+});
+

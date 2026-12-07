@@ -7,6 +7,9 @@ import { PAGE_CATEGORIES, isGonePage, shortPath } from './constants';
 import { Empty, SiteLabel } from './common';
 import { DeviceToggle, ShotFrame } from './Screenshot';
 
+// 方案 2：由安全互動取得的頁面（送出搜尋表單、展開分頁籤、載入更多）
+const VIA_LABEL = { search: '互動取得・搜尋', expand: '互動取得・展開', more: '互動取得・更多' };
+
 export function SitePicker({ sites, value, onChange }) {
   return (
     <Box sx={{ display: 'flex', gap: 0.75, overflowX: 'auto', pb: 0.25, '&::-webkit-scrollbar': { display: 'none' } }} role="tablist" aria-label="選擇網站">
@@ -75,7 +78,7 @@ export default function SitesTab({ project: p, pages, onManual, onRemoveManual }
                     </Box>
                     <Stack alignItems="flex-end" gap={0.5} flex="none">
                       <Chip size="small" label={PAGE_CATEGORIES[x.category] || x.category} sx={{ height: 20, fontSize: 11 }} />
-                      <Typography fontSize={11} color={x.status === 'failed' ? 'error.main' : 'text.disabled'}>{x.status === 'failed' ? `失敗・${x.httpStatus || ''}` : x.status === 'skipped' ? '略過' : x.source === 'manual' ? '手動上傳' : x.source === 'key' ? '關鍵頁面' : x.source === 'start' ? '起始頁' : x.source === 'sitemap' ? 'Sitemap' : '連結'}</Typography>
+                      <Typography fontSize={11} color={x.status === 'failed' ? 'error.main' : 'text.disabled'}>{x.status === 'failed' ? `失敗・${x.httpStatus || ''}` : x.status === 'skipped' ? '略過' : x.source === 'manual' ? '手動上傳' : VIA_LABEL[x.via] ? VIA_LABEL[x.via] : x.source === 'key' ? '關鍵頁面' : x.source === 'start' ? '起始頁' : x.source === 'sitemap' ? 'Sitemap' : '連結'}</Typography>
                     </Stack>
                   </Box>
                 </Box>

@@ -41,6 +41,7 @@
 | 20261211090000_ai_competitor_p0 | 競品分析 P0 階段 A：設定加 mode（比較我方／市場研究）、tasks（分析任務）、scopePath；ca_sites.key_pages；ca_pages.source 允許 key；ca_create 我方規則與關鍵頁面；ca_add_key_pages；ca_get 回傳 keyPages 與各頁面類型頁數；既有專案補值 | SQL Editor 手動 |
 | 20261212090000_ai_competitor_manual_shots | 競品分析手動上傳截圖：ca_pages.source 允許 manual；全部重新擷取保留手動頁面、擷取數不含手動頁面；Storage 上傳／刪除權限（只限 <專案>/manual/<網站>/<uuid>.png/jpg/webp，需「建立與執行競品分析」）；ca_add_manual_page、ca_remove_manual_page；ca_pages 回傳 note、forUrl | SQL Editor 手動 |
 | 20261213090000_ai_competitor_shots | 競品分析截圖分析模式：設定 mode 允許 shots、brief（分析需求）；ca_create_shots；ca_add_manual_page 截圖分析每個對象最多 6 張、原始網址不限網域；ca_start_analysis 截圖分析不需擷取；ca_create／ca_start_crawl／ca_add_key_pages／ca_update 防呆 | SQL Editor 手動 |
+| 20261214090000_ai_competitor_interact | 競品分析安全互動探索：ca_pages 回傳 via（search／expand／more，頁面由互動取得）；只改函式，不改資料表 | SQL Editor 手動 |
 
 標示「SQL Editor 手動」的兩筆含 delete 語句，是在後台手動執行的，遠端沒有它們的版本紀錄。第一次用 CLI 連結專案時，請先補記錄，避免 `db push` 重複套用：
 

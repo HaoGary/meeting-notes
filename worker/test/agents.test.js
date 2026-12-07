@@ -466,3 +466,25 @@ test('手動上傳截圖：功能分析附上截圖與說明；不當成首頁�
   assert.ok(!isHome({ depth: 0, source: 'key', category: 'detail' }));
   assert.ok(isHome({ depth: 0, source: 'start', category: 'other' }));
 });
+
+test('方案 3：文字很少、以圖片為主的頁面附上頁面截圖，依據加註「（依頁面截圖）」', async () => {
+  const { buildFunctionSpec, isImagePage } = await import('../src/agents/function.js');
+  const img = await sharp({ create: { width: 1280, height: 2000, channels: 3, background: '#eee' } }).jpeg().toBuffer();
+  const pg = (id, extra) => ({ id, site_id: 's1', url: `https://a.example/${id}`, path: `/${id}`, title: id, depth: 1, category: 'other', status: 'done', source: 'link', shots: { mobile: `${id}-m.jpg`, desktop: `${id}.jpg` }, meta: {}, text_excerpt: '', ...extra });
+  const pages = [pg('home', { depth: 0, category: 'home', text_excerpt: 'x'.repeat(800), meta: { media: 5, textLength: 800 } }),
+    pg('menu', { category: 'listing', text_excerpt: '飲品菜單', meta: { media: 3, textLength: 4 } }),
+    pg('blank', { meta: { media: 0, textLength: 0 } }),
+    pg('fail', { status: 'failed', meta: { media: 3, textLength: 0 } })];
+  assert.deepEqual(pages.filter(isImagePage).map((p) => p.id), ['menu']);
+  const store = memoryStore({ project: { id: 'p1', settings: {} }, sites: [{ id: 's1' }] });
+  store.db.blobs = { 'menu.jpg': img };
+  const spec = await buildFunctionSpec({ site: { id: 's1', name: 'A', origin: 'https://a.example' }, pages, devices: ['desktop'], store, model: 'gpt-5-mini' });
+  const content = spec.input[0].content;
+  assert.equal(content.filter((c) => c.type === 'input_image').length, 1);
+  assert.match(content[1].text, /\[頁面截圖\] pageId=menu \/menu/);
+  assert.deepEqual(spec.meta.imagePages, ['menu']);
+  assert.match(spec.instructions, /依頁面截圖/);
+  const out = spec.postProcess({ summary: 's', flows: [], formIssues: [], dataGaps: [], features: [{ name: '價格資訊', value: 'yes', detail: '菜單圖片列出各尺寸價格', evidence: [{ pageId: 'menu' }] }, { name: '站內搜尋', value: 'yes', detail: '首頁有搜尋', evidence: [{ pageId: 'home' }] }] });
+  assert.equal(out.features.find((f) => f.name === '價格資訊').detail, '菜單圖片列出各尺寸價格（依頁面截圖）');
+  assert.equal(out.features.find((f) => f.name === '站內搜尋').detail, '首頁有搜尋');
+});

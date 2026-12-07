@@ -2,6 +2,7 @@
 // 流程：robots.txt → Sitemap → 首頁與內部連結（廣度優先）→ 每頁擷取文字／結構／樣式 → Desktop／Mobile 截圖 → 寫入 ca_pages
 import { randomUUID } from 'node:crypto';
 import { CONVERT_URL, TASK_CATS, bareHost, classify, crawlable, depthOf, diversify, inScope, looksEmpty, normalizeUrl, parseExclude, parseRobots, parseSitemap, pathOf, patternOf, scopePrefixOf, shouldScope, urlPriority } from './discover.js';
+import { interactPage } from './interact.js';
 import { extractInPage, looksLikeChallenge } from './extract.js';
 
 export const USER_AGENT_TOKEN = 'BesttourCompetitorBot';
@@ -193,6 +194,7 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
   const cap = Math.ceil(budget * 0.4); const catCount = {}; let sitemapCount = 0;
   // 覆蓋率：分析任務需要的頁面類型還沒擷取到時，可能是該類型的頁面優先；同一種網址樣式最多 2 頁（避免新聞、出發日佔滿頁數）
   const tasks = (Array.isArray(s.tasks) && s.tasks.length ? s.tasks : ['find', 'detail', 'convert']).filter((k) => TASK_CATS[k]);
+  const interactLeft = { forms: 3, clicks: 10 }; // 方案 2：每個網站的互動上限
   const gotCat = {}; const patCount = {}; const childCount = {}; const capturedPaths = new Set();
   const homePath = startPath.replace(/\/$/, '') || '/';
   const parentOf = (url) => pathOf(url).split('?')[0].replace(/\/[^/]*\/?$/, '') || '/';
@@ -281,14 +283,13 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
           const html = await page.content().catch(() => null);
           const htmlPath = html && html.length < 3_000_000 ? await store.upload(`${base}.html`, Buffer.from(html, 'utf8'), 'text/html') : null;
           const sameLinks = [...new Set(data.links.map((l) => normalizeUrl(l)).filter((l) => l && crawlable(l, ctx)))];
+          const meta = { description: data.description, lang: data.lang, headings: data.headings, nav: data.nav, forms: data.forms.length, formsDetail: data.forms, ctas: data.ctas,
+            links: data.links.length, internalLinks: sameLinks.length, images: data.images, imagesNoAlt: data.imagesNoAlt, textLength: data.text.length, media: data.media,
+            viewportMeta: data.viewportMeta, scrollHeight: data.scrollHeight, finalUrl: finalUrl !== item.url ? finalUrl : undefined, via: item.via || undefined };
           await store.upsertPage({
             ...row, status: 'done', http_status: status, error: null, title: data.title || null,
             category: classify(item.url, data.features, { startPath }),
-            text_excerpt: data.text,
-            meta: { description: data.description, lang: data.lang, headings: data.headings, nav: data.nav, forms: data.forms.length, formsDetail: data.forms, ctas: data.ctas,
-              links: data.links.length, internalLinks: sameLinks.length, images: data.images, imagesNoAlt: data.imagesNoAlt, textLength: data.text.length,
-              viewportMeta: data.viewportMeta, scrollHeight: data.scrollHeight, finalUrl: finalUrl !== item.url ? finalUrl : undefined },
-            style: data.style, shots, html_path: htmlPath,
+            text_excerpt: data.text, meta, style: data.style, shots, html_path: htmlPath,
           });
           ok++; refused = 0; captured.add(keyOf(item.url)); if (finalUrl) { captured.add(keyOf(finalUrl)); seen.add(keyOf(finalUrl)); }
           const cat = classify(item.url, data.features, { startPath });
@@ -303,6 +304,17 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
           const hints = new Set((data.linkHints || []).map((l) => normalizeUrl(l)).filter(Boolean));
           const conv = new Set((data.convertHints || []).map((l) => normalizeUrl(l)).filter(Boolean));
           if (!keyOnly) for (const l of sameLinks) push(l, item.depth + 1, 'link', { hinted: hints.has(l), convert: conv.has(l), parentCat: cat });
+          // 方案 2：首頁、列表頁、搜尋頁做安全互動（截圖與 HTML 已存，互動不影響這一頁的截圖）
+          if (!keyOnly && ['home', 'listing', 'search'].includes(cat) && (interactLeft.forms > 0 || interactLeft.clicks > 0)) {
+            const allowed = (u) => { const n = normalizeUrl(u); return !!n && crawlable(n, ctx) && robots.allowed(n) && !seen.has(keyOf(n)); };
+            const r = await interactPage(page, { allow: interactLeft, isAllowedUrl: allowed, log }).catch((e) => { log(`[interact] ${item.url} 失敗：${e.message}`); return null; });
+            if (r) {
+              interactLeft.forms -= r.used.forms; interactLeft.clicks -= r.used.clicks;
+              for (const x of r.urls) push(normalizeUrl(x.url), item.depth + 1, 'link', { hinted: true, parentCat: x.via === 'search' ? 'search' : cat, via: x.via });
+              if (r.text) await store.upsertPage({ ...row, status: 'done', text_excerpt: `${data.text}\n[互動後出現的內容]\n${r.text}`.slice(0, 10_000), meta: { ...meta, interacted: { text: r.text.length, urls: r.urls.length } } });
+              if (r.urls.length || r.text) log(`[interact] ${item.url}：新網址 ${r.urls.length}、新內容 ${r.text.length} 字`);
+            }
+          }
           const found = Math.min(Math.max(maxPages, keyCount), (retry || keyOnly ? doneUrls.size : 0) + queue.filter((q) => !doneUrls.has(keyOf(q.url))).length);
           await store.updateSite(site.id, { pages_found: found });
         }

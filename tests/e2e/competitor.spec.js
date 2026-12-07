@@ -22,6 +22,9 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
     await expect(page.getByText(text).first()).toBeVisible();
     await shot(page, `d-${tab.replace(/\W+/g, '') || tab}`);
   }
+  // 方案 2：由安全互動取得的頁面標示來源
+  await page.getByRole('tab', { name: '網站與截圖', exact: true }).click();
+  await expect(page.getByText('互動取得・更多').first()).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Design System' })).toHaveCount(0);
   await expect(page.getByRole('tab', { name: /UI\/UX/ })).toHaveCount(0);
   // 分析結果：五段依序呈現；建議預設收合，點開才顯示問題／方案

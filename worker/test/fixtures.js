@@ -11,7 +11,7 @@ export function startSite({ blocked = false, refuseAfterHome = false } = {}) {
   const hits = [];
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
-    hits.push(url.pathname + url.search);
+    hits.push((req.method !== 'GET' ? `${req.method} ` : '') + url.pathname + url.search);
     const send = (code, body, type = 'text/html; charset=utf-8') => { res.writeHead(code, { 'Content-Type': type }); res.end(body); };
     if (blocked && url.pathname !== '/robots.txt') return send(403, '<html><title>Just a moment...</title><body>Checking your browser before accessing. Verify you are human.</body></html>');
     if (refuseAfterHome && !['/', '/robots.txt'].includes(url.pathname) && !url.pathname.startsWith('/sitemap')) return send(403, '<html><title>Forbidden</title><body>Forbidden</body></html>');
@@ -43,6 +43,18 @@ export function startSite({ blocked = false, refuseAfterHome = false } = {}) {
         + 'new IntersectionObserver((es)=>{if(es[0].isIntersecting){const p=document.createElement("p");p.textContent="捲動後才載入的推薦行程";document.getElementById("m").appendChild(p)}}).observe(document.getElementById("tail"));</script></body></html>');
       case '/files/report': res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="report.bin"' }); return res.end('binary');
       case '/lazy2': return send(200, '<!doctype html><html><head><title>第二頁</title></head><body><main><p>' + '第二頁內容。'.repeat(20) + '</p></main></body></html>');
+      // 方案 2：安全互動（搜尋表單、POST 表單、聯絡表單、分頁籤、details、載入更多）
+      case '/i': return send(200, layout('互動首頁', `
+        <form action="/i/stores" method="get"><select name="city"><option value="">請選擇縣市</option><option value="tpe">台北</option></select><input name="q" placeholder="關鍵字"><button type="submit">搜尋</button></form>
+        <form action="/i/post-search" method="post"><select name="c"><option value="1">A</option></select><button type="submit">搜尋</button></form>
+        <form action="/i/contact" method="get"><input name="name" placeholder="姓名"><input type="email" name="email"><button type="submit">送出</button></form>
+        <div><button role="tab" aria-selected="false" id="t2" onclick="document.getElementById('p2').hidden=false">優惠方案</button><div id="p2" hidden>分頁籤裡的優惠內容</div></div>
+        <details><summary>常見問題</summary><p>展開後的退費說明</p></details>
+        <div id="list"></div><button type="button" onclick="document.getElementById('list').innerHTML='<a href=/i/more-item>更多商品</a>'">載入更多</button>
+        <button type="button" onclick="location.href='/i/buy'">立即購買</button>`));
+      case '/i/stores': return send(200, layout(`門市搜尋結果 ${url.searchParams.get('city') || ''}`, '<ul>' + [1, 2, 3, 4, 5, 6].map((i) => `<li><div class="item">門市 ${i}</div></li>`).join('') + '</ul>'));
+      case '/i/more-item': return send(200, layout('更多商品', '<p>NT$ 1,200 起</p>'));
+      case '/i/post-search': case '/i/contact': case '/i/buy': return send(200, layout('不應到達', '<p>x</p>'));
       case '/m': return send(200, layout('菜單首頁', '<a href="/m/menu">菜單</a><a href="/m/report">檢驗報告</a><a href="/m/contact-us">聯絡我們</a>'));
       case '/m/menu': return send(200, layout('菜單', ['north', 'south', 'east', 'west', 'central'].map((x) => `<a href="/m/menu/${x}-menu">${x}</a>`).join('')));
       case '/m/report': return send(200, '<!doctype html><html><head><title>檢驗報告</title></head><body><main><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="400" height="600" alt=""></main></body></html>');
