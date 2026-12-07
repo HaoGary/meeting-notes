@@ -70,7 +70,7 @@ export default function SitesTab({ project: p, pages }) {
                     </Box>
                     <Stack alignItems="flex-end" gap={0.5} flex="none">
                       <Chip size="small" label={PAGE_CATEGORIES[x.category] || x.category} sx={{ height: 20, fontSize: 11 }} />
-                      <Typography fontSize={11} color={x.status === 'failed' ? 'error.main' : 'text.disabled'}>{x.status === 'failed' ? `失敗・${x.httpStatus || ''}` : x.source === 'sitemap' ? 'Sitemap' : '連結'}</Typography>
+                      <Typography fontSize={11} color={x.status === 'failed' ? 'error.main' : 'text.disabled'}>{x.status === 'failed' ? `失敗・${x.httpStatus || ''}` : x.status === 'skipped' ? '略過' : x.source === 'key' ? '關鍵頁面' : x.source === 'start' ? '起始頁' : x.source === 'sitemap' ? 'Sitemap' : '連結'}</Typography>
                     </Stack>
                   </Box>
                 </Box>

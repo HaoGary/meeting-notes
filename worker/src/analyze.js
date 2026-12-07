@@ -4,6 +4,7 @@
 // 3. 寫入報告 ca_reports（正式分析）；測試模式（run_no = 0）不寫報告
 // 預算：單站分析階段會保留跨網站分析所需的最高費用；所有呼叫前都以「預估輸入＋輸出上限」檢查
 // 中斷重跑：同一次分析已完成的 Agent 直接沿用，不重複付費
+import { marketClean } from './agents/common.js';
 import { createRuntime } from './agents/runtime.js';
 import { loadPricing, maxCostOf } from './agents/pricing.js';
 import { buildUiuxSpec, normalizeUiux } from './agents/uiux.js';
@@ -99,7 +100,9 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
   const runProject = async (agent, spec) => {
     if (!want.has(agent) || (reuse && agents == null && has(agent) && !rerun)) return results[agent]?.project || null;
     rerun = true;
-    const r = await rt.runAgent(spec);
+    // 市場研究模式（沒有我方網站）：輸出中不可出現「我方」
+    const market = !sites.some((x) => x.is_own);
+    const r = await rt.runAgent(market && spec.postProcess !== undefined ? { ...spec, postProcess: (o) => marketClean(agent, spec.postProcess(o)) } : market ? { ...spec, postProcess: (o) => marketClean(agent, o) } : spec);
     record(agent, null, r, spec.meta);
     if (r.data) { results[agent] = { project: r.data }; return r.data; }
     limitations.push(`${LABEL[agent]}${spec.insufficient ? `資料不足（${spec.insufficient}）` : `未完成（${r.note || r.error || r.status}）`}`);

@@ -53,3 +53,22 @@ export function dedupeGaps(modelGaps = [], knownGaps = [], max = 5) {
 
 // 已知缺口文字（放在輸入開頭）
 export const knownGapsText = (gaps) => `已知資料缺口（系統已記錄，不用重複）：${gaps.length ? gaps.join('；') : '無'}`;
+
+// 市場研究模式（沒有我方網站）：刪除含「我方」的句子；字串陣列中變成空白的項目移除
+export function dropOwnSentences(text) {
+  const t = String(text ?? '');
+  if (!t.includes('我方')) return t;
+  return (t.match(/[^。！？；!?;]+[。！？；!?;]?/g) || []).filter((x) => !x.includes('我方')).join('').trim();
+}
+export function stripOwnDeep(v) {
+  if (typeof v === 'string') return dropOwnSentences(v);
+  if (Array.isArray(v)) return v.map(stripOwnDeep).filter((x) => !(typeof x === 'string' && !x) && !(x && typeof x === 'object' && 'text' in x && !x.text));
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, stripOwnDeep(x)]));
+  return v;
+}
+export function marketClean(agent, data) {
+  if (!data || typeof data !== 'object') return data;
+  const out = stripOwnDeep(data);
+  if (agent === 'optimize' && Array.isArray(out.items)) out.items = out.items.filter((it) => it.title && it.problem);
+  return out;
+}

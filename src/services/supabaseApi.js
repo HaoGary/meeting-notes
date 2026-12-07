@@ -430,6 +430,7 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
         remove: (id) => rpc('ca_delete', { p_id: id }),
         startCrawl: async (id, { retryFailed = false } = {}) => dispatch(await rpc('ca_start_crawl', { p_id: id, p_retry_failed: retryFailed })),
         cancel: (id) => rpc('ca_cancel', { p_id: id }),
+        addKeyPages: async (siteId, urls) => dispatch(await rpc('ca_add_key_pages', { p_site: siteId, p_urls: urls })),
         startAnalysis: async (id) => dispatch(await rpc('ca_start_analysis', { p_id: id })),
         async pages(id, { siteId } = {}) {
           const list = await rpc('ca_pages', { p_id: id, p_site: siteId || null });

@@ -421,3 +421,14 @@ test('流程圖資料：節點與連線檢查、條件分支、返回路徑、�
   assert.deepEqual(lin.nodes.map((n) => n.type), ['start', 'end']);
   assert.equal(normalizeFlow({ name: 'x', nodes: [{ id: '1', type: 'step', label: 'A' }], edges: [] }, known), null);
 });
+
+test('市場研究模式：刪除含「我方」的句子，建議標題被刪空就移除', async () => {
+  const { marketClean, dropOwnSentences } = await import('../src/agents/common.js');
+  assert.equal(dropOwnSentences('差異集中在篩選。我方應優先強化預訂。並控管浮層。'), '差異集中在篩選。並控管浮層。');
+  const m = marketClean('master', { summary: '我方應優先強化預訂', keyPoints: ['我方弱', 'B 強'] });
+  assert.equal(m.summary, ''); assert.deepEqual(m.keyPoints, ['B 強']);
+  const o = marketClean('optimize', { items: [{ title: '強化我方入口', problem: '我方缺少入口。' }, { title: '補齊篩選', problem: '列表缺排序。' }] });
+  assert.deepEqual(o.items.map((x) => x.title), ['補齊篩選']);
+  const c = marketClean('compare', { perSite: { a: { strengths: [{ text: '我方較弱', evidence: [] }, { text: 'B 篩選完整', evidence: [] }] } } });
+  assert.deepEqual(c.perSite.a.strengths.map((x) => x.text), ['B 篩選完整']);
+});

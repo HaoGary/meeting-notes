@@ -1,6 +1,6 @@
 // AI工具 › 競品分析 › 專案頁：總覽、網站與截圖、各項分析結果、報告
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Box, Button, CircularProgress, IconButton, ListItemIcon, Menu, MenuItem, Stack, Tab, Tabs, Tooltip, Typography } from '@mui/material';
+import { Box, Button, CircularProgress, IconButton, ListItemIcon, Menu, MenuItem, Stack, Tab, Tabs, TextField, Tooltip, Typography } from '@mui/material';
 import PlayArrowRounded from '@mui/icons-material/PlayArrowRounded';
 import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import StopCircleOutlined from '@mui/icons-material/StopCircleOutlined';
@@ -16,7 +16,7 @@ import PageError from '../../components/common/PageError';
 import { AppDialog, ConfirmDialog, loadErrorMessage, useToast } from '../../components/common/ui';
 import { useDevice } from '../../hooks/useDevice';
 import { IS_SUPABASE } from '../../services/config';
-import { cleanFocus, isBusy, validateSettings } from '../../features/competitor/constants';
+import { MAX_KEY_PAGES, cleanFocus, isBusy, missingCoverage, parseKeyPages, validateSettings } from '../../features/competitor/constants';
 import { Empty, PreviewNotice, ProjectStatusChip } from '../../features/competitor/common';
 import { SettingsFields } from '../../features/competitor/dialogs';
 import OverviewTab from '../../features/competitor/OverviewTab';
@@ -50,6 +50,9 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
   const [scope, setScope] = useState(null);
   const [scopeErr, setScopeErr] = useState({});
   const [acting, setActing] = useState(false);
+  const [keySite, setKeySite] = useState(null); // 補上關鍵頁面的網站
+  const [keyText, setKeyText] = useState('');
+  const [keyErr, setKeyErr] = useState('');
   const tab = TABS.find((t) => t.key === (TAB_ALIAS[tabKey] || tabKey)) ? (TAB_ALIAS[tabKey] || tabKey) : 'overview';
   const lastStatus = useRef(null);
 
@@ -95,7 +98,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
     else if (crawled) {
       primary = (
         <Tooltip title={aiOn ? '' : 'AI 分析尚未啟用：需要部署 Worker 並設定 OpenAI API Key'}>
-          <span><Button variant="contained" startIcon={<AutoAwesomeOutlined />} disabled={acting || !aiOn} onClick={() => run(() => api.competitor.startAnalysis(p.id), '已開始 AI 分析')}>{p.runNo ? '重新 AI 分析' : '啟動 AI 分析'}</Button></span>
+          <span><Button variant="contained" startIcon={<AutoAwesomeOutlined />} disabled={acting || !aiOn} onClick={() => (missingCoverage(p).length ? setDialog('coverage') : run(() => api.competitor.startAnalysis(p.id), '已開始 AI 分析'))}>{p.runNo ? '重新 AI 分析' : '啟動 AI 分析'}</Button></span>
         </Tooltip>
       );
     } else primary = <Button variant="contained" startIcon={<PlayArrowRounded />} disabled={acting} onClick={() => run(() => api.competitor.startCrawl(p.id), '已開始擷取網站')}>{p.status === 'draft' ? '啟動擷取' : '重新擷取'}</Button>;
@@ -122,7 +125,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
   );
   const hasResult = tabMeta.report ? !!results?.report : tabMeta.results ? Object.keys(agents).length > 0 : tabMeta.agent ? !!agents[tabMeta.agent] : true;
   const body = () => {
-    if (tab === 'overview') return <OverviewTab project={p} config={config} hasReport={!!results?.report} />;
+    if (tab === 'overview') return <OverviewTab project={p} config={config} hasReport={!!results?.report} onAddKeyPages={canCrawl ? openKey : null} />;
     if (tab === 'sites') return pages ? <SitesTab project={p} pages={pages} /> : <CircularProgress size={24} />;
     if (!results) return <CircularProgress size={24} />;
     if (!hasResult) return resultEmpty();
@@ -131,6 +134,17 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
     if (tab === 'results') return <ResultsTab {...props} />;
     return <ReportTab api={api} project={p} pages={pages} results={{ ...agents, report: results.report }} />;
   };
+
+  function openKey(site) { setKeySite(site); setKeyText(''); setKeyErr(''); setDialog('keys'); }
+  const saveKeys = async () => {
+    const r = parseKeyPages(keyText, keySite.url);
+    if (r.error) { setKeyErr(r.error); return; }
+    if (!r.urls.length) { setKeyErr('請輸入至少一個網址'); return; }
+    if (new Set([...(keySite.keyPages || []), ...r.urls]).size > MAX_KEY_PAGES) { setKeyErr(`關鍵頁面最多 ${MAX_KEY_PAGES} 個（已設定 ${keySite.keyPages?.length || 0} 個）`); return; }
+    setDialog(null);
+    await run(() => api.competitor.addKeyPages(keySite.id, r.urls), `已開始擷取「${keySite.name}」的關鍵頁面`);
+  };
+  const missing = missingCoverage(p);
 
   const saveScope = async () => {
     const errs = validateSettings(scope);
@@ -171,6 +185,24 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
         actions={<><Button color="inherit" onClick={() => setDialog(null)}>取消</Button><Button variant="contained" onClick={saveScope} disabled={acting}>儲存</Button></>}>
         <Typography fontSize={13} mb={2}>修改後需要重新擷取或重新分析才會套用。</Typography>
         {scope && <SettingsFields value={scope} onChange={setScope} errors={scopeErr} canBudget={!!config?.canBudget} />}
+      </AppDialog>
+      <AppDialog open={dialog === 'keys'} title={`補上關鍵頁面：${keySite?.name || ''}`} onClose={() => setDialog(null)} maxWidth="sm"
+        actions={<><Button color="inherit" onClick={() => setDialog(null)}>取消</Button><Button variant="contained" onClick={saveKeys} disabled={acting}>開始擷取</Button></>}>
+        <Typography fontSize={13.5} mb={1.5}>貼上這個網站的搜尋結果、商品或行程詳情、預訂頁網址。只會擷取這幾頁，其他已擷取的頁面保留；完成後重新 AI 分析即可納入。</Typography>
+        <TextField fullWidth multiline minRows={3} autoFocus value={keyText} onChange={(e) => { setKeyText(e.target.value); setKeyErr(''); }} error={!!keyErr}
+          helperText={keyErr || `每行一個網址，最多 ${MAX_KEY_PAGES} 個（已設定 ${keySite?.keyPages?.length || 0} 個），需與 ${keySite?.origin || '網站'} 同網域`}
+          slotProps={{ htmlInput: { 'aria-label': '關鍵頁面網址', spellCheck: false, style: { fontFamily: 'ui-monospace, monospace', fontSize: 13 } } }} />
+      </AppDialog>
+      <AppDialog open={dialog === 'coverage'} title="部分頁面尚未擷取" onClose={() => setDialog(null)} maxWidth="sm"
+        actions={<>
+          <Button color="inherit" onClick={() => { const first = missing[0]?.site; setDialog(null); if (first) openKey(first); }}>補上關鍵頁面</Button>
+          <Button variant="contained" disabled={acting} onClick={() => { setDialog(null); run(() => api.competitor.startAnalysis(p.id), '已開始 AI 分析'); }}>仍要分析</Button>
+        </>}>
+        <Typography fontSize={14} mb={1}>以下項目未擷取到需要的頁面：</Typography>
+        <Box component="ul" sx={{ m: 0, pl: 2.5, mb: 1.5, '& li': { fontSize: 14, lineHeight: 1.8 } }}>
+          {missing.map(({ site, missing: m }) => <li key={site.id}><b>{site.name}</b>：{m.map((c) => c.label).join('、')}</li>)}
+        </Box>
+        <Typography fontSize={13} color="text.secondary">仍要分析時，未擷取的部分會標示為「未驗證」，不會列為缺點。</Typography>
       </AppDialog>
       <ConfirmDialog open={dialog === 'recrawl'} title="全部重新擷取" confirmText="重新擷取" onClose={() => setDialog(null)}
         onConfirm={() => { setDialog(null); run(() => api.competitor.startCrawl(p.id), '已開始重新擷取'); }}>

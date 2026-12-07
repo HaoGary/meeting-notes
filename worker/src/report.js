@@ -41,7 +41,8 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
   out.push(h2('1. 整體分析摘要'));
   out.push(`<p class="lead">${esc(master?.summary || compare?.summary || report.summary || '資料不足')}</p>`);
   if (master?.keyPoints?.length) out.push(`<ul>${master.keyPoints.slice(0, 3).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`);
-  if (items.length) out.push(`<div class="small">改善建議：${Object.keys(PRIORITY).map((k) => `${k} ${items.filter((x) => x.priority === k).length} 項`).join('・')}${gaps.length ? `；資料不足／分析限制 ${gaps.length} 項（見附錄）` : ''}</div>`);
+  const market = !sites.some((s) => s.is_own); // 市場研究模式：不分 P0–P2，依採用網站數排序
+  if (items.length && !market) out.push(`<div class="small">改善建議：${Object.keys(PRIORITY).map((k) => `${k} ${items.filter((x) => x.priority === k).length} 項`).join('・')}${gaps.length ? `；資料不足／分析限制 ${gaps.length} 項（見附錄）` : ''}</div>`);
 
   // 第 2～5 節共用的對照表樣式：網站色標頭（可再分兩欄）、第一欄淡粉底、全格線
   const COLORS = ['#8b3f86', '#3a8fd4', '#2458b5', '#0f766e', '#b45309'];
@@ -115,11 +116,15 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
     return `<td class="l">${fresh.slice(0, 2).map((x) => `<div>【${SEV[x.sev] || '低'}】${esc(x.t)}${ev(x.ev)}</div>`).join('')}${fresh.length > 2 ? `<div class="small">另有 ${fresh.length - 2} 項（見後台詳細分析）</div>` : ''}</td>`;
   }).join('')}</tr>`).join('')}</tbody></table><div class="note">每格最多列 2 項；已在第 2、3 節提到的發現不重複列出。</div>`);
 
-  // 5. 優先改善建議
-  out.push(h2(optimize?.target ? `5. 優先改善建議（${optimize.target.name}）` : '5. 優先改善建議'));
+  // 5. 優先改善建議（市場研究模式：值得參考的做法）
+  out.push(h2(market ? '5. 值得參考的做法' : optimize?.target ? `5. 優先改善建議（${optimize.target.name}）` : '5. 優先改善建議'));
   if (!optimize) out.push('<p class="muted">資料不足：AI 沒有產生改善建議</p>');
   else if (!items.length) out.push('<p class="muted">沒有產生有足夠依據的改善建議</p>');
-  else {
+  else if (market) {
+    out.push('<div class="small">市場研究模式：整理各網站值得參考的做法，依採用網站數排序。</div>');
+    out.push(`<table class="grid"><thead><tr><th style="width:18%">採用網站</th><th style="width:24%">做法</th><th>常見缺口／參考做法／效益</th><th style="width:10%">面向</th><th style="width:7%">成本</th></tr></thead><tbody>${items.slice().sort((a, b) => (b.sites?.length || 0) - (a.sites?.length || 0)).map((x) => `<tr><td class="l">${esc((x.sites || []).join('、') || '—')}</td><td class="l"><b>${esc(x.title)}</b></td>
+        <td class="l"><div><b>缺口</b> ${esc(x.problem)}</div><div><b>做法</b> ${esc(x.solution)}</div><div><b>效益</b> ${esc(x.benefit)}</div></td><td>${esc(x.area)}</td><td>${esc(x.cost)}</td></tr>`).join('')}</tbody></table>`);
+  } else {
     if (!optimize.target) out.push('<div class="small">未指定我方網站：以下為各競品值得參考的做法。</div>');
     out.push(`<table class="grid"><thead><tr><th style="width:9%;white-space:nowrap">優先級</th><th style="width:24%">建議</th><th>問題／方案／效益</th><th style="width:10%">面向</th><th style="width:7%">成本</th></tr></thead><tbody>${items.map((x) => {
       const [, color] = PRIORITY[x.priority] || PRIORITY.P2;

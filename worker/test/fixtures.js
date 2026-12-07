@@ -27,6 +27,11 @@ export function startSite({ blocked = false, refuseAfterHome = false } = {}) {
       case '/blog/guide': return send(200, layout('旅遊指南', `<article><p>${'文章內容。'.repeat(400)}</p></article>`));
       case '/contact': return send(200, layout('聯絡我們', '<form><label>姓名<input name="name" required></label><label>Email<input type="email" name="email" required></label><textarea name="msg"></textarea><button type="submit">送出</button></form>'));
       case '/search': return send(200, layout('搜尋結果', `<p>結果 ${url.searchParams.get('q')}</p>`));
+      // 區塊網站（起始路徑限制測試）：/sec 底下的連結佔多數；/gone 為已下架頁
+      case '/sec': return send(200, layout('區塊首頁', '<p>區塊介紹</p><a href="/sec/a">A 詳情</a><a href="/sec/b">B</a><a href="/sec/c">C</a><a href="/outside">外部區塊</a><a href="/sec/gone">已下架</a>'));
+      case '/sec/a': case '/sec/b': case '/sec/c': return send(200, layout(`區塊 ${url.pathname}`, '<p>NT$ 12,000 起，區塊內容頁面。</p>'));
+      case '/sec/gone': return send(200, layout('無團號資料｜AOJ05', '<p>查無此行程</p>'));
+      case '/outside': return send(200, layout('其他區塊', '<p>不在範圍內</p>'));
       case '/booking': return send(200, layout('線上預約', '<form>' + Array.from({ length: 8 }, (_, i) => `<input name="f${i}" placeholder="欄位${i}" ${i < 5 ? 'required' : ''}>`).join('') + '<button>送出</button></form>'));
       default:
         if (url.pathname.startsWith('/tours/t')) return send(200, layout(`行程 ${url.pathname.slice(8)}`, '<p>NT$ 30,000 起</p>'));

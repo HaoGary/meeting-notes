@@ -3,7 +3,7 @@
 // - AI 分析在預覽模式一律「尚未啟用」（沒有 Worker 與 OpenAI Key），不會產生分析結果
 // - 唯一有分析結果的是「示範專案」（demo: true），使用虛構網域，畫面會標示「示範資料」
 // 規則（驗證、狀態轉換、權限）與正式版 RPC 相同，見 docs/ai-competitor-analysis.md
-import { AGENTS, DEFAULT_SETTINGS, originOf, validateProject, validateSettings } from '../features/competitor/constants';
+import { AGENTS, DEFAULT_SETTINGS, MAX_KEY_PAGES, originOf, parseKeyPages, validateProject, validateSettings } from '../features/competitor/constants';
 
 const uid = (p = 'ca') => `${p}${Math.random().toString(36).slice(2, 10)}`;
 const PAGE_MS = 650;     // 模擬：每頁擷取時間
@@ -21,12 +21,18 @@ const TEMPLATE = [
   ['/accessibility', 'other', 'link'], ['/press', 'article', 'link'],
 ];
 const TITLES = { '/': '首頁', '/about': '關於我們', '/products': '產品列表', '/contact': '聯絡我們', '/blog': '部落格', '/search': '搜尋', '/login': '會員登入', '/faq': '常見問題', '/booking': '線上預約', '/news': '最新消息', '/privacy': '隱私權政策', '/terms': '服務條款' };
+// 關鍵頁面（預覽模式）：依網址猜測頁面類型
+const keyCategory = (path) => (/\/(tours?|products?|itinerar|detail|item)/i.test(path) ? 'detail' : /search|[?&]q=/i.test(path) ? 'search' : /book|order|apply|form|reserve/i.test(path) ? 'form' : /login|member/i.test(path) ? 'auth' : 'other');
+const keyItems = (site) => (site.keyPages || []).map((url) => {
+  const path = (() => { try { const u = new URL(url); return u.pathname + u.search; } catch { return url; } })();
+  return { path, category: keyCategory(path), source: 'key', url, title: `關鍵頁面 ${path}｜${site.name}`, depth: 0, fail: null };
+});
 function planPages(site, settings) {
   const exclude = String(settings.exclude || '').split('\n').map((x) => x.trim()).filter(Boolean);
   const list = TEMPLATE.filter(([p]) => !exclude.some((e) => p === e || p.startsWith(`${e}/`)))
     .filter(([p]) => p.split('/').length - 1 <= settings.maxDepth)
     .slice(0, settings.maxPages);
-  return list.map(([path, category, source]) => ({
+  return [...keyItems(site), ...list.map(([path, category, source]) => ({
     path, category, source,
     url: site.origin + (path === '/' ? '/' : path),
     title: `${TITLES[path] || path.split('/').pop().replace(/-/g, ' ')}｜${site.name}`,
@@ -34,7 +40,7 @@ function planPages(site, settings) {
     // 模擬失敗：過期活動頁 404；網址含 blocked 的網站整站被防爬擋下
     fail: site.origin.includes('blocked') ? { http: 403, error: '網站啟用防機器人驗證，已停止擷取（不嘗試繞過）' }
       : path === '/old-campaign' ? { http: 404, error: '頁面不存在（404）' } : null,
-  }));
+  })).filter((x) => !(site.keyPages || []).includes(x.url))];
 }
 
 export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }) {
@@ -160,7 +166,8 @@ export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }
       const runs = s.agentRuns.filter((r) => r.projectId === id && r.runNo === p.runNo);
       return structuredClone({
         ...base, settings: p.settings,
-        sites: sitesOf(s, id).map((x) => ({ ...x })),
+        sites: sitesOf(s, id).map((x) => ({ ...x, keyPages: x.keyPages || [],
+          categories: s.pages.filter((g) => g.siteId === x.id && g.status === 'done').reduce((m, g) => ({ ...m, [g.category]: (m[g.category] || 0) + 1 }), {}) })),
         agentRuns: runs,
         crawlStartedAt: p.crawlStartedAt || null,
         costUsd: runs.reduce((n, r) => n + (r.costUsd || 0), 0),
@@ -168,7 +175,7 @@ export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }
     },
     async create({ name, description, urls, settings }) {
       const u = await guard('ai.competitor_manage'); await delay(200);
-      const v = validateProject({ name, urls });
+      const v = validateProject({ name, urls, mode: settings?.mode || DEFAULT_SETTINGS.mode });
       if (!v.ok) throw new ApiError(422, v.errors.name || v.errors.count || '請修正網址欄位', { code: 'VALIDATION', errors: v.errors });
       // 沒有「設定 AI 分析預算」權限：一律套用系統預設預算（與正式版 ca_budget_guard 相同）
       const st = { ...DEFAULT_SETTINGS, ...settings, ...(can(u, 'ai.competitor_budget') ? {} : { budgetUsd: config().defaults.budgetUsd }) };
@@ -177,7 +184,7 @@ export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }
       const s = store(); const now = Date.now();
       const p = { id: uid('cp'), name: v.value.name, description: String(description || '').trim().slice(0, 200), status: 'draft', settings: { ...st, maxPages: Number(st.maxPages), maxDepth: Number(st.maxDepth), budgetUsd: Number(st.budgetUsd) }, runNo: 0, createdBy: u.id, createdAt: now, updatedAt: now };
       s.projects.push(p);
-      v.value.urls.forEach((x, i) => s.sites.push({ id: uid('cs'), projectId: p.id, sort: i, url: x.url, origin: originOf(x.url), name: x.name, isOwn: x.isOwn, status: 'pending', pagesFound: 0, pagesDone: 0, pagesFailed: 0, error: null }));
+      v.value.urls.forEach((x, i) => s.sites.push({ id: uid('cs'), projectId: p.id, sort: i, url: x.url, origin: originOf(x.url), name: x.name, isOwn: x.isOwn, keyPages: x.keyPages || [], status: 'pending', pagesFound: 0, pagesDone: 0, pagesFailed: 0, error: null }));
       persist();
       return structuredClone(summary(s, p));
     },
@@ -195,6 +202,9 @@ export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }
         const st = { ...p.settings, ...settings, ...(can(u, 'ai.competitor_budget') ? {} : { budgetUsd: p.settings.budgetUsd }) };
         const se = validateSettings(st);
         if (Object.keys(se).length) throw new ApiError(422, Object.values(se)[0], { code: 'VALIDATION', errors: { settings: se } });
+        const hasOwn = sitesOf(s, id).some((x) => x.isOwn);
+        if (st.mode === 'own' && !hasOwn) throw new ApiError(422, '這個專案沒有我方網站，只能使用市場研究模式', { code: 'VALIDATION' });
+        if (st.mode === 'market' && hasOwn) throw new ApiError(422, '這個專案有我方網站，請使用比較我方模式', { code: 'VALIDATION' });
         p.settings = { ...st, maxPages: Number(st.maxPages), maxDepth: Number(st.maxDepth), budgetUsd: Number(st.budgetUsd) };
       }
       p.updatedAt = Date.now(); persist();
@@ -250,6 +260,26 @@ export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }
       if (p.status !== 'crawling') throw new ApiError(409, '專案目前沒有執行中的任務');
       for (const site of sitesOf(s, id)) if (['queued', 'crawling'].includes(site.status)) site.status = 'cancelled';
       p.status = 'cancelled'; p.crawl = null; p.updatedAt = Date.now();
+      persist();
+      return structuredClone(summary(s, p));
+    },
+    // 補上關鍵頁面：只擷取這幾頁（與正式版 ca_add_key_pages 相同規則）
+    async addKeyPages(siteId, urls) {
+      await guard('ai.competitor_manage'); await delay(150);
+      const s = store(); const site = s.sites.find((x) => x.id === siteId);
+      if (!site) throw new ApiError(404, '找不到這個網站', { code: 'NOT_FOUND' });
+      const p = find(s, site.projectId);
+      if (p.demo) throw new ApiError(409, '示範專案不能重新擷取');
+      tick(s, p);
+      if (['crawling', 'analyzing'].includes(p.status)) throw new ApiError(409, '專案正在執行中');
+      const r = parseKeyPages((urls || []).join('\n'), site.url);
+      if (r.error) throw new ApiError(422, r.error, { code: 'VALIDATION' });
+      if (!r.urls.length) throw new ApiError(422, '請輸入至少一個關鍵頁面網址', { code: 'VALIDATION' });
+      const merged = [...new Set([...(site.keyPages || []), ...r.urls])];
+      if (merged.length > MAX_KEY_PAGES) throw new ApiError(422, `關鍵頁面最多 ${MAX_KEY_PAGES} 個（含已設定的）`, { code: 'VALIDATION' });
+      site.keyPages = merged; site.status = 'queued';
+      p.status = 'crawling'; p.crawl = { startedAt: Date.now(), plans: { [site.id]: { items: keyItems({ ...site, keyPages: r.urls }), cursor: 0, offset: 0, keep: site.pagesDone } } };
+      p.crawlStartedAt = p.crawl.startedAt; p.updatedAt = Date.now();
       persist();
       return structuredClone(summary(s, p));
     },

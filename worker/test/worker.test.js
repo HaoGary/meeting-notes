@@ -85,7 +85,13 @@ test('擷取網站：Sitemap、robots、去重、失敗頁、截圖與樣式', {
     assert.ok(!paths.some((p) => p.startsWith('/private')), paths.join(','));
     assert.ok(!paths.some((p) => p.endsWith('.pdf')));
     assert.equal(new Set(pages.map((p) => p.url)).size, pages.length);
-    assert.ok(paths.includes('/tours/japan'));
+    assert.ok(!paths.some((p) => p.includes('utm_')), '追蹤參數去除');
+    // P0：頁數優先用在詳情、搜尋、表單；同一種頁面類型不超過 40%（4.8 → 5 頁）
+    const done = pages.filter((p) => p.status === 'done');
+    assert.ok(done.some((p) => p.category === 'detail'), '應擷取到詳情頁');
+    assert.ok(done.some((p) => p.category === 'form'), '應擷取到表單頁');
+    const byCat = done.reduce((m, p) => ({ ...m, [p.category]: (m[p.category] || 0) + 1 }), {});
+    assert.ok(Object.values(byCat).every((n) => n <= 5), JSON.stringify(byCat));
     assert.ok(!site.hits.includes('/private/secret'), '不應請求被 robots 禁止的頁面');
     assert.ok(pages.length <= 12);
     assert.ok(pages.filter((p) => p.path.startsWith('/search?')).length <= 2, '同一路徑的查詢參數最多 2 個');
@@ -188,4 +194,43 @@ test('清理：刪除專案的檔案，保留仍在使用的截圖', async () =>
   await runCleanup({ store, log: () => {} });
   assert.deepEqual(Object.keys(store.db.files), ['p1/pages/s1/a-desktop.jpg']);
   assert.deepEqual(store.db.cleanup, []);
+});
+
+test('P0：起始路徑限制、已下架頁不計入、關鍵頁面', { timeout: 120_000 }, async () => {
+  const { scopePrefixOf, shouldScope, looksEmpty, urlPriority } = await import('../src/discover.js');
+  assert.equal(scopePrefixOf('https://www.residentevil.com/re4/zh-hant/'), '/re4/zh-hant');
+  assert.equal(scopePrefixOf('https://diablo4.blizzard.com/zh-tw/'), null);
+  assert.equal(scopePrefixOf('https://x.com/'), null);
+  // /e_web/ 其實是首頁：連結多在根目錄 → 不限制
+  assert.equal(shouldScope('/e_web', ['https://b.com/search', 'https://b.com/itinerary/1', 'https://b.com/e_web/165']), false);
+  assert.equal(shouldScope('/re4/zh-hant', ['https://r.com/re4/zh-hant/a', 'https://r.com/re4/zh-hant/b', 'https://r.com/5']), true);
+  assert.ok(looksEmpty({ title: '無團號資料｜AOJ05BR260512N｜喜鴻假期' }));
+  assert.ok(!looksEmpty({ title: '日本行程', text: 'NT$ 30,000 起' }));
+  assert.ok(urlPriority({ url: 'https://x/tours/t1', depth: 2, parentCat: 'listing' }) > urlPriority({ url: 'https://x/about', depth: 1 }));
+
+  const site = await startSite();
+  try {
+    // 起始網址 /sec：只擷取 /sec 底下；/sec/gone 標示略過不計入
+    const store = memoryStore({ project: { id: 'p1', status: 'crawling', settings: { maxPages: 10, maxDepth: 3, devices: ['desktop'], exclude: '', focus: ['function'], budgetUsd: 2 } },
+      sites: [{ id: 's1', project_id: 'p1', url: `${site.origin}/sec`, origin: site.origin, name: 'A', key_pages: [] }] });
+    store.db.jobs = [{ id: 'j1', project_id: 'p1', site_id: 's1', kind: 'crawl', status: 'queued', payload: {} }];
+    await run(store, { concurrency: 1 });
+    const paths = store.db.pages.filter((p) => p.status === 'done').map((p) => p.path);
+    assert.ok(paths.includes('/sec/a'), paths.join(','));
+    assert.ok(!paths.some((p) => p === '/outside' || p === '/tours' || p === '/about'), paths.join(','));
+    const gone = store.db.pages.find((p) => p.path === '/sec/gone');
+    assert.equal(gone.status, 'skipped'); assert.match(gone.error, /沒有內容/);
+    assert.equal(store.db.pages.find((p) => p.path === '/sec').category, 'home');
+
+    // 關鍵頁面：只擷取關鍵頁面（keyOnly），不重抓其他頁面，來源標示 key
+    store.db.sites.s1.key_pages = [`${site.origin}/outside`];
+    const before = site.hits.length;
+    store.db.jobs.push({ id: 'j2', project_id: 'p1', site_id: 's1', kind: 'crawl', status: 'queued', payload: { keyOnly: true } });
+    await run(store, { concurrency: 1 });
+    const again = site.hits.slice(before).filter((h) => !/robots|sitemap/.test(h) && h !== '/sec');
+    assert.deepEqual([...new Set(again)], ['/outside']);
+    const key = store.db.pages.find((p) => p.path === '/outside');
+    assert.equal(key.status, 'done'); assert.equal(key.source, 'key');
+    assert.ok(store.db.pages.find((p) => p.path === '/sec/a'), '其他頁面保留');
+  } finally { await site.close(); }
 });

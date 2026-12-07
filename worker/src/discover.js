@@ -89,11 +89,12 @@ const RULES = [
   ['form', /\/(apply|booking|book|reserve|reservation|order|quote|inquiry|enquiry|form)(\/|$)/i],
   ['article', /\/(blog|news|article|articles|post|posts|story|stories|magazine|guide|faq|press|insights?)\/[^/]+/i],
   ['listing', /\/(blog|news|products?|tours?|trips?|category|categories|collections?|list|shop|destinations?|events?)\/?(\?.*)?$/i],
-  ['detail', /\/(products?|tours?|trips?|item|items|p|detail|destinations?|events?|packages?)\/[^/]+/i],
+  ['detail', /\/(products?|tours?|trips?|item|items|p|detail|destinations?|events?|packages?|itinerar(y|ies)|goods|prod)\/[^/]+/i],
 ];
-export function classify(url, features = {}) {
+export function classify(url, features = {}, { startPath = null } = {}) {
   const path = pathOf(url);
   if (path === '/' || /^\/(index\.(html?|php))?(\?.*)?$/i.test(path) || /^\/[a-z]{2}(-[a-z]{2})?\/?$/i.test(path)) return 'home';
+  if (startPath && startPath !== '/' && path.replace(/\/$/, '') === startPath.replace(/\/$/, '')) return 'home'; // 起始網址（例如 /e_web/）視為首頁
   for (const [cat, re] of RULES) if (re.test(path)) return cat;
   if (features.passwordInput) return 'auth';
   if (features.searchInput && features.mainText < 600) return 'search';
@@ -117,3 +118,41 @@ export function diversify(urls) {
   for (let i = 0; out.length < urls.length; i++) for (const l of lists) if (l[i]) out.push(l[i]);
   return out;
 }
+
+// ── 擷取優先順序（P0：讓有限的頁數優先用在搜尋、詳情、預訂等關鍵頁面）──
+// 價值：只看網址可預估的頁面類型；連結文字提示（報名、詳情…）與從列表／搜尋頁點進去的頁面加分
+const TYPE_VALUE = { detail: 80, search: 70, form: 70, listing: 50, auth: 30, contact: 30, home: 20, about: 10, article: 10, other: 35 };
+export function urlPriority({ url, depth = 0, source = 'link', hinted = false, parentCat = null }) {
+  if (source === 'key') return 1000;
+  if (source === 'start') return 900;
+  const type = classify(url);
+  let v = TYPE_VALUE[type] ?? 35;
+  if (hinted) v += 40;
+  if (parentCat === 'listing' || parentCat === 'search') v += 20;
+  if (source === 'sitemap') v -= 5;
+  return v - depth * 5;
+}
+
+// 起始網址的路徑範圍（例如 /re4/zh-hant）；首頁或只有語系代碼時不限制
+export function scopePrefixOf(startUrl) {
+  const p = (() => { try { return new URL(startUrl).pathname.replace(/\/+$/, ''); } catch { return ''; } })();
+  if (!p || /^\/[a-z]{2}(-[a-z]{2,4})?$/i.test(p) || /^\/(index\.(html?|php))$/i.test(p)) return null;
+  return p;
+}
+export const inScope = (url, prefix) => { if (!prefix) return true; const p = pathOf(url).split('?')[0].replace(/\/+$/, ''); return p === prefix || p.startsWith(`${prefix}/`); };
+// 起始頁的同站連結有 40% 以上在路徑內，才視為「區塊」並限制範圍
+// （例如喜鴻 /e_web/ 其實是首頁，連結多在根目錄的 /itinerary、/search，只有約 8% 在 /e_web 內，就不限制）
+export function shouldScope(prefix, links = []) {
+  const list = [...new Set(links)];
+  if (!prefix || !list.length) return false;
+  return list.filter((l) => inScope(l, prefix)).length / list.length >= 0.4;
+}
+
+// 沒有內容的頁面（商品下架、查無資料、軟性 404）：不計入頁數
+// 只依明確字樣判斷（避免把內容少的正常頁面誤判）
+const EMPTY_TEXT = /(無團號資料|查無(此|資料|相關|商品|行程)|找不到(頁面|網頁|您要的)|頁面不存在|已下架|已結束販售|page not found)/i;
+const EMPTY_TITLE = /(無團號資料|查無|找不到|頁面不存在|已下架|not found|^404|\b404\b)/i;
+export function looksEmpty({ title = '', text = '' }) {
+  return EMPTY_TITLE.test(title) || EMPTY_TEXT.test(String(text).slice(0, 300));
+}
+

@@ -1,7 +1,7 @@
 // 網站探索與擷取（一個 crawl 任務 = 一個網站）
 // 流程：robots.txt → Sitemap → 首頁與內部連結（廣度優先）→ 每頁擷取文字／結構／樣式 → Desktop／Mobile 截圖 → 寫入 ca_pages
 import { randomUUID } from 'node:crypto';
-import { bareHost, classify, crawlable, depthOf, diversify, normalizeUrl, parseExclude, parseRobots, parseSitemap, pathOf } from './discover.js';
+import { bareHost, classify, crawlable, depthOf, diversify, inScope, looksEmpty, normalizeUrl, parseExclude, parseRobots, parseSitemap, pathOf, scopePrefixOf, shouldScope, urlPriority } from './discover.js';
 import { extractInPage, looksLikeChallenge } from './extract.js';
 
 export const USER_AGENT_TOKEN = 'BesttourCompetitorBot';
@@ -108,6 +108,8 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
   const maxPages = Number(s.maxPages) || 20;
   const maxDepth = Number(s.maxDepth) || 3;
   const retry = !!job.payload?.retryFailed;
+  const keyOnly = !!job.payload?.keyOnly; // 補上關鍵頁面：只擷取關鍵頁面，保留其他頁面
+  const keyPages = Array.isArray(site.key_pages) ? site.key_pages : [];
   // 既有頁面以網址鍵對應；同一個鍵有多筆（舊版 www／非 www 重複）時只保留一筆
   const existing = new Map(); const dupIds = [];
   for (const p of (await store.listPages(site.id)).sort((a, b) => (a.status === 'done' ? 0 : 1) - (b.status === 'done' ? 0 : 1))) {
@@ -131,33 +133,60 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
   // 同網站的網址一律改用實際服務的主機連線（有些網站只有 www 能開內頁，另一些只有非 www）
   const liveHost = (await liveHostOf(startUrl, guard)) || new URL(startUrl).host;
   const toLive = (url) => { try { const u = new URL(url); if (u.host !== liveHost && bareHost(u.hostname) === bareHost(liveHost.split(':')[0])) u.host = liveHost; return normalizeUrl(u.toString()); } catch { return url; } };
-  if (!robots.allowed(startUrl)) {
+  if (!keyOnly && !robots.allowed(startUrl)) {
     const msg = '網站的 robots.txt 不允許擷取，依規則略過';
     await store.updateSite(site.id, { robots: { found: !!robotsText, disallowedStart: true }, error: msg });
     return { status: 'failed', error: msg };
   }
-  const sm = await readSitemaps(site.origin, robots, guard, ctx, maxPages);
+  const sm = keyOnly ? { urls: [] } : await readSitemaps(site.origin, robots, guard, ctx, maxPages);
   await store.updateSite(site.id, { robots: { found: !!robotsText, sitemaps: robots.sitemaps.length, sitemapUrls: sm.urls.length, crawlDelay: robots.crawlDelay } });
   log(`[crawl] ${site.origin} robots=${!!robotsText} sitemapUrls=${sm.urls.length}`);
 
   // 探索佇列：首頁 → Sitemap（依區塊輪流）→ 連結；重新擷取時略過已成功的頁面
   // 去重用的鍵：主機去掉 www（www 與非 www 視為同一頁），但實際請求仍用原本的網址
   // （有些網站只有 www 主機能開內頁，改寫主機會變成 404）
+  // 擷取順序（P0）：關鍵頁面 → 起始頁 → 依頁面類型價值挑選（詳情、搜尋、表單優先）；
+  // Sitemap 網址與同一種頁面類型各最多佔頁數的 40%，避免頁數被同層的區塊首頁用完
   const seen = new Set(); const queue = []; const variants = new Map(); const captured = new Set();
-  const push = (raw, depth, source) => {
+  const push = (raw, depth, source, extra = {}) => {
     const url = toLive(normalizeUrl(raw));
-    if (!url || depth > maxDepth || !crawlable(url, ctx) || !robots.allowed(url)) return;
+    if (!url || !crawlable(url, ctx) || !robots.allowed(url)) return;
+    if (source !== 'key' && depth > maxDepth) return;
     const k = keyOf(url);
-    if (seen.has(k)) return;
+    if (seen.has(k)) { const q = queue.find((x) => keyOf(x.url) === k); if (q && extra.hinted && !q.done) q.hinted = true; return; }
     // 同一路徑的查詢參數變化（搜尋、篩選）最多 2 個，避免佔滿頁數
     const u = new URL(url);
-    if (u.search) { const vk = bareHost(u.hostname) + u.pathname; const n = variants.get(vk) || 0; if (n >= 2) return; variants.set(vk, n + 1); }
-    seen.add(k); queue.push({ url, depth, source });
+    if (source !== 'key' && u.search) { const vk = bareHost(u.hostname) + u.pathname; const n = variants.get(vk) || 0; if (n >= 2) return; variants.set(vk, n + 1); }
+    seen.add(k); queue.push({ url, depth, source, ...extra });
   };
-  push(startUrl, 0, 'start');
-  for (const u of diversify(sm.urls)) push(u, Math.min(depthOf(u), maxDepth), 'sitemap');
-  const budget = retry ? Math.max(0, maxPages - doneUrls.size) : maxPages;
-  await store.updateSite(site.id, { pages_found: Math.min(maxPages, (retry ? doneUrls.size : 0) + queue.filter((q) => !doneUrls.has(keyOf(q.url))).length) });
+  for (const kp of keyPages) push(kp, 0, 'key');
+  if (!keyOnly) {
+    push(startUrl, 0, 'start');
+    for (const u of diversify(sm.urls)) push(u, Math.min(depthOf(u), maxDepth), 'sitemap');
+  }
+  const keyCount = queue.filter((q) => q.source === 'key').length;
+  const budget = keyOnly ? keyCount : retry ? Math.max(0, maxPages - doneUrls.size) : Math.max(maxPages, keyCount);
+  // 起始路徑範圍：設定允許且起始頁的連結多半在路徑內時才限制（處理完起始頁後決定）
+  const prefix = s.scopePath === false ? null : scopePrefixOf(startUrl);
+  let scope = null;
+  const startPath = pathOf(startUrl).split('?')[0];
+  const cap = Math.ceil(budget * 0.4); const catCount = {}; let sitemapCount = 0;
+  const pickNext = () => {
+    let best = -1; let bestV = -Infinity;
+    for (let i = 0; i < queue.length; i++) {
+      const q = queue[i];
+      if (q.done) continue;
+      if (scope && q.source !== 'key' && !inScope(q.url, scope)) { q.done = true; continue; }
+      let v = urlPriority(q);
+      if (retry && existing.get(keyOf(q.url))?.status === 'failed') v += 500; // 重新擷取：先處理之前失敗的頁面
+      if (q.source === 'sitemap' && sitemapCount >= cap) v -= 100;
+      const t = classify(q.url);
+      if (q.source !== 'key' && q.source !== 'start' && (catCount[t] || 0) >= cap) v -= 100;
+      if (v > bestV) { bestV = v; best = i; }
+    }
+    return best;
+  };
+  await store.updateSite(site.id, { pages_found: Math.min(Math.max(maxPages, keyCount), (retry || keyOnly ? doneUrls.size : 0) + queue.filter((q) => !doneUrls.has(keyOf(q.url))).length) });
 
   const contexts = {};
   for (const d of devices) {
@@ -168,11 +197,13 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
 
   let processed = 0; let ok = 0; let blocked = null; let refused = 0; // 連續被拒絕（403／429）次數
   try {
-    for (let i = 0; i < queue.length && processed < budget; i++) {
+    let attempts = 0;
+    for (let i = pickNext(); i >= 0 && processed < budget && attempts < budget * 3; i = pickNext()) {
       if (await store.touch(job.id)) { log('[crawl] 已取消'); return { status: 'cancelled' }; }
-      const item = queue[i];
-      if (retry && doneUrls.has(keyOf(item.url))) continue;
-      processed++;
+      const item = queue[i]; item.done = true;
+      if ((retry || keyOnly) && doneUrls.has(keyOf(item.url)) && item.source !== 'key') continue;
+      processed++; attempts++;
+      if (item.source === 'sitemap') sitemapCount++;
       const pageId = existing.get(keyOf(item.url))?.id || randomUUID();
       const row = { id: pageId, site_id: site.id, project_id: project.id, url: item.url, path: pathOf(item.url), depth: item.depth, source: item.source, crawled_at: new Date().toISOString() };
       const primary = devices.includes('desktop') ? 'desktop' : devices[0];
@@ -197,6 +228,9 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
         } else if (finalUrl && finalUrl !== item.url && !crawlable(finalUrl, ctx)) {
           await store.upsertPage({ ...row, status: 'skipped', http_status: status, error: '重新導向到其他網站，已略過', category: 'other', meta: { redirectTo: finalUrl }, shots: {} });
           processed--;
+        } else if (item.source !== 'start' && item.source !== 'key' && looksEmpty({ title: data.title, text: data.text })) {
+          await store.upsertPage({ ...row, status: 'skipped', http_status: status, error: '頁面沒有內容（例如商品已下架），已略過', category: 'other', meta: {}, shots: {} });
+          processed--;
         } else {
           // 截圖：主要裝置用同一個頁面；其他裝置另開
           const shots = {};
@@ -211,7 +245,7 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
           const sameLinks = [...new Set(data.links.map((l) => normalizeUrl(l)).filter((l) => l && crawlable(l, ctx)))];
           await store.upsertPage({
             ...row, status: 'done', http_status: status, error: null, title: data.title || null,
-            category: classify(item.url, data.features),
+            category: classify(item.url, data.features, { startPath }),
             text_excerpt: data.text,
             meta: { description: data.description, lang: data.lang, headings: data.headings, nav: data.nav, forms: data.forms.length, formsDetail: data.forms, ctas: data.ctas,
               links: data.links.length, internalLinks: sameLinks.length, images: data.images, imagesNoAlt: data.imagesNoAlt, textLength: data.text.length,
@@ -219,8 +253,15 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
             style: data.style, shots, html_path: htmlPath,
           });
           ok++; refused = 0; captured.add(keyOf(item.url)); if (finalUrl) { captured.add(keyOf(finalUrl)); seen.add(keyOf(finalUrl)); }
-          for (const l of sameLinks) push(l, item.depth + 1, 'link');
-          const found = Math.min(maxPages, (retry ? doneUrls.size : 0) + queue.filter((q) => !doneUrls.has(keyOf(q.url))).length);
+          const cat = classify(item.url, data.features, { startPath });
+          if (item.source !== 'key' && item.source !== 'start') catCount[cat] = (catCount[cat] || 0) + 1;
+          if (item.source === 'start' && prefix && !scope) {
+            scope = shouldScope(prefix, sameLinks) ? prefix : null;
+            log(`[crawl] 起始路徑 ${prefix}：${scope ? '只擷取此路徑下的頁面' : '連結多在路徑外，不限制'}`);
+          }
+          const hints = new Set((data.linkHints || []).map((l) => normalizeUrl(l)).filter(Boolean));
+          if (!keyOnly) for (const l of sameLinks) push(l, item.depth + 1, 'link', { hinted: hints.has(l), parentCat: cat });
+          const found = Math.min(Math.max(maxPages, keyCount), (retry || keyOnly ? doneUrls.size : 0) + queue.filter((q) => !doneUrls.has(keyOf(q.url))).length);
           await store.updateSite(site.id, { pages_found: found });
         }
       } finally { await page.close().catch(() => {}); }

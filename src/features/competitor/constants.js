@@ -11,7 +11,46 @@ export const DEFAULT_SETTINGS = {
   exclude: '',      // 每行一個路徑前綴，例如 /blog
   focus: ['function', 'rwd'],
   budgetUsd: 2,
+  mode: 'own',      // own：比較我方與競品；market：市場研究（不比較我方）
+  tasks: ['find', 'detail', 'convert'],
+  scopePath: true,  // 起始網址有路徑（例如 /re4/zh-hant/）時只擷取該路徑下的頁面（Worker 依連結自動判斷）
 };
+
+// 分析任務：決定擷取時要覆蓋的頁面類型（覆蓋率檢查）
+export const TASKS = [
+  { key: 'find', label: '找到商品或內容', desc: '搜尋、列表', cats: ['search', 'listing'], need: '搜尋或列表頁' },
+  { key: 'detail', label: '查看詳情', desc: '商品、行程詳情頁', cats: ['detail'], need: '詳情頁' },
+  { key: 'convert', label: '轉換', desc: '購買、預訂、報名、詢價、聯絡', cats: ['form', 'contact'], need: '表單或聯絡頁' },
+  { key: 'member', label: '會員', desc: '登入、註冊（不擷取需登入的頁面）', cats: ['auth'], need: '登入或會員頁' },
+];
+export const TASK = Object.fromEntries(TASKS.map((t) => [t.key, t]));
+export const MAX_KEY_PAGES = 5;
+
+// 覆蓋率：依分析任務檢查各網站已擷取的頁面類型（categories：{ category: 頁數 }）
+export function coverageOf(site, tasks = DEFAULT_SETTINGS.tasks) {
+  const cats = site?.categories || {};
+  return tasks.filter((k) => TASK[k]).map((k) => {
+    const t = TASK[k]; const n = t.cats.reduce((sum, c) => sum + (cats[c] || 0), 0);
+    return { key: k, label: t.label, need: t.need, count: n, ok: n > 0 };
+  });
+}
+export const missingCoverage = (project) => (project?.sites || [])
+  .filter((s) => (s.pagesDone || 0) > 0)
+  .map((s) => ({ site: s, missing: coverageOf(s, project.settings?.tasks).filter((c) => !c.ok) }))
+  .filter((x) => x.missing.length);
+
+// 關鍵頁面：每行一個網址，必須與網站同網域、最多 5 個
+export function parseKeyPages(text, siteUrl) {
+  const host = hostOf(normalizeUrl(siteUrl) || siteUrl);
+  const list = [...new Set(String(text || '').split('\n').map((x) => x.trim()).filter(Boolean))];
+  for (const raw of list) {
+    const u = normalizeUrl(raw);
+    if (!u) return { error: `網址格式不正確：${raw.slice(0, 60)}` };
+    if (hostOf(u) !== host) return { error: `必須是同一個網站（${host}）：${raw.slice(0, 60)}` };
+  }
+  if (list.length > MAX_KEY_PAGES) return { error: `關鍵頁面最多 ${MAX_KEY_PAGES} 個` };
+  return { urls: list.map((x) => normalizeUrl(x)) };
+}
 
 // Design System、UI/UX 分析已移除；舊專案設定中的 'design'、'uiux' 會在編輯時自動去掉
 export const FOCUS = [
@@ -95,9 +134,10 @@ export function normalizeUrl(input) {
 export const originOf = (url) => { try { return new URL(url).origin; } catch { return ''; } };
 export const hostOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; } };
 
-// 建立專案的驗證（前後端共用）；回傳 { name, urls: [{ url, name, isOwn }] } 或 errors
-export function validateProject({ name, urls }) {
-  const errors = { urls: [] };
+// 建立專案的驗證（前後端共用）；回傳 { name, urls: [{ url, name, isOwn, keyPages }] } 或 errors
+// mode：own 必須剛好 1 個我方網站；market 不可標記我方
+export function validateProject({ name, urls, mode = 'own' }) {
+  const errors = { urls: [], keyPages: [] };
   if (!String(name || '').trim()) errors.name = '請輸入專案名稱';
   else if (name.trim().length > 60) errors.name = '專案名稱最多 60 字';
   const rows = (urls || []).filter((r) => String(r.url || '').trim() || String(r.name || '').trim());
@@ -112,12 +152,15 @@ export function validateProject({ name, urls }) {
       if (seen.has(host)) errors.urls[i] = `與第 ${seen.get(host) + 1} 個網址是同一個網站`;
       else seen.set(host, i);
     }
-    return { url, name: String(r.name || '').trim().slice(0, 40) || (url ? hostOf(url) : ''), isOwn: !!r.isOwn };
+    const kp = url ? parseKeyPages(Array.isArray(r.keyPages) ? r.keyPages.join('\n') : r.keyPages, url) : { urls: [] };
+    if (kp.error) errors.keyPages[i] = kp.error;
+    return { url, name: String(r.name || '').trim().slice(0, 40) || (url ? hostOf(url) : ''), isOwn: mode === 'own' && !!r.isOwn, keyPages: kp.urls || [] };
   });
   if (clean.length < MIN_SITES) errors.count = `請輸入至少 ${MIN_SITES} 個網站`;
   if (clean.length > MAX_SITES) errors.count = `最多 ${MAX_SITES} 個網站`;
   if (clean.filter((r) => r.isOwn).length > 1) errors.count = '只能標記一個「我方網站」';
-  const ok = !errors.name && !errors.count && !errors.urls.some(Boolean);
+  else if (mode === 'own' && clean.length >= MIN_SITES && !clean.some((r) => r.isOwn)) errors.count = '請選擇一個我方網站，或改用市場研究模式';
+  const ok = !errors.name && !errors.count && !errors.urls.some(Boolean) && !errors.keyPages.some(Boolean);
   return ok ? { ok, value: { name: name.trim(), urls: clean } } : { ok, errors };
 }
 
@@ -129,6 +172,7 @@ export function validateSettings(s) {
   if (!s.focus?.some((k) => FOCUS.some((f) => f.key === k))) errors.focus = '至少選擇一個分析重點';
   const b = Number(s.budgetUsd);
   if (!Number.isFinite(b) || b < 0.5 || b > 20) errors.budgetUsd = '預算需介於 US$0.5～20';
+  if (!(s.tasks || DEFAULT_SETTINGS.tasks).some((k) => TASK[k])) errors.tasks = '至少選擇一個分析任務';
   const bad = String(s.exclude || '').split('\n').map((x) => x.trim()).filter(Boolean).find((x) => !x.startsWith('/'));
   if (bad) errors.exclude = `「${bad}」需以 / 開頭`;
   return errors;

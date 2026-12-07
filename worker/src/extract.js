@@ -7,6 +7,9 @@ export function extractInPage({ maxText = 8000 } = {}) {
   const text = clean(main.innerText).slice(0, maxText);
   const headings = [...document.querySelectorAll('h1, h2, h3')].filter(vis).slice(0, 40).map((h) => ({ level: Number(h.tagName[1]), text: clean(h.innerText).slice(0, 120) })).filter((h) => h.text);
   const links = [...document.querySelectorAll('a[href]')].map((a) => a.href).filter((h) => /^https?:/i.test(h));
+  // 連結文字提示：看起來會進入詳情、預訂、報名的連結（給擷取優先順序用）
+  const HINT = /(報名|訂購|預訂|預約|立即|購買|詳情|詳細|查看|看更多|了解更多|行程內容|book|buy|detail|view|more)/i;
+  const linkHints = [...new Set([...document.querySelectorAll('a[href]')].filter((a) => /^https?:/i.test(a.href) && HINT.test(clean(a.innerText || a.getAttribute('aria-label') || a.title || '').slice(0, 30))).map((a) => a.href))].slice(0, 200);
   const navOf = (sel) => [...document.querySelectorAll(sel)].filter(vis).map((a) => clean(a.innerText)).filter((t) => t && t.length <= 20);
   let nav = navOf('header nav a, nav a, [role=navigation] a');
   // 沒有 <nav> 標記的網站：改用頁首區域（header 或頁面最上方 220px 內）的連結
@@ -78,7 +81,7 @@ export function extractInPage({ maxText = 8000 } = {}) {
     title: clean(document.title).slice(0, 200),
     description: clean(document.querySelector('meta[name=description]')?.content).slice(0, 300),
     lang: document.documentElement.lang || null,
-    text, headings, links, nav: [...new Set(nav)].slice(0, 30), forms, ctas, images, imagesNoAlt,
+    text, headings, links, linkHints, nav: [...new Set(nav)].slice(0, 30), forms, ctas, images, imagesNoAlt,
     viewportMeta: document.querySelector('meta[name=viewport]')?.content || null,
     scrollHeight: document.documentElement.scrollHeight,
     features: {

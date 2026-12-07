@@ -11,11 +11,15 @@ import LanguageOutlined from '@mui/icons-material/LanguageOutlined';
 import Field from '../../components/common/Field';
 import { AppDialog, useToast } from '../../components/common/ui';
 import { useDevice } from '../../hooks/useDevice';
-import { DEFAULT_SETTINGS, DEPTH_LIMITS, FOCUS, MAX_SITES, MIN_SITES, PAGE_LIMITS, validateProject, validateSettings } from './constants';
+import { DEFAULT_SETTINGS, DEPTH_LIMITS, FOCUS, MAX_KEY_PAGES, MAX_SITES, MIN_SITES, PAGE_LIMITS, TASKS, validateProject, validateSettings } from './constants';
 import { Dot } from './common';
 
 const STEPS = ['專案資訊', '競品網址', '分析範圍'];
-const blankRow = () => ({ url: '', name: '', isOwn: false });
+const blankRow = () => ({ url: '', name: '', isOwn: false, keyPages: '', showKey: false });
+const MODES = [
+  { key: 'own', label: '比較我方與競品（建議）', desc: '選一個我方網站，改善建議以我方為對象' },
+  { key: 'market', label: '市場研究（不比較我方）', desc: '只整理各網站值得參考的做法' },
+];
 
 // 成本與時間粗估（實際以 Worker 回報為準）
 export function estimate(siteCount, s) {
@@ -53,6 +57,16 @@ export function SettingsFields({ value: s, onChange, errors = {}, canBudget = tr
           ))}
         </Stack>
       </Field>
+      <Field label="分析任務" error={errors.tasks} hint="擷取時會優先找這些任務需要的頁面，並在擷取完成後檢查是否都有擷取到">
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1 }}>
+          {TASKS.map((t) => { const on = (s.tasks || DEFAULT_SETTINGS.tasks).includes(t.key); return (
+            <Box key={t.key} component="label" sx={{ display: 'flex', gap: 1, alignItems: 'flex-start', p: 1.25, border: 1, borderColor: on ? 'primary.main' : 'divider', borderRadius: 2, cursor: 'pointer', bgcolor: on ? '#f8f8ff' : 'transparent' }}>
+              <Checkbox size="small" checked={on} onChange={() => set({ tasks: on ? (s.tasks || DEFAULT_SETTINGS.tasks).filter((x) => x !== t.key) : TASKS.map((x) => x.key).filter((k) => k === t.key || (s.tasks || DEFAULT_SETTINGS.tasks).includes(k)) })} sx={{ p: 0.25 }} slotProps={{ input: { 'aria-label': `分析任務：${t.label}` } }} />
+              <Box><Typography fontSize={14} fontWeight={600}>{t.label}</Typography><Typography fontSize={12} color="text.secondary">{t.desc}</Typography></Box>
+            </Box>
+          ); })}
+        </Box>
+      </Field>
       <Field label="分析重點" error={errors.focus} hint="網站架構分析、競品比較與改善建議一律會執行">
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1 }}>
           {FOCUS.map((f) => (
@@ -63,6 +77,9 @@ export function SettingsFields({ value: s, onChange, errors = {}, canBudget = tr
           ))}
         </Box>
       </Field>
+      <FormControlLabel control={<Checkbox size="small" checked={s.scopePath !== false} onChange={(e) => set({ scopePath: e.target.checked })} />}
+        label={<Box><Typography fontSize={14}>起始網址有路徑時，只擷取該路徑下的頁面</Typography><Typography fontSize={12} color="text.secondary">例如 /re4/zh-hant/；系統會依起始頁的連結自動判斷，路徑其實是首頁時不限制</Typography></Box>}
+        sx={{ alignItems: 'flex-start', '& .MuiCheckbox-root': { pt: 0.25 } }} />
       <Field label="排除路徑（選填）" error={errors.exclude} hint="每行一個，以 / 開頭，例如 /blog、/en">
         <TextField fullWidth multiline minRows={2} value={s.exclude} onChange={(e) => set({ exclude: e.target.value })} placeholder={'/blog\n/en'} slotProps={{ htmlInput: { 'aria-label': '排除路徑', style: { fontFamily: 'ui-monospace, monospace', fontSize: 13 } } }} />
       </Field>
@@ -101,10 +118,11 @@ export function NewProjectDialog({ open, api, defaults, aiEnabled, canBudget = t
       setErrors(name ? { name } : {}); return !name;
     }
     if (i === 1) {
-      const r = validateProject({ name: v.name, urls: rows });
+      const r = validateProject({ name: v.name, urls: rows, mode: settings.mode });
       if (r.ok) { setErrors({}); return true; }
       // 只顯示網址相關錯誤；空白列不算錯
-      setErrors({ urls: rows.map((x, k) => (x.url.trim() || x.name.trim() ? r.errors.urls[rows.slice(0, k + 1).filter((y) => y.url.trim() || y.name.trim()).length - 1] : null)), count: r.errors.count });
+      const at = (list, k) => (rows[k].url.trim() || rows[k].name.trim() ? list?.[rows.slice(0, k + 1).filter((y) => y.url.trim() || y.name.trim()).length - 1] : null);
+      setErrors({ urls: rows.map((_, k) => at(r.errors.urls, k)), keyPages: rows.map((_, k) => at(r.errors.keyPages, k)), count: r.errors.count });
       return false;
     }
     const se = validateSettings(settings);
@@ -117,7 +135,9 @@ export function NewProjectDialog({ open, api, defaults, aiEnabled, canBudget = t
     if (!check(2)) return;
     setBusy(true);
     try {
-      const p = await api.competitor.create({ name: v.name, description: v.description, urls: rows.filter((r) => r.url.trim() || r.name.trim()), settings });
+      // 送出正規化後的網址（補上 https://、去掉追蹤參數）與關鍵頁面
+      const { urls } = validateProject({ name: v.name, urls: rows, mode: settings.mode }).value;
+      const p = await api.competitor.create({ name: v.name, description: v.description, urls, settings });
       let started = false;
       if (startNow) { try { await api.competitor.startCrawl(p.id); started = true; } catch (e) { toast(e.message, 'error'); } }
       toast(started ? `已建立「${p.name}」並開始擷取` : `已建立「${p.name}」`);
@@ -129,6 +149,8 @@ export function NewProjectDialog({ open, api, defaults, aiEnabled, canBudget = t
   };
   const setRow = (i, patch) => {
     if (errors.urls?.[i] && 'url' in patch) setErrors({ ...errors, urls: errors.urls.map((x, k) => (k === i ? null : x)) });
+    if (errors.keyPages?.[i] && 'keyPages' in patch) setErrors({ ...errors, keyPages: errors.keyPages.map((x, k) => (k === i ? null : x)) });
+    if (errors.count && 'isOwn' in patch) setErrors({ ...errors, count: null });
     setRows(rows.map((r, k) => (k === i ? { ...r, ...patch } : patch.isOwn ? { ...r, isOwn: false } : r)));
   };
 
@@ -156,7 +178,18 @@ export function NewProjectDialog({ open, api, defaults, aiEnabled, canBudget = t
         )}
         {step === 1 && (
           <Stack gap={1.5}>
-            <Typography fontSize={13} color="text.secondary">輸入 {MIN_SITES}～{MAX_SITES} 個網站首頁網址。可以把其中一個標記為「我方網站」，改善建議會以它為對象。</Typography>
+            <Box role="radiogroup" aria-label="分析模式" sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1 }}>
+              {MODES.map((m) => { const on = settings.mode === m.key; return (
+                <Box key={m.key} component="button" type="button" role="radio" aria-checked={on} onClick={() => { setSettings({ ...settings, mode: m.key }); setErrors({ ...errors, count: null }); }}
+                  sx={{ all: 'unset', boxSizing: 'border-box', cursor: 'pointer', p: 1.25, border: 1, borderColor: on ? 'primary.main' : 'divider', borderRadius: 2, bgcolor: on ? '#f8f8ff' : 'transparent', '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' } }}>
+                  <Typography fontSize={14} fontWeight={600} color={on ? 'primary.main' : 'text.primary'}>{m.label}</Typography>
+                  <Typography fontSize={12} color="text.secondary">{m.desc}</Typography>
+                </Box>
+              ); })}
+            </Box>
+            <Typography fontSize={13} color="text.secondary">
+              輸入 {MIN_SITES}～{MAX_SITES} 個網站網址{settings.mode === 'own' ? '，並勾選一個「我方網站」' : ''}。可以為每個網站補上關鍵頁面（例如搜尋結果、商品詳情頁），擷取時會優先擷取。
+            </Typography>
             {errors.count && <Alert severity="error" sx={{ py: 0 }}>{errors.count}</Alert>}
             {rows.map((r, i) => (
               <Stack key={i} direction={{ xs: 'column', sm: 'row' }} gap={1} alignItems={{ sm: 'flex-start' }} sx={{ p: { xs: 1.5, sm: 0 }, border: { xs: 1, sm: 0 }, borderColor: 'divider', borderRadius: 2 }}>
@@ -164,13 +197,25 @@ export function NewProjectDialog({ open, api, defaults, aiEnabled, canBudget = t
                   sx={{ flex: 2 }} slotProps={{ input: { startAdornment: <InputAdornment position="start"><LanguageOutlined fontSize="small" /></InputAdornment> }, htmlInput: { 'aria-label': `第 ${i + 1} 個網址`, inputMode: 'url', spellCheck: false } }} />
                 <TextField fullWidth value={r.name} onChange={(e) => setRow(i, { name: e.target.value })} placeholder="顯示名稱（選填）" sx={{ flex: 1 }} slotProps={{ htmlInput: { maxLength: 40, 'aria-label': `第 ${i + 1} 個網站名稱` } }} />
                 <Stack direction="row" alignItems="center" sx={{ height: 40, flex: 'none' }}>
-                  <FormControlLabel control={<Checkbox size="small" checked={r.isOwn} onChange={(e) => setRow(i, { isOwn: e.target.checked })} />} label={<Typography fontSize={13.5} noWrap>我方網站</Typography>} sx={{ mr: 0.5 }} />
+                  {settings.mode === 'own' && <FormControlLabel control={<Checkbox size="small" checked={r.isOwn} onChange={(e) => setRow(i, { isOwn: e.target.checked })} />} label={<Typography fontSize={13.5} noWrap>我方網站</Typography>} sx={{ mr: 0.5 }} />}
+                  <Tooltip title="關鍵頁面（選填）">
+                    <Button size="small" color={r.showKey || r.keyPages || errors.keyPages?.[i] ? 'primary' : 'inherit'} onClick={() => setRow(i, { showKey: !r.showKey })} aria-expanded={!!r.showKey} aria-label={`第 ${i + 1} 個網站的關鍵頁面`} sx={{ minWidth: 96, px: 1, whiteSpace: 'nowrap', justifyContent: 'flex-start', color: r.showKey || r.keyPages ? undefined : 'text.secondary' }}>
+                      關鍵頁面{String(r.keyPages || '').trim() ? `（${String(r.keyPages).split('\n').filter((x) => x.trim()).length}）` : ''}
+                    </Button>
+                  </Tooltip>
                   <Tooltip title={rows.length <= MIN_SITES ? `至少 ${MIN_SITES} 個` : '移除'}>
                     <span><IconButton aria-label={`移除第 ${i + 1} 個網址`} disabled={rows.length <= MIN_SITES} onClick={() => setRows(rows.filter((_, k) => k !== i))}><DeleteOutline fontSize="small" /></IconButton></span>
                   </Tooltip>
                 </Stack>
               </Stack>
-            ))}
+            )).flatMap((el, i) => [el, (rows[i].showKey || errors.keyPages?.[i]) && (
+              <Box key={`k${i}`} sx={{ mt: -1, mb: 0.5, pl: { sm: 0 } }}>
+                <TextField fullWidth multiline minRows={2} value={rows[i].keyPages} onChange={(e) => setRow(i, { keyPages: e.target.value })} error={!!errors.keyPages?.[i]}
+                  helperText={errors.keyPages?.[i] || `每行一個網址，最多 ${MAX_KEY_PAGES} 個，需與上方網站同網域；例如搜尋結果頁、商品或行程詳情頁、預訂頁`}
+                  placeholder={'https://www.example.com/search?q=日本\nhttps://www.example.com/tour/12345'}
+                  slotProps={{ htmlInput: { 'aria-label': `第 ${i + 1} 個網站的關鍵頁面網址`, spellCheck: false, style: { fontFamily: 'ui-monospace, monospace', fontSize: 13 } } }} />
+              </Box>
+            )])}
             <Box><Button startIcon={<Add />} disabled={rows.length >= MAX_SITES} onClick={() => setRows([...rows, blankRow()])}>新增網址（{rows.length}／{MAX_SITES}）</Button></Box>
           </Stack>
         )}

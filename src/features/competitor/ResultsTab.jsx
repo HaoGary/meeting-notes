@@ -314,14 +314,17 @@ function FindingsSection({ results, sites, c, chips, report }) {
 // ── 5. 優先改善建議（同樣的格線表格樣式；點列展開問題、方案、效益） ──
 const PRI_CHIP = { P0: ['#dc2626', '#fee2e2'], P1: ['#b45309', '#fef3c7'], P2: ['#4b5563', '#f3f4f6'] };
 
-function ActionsSection({ o, items, report }) {
+// market：市場研究模式（沒有我方網站）→ 標題改為「值得參考的做法」、不分 P0–P2，依採用網站數排序
+function ActionsSection({ o, items: all, report, market }) {
   const [filter, setFilter] = useState('all');
   const [open, setOpen] = useState({});
-  if (!o) return <Section title="5. 優先改善建議"><Box p={2}><NoData>資料不足：AI 沒有產生改善建議</NoData></Box></Section>;
-  const list = filter === 'all' ? items : items.filter((x) => x.priority === filter);
+  const title = market ? '5. 值得參考的做法' : '5. 優先改善建議';
+  if (!o) return <Section title={title}><Box p={2}><NoData>資料不足：AI 沒有產生{market ? '可參考的做法' : '改善建議'}</NoData></Box></Section>;
+  const items = market ? all.slice().sort((a, b) => (b.sites?.length || 0) - (a.sites?.length || 0)) : all;
+  const list = market || filter === 'all' ? items : items.filter((x) => x.priority === filter);
   const th = (label, w, left) => <TableCell sx={{ ...headGray, width: w, ...(left && { textAlign: 'left' }) }}>{label}</TableCell>;
   return (
-    <Section title="5. 優先改善建議" extra={!report && (
+    <Section title={title} extra={!report && !market && (
       <Stack direction="row" gap={0.75}>
         {['all', ...Object.keys(PRIORITY)].map((k) => (
           <Chip key={k} size="small" clickable onClick={() => setFilter(k)} label={k === 'all' ? `全部(${items.length})` : `${k}(${items.filter((x) => x.priority === k).length})`}
@@ -333,7 +336,7 @@ function ActionsSection({ o, items, report }) {
         {!items.length ? <NoData>沒有產生有足夠依據的改善建議</NoData> : (
           <TableContainer>
             <Table size="small" sx={tableSx(600)}>
-              <TableHead><TableRow>{th('優先級', 90)}{th('建議', undefined, true)}{th('面向', 110)}{th('成本', 80)}{!report && th('', 48)}</TableRow></TableHead>
+              <TableHead><TableRow>{market ? th('採用網站', 150) : th('優先級', 90)}{th(market ? '做法' : '建議', undefined, true)}{th('面向', 110)}{th('成本', 80)}{!report && th('', 48)}</TableRow></TableHead>
               <TableBody>
                 {list.map((it) => {
                   const pr = PRIORITY[it.priority]; const expanded = report || !!open[it.id];
@@ -341,7 +344,8 @@ function ActionsSection({ o, items, report }) {
                   return (
                     <Fragment key={it.id}>
                       <TableRow className={expanded ? 'ca-keep-next' : undefined} hover={!report} onClick={report ? undefined : toggle} sx={{ cursor: report ? 'default' : 'pointer' }}>
-                        <TableCell sx={{ ...gridCell, textAlign: 'center', verticalAlign: 'middle' }}><Chip size="small" label={it.priority} sx={{ height: 22, fontWeight: 600, fontSize: 12, borderRadius: 1, color: PRI_CHIP[it.priority]?.[0] || pr.color, bgcolor: PRI_CHIP[it.priority]?.[1] || pr.bg }} /></TableCell>
+                        {market ? <TableCell sx={{ ...gridCell, verticalAlign: 'middle', fontSize: 13, color: 'text.secondary' }}>{(it.sites || []).join('、') || '—'}</TableCell>
+                        : <TableCell sx={{ ...gridCell, textAlign: 'center', verticalAlign: 'middle' }}><Chip size="small" label={it.priority} sx={{ height: 22, fontWeight: 600, fontSize: 12, borderRadius: 1, color: PRI_CHIP[it.priority]?.[0] || pr.color, bgcolor: PRI_CHIP[it.priority]?.[1] || pr.bg }} /></TableCell>}
                         <TableCell sx={{ ...gridCell, verticalAlign: 'middle' }}><Typography fontSize={14} fontWeight={500}>{it.title}</Typography></TableCell>
                         <TableCell sx={{ ...gridCell, textAlign: 'center', verticalAlign: 'middle', color: 'text.secondary' }}>{it.area}</TableCell>
                         <TableCell sx={{ ...gridCell, textAlign: 'center', verticalAlign: 'middle', color: 'text.secondary' }}>{it.cost}</TableCell>
@@ -351,7 +355,7 @@ function ActionsSection({ o, items, report }) {
                         <TableRow>
                           <TableCell colSpan={report ? 4 : 5} sx={{ ...gridCell, bgcolor: '#f9fafb', py: 1.25 }}>
                             <Stack gap={0.5}>
-                              {[['問題', it.problem], ['改善方案', it.solution], ['預期效益', it.benefit]].map(([k, v]) => (
+                              {(market ? [['常見缺口', it.problem], ['參考做法', it.solution], ['效益', it.benefit]] : [['問題', it.problem], ['改善方案', it.solution], ['預期效益', it.benefit]]).map(([k, v]) => (
                                 <Stack key={k} direction="row" gap={2} alignItems="flex-start">
                                   <Typography fontSize={13} fontWeight={600} color="text.secondary" sx={{ width: 64, flex: 'none', lineHeight: 1.7 }}>{k}</Typography>
                                   <Typography fontSize={13} lineHeight={1.7}>{v || '資料不足'}</Typography>
@@ -388,7 +392,7 @@ export default function ResultsTab({ project, results, pages, report = false }) 
       <DiffSection results={results} sites={sites} c={c} report={report} />
       <SitesSection sites={sites} c={c} report={report} />
       <FindingsSection results={results} sites={sites} c={c} chips={ev.chips} report={report} />
-      <ActionsSection project={project} o={o} items={items} report={report} />
+      <ActionsSection project={project} o={o} items={items} report={report} market={project.settings?.mode === 'market' || !project.sites.some((s) => s.isOwn)} />
       {!c && !o && !m && <Alert severity="info" sx={{ fontSize: 13 }}>這次分析沒有產生跨網站比較；各網站的分析可在「功能流程詳細」查看。</Alert>}
       {ev.dialog}
     </Stack>

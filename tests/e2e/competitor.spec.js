@@ -152,6 +152,7 @@ test('預算權限：沒有「設定 AI 分析預算」的角色看不到預算�
   await dlg.getByLabel('第 1 個網址', { exact: true }).fill('https://alpha-travel.example');
   await dlg.getByLabel('第 2 個網址', { exact: true }).fill('https://beta-trip.example');
   await dlg.getByLabel('第 3 個網址', { exact: true }).fill('https://gamma-tour.example');
+  await dlg.getByRole('checkbox', { name: '我方網站' }).first().check();
   await dlg.getByRole('button', { name: '下一步' }).click();
   await expect(dlg.getByText('分析重點')).toBeVisible();
   await expect(dlg.getByLabel('預算上限')).toHaveCount(0);
@@ -193,4 +194,77 @@ test('報告列印：網站分組、表格不超出頁寬', async ({ page }) => 
   expect(overflow).toBe(0);
   const reportWidth = await page.locator('#ca-report').evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
   expect(reportWidth).toBe(true);
+});
+
+test('P0：我方網站必填、市場研究模式、關鍵頁面與覆蓋率檢查', async ({ page }) => {
+  test.setTimeout(90_000);
+  const errors = trackErrors(page);
+  await login(page, 'competitor');
+  await page.getByRole('button', { name: '新增專案' }).first().click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('專案名稱').fill('P0 覆蓋率測試');
+  await dlg.getByRole('button', { name: '下一步' }).click();
+  // 比較我方模式（預設）：沒選我方不能下一步
+  await expect(dlg.getByRole('radio', { name: /比較我方與競品/ })).toHaveAttribute('aria-checked', 'true');
+  await dlg.getByLabel('第 1 個網址', { exact: true }).fill('https://alpha-travel.example');
+  await dlg.getByLabel('第 2 個網址', { exact: true }).fill('https://beta-trip.example');
+  await dlg.getByLabel('第 3 個網址', { exact: true }).fill('https://gamma-tour.example');
+  await dlg.getByRole('button', { name: '下一步' }).click();
+  await expect(dlg.getByText('請選擇一個我方網站，或改用市場研究模式')).toBeVisible();
+  // 關鍵頁面：不同網域會提示錯誤
+  await dlg.getByRole('button', { name: '第 2 個網站的關鍵頁面' }).click();
+  await dlg.getByLabel('第 2 個網站的關鍵頁面網址').fill('https://other.example/tour/1');
+  await dlg.getByRole('checkbox', { name: '我方網站' }).first().check();
+  await dlg.getByRole('button', { name: '下一步' }).click();
+  await expect(dlg.getByText(/必須是同一個網站/)).toBeVisible();
+  await dlg.getByLabel('第 2 個網站的關鍵頁面網址').fill('beta-trip.example/tours/kyoto-5d');
+  await dlg.getByRole('button', { name: '下一步' }).click();
+  // 分析範圍：任務預設三項；深度 1 層 → 擷取不到詳情頁
+  await expect(dlg.getByRole('checkbox', { name: '分析任務：查看詳情' })).toBeChecked();
+  await expect(dlg.getByRole('checkbox', { name: '分析任務：會員' })).not.toBeChecked();
+  await dlg.getByRole('combobox', { name: '探索深度' }).click();
+  await page.getByRole('option', { name: '1 層' }).click();
+  await dlg.getByRole('combobox', { name: '頁數上限' }).click();
+  await page.getByRole('option', { name: '10 頁' }).click();
+  await dlg.getByRole('button', { name: '建立專案' }).click();
+  await expect(page.getByRole('heading', { name: 'P0 覆蓋率測試' })).toBeVisible();
+  await expect(page.getByText('擷取完成').or(page.getByText('部分失敗', { exact: true })).first()).toBeVisible({ timeout: 40_000 });
+  // 覆蓋率：beta 有關鍵頁面（詳情 ✓），alpha 沒有詳情頁
+  const cov = page.getByText('頁面覆蓋率');
+  await expect(cov).toBeVisible();
+  await expect(page.getByText('查看詳情：未擷取詳情頁').first()).toBeVisible();
+  await expect(page.getByText(/查看詳情（1 頁）/)).toBeVisible();
+  await expect(page.getByText(/關鍵頁面：\/tours\/kyoto-5d/)).toBeVisible();
+  // 補上關鍵頁面：只擷取這幾頁
+  await page.getByRole('button', { name: '補上關鍵頁面' }).first().click();
+  const kd = page.getByRole('dialog');
+  await kd.getByLabel('關鍵頁面網址').fill('https://alpha-travel.example/tours/osaka');
+  await kd.getByRole('button', { name: '開始擷取' }).click();
+  await expect(page.getByText(/已開始擷取「alpha-travel.example」的關鍵頁面/)).toBeVisible();
+  await expect(page.getByTestId(/coverage-/).first()).toContainText('查看詳情（1 頁）', { timeout: 20_000 });
+  // 頁面清單標示「關鍵頁面」
+  await page.getByRole('tab', { name: '網站與截圖' }).click();
+  await expect(page.getByText('關鍵頁面', { exact: true }).first()).toBeVisible();
+  errors.assertNone();
+});
+
+test('P0：市場研究模式不需要我方網站，示範專案總覽顯示分析模式與任務', async ({ page }) => {
+  await login(page, 'competitor');
+  await page.getByRole('button', { name: '新增專案' }).first().click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('專案名稱').fill('P0 市場研究');
+  await dlg.getByRole('button', { name: '下一步' }).click();
+  await dlg.getByRole('radio', { name: /市場研究/ }).click();
+  await expect(dlg.getByRole('checkbox', { name: '我方網站' })).toHaveCount(0);
+  for (const [i, u] of ['https://a-tour.example', 'https://b-tour.example', 'https://c-tour.example'].entries()) await dlg.getByLabel(`第 ${i + 1} 個網址`, { exact: true }).fill(u);
+  await dlg.getByRole('button', { name: '下一步' }).click();
+  await expect(dlg.getByRole('checkbox', { name: '分析任務：找到商品或內容' })).toBeVisible();
+  await dlg.getByRole('checkbox', { name: '建立後立即開始擷取' }).uncheck();
+  await dlg.getByRole('button', { name: '建立專案' }).click();
+  await expect(page.getByRole('heading', { name: 'P0 市場研究' })).toBeVisible();
+  await expect(page.getByText('市場研究（不比較我方）')).toBeVisible();
+  // 示範專案（有我方）：總覽的分析範圍顯示模式與任務
+  await page.goto('./#competitor-cp_demo~overview');
+  await expect(page.getByText('比較我方與競品')).toBeVisible();
+  await expect(page.getByText('找到商品或內容、查看詳情、轉換')).toBeVisible();
 });
