@@ -20,6 +20,8 @@ export function isTransient(e) {
   const msg = String(e?.message || '');
   return /ModelTimeoutError|AbortError|TimeoutError/.test(name) || /ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket hang up|fetch failed|timed out/i.test(msg);
 }
+// 輸出被截斷（超過輸出長度上限，JSON 沒有寫完）：重試時加大上限
+export const isTruncated = (e) => /Unterminated|Unexpected end|end of JSON|in JSON at position|Expected .* after .* in JSON/i.test(String(e?.message || ''));
 const isParseError = (e) => /ModelBehaviorError|ZodError|SyntaxError/.test(e?.name || e?.constructor?.name || '') || /parse|schema|invalid json/i.test(String(e?.message || ''));
 
 // 給使用者看的錯誤訊息（不含 API Key 或原始請求）
@@ -32,6 +34,7 @@ export function errorMessage(e) {
   if (status === 429) return 'OpenAI 請求太頻繁，重試後仍失敗';
   if (status >= 500) return `OpenAI 服務暫時無法使用（${status}）`;
   if (/ModelRefusalError/.test(e?.name || '')) return '模型拒絕回答這個請求';
+  if (isParseError(e) && isTruncated(e)) return '模型輸出超過長度上限，已加大上限重試仍失敗';
   if (isParseError(e)) return '模型輸出不符合格式，重試後仍失敗';
   if (isTransient(e)) return '呼叫 OpenAI 逾時或連線中斷';
   return String(e?.message || e).replace(/sk-[A-Za-z0-9_-]{8,}/g, 'sk-***').slice(0, 300);
@@ -111,10 +114,10 @@ export function createRuntime({ store, projectId, runNo, budgetUsd, pricing, cal
 
   async function call(spec, runId, finish) {
     let cost = 0; const tokens = { input: 0, cached: 0, output: 0 };
-    let lastErr = null; let parseRetried = false;
+    let lastErr = null; let parseRetried = false; let maxOut = spec.maxOutputTokens;
     for (let attempt = 0; attempt <= RETRY_DELAYS.length; attempt++) {
       try {
-        const res = await callModel({ name: spec.agent, model: spec.model, modelImpl: spec.modelImpl, instructions: spec.instructions, input: spec.input, schema: spec.schema, maxOutputTokens: spec.maxOutputTokens, reasoningEffort: spec.reasoningEffort });
+        const res = await callModel({ name: spec.agent, model: spec.model, modelImpl: spec.modelImpl, instructions: spec.instructions, input: spec.input, schema: spec.schema, maxOutputTokens: maxOut, reasoningEffort: spec.reasoningEffort });
         const c = costOf(pricing, spec.model, res.usage);
         cost += c; spent += c;
         tokens.input += res.usage.input; tokens.cached += res.usage.cached; tokens.output += res.usage.output;
@@ -136,7 +139,12 @@ export function createRuntime({ store, projectId, runNo, budgetUsd, pricing, cal
         return { status: 'done', data, costUsd: cost, note: notes.join('；') || null };
       } catch (e) {
         lastErr = e;
-        if (isParseError(e) && !parseRetried) { parseRetried = true; log(`[agent] ${spec.agent} 輸出格式錯誤，重試`); continue; }
+        if (isParseError(e) && !parseRetried) {
+          parseRetried = true;
+          if (isTruncated(e) && maxOut) maxOut = Math.round(maxOut * 1.6);
+          log(`[agent] ${spec.agent}${spec.siteId ? ` ${spec.siteId}` : ''} 輸出格式錯誤（${String(e?.message || e).slice(0, 160)}），重試${isTruncated(e) ? `，輸出上限加大為 ${maxOut}` : ''}`);
+          continue;
+        }
         if (isTransient(e) && attempt < RETRY_DELAYS.length) { log(`[agent] ${spec.agent} 暫時錯誤（${errorMessage(e)}），${RETRY_DELAYS[attempt] / 1000} 秒後重試`); await sleepFn(RETRY_DELAYS[attempt]); continue; }
         break;
       }

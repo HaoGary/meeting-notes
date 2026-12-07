@@ -65,7 +65,7 @@ ${COMMON_RULES}
 - summary 描述觀察到的功能；擷取頁面中未發現的功能寫「未發現」，不要寫「缺少」「沒有」。
 - dataGaps 最多 5 條，每條一句。`;
 
-export async function buildFunctionSpec({ site, pages, devices, model, maxOutputTokens = 5000 }) {
+export async function buildFunctionSpec({ site, pages, devices, model, maxOutputTokens = 8000 }) {
   const sitePages = pages.filter((p) => p.site_id === site.id);
   const pagesById = new Map(sitePages.map((p) => [p.id, p]));
   const base = { agent: 'function', siteId: site.id, model, maxOutputTokens, schema: FunctionSchema, instructions: INSTRUCTIONS,

@@ -143,6 +143,14 @@ test('重試：429 與逾時會重試；格式錯誤重試一次', async () => {
   const call2 = fakeModel([Object.assign(new Error('Invalid output'), { name: 'ModelBehaviorError' }), structuredClone(goodOutput)]);
   const rt2 = createRuntime({ store: newStore(), projectId: 'p1', runNo: 0, budgetUsd: 1, pricing, callModel: call2 });
   assert.equal((await rt2.runAgent(spec())).status, 'done');
+  // 輸出被截斷（JSON 沒寫完）：重試時輸出上限加大 1.6 倍；仍失敗時顯示「超過長度上限」
+  const cut = () => Object.assign(new Error('Invalid output type: Unterminated string in JSON at position 18234'), { name: 'ModelBehaviorError' });
+  const call3 = fakeModel([cut(), structuredClone(goodOutput)]);
+  const rt3 = createRuntime({ store: newStore(), projectId: 'p1', runNo: 0, budgetUsd: 1, pricing, callModel: call3 });
+  assert.equal((await rt3.runAgent(spec())).status, 'done');
+  assert.deepEqual(call3.calls.map((c) => c.maxOutputTokens), [4000, 6400]);
+  const rt4 = createRuntime({ store: newStore(), projectId: 'p1', runNo: 0, budgetUsd: 1, pricing, callModel: fakeModel([cut(), cut()]) });
+  assert.equal((await rt4.runAgent(spec())).error, '模型輸出超過長度上限，已加大上限重試仍失敗');
 });
 
 test('無法恢復的錯誤：API Key 無效時標記失敗並停止後續 Agent', async () => {
