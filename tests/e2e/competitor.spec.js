@@ -177,3 +177,20 @@ test('操作流程圖：節點與連線、條件分支、點節點看詳細、�
   await expect(page.getByRole('figure', { name: /預約行程流程圖/ }).locator('.react-flow__node')).toHaveCount(5);
   errors.assertNone();
 });
+
+test('報告列印：網站分組、表格不超出頁寬', async ({ page }) => {
+  const { chunkSites } = await import('../../src/features/competitor/constants.js');
+  const len = (n) => chunkSites(Array.from({ length: n }, (_, i) => i)).map((g) => g.length);
+  expect(len(3)).toEqual([3]); expect(len(4)).toEqual([2, 2]); expect(len(5)).toEqual([3, 2]); expect(len(1)).toEqual([1]);
+
+  await login(page, 'competitor-cp_demo~report');
+  await expect(page.locator('#ca-report')).toContainText('5. 優先改善建議');
+  await page.emulateMedia({ media: 'print' });
+  // 列印時只印報告；寬表格填滿頁寬，不會被裁切
+  await expect(page.getByRole('button', { name: '列印' })).toBeHidden();
+  await expect(page.getByText('歷史紀錄')).toBeHidden();
+  const overflow = await page.locator('#ca-report table').evaluateAll((ts) => ts.filter((t) => t.offsetParent && t.scrollWidth > t.parentElement.clientWidth + 1).length);
+  expect(overflow).toBe(0);
+  const reportWidth = await page.locator('#ca-report').evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
+  expect(reportWidth).toBe(true);
+});

@@ -9,6 +9,35 @@ import { hostOf } from './constants';
 import { Section } from './OverviewTab';
 import ResultsTab from './ResultsTab';
 
+// 報告列印版面：A4 橫式；只印報告本身（其他畫面不佔版面、不產生空白頁）；
+// 解除外框固定高度與捲動區，內容才不會只印出可視範圍；寬表格改為填滿頁寬（網站多時由 ResultsTab 分組成多張表）
+const PRINT_CSS = {
+  '@page': { size: 'A4 landscape', margin: '12mm 12mm 14mm',
+    '@bottom-left': { content: '"Meeting Notes・競品分析報告"', fontSize: '8pt', color: '#9ca3af', fontFamily: 'Inter, "Noto Sans TC", sans-serif' },
+    '@bottom-right': { content: '"第 " counter(page) " / " counter(pages) " 頁"', fontSize: '8pt', color: '#9ca3af', fontFamily: 'Inter, "Noto Sans TC", sans-serif' } },
+  '@media print': {
+    'html, body': { background: '#fff !important' },
+    'body > *:not(#root)': { display: 'none !important' },
+    // 報告所在的外層：解除 100vh、overflow 與固定定位，讓內容依頁數延伸
+    '#root, #root *:has(#ca-report)': { height: 'auto !important', minHeight: '0 !important', maxHeight: 'none !important', overflow: 'visible !important',
+      position: 'static !important', display: 'block !important', margin: '0 !important', padding: '0 !important', width: 'auto !important', maxWidth: 'none !important', transform: 'none !important' },
+    '#root *:not(:has(#ca-report)):not(#ca-report):not(#ca-report *)': { display: 'none !important' },
+    '#ca-report': { border: 'none !important', borderRadius: '0 !important', padding: '0 !important', maxWidth: 'none !important', boxShadow: 'none !important',
+      fontSize: '10pt', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' },
+    '#ca-report .ca-section': { overflow: 'visible !important', breakInside: 'auto' },
+    '#ca-report .ca-section-head': { breakAfter: 'avoid', pageBreakAfter: 'avoid', paddingTop: '6px !important', paddingBottom: '6px !important' },
+    '#ca-report .ca-print-caption': { breakAfter: 'avoid' },
+    '#ca-report .MuiTableContainer-root': { overflow: 'visible !important' },
+    '#ca-report table': { minWidth: '0 !important', width: '100% !important', tableLayout: 'fixed' },
+    '#ca-report th, #ca-report td': { position: 'static !important', minWidth: '0 !important', fontSize: '9pt !important', lineHeight: 1.5, padding: '5px 7px !important', overflowWrap: 'anywhere' },
+    '#ca-report thead th:first-of-type': { width: '30mm !important' },
+    '#ca-report td .MuiTypography-root, #ca-report th .MuiTypography-root': { fontSize: 'inherit !important' },
+    '#ca-report thead': { display: 'table-header-group' },
+    '#ca-report tr': { breakInside: 'avoid', pageBreakInside: 'avoid' },
+    '#ca-report tr.ca-keep-next': { breakAfter: 'avoid', pageBreakAfter: 'avoid' },
+  },
+};
+
 const fmt = (t) => new Date(t).toLocaleString('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 
 export default function ReportTab({ api, project: p, results: current, pages }) {
@@ -47,8 +76,8 @@ export default function ReportTab({ api, project: p, results: current, pages }) 
   };
   return (
     <Stack gap={1.5}>
-      {/* 列印時只輸出報告內容 */}
-      <GlobalStyles styles={{ '@media print': { 'body *': { visibility: 'hidden' }, '#ca-report, #ca-report *': { visibility: 'visible' }, '#ca-report': { position: 'absolute', left: 0, top: 0, width: '100%', border: 'none !important' } } }} />
+      {/* 列印時只輸出報告內容（版面見 PRINT_CSS） */}
+      <GlobalStyles styles={PRINT_CSS} />
       {view && (
         <Alert severity="info" action={<Button color="inherit" size="small" onClick={() => setView(null)}>回到最新</Button>} sx={{ '& .MuiAlert-message': { fontSize: 13 } }}>
           正在檢視第 {r.runNo} 次分析的報告（過去的紀錄）。

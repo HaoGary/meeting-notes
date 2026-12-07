@@ -16,8 +16,8 @@ function flowStep(p, hasReport) {
 }
 
 export const Section = ({ title, extra, children, sx }) => (
-  <Paper variant="outlined" sx={{ borderRadius: 1.5, overflow: 'hidden', ...sx }}>
-    {title && <Stack direction="row" alignItems="center" gap={1} sx={{ px: 2, py: 1.5, borderBottom: 1, borderColor: 'divider' }}><Typography fontWeight={700} fontSize={15} flex={1}>{title}</Typography>{extra}</Stack>}
+  <Paper variant="outlined" className="ca-section" sx={{ borderRadius: 1.5, overflow: 'hidden', ...sx }}>
+    {title && <Stack className="ca-section-head" direction="row" alignItems="center" gap={1} sx={{ px: 2, py: 1.5, borderBottom: 1, borderColor: 'divider' }}><Typography fontWeight={700} fontSize={15} flex={1}>{title}</Typography>{extra}</Stack>}
     {children}
   </Paper>
 );

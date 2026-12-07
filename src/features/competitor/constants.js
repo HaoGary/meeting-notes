@@ -148,3 +148,10 @@ export function shortPath(path, max = 24) {
   if (s.length > max) s = `${s.slice(0, max - 1)}…`;
   return q ? `${s}?…` : s;
 }
+
+// 報告列印：寬表格每張最多 3 個網站，平均分組（4 → 2+2、5 → 3+2）
+export function chunkSites(sites, max = 3) {
+  const n = Math.max(1, Math.ceil(sites.length / max));
+  const size = Math.ceil(sites.length / n);
+  return Array.from({ length: n }, (_, i) => sites.slice(i * size, (i + 1) * size)).filter((x) => x.length);
+}
