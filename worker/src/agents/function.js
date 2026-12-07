@@ -108,7 +108,10 @@ export async function buildFunctionSpec({ site, pages, devices, store, model, ma
         if (!f) return { name, category, value: 'not_found', detail: '模型未回報', evidence: [] };
         const ev = (f.evidence || []).filter((e) => known.has(e.pageId));
         if (f.value !== 'not_found' && !ev.length) { dropped++; return { name, category, value: 'not_found', detail: `${f.detail}（沒有有效依據，改為未發現）`, evidence: [] }; }
-        return { name, category, value: f.value, detail: f.detail, evidence: f.value === 'not_found' ? [] : ev };
+        // 依據含手動上傳的截圖：程式加註「（依手動截圖）」，不依賴模型是否照做
+        const manual = ev.some((e) => pagesById.get(e.pageId)?.source === 'manual');
+        const detail = manual && f.value !== 'not_found' && !/依手動截圖/.test(f.detail) ? `${f.detail}（依手動截圖）` : f.detail;
+        return { name, category, value: f.value, detail, evidence: f.value === 'not_found' ? [] : ev };
       });
       // 流程：步驟的 pageId 必須存在；整條流程至少要有 1 個有效頁面
       const flows = o.flows.map((fl) => normalizeFlow(fl, known)).filter((fl) => { if (fl && fl.evidence.length) return true; dropped++; return false; });

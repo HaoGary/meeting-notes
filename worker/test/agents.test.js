@@ -458,6 +458,10 @@ test('手動上傳截圖：功能分析附上截圖與說明；不當成首頁�
   assert.equal(spec.meta.tiles, 1);
   assert.match(spec.instructions, /依手動截圖/);
   assert.equal(spec.maxOutputTokens, 8000);
+  // 依據含手動截圖的功能：程式加註（手搖飲料官網實測：模型寫「菜單頁與手動截圖均顯示」但沒有照格式標示）
+  const out = spec.postProcess({ summary: 's', flows: [], formIssues: [], dataGaps: [], features: [{ name: '價格資訊', value: 'yes', detail: '截圖顯示各尺寸價格', evidence: [{ pageId: 'm1' }] }, { name: '站內搜尋', value: 'yes', detail: '首頁有搜尋', evidence: [{ pageId: 'home' }] }] });
+  assert.equal(out.features.find((f) => f.name === '價格資訊').detail, '截圖顯示各尺寸價格（依手動截圖）');
+  assert.equal(out.features.find((f) => f.name === '站內搜尋').detail, '首頁有搜尋');
   assert.ok(!isHome({ depth: 0, source: 'manual', category: 'detail' }));
   assert.ok(!isHome({ depth: 0, source: 'key', category: 'detail' }));
   assert.ok(isHome({ depth: 0, source: 'start', category: 'other' }));

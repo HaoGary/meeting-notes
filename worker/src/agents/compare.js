@@ -9,6 +9,8 @@ import { factsText, resolveFacts, stripFactIds } from './facts.js';
 import { addUnverified, isUnverified, mergeUnverified } from './verify.js';
 
 const Point = z.object({ text: z.string().describe('20 字以內的關鍵字短句，不寫網站名稱與編號'), facts: z.array(z.string()).describe('支持這一點的事實編號，例如 ["F3","F12"]，至少 1 個') });
+// 比較的缺點、弱點中「X 未發現」＝擷取頁面中沒看到，不代表網站沒有：移到未驗證項目
+const NOT_FOUND = /未發現/;
 export const VERDICTS = ['lead', 'par', 'lag', 'unknown'];
 
 export function compareSchema(siteKeys) {
@@ -75,7 +77,7 @@ export function buildCompareSpec({ project, sites, facts: F, pagesById, model, m
       for (const ps of o.perSite || []) {
         const id = keyToId[ps.site]; if (!id) continue;
         // 優勢／弱點只能引用該網站自己的事實（功能差距 M 編號除外）
-        const own = (p) => { if (isUnverified(p.text)) { addUnverified(moved, id, clean(p.text)); return null; } const r = point(p); if (!r) return null; if (!r.evidence.some((e) => e.siteId === id)) { dropped++; return null; } return r; };
+        const own = (p) => { if (isUnverified(p.text) || NOT_FOUND.test(p.text)) { addUnverified(moved, id, clean(p.text)); return null; } const r = point(p); if (!r) return null; if (!r.evidence.some((e) => e.siteId === id)) { dropped++; return null; } return r; };
         perSite[id] = { strengths: (ps.strengths || []).map(own).filter(Boolean), weaknesses: (ps.weaknesses || []).map(own).filter(Boolean) };
       }
       // 矩陣：每格的依據必須是該網站的事實（我方可用功能差距 M 編號）；沒有有效依據改為資料不足
@@ -86,7 +88,7 @@ export function buildCompareSpec({ project, sites, facts: F, pagesById, model, m
           const id = keyToId[c.site]; if (!id || cells[id]) continue;
           const mine = resolveFacts(c.facts, F.factById).valid.filter((fid) => F.factById.get(fid).siteId === id);
           const ev = resolveFacts(mine, F.factById).evidence;
-          const keep = (t) => { if (!isUnverified(t)) return true; addUnverified(moved, id, `${clean(row.topic)}：${clean(t)}`); return false; };
+          const keep = (t) => { if (!isUnverified(t) && !NOT_FOUND.test(t)) return true; addUnverified(moved, id, `${clean(row.topic)}：${clean(t)}`); return false; };
           const pros = (c.pros || []).filter(keep).map((t) => short(t, 30)).filter(Boolean).slice(0, 2);
           const cons = (c.cons || []).filter(keep).map((t) => short(t, 30)).filter(Boolean).slice(0, 2);
           const empty = !pros.length && !cons.length;

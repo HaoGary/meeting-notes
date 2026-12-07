@@ -138,11 +138,12 @@ test('未驗證：卡關點分 observed／unverified；無法確認的不進事�
   assert.ok(F.unverified.a.includes('預約：是否需登入'));
   const spec = buildCompareSpec({ project: { name: 'P' }, sites, facts: F, pagesById, model: 'gpt-5.5' });
   const fa = F.facts.find((f) => f.siteId === 'a').id; const fb = F.facts.find((f) => f.siteId === 'b').id;
-  const out = spec.postProcess({ summary: 's', rows: [{ topic: '預訂', takeaway: 't', cells: [{ site: 'S1', verdict: 'lag', pros: [], cons: ['欄位多', '會員證據不足'], facts: [fa] }, { site: 'S2', verdict: 'lead', pros: ['清楚'], cons: [], facts: [fb] }] }],
+  const out = spec.postProcess({ summary: 's', rows: [{ topic: '預訂', takeaway: 't', cells: [{ site: 'S1', verdict: 'lag', pros: [], cons: ['欄位多', '會員證據不足', '價格資訊未發現'], facts: [fa] }, { site: 'S2', verdict: 'lead', pros: ['清楚'], cons: [], facts: [fb] }] }],
     perSite: [{ site: 'S1', strengths: [], weaknesses: [{ text: '表單驗證未確認', facts: [fa] }, { text: '欄位多', facts: [fa] }] }], dataGaps: [] });
   assert.deepEqual(out.rows[0].cells.a.cons, ['欄位多']);
   assert.deepEqual(out.perSite.a.weaknesses.map((x) => x.text), ['欄位多']);
   assert.ok(out.unverified.a.includes('預訂：會員證據不足'));
+  assert.ok(out.unverified.a.includes('預訂：價格資訊未發現'), '「未發現」＝擷取頁面中沒看到，移到未驗證');
   assert.ok(out.unverified.a.includes('表單驗證未確認'));
 });
 
