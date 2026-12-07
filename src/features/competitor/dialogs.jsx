@@ -11,7 +11,7 @@ import LanguageOutlined from '@mui/icons-material/LanguageOutlined';
 import Field from '../../components/common/Field';
 import { AppDialog, useToast } from '../../components/common/ui';
 import { useDevice } from '../../hooks/useDevice';
-import { DEFAULT_SETTINGS, DEPTH_LIMITS, FOCUS, MAX_KEY_PAGES, MAX_SITES, MIN_SITES, PAGE_LIMITS, TASKS, validateProject, validateSettings } from './constants';
+import { DEFAULT_SETTINGS, DEPTH_LIMITS, FOCUS, MAX_KEY_PAGES, MAX_SHOTS_PER_TARGET, MAX_SITES, MIN_SITES, PAGE_LIMITS, TASKS, validateProject, validateSettings, validateShots } from './constants';
 import { Dot } from './common';
 
 const STEPS = ['專案資訊', '競品網址', '分析範圍'];
@@ -19,7 +19,9 @@ const blankRow = () => ({ url: '', name: '', isOwn: false, keyPages: '', showKey
 const MODES = [
   { key: 'own', label: '比較我方與競品（建議）', desc: '選一個我方網站，改善建議以我方為對象' },
   { key: 'market', label: '市場研究（不比較我方）', desc: '只整理各網站值得參考的做法' },
+  { key: 'shots', label: '截圖分析', desc: '上傳截圖並描述需求，例如比較兩種流程圖或兩個首頁；不擷取網站' },
 ];
+const blankTarget = () => ({ name: '', isOwn: false });
 
 // 成本與時間粗估（實際以 Worker 回報為準）
 export function estimate(siteCount, s) {
@@ -93,22 +95,53 @@ export function SettingsFields({ value: s, onChange, errors = {}, canBudget = tr
   );
 }
 
+// 截圖分析：分析需求＋比較對象（名稱、我方）
+function ShotsTargets({ brief, setBrief, targets, setTargets, errors }) {
+  const set = (i, patch) => setTargets(targets.map((t, k) => (k === i ? { ...t, ...patch } : patch.isOwn ? { ...t, isOwn: false } : t)));
+  return (
+    <Stack gap={1.5}>
+      <Field label="分析需求" htmlFor="ca-brief" error={errors.brief} hint="想比較什麼、用什麼角度看；AI 會依這段文字決定比較面向">
+        <TextField id="ca-brief" fullWidth multiline minRows={3} value={brief} onChange={(e) => setBrief(e.target.value)} error={!!errors.brief}
+          placeholder={'例如：這兩張是同一個報名功能的兩種流程圖，比較哪一種步驟比較少、比較不容易放棄。\n例如：比較兩個官網首頁的第一印象、導覽與行動呼籲。'} slotProps={{ htmlInput: { maxLength: 1000 } }} />
+      </Field>
+      <Typography fontSize={13} color="text.secondary">比較對象 2～5 個（例如「方案 A」「喜鴻首頁」）；可勾選一個「我方」，改善建議會以我方為對象。截圖在建立後上傳。</Typography>
+      {errors.count && <Alert severity="error" sx={{ py: 0 }}>{errors.count}</Alert>}
+      {targets.map((t, i) => (
+        <Stack key={i} direction="row" gap={1} alignItems="flex-start">
+          <TextField fullWidth value={t.name} onChange={(e) => set(i, { name: e.target.value })} error={!!errors.targets?.[i]} helperText={errors.targets?.[i] || ' '} placeholder={`例如：方案 ${String.fromCharCode(65 + i)}`}
+            slotProps={{ htmlInput: { maxLength: 40, 'aria-label': `第 ${i + 1} 個比較對象名稱` } }} />
+          <Stack direction="row" alignItems="center" sx={{ height: 40, flex: 'none' }}>
+            <FormControlLabel control={<Checkbox size="small" checked={t.isOwn} onChange={(e) => set(i, { isOwn: e.target.checked })} />} label={<Typography fontSize={13.5} noWrap>我方</Typography>} sx={{ mr: 0.5 }} />
+            <Tooltip title={targets.length <= 2 ? '至少 2 個' : '移除'}>
+              <span><IconButton aria-label={`移除第 ${i + 1} 個比較對象`} disabled={targets.length <= 2} onClick={() => setTargets(targets.filter((_, k) => k !== i))}><DeleteOutline fontSize="small" /></IconButton></span>
+            </Tooltip>
+          </Stack>
+        </Stack>
+      ))}
+      <Box><Button startIcon={<Add />} disabled={targets.length >= 5} onClick={() => setTargets([...targets, { name: '', isOwn: false }])}>新增比較對象（{targets.length}／5）</Button></Box>
+    </Stack>
+  );
+}
+
 export function NewProjectDialog({ open, api, defaults, aiEnabled, canBudget = true, onClose, onCreated }) {
   const toast = useToast();
   const { isMobile } = useDevice();
   const [step, setStep] = useState(0);
   const [v, setV] = useState({ name: '', description: '' });
   const [rows, setRows] = useState([blankRow(), blankRow(), blankRow()]);
+  const [targets, setTargets] = useState([blankTarget(), blankTarget()]); // 截圖分析的比較對象
+  const [brief, setBrief] = useState('');
   const [settings, setSettings] = useState({ ...DEFAULT_SETTINGS });
   const [startNow, setStartNow] = useState(true);
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!open) return;
-    setStep(0); setV({ name: '', description: '' }); setRows([blankRow(), blankRow(), blankRow()]); setErrors({}); setStartNow(true);
+    setStep(0); setV({ name: '', description: '' }); setRows([blankRow(), blankRow(), blankRow()]); setErrors({}); setStartNow(true); setTargets([blankTarget(), blankTarget()]); setBrief('');
     setSettings({ ...DEFAULT_SETTINGS, ...(defaults || {}) });
   }, [open, defaults]);
 
+  const shots = settings.mode === 'shots';
   const filled = rows.filter((r) => r.url.trim() || r.name.trim()).length;
   const est = useMemo(() => estimate(Math.max(filled, MIN_SITES), settings), [filled, settings]);
 
@@ -116,6 +149,11 @@ export function NewProjectDialog({ open, api, defaults, aiEnabled, canBudget = t
     if (i === 0) {
       const name = v.name.trim() ? (v.name.trim().length > 60 ? '專案名稱最多 60 字' : null) : '請輸入專案名稱';
       setErrors(name ? { name } : {}); return !name;
+    }
+    if (i === 1 && shots) {
+      const r = validateShots({ brief, targets });
+      setErrors(r.ok ? {} : { brief: r.errors.brief, targets: targets.map((t, k) => (String(t.name || '').trim() || t.isOwn ? r.errors.targets[targets.slice(0, k + 1).filter((y) => String(y.name || '').trim() || y.isOwn).length - 1] : null)), count: r.errors.count });
+      return r.ok;
     }
     if (i === 1) {
       const r = validateProject({ name: v.name, urls: rows, mode: settings.mode });
@@ -134,6 +172,18 @@ export function NewProjectDialog({ open, api, defaults, aiEnabled, canBudget = t
     if (!check(1)) { setStep(1); return; }
     if (!check(2)) return;
     setBusy(true);
+    if (shots) {
+      try {
+        const { value } = validateShots({ brief, targets });
+        const p = await api.competitor.createShots({ name: v.name, description: v.description, targets: value.targets, settings: { ...settings, mode: 'shots', brief: value.brief } });
+        toast(`已建立「${p.name}」，請到「截圖」分頁上傳截圖`);
+        onCreated(p);
+      } catch (e) {
+        if (e.data?.errors?.targets) { setErrors({ targets: e.data.errors.targets, count: e.data.errors.count }); setStep(1); }
+        toast(e.message, 'error');
+      } finally { setBusy(false); }
+      return;
+    }
     try {
       // 送出正規化後的網址（補上 https://、去掉追蹤參數）與關鍵頁面
       const { urls } = validateProject({ name: v.name, urls: rows, mode: settings.mode }).value;
@@ -162,7 +212,7 @@ export function NewProjectDialog({ open, api, defaults, aiEnabled, canBudget = t
       </DialogTitle>
       <Box sx={{ px: 3, pb: 1 }}>
         <Stepper activeStep={step} alternativeLabel={isMobile}>
-          {STEPS.map((l) => <Step key={l}><StepLabel>{l}</StepLabel></Step>)}
+          {(shots ? ['專案資訊', '比較對象與需求', '預算'] : STEPS).map((l) => <Step key={l}><StepLabel>{l}</StepLabel></Step>)}
         </Stepper>
       </Box>
       <DialogContent sx={{ pt: '12px !important', minHeight: { sm: 420 } }}>
@@ -178,7 +228,7 @@ export function NewProjectDialog({ open, api, defaults, aiEnabled, canBudget = t
         )}
         {step === 1 && (
           <Stack gap={1.5}>
-            <Box role="radiogroup" aria-label="分析模式" sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1 }}>
+            <Box role="radiogroup" aria-label="分析模式" sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr 1fr' }, gap: 1 }}>
               {MODES.map((m) => { const on = settings.mode === m.key; return (
                 <Box key={m.key} component="button" type="button" role="radio" aria-checked={on} onClick={() => { setSettings({ ...settings, mode: m.key }); setErrors({ ...errors, count: null }); }}
                   sx={{ all: 'unset', boxSizing: 'border-box', cursor: 'pointer', p: 1.25, border: 1, borderColor: on ? 'primary.main' : 'divider', borderRadius: 2, bgcolor: on ? '#f8f8ff' : 'transparent', '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' } }}>
@@ -187,6 +237,9 @@ export function NewProjectDialog({ open, api, defaults, aiEnabled, canBudget = t
                 </Box>
               ); })}
             </Box>
+            {shots ? (
+              <ShotsTargets brief={brief} setBrief={(x) => { setBrief(x); if (errors.brief) setErrors({ ...errors, brief: null }); }} targets={targets} setTargets={(x) => { setTargets(x); if (errors.targets || errors.count) setErrors({ ...errors, targets: null, count: null }); }} errors={errors} />
+            ) : (<>
             <Typography fontSize={13} color="text.secondary">
               輸入 {MIN_SITES}～{MAX_SITES} 個網站網址{settings.mode === 'own' ? '，並勾選一個「我方網站」' : ''}。可以為每個網站補上關鍵頁面（例如搜尋結果、商品詳情頁），擷取時會優先擷取。
             </Typography>
@@ -217,9 +270,27 @@ export function NewProjectDialog({ open, api, defaults, aiEnabled, canBudget = t
               </Box>
             )])}
             <Box><Button startIcon={<Add />} disabled={rows.length >= MAX_SITES} onClick={() => setRows([...rows, blankRow()])}>新增網址（{rows.length}／{MAX_SITES}）</Button></Box>
+            </>)}
           </Stack>
         )}
-        {step === 2 && (
+        {step === 2 && shots && (
+          <Stack gap={2}>
+            {canBudget && (
+              <Field label="AI 分析預算上限" error={errors.settings?.budgetUsd} hint="超過即停止分析並標記，不會繼續產生費用">
+                <TextField type="number" value={settings.budgetUsd} onChange={(e) => setSettings({ ...settings, budgetUsd: e.target.value })} sx={{ width: 180 }}
+                  slotProps={{ input: { startAdornment: <InputAdornment position="start">US$</InputAdornment> }, htmlInput: { min: 0.5, max: 20, step: 0.5, 'aria-label': '預算上限' } }} />
+              </Field>
+            )}
+            <Box sx={{ bgcolor: '#f9fafb', borderRadius: 2, p: 2 }}>
+              <Typography fontSize={13} fontWeight={700} mb={0.75}>接下來</Typography>
+              <Typography fontSize={13} color="text.secondary" lineHeight={1.8}>
+                建立後到「截圖」分頁，為每個比較對象上傳截圖（每個最多 {MAX_SHOTS_PER_TARGET} 張，依順序代表步驟），再按「分析」。AI 只依截圖判斷，看不到的內容會列為「未驗證」。每次分析約 US$0.05–0.20，依截圖數量而定。
+              </Typography>
+              {!aiEnabled && <Stack direction="row" gap={0.75} alignItems="center" mt={1.5}><Dot color="#b45309" /><Typography fontSize={12.5} color="warning.dark">AI 分析尚未啟用，可以先建立並上傳截圖</Typography></Stack>}
+            </Box>
+          </Stack>
+        )}
+        {step === 2 && !shots && (
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 1fr) 260px' }, gap: 3 }}>
             <SettingsFields value={settings} onChange={setSettings} errors={errors.settings} canBudget={canBudget} />
             <Box sx={{ bgcolor: '#f9fafb', borderRadius: 2, p: 2, alignSelf: 'start' }}>
@@ -234,7 +305,7 @@ export function NewProjectDialog({ open, api, defaults, aiEnabled, canBudget = t
         )}
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2, gap: 1, flexWrap: 'wrap' }}>
-        {step === 2 && <FormControlLabel control={<Checkbox size="small" checked={startNow} onChange={(e) => setStartNow(e.target.checked)} />} label={<Typography fontSize={13.5}>建立後立即開始擷取</Typography>} sx={{ mr: 'auto' }} />}
+        {step === 2 && !shots && <FormControlLabel control={<Checkbox size="small" checked={startNow} onChange={(e) => setStartNow(e.target.checked)} />} label={<Typography fontSize={13.5}>建立後立即開始擷取</Typography>} sx={{ mr: 'auto' }} />}
         {step > 0 ? <Button color="inherit" onClick={() => setStep(step - 1)} disabled={busy}>上一步</Button> : <Button color="inherit" onClick={onClose}>取消</Button>}
         {step < 2 ? <Button variant="contained" onClick={next}>下一步</Button> : <Button variant="contained" onClick={submit} disabled={busy}>{busy ? '建立中…' : '建立專案'}</Button>}
       </DialogActions>

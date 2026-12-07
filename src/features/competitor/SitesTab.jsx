@@ -40,7 +40,9 @@ export default function SitesTab({ project: p, pages, onManual, onRemoveManual }
       <SitePicker sites={p.sites} value={site.id} onChange={(id) => { setSiteId(id); setCat(''); setStatus(''); }} />
       {!all.length ? (
         <Paper variant="outlined" sx={{ borderRadius: 1.5 }}>
-          <Empty icon={ErrorOutline} title={site.status === 'failed' ? '無法擷取這個網站' : '尚未擷取頁面'}>{site.error || '啟動擷取後，這裡會列出探索到的頁面與截圖。'}</Empty>
+          {/^shots:/.test(site.url || site.origin || '')
+            ? <Empty icon={ErrorOutline} title="尚未上傳截圖" action={onManual && <Button variant="outlined" onClick={() => onManual(site)}>上傳截圖</Button>}>為「{site.name}」上傳截圖後，這裡會列出截圖。</Empty>
+            : <Empty icon={ErrorOutline} title={site.status === 'failed' ? '無法擷取這個網站' : '尚未擷取頁面'}>{site.error || '啟動擷取後，這裡會列出探索到的頁面與截圖。'}</Empty>}
         </Paper>
       ) : (
         <Box sx={{ display: 'grid', gridTemplateColumns: isDesktop ? '400px minmax(0, 1fr)' : '1fr', gap: 1.5, alignItems: 'start' }}>

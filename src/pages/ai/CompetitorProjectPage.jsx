@@ -16,7 +16,7 @@ import PageError from '../../components/common/PageError';
 import { AppDialog, ConfirmDialog, loadErrorMessage, useToast } from '../../components/common/ui';
 import { useDevice } from '../../hooks/useDevice';
 import { IS_SUPABASE } from '../../services/config';
-import { MAX_KEY_PAGES, TASK, cleanFocus, isBusy, missingCoverage, parseKeyPages, validateSettings } from '../../features/competitor/constants';
+import { MAX_KEY_PAGES, MAX_MANUAL_SHOTS, MAX_SHOTS_PER_TARGET, TASK, isShotsProject, cleanFocus, isBusy, missingCoverage, parseKeyPages, validateSettings } from '../../features/competitor/constants';
 import { Empty, PreviewNotice, ProjectStatusChip } from '../../features/competitor/common';
 import { SettingsFields } from '../../features/competitor/dialogs';
 import OverviewTab from '../../features/competitor/OverviewTab';
@@ -25,6 +25,7 @@ import { FunctionTab } from '../../features/competitor/ResultTabs';
 import ResultsTab from '../../features/competitor/ResultsTab';
 import ReportTab from '../../features/competitor/ReportTab';
 import ManualUploadDialog from '../../features/competitor/ManualUploadDialog';
+import ShotsOverview from '../../features/competitor/ShotsOverview';
 
 // 分析結果（摘要 → 差異 → 優劣 → 重點發現 → 建議）放在前面；UI/UX、功能流程為詳細內容
 const TABS = [
@@ -56,7 +57,9 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
   const [keyErr, setKeyErr] = useState('');
   const [manual, setManual] = useState(null); // 手動上傳截圖：{ site, defaults }
   const [delPage, setDelPage] = useState(null); // 刪除手動截圖
-  const tab = TABS.find((t) => t.key === (TAB_ALIAS[tabKey] || tabKey)) ? (TAB_ALIAS[tabKey] || tabKey) : 'overview';
+  // 截圖分析：沒有功能流程分頁，「網站與截圖」改為「截圖」
+  const tabs = p && isShotsProject(p) ? TABS.filter((t) => t.key !== 'function').map((t) => (t.key === 'sites' ? { ...t, label: '截圖' } : t)) : TABS;
+  const tab = tabs.find((t) => t.key === (TAB_ALIAS[tabKey] || tabKey)) ? (TAB_ALIAS[tabKey] || tabKey) : 'overview';
   const lastStatus = useRef(null);
 
   const load = useCallback(async () => {
@@ -95,8 +98,16 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
   const crawled = ['crawled', 'partial', 'completed'].includes(p.status);
   const failedPages = p.sites.reduce((n, s) => n + s.pagesFailed, 0) + p.sites.filter((s) => s.status === 'failed' || s.status === 'cancelled').length;
 
+  const shotsMode = isShotsProject(p);
+  const shotsReady = shotsMode && p.sites.every((s) => (pages || []).some((x) => x.siteId === s.id && x.source === 'manual'));
   let primary = null;
-  if (canManage && !p.demo) {
+  if (canManage && !p.demo && shotsMode && !busy) {
+    primary = (
+      <Tooltip title={!aiOn ? 'AI 分析尚未啟用：需要部署 Worker 並設定 OpenAI API Key' : !shotsReady ? '每個比較對象至少上傳 1 張截圖' : ''}>
+        <span><Button variant="contained" startIcon={<AutoAwesomeOutlined />} disabled={acting || !aiOn || !shotsReady} onClick={() => run(() => api.competitor.startAnalysis(p.id), '已開始分析')}>{p.runNo ? '重新分析' : '分析'}</Button></span>
+      </Tooltip>
+    );
+  } else if (canManage && !p.demo) {
     if (busy) primary = <Button variant="outlined" color="inherit" startIcon={<StopCircleOutlined />} disabled={acting} onClick={() => run(() => api.competitor.cancel(p.id), '已取消')}>取消執行</Button>;
     else if (crawled) {
       primary = (
@@ -114,7 +125,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
   );
 
   const agents = results?.agents || {};
-  const tabMeta = TABS.find((t) => t.key === tab);
+  const tabMeta = tabs.find((t) => t.key === tab);
   const resultEmpty = () => (
     <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, bgcolor: 'background.paper' }}>
       {p.status === 'analyzing'
@@ -123,11 +134,12 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
           ? <Empty icon={SmartToyOutlined} title="AI 分析尚未啟用">{config?.ai.reason || '尚未設定 OpenAI API Key。'}系統不會用模擬資料代替分析結果。</Empty>
           : tabMeta.agent && p.runNo && !p.settings.focus.includes(tabMeta.agent) && ['function'].includes(tabMeta.agent)
             ? <Empty icon={SmartToyOutlined} title="這次分析沒有包含此項目">可以在「分析範圍」加入後重新分析。</Empty>
-            : <Empty icon={SmartToyOutlined} title="尚未分析">{crawled ? '網站擷取完成後，按「啟動 AI 分析」產生結果。' : '請先完成網站擷取，再啟動 AI 分析。'}</Empty>}
+            : <Empty icon={SmartToyOutlined} title="尚未分析">{shotsMode ? '為每個比較對象上傳截圖後，按「分析」產生結果。' : crawled ? '網站擷取完成後，按「啟動 AI 分析」產生結果。' : '請先完成網站擷取，再啟動 AI 分析。'}</Empty>}
     </Box>
   );
   const hasResult = tabMeta.report ? !!results?.report : tabMeta.results ? Object.keys(agents).length > 0 : tabMeta.agent ? !!agents[tabMeta.agent] : true;
   const body = () => {
+    if (tab === 'overview' && shotsMode) return <ShotsOverview project={p} config={config} pages={pages} onManual={canCrawl ? openManual : null} />;
     if (tab === 'overview') return <OverviewTab project={p} config={config} hasReport={!!results?.report} pages={pages} onAddKeyPages={canCrawl ? openKey : null} onManual={canCrawl ? openManual : null} />;
     if (tab === 'sites') return pages ? <SitesTab project={p} pages={pages} onManual={canCrawl ? openManual : null} onRemoveManual={canCrawl ? setDelPage : null} /> : <CircularProgress size={24} />;
     if (!results) return <CircularProgress size={24} />;
@@ -150,7 +162,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
   const missing = missingCoverage(p);
   // 手動上傳截圖：預設頁面類型取第一個未擷取任務需要的類型
   const openManual = (site, defaults = {}) => {
-    const miss = missingCoverage(p).find((x) => x.site.id === site.id)?.missing[0];
+    const miss = isShotsProject(p) ? null : missingCoverage(p).find((x) => x.site.id === site.id)?.missing[0];
     setManual({ site, defaults: { category: miss ? TASK[miss.key].cats[0] : 'other', ...defaults } });
   };
   const refreshPages = () => api.competitor.pages(p.id).then(setPages).catch(() => {});
@@ -159,7 +171,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
     setActing(true);
     try {
       const r = await api.competitor.addManualPages(p.id, site.id, items);
-      toast(`已上傳 ${r.added} 張截圖到「${site.name}」${p.runNo ? '，重新 AI 分析後納入' : ''}`);
+      toast(`已上傳 ${r.added} 張截圖到「${site.name}」${p.runNo ? `，重新${isShotsProject(p) ? '' : ' AI '}分析後納入` : ''}`);
       setManual(null);
       await Promise.all([load(), refreshPages()]);
     } catch (e) { toast(e.message, 'error'); } finally { setActing(false); }
@@ -184,7 +196,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
       <PageHeader crumbs={crumbs} title={p.name} actions={!isMobile && actions}>
         <Stack direction="row" alignItems="center" gap={1} mt={0.5} flexWrap="wrap">
           <ProjectStatusChip status={p.status} />
-          <Typography fontSize={12.5} color="text.disabled">{p.sites.length} 個網站・已擷取 {p.progress.done} 頁{p.runNo ? `・第 ${p.runNo} 次分析` : ''}</Typography>
+          <Typography fontSize={12.5} color="text.disabled">{isShotsProject(p) ? `截圖分析・${p.sites.length} 個比較對象・${(pages || []).filter((x) => x.source === 'manual').length} 張截圖` : `${p.sites.length} 個網站・已擷取 ${p.progress.done} 頁`}{p.runNo ? `・第 ${p.runNo} 次分析` : ''}</Typography>
         </Stack>
         {p.description && <Typography fontSize={13} color="text.secondary" mt={0.5}>{p.description}</Typography>}
       </PageHeader>
@@ -193,17 +205,17 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
         {(p.demo || !IS_SUPABASE) && <Box mb={1.5}><PreviewNotice demo={p.demo} preview={!IS_SUPABASE} /></Box>}
         <Tabs value={tab} onChange={(_, v) => onTab(v)} variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile
           sx={{ mb: 2, borderBottom: 1, borderColor: 'divider', minHeight: 44, '& .MuiTab-root': { minHeight: 44, fontSize: 14, px: 1.75 } }}>
-          {TABS.map((t) => <Tab key={t.key} value={t.key} label={t.label} />)}
+          {tabs.map((t) => <Tab key={t.key} value={t.key} label={t.label} />)}
         </Tabs>
         {body()}
       </Box>
 
       <Menu anchorEl={menu} open={!!menu} onClose={() => setMenu(null)}>
-        <MenuItem disabled={!canCrawl || !failedPages} onClick={() => { setMenu(null); run(() => api.competitor.startCrawl(p.id, { retryFailed: true }), '已開始重新擷取失敗的頁面'); }}>
+        {!shotsMode && <MenuItem disabled={!canCrawl || !failedPages} onClick={() => { setMenu(null); run(() => api.competitor.startCrawl(p.id, { retryFailed: true }), '已開始重新擷取失敗的頁面'); }}>
           <ListItemIcon><ReplayOutlined fontSize="small" /></ListItemIcon>重新擷取失敗頁面{failedPages ? `（${failedPages}）` : ''}
-        </MenuItem>
-        <MenuItem disabled={!canCrawl || p.status === 'draft'} onClick={() => { setMenu(null); setDialog('recrawl'); }}><ListItemIcon><RefreshOutlined fontSize="small" /></ListItemIcon>全部重新擷取</MenuItem>
-        <MenuItem disabled={!canCrawl} onClick={() => { setMenu(null); setScope({ ...p.settings, focus: cleanFocus(p.settings.focus) }); setScopeErr({}); setDialog('scope'); }}><ListItemIcon><TuneOutlined fontSize="small" /></ListItemIcon>分析範圍</MenuItem>
+        </MenuItem>}
+        {!shotsMode && <MenuItem disabled={!canCrawl || p.status === 'draft'} onClick={() => { setMenu(null); setDialog('recrawl'); }}><ListItemIcon><RefreshOutlined fontSize="small" /></ListItemIcon>全部重新擷取</MenuItem>}
+        {!shotsMode && <MenuItem disabled={!canCrawl} onClick={() => { setMenu(null); setScope({ ...p.settings, focus: cleanFocus(p.settings.focus) }); setScopeErr({}); setDialog('scope'); }}><ListItemIcon><TuneOutlined fontSize="small" /></ListItemIcon>分析範圍</MenuItem>}
         <MenuItem disabled={busy} onClick={() => { setMenu(null); setDialog('delete'); }} sx={{ color: 'error.main' }}><ListItemIcon><DeleteOutline fontSize="small" color="error" /></ListItemIcon>刪除專案</MenuItem>
       </Menu>
       <AppDialog open={dialog === 'scope'} title="分析範圍" onClose={() => setDialog(null)} maxWidth="sm"
@@ -230,7 +242,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
         </Box>
         <Typography fontSize={13} color="text.secondary">仍要分析時，未擷取的部分會標示為「未驗證」，不會列為缺點。</Typography>
       </AppDialog>
-      <ManualUploadDialog open={!!manual} site={manual?.site} defaults={manual?.defaults} existing={manual ? manualCount(manual.site.id) : 0} busy={acting} onClose={() => setManual(null)} onSubmit={saveManual} />
+      <ManualUploadDialog open={!!manual} site={manual?.site} defaults={manual?.defaults} existing={manual ? manualCount(manual.site.id) : 0} shots={shotsMode} max={shotsMode ? MAX_SHOTS_PER_TARGET : MAX_MANUAL_SHOTS} busy={acting} onClose={() => setManual(null)} onSubmit={saveManual} />
       <ConfirmDialog open={!!delPage} title="刪除手動截圖" confirmText="刪除" onClose={() => setDelPage(null)} onConfirm={removeManual}>
         <Typography fontSize={14}>確定要刪除「{delPage?.title || delPage?.path}」？截圖檔案會一併刪除，無法復原；已產生的分析結果不受影響。</Typography>
       </ConfirmDialog>

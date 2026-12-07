@@ -427,6 +427,7 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
           return res;
         },
         create: ({ name, description, urls, settings }) => rpc('ca_create', { p: { name, description, urls, settings } }),
+        createShots: ({ name, description, targets, settings }) => rpc('ca_create_shots', { p: { name, description, targets, settings } }),
         update: (id, patch) => rpc('ca_update', { p_id: id, p: patch }),
         remove: (id) => rpc('ca_delete', { p_id: id }),
         startCrawl: async (id, { retryFailed = false } = {}) => dispatch(await rpc('ca_start_crawl', { p_id: id, p_retry_failed: retryFailed })),

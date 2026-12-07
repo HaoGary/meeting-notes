@@ -15,6 +15,7 @@ import { buildFacts, usable } from './agents/facts.js';
 import { buildCompareSpec } from './agents/compare.js';
 import { buildOptimizeSpec } from './agents/optimize.js';
 import { buildMasterSpec } from './agents/master.js';
+import { buildShotsSpec } from './agents/shots.js';
 
 export const SITE_AGENTS = {
   research: { build: buildResearchSpec, normalize: null, model: 'fast' },
@@ -65,6 +66,7 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
   const results = {}; // { agent: { siteId|'project': data } }
   const report = []; // 每個 Agent 的執行摘要
   for (const r of prevResults) (results[r.agent] ||= {})[r.site_id || 'project'] = r.data;
+  if (project.settings?.mode === 'shots') return runShots({ store, project, runNo, models, rt, results, report, allSites, pages, reuse, writeReport, log });
   const has = (agent, siteId) => !!results[agent]?.[siteId || 'project'];
   const record = (agent, site, r, meta) => report.push({ agent, site: site?.name || null, status: r.status, costUsd: r.costUsd || 0, note: r.note || r.error || null, meta: meta || null });
 
@@ -132,6 +134,36 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
 // 只執行指定的單站 Agent（測試用；不沿用、不寫報告）
 export async function runSiteAgents({ store, project, runNo, agents, budgetUsd, models, callModel, log = console.log, isCancelled }) {
   return runAnalysis({ store, project, runNo, budgetUsd, models, callModel, log, isCancelled, agents, reuse: false, writeReport: false, countPrevSpent: false, allowRetired: true });
+}
+
+// 截圖分析（settings.mode = 'shots'）：一次看全部截圖，結果寫成 compare／optimize／master（畫面與 PDF 共用）
+async function runShots({ store, project, runNo, models, rt, results, report, allSites, pages, reuse, writeReport }) {
+  const limitations = [];
+  let data = reuse ? results.compare?.project : null;
+  if (!data || data.insufficient) {
+    const spec = await buildShotsSpec({ project, sites: allSites, pages, store, model: models.strong });
+    const market = !allSites.some((s) => s.is_own);
+    const r = await rt.runAgent(market ? { ...spec, postProcess: (o) => marketClean('compare', spec.postProcess(o)) } : spec);
+    report.push({ agent: 'compare', site: null, status: r.status, costUsd: r.costUsd || 0, note: r.note || r.error || null, meta: spec.meta || null });
+    if (spec.insufficient) await store.saveResult({ project_id: project.id, run_no: runNo, agent: 'compare', site_id: null, data: { insufficient: true, reason: spec.insufficient } });
+    data = r.data || null;
+    if (!data) limitations.push(`截圖分析${spec.insufficient ? `資料不足（${spec.insufficient}）` : `未完成（${r.note || r.error || r.status}）`}`);
+  }
+  if (data?.shots) {
+    const market = !allSites.some((s) => s.is_own);
+    const opt = market ? marketClean('optimize', data.shots.optimize) : data.shots.optimize;
+    await store.saveResult({ project_id: project.id, run_no: runNo, agent: 'optimize', site_id: null, data: { ...opt, model: data.model } });
+    await store.saveResult({ project_id: project.id, run_no: runNo, agent: 'master', site_id: null, data: { summary: data.summary, keyPoints: data.shots.keyPoints, limitations, model: data.model } });
+  }
+  const st = rt.state();
+  const cancelled = st.stopped === '分析已取消';
+  const anyDone = !!data?.shots;
+  const reportRow = {
+    project_id: project.id, run_no: runNo, summary: data?.summary || `截圖分析未完成：${limitations[0] || st.stopped || '原因不明'}`,
+    cost_usd: Math.round(st.spent * 10000) / 10000, site_count: allSites.length, finding_count: data?.shots?.optimize?.items?.length || 0, pdf_path: null,
+  };
+  if (writeReport && anyDone && !cancelled) await store.saveReport(reportRow);
+  return { results: report, reportRow, anyDone, cancelled, limitations, facts: 0, ...st };
 }
 
 // 正式分析任務（ca_jobs.kind = 'analyze'）

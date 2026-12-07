@@ -307,3 +307,59 @@ test('P0：市場研究模式不需要我方網站，示範專案總覽顯示分
   await expect(page.getByText('比較我方與競品')).toBeVisible();
   await expect(page.getByText('找到商品或內容、查看詳情、轉換')).toBeVisible();
 });
+
+test('截圖分析：建立（需求＋比較對象）、上傳截圖、每個對象都有截圖才可分析', async ({ page }) => {
+  test.setTimeout(60_000);
+  const errors = trackErrors(page);
+  await login(page, 'competitor');
+  await page.getByRole('button', { name: '新增專案' }).first().click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('專案名稱').fill('報名流程比較');
+  await dlg.getByRole('button', { name: '下一步' }).click();
+  await dlg.getByRole('radio', { name: /截圖分析/ }).click();
+  await expect(dlg.getByText('比較對象與需求')).toBeVisible();
+  await dlg.getByRole('button', { name: '下一步' }).click();
+  await expect(dlg.getByText('請描述分析需求')).toBeVisible();
+  await dlg.getByLabel('分析需求').fill('這兩張是同一個報名功能的兩種流程圖，比較哪一種步驟比較少。');
+  await dlg.getByLabel('第 1 個比較對象名稱').fill('方案 A');
+  await dlg.getByLabel('第 2 個比較對象名稱').fill('方案 a');
+  await dlg.getByRole('button', { name: '下一步' }).click();
+  await expect(dlg.getByText('名稱重複')).toBeVisible();
+  await dlg.getByLabel('第 2 個比較對象名稱').fill('方案 B');
+  await dlg.getByRole('checkbox', { name: '我方' }).first().check();
+  await dlg.getByRole('button', { name: '下一步' }).click();
+  await expect(dlg.getByText(/建立後到「截圖」分頁/)).toBeVisible();
+  await dlg.getByRole('button', { name: '建立專案' }).click();
+  await expect(page.getByRole('heading', { name: '報名流程比較' })).toBeVisible();
+  // 總覽：需求、比較對象；沒有擷取相關分頁與按鈕
+  await expect(page.getByText('這兩張是同一個報名功能的兩種流程圖')).toBeVisible();
+  await expect(page.getByRole('tab', { name: '截圖' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: '功能流程詳細' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '分析', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: '更多操作' }).click();
+  await expect(page.getByRole('menuitem', { name: '全部重新擷取' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  // 上傳：方案 A 兩張（步驟）、方案 B 一張
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const upload = async (target, files) => {
+    await page.getByTestId(/^shots-/).filter({ hasText: target }).getByRole('button', { name: '上傳截圖' }).click();
+    const md = page.getByRole('dialog');
+    await expect(md.getByText(`上傳截圖：${target}`)).toBeVisible();
+    await expect(md.getByText(/每個比較對象最多 6 張/)).toBeVisible();
+    await md.getByTestId('manual-file').setInputFiles(files.map((name) => ({ name, mimeType: 'image/png', buffer: png })));
+    await md.getByRole('checkbox', { name: /截圖不含個人資料/ }).check();
+    await md.getByRole('button', { name: '上傳' }).click();
+    await expect(page.getByText(new RegExp(`已上傳 ${files.length} 張截圖到「${target}」`))).toBeVisible();
+  };
+  await upload('方案 A', ['a1.png', 'a2.png']);
+  await expect(page.getByText('請先為「方案 B」上傳截圖')).toBeVisible();
+  await upload('方案 B', ['b1.png']);
+  await expect(page.getByTestId(/^shots-/).filter({ hasText: '方案 A' })).toContainText('2 張');
+  await expect(page.getByText('截圖分析・2 個比較對象・3 張截圖')).toBeVisible();
+  // 預覽模式：AI 未啟用，按鈕停用（有說明）
+  await expect(page.getByRole('button', { name: '分析', exact: true })).toBeDisabled();
+  // 截圖分頁：依對象列出，標示步驟
+  await page.getByRole('tab', { name: '截圖' }).click();
+  await expect(page.getByText('手動上傳截圖（步驟 2）')).toBeVisible();
+  errors.assertNone();
+});

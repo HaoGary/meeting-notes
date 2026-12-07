@@ -47,9 +47,9 @@ export const MAX_KEY_PAGES = 5;
 export const MAX_MANUAL_SHOTS = 10;
 export const MAX_MANUAL_MB = 10;
 export const MANUAL_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
-export function validateManualFiles(files, existing = 0) {
+export function validateManualFiles(files, existing = 0, max = MAX_MANUAL_SHOTS) {
   if (!files.length) return '請選擇要上傳的截圖';
-  if (existing + files.length > MAX_MANUAL_SHOTS) return `每個網站最多 ${MAX_MANUAL_SHOTS} 張手動截圖（已有 ${existing} 張）`;
+  if (existing + files.length > max) return max === MAX_MANUAL_SHOTS ? `每個網站最多 ${max} 張手動截圖（已有 ${existing} 張）` : `每個比較對象最多 ${max} 張截圖（已有 ${existing} 張）`;
   const bad = files.find((f) => !MANUAL_TYPES[f.type]);
   if (bad) return `「${bad.name}」格式不支援，只能上傳 PNG、JPG、WebP`;
   const big = files.find((f) => f.size > MAX_MANUAL_MB * 1024 * 1024);
@@ -169,6 +169,22 @@ export const hostOf = (url) => { try { return new URL(url).hostname.replace(/^ww
 
 // 建立專案的驗證（前後端共用）；回傳 { name, urls: [{ url, name, isOwn, keyPages }] } 或 errors
 // mode：own 必須剛好 1 個我方網站；market 不可標記我方
+// 截圖分析：比較對象 2–5 個（名稱必填、不可重複、最多一個我方）、分析需求必填
+export const MAX_SHOTS_PER_TARGET = 6;
+export const isShotsProject = (p) => p?.settings?.mode === 'shots';
+export function validateShots({ brief, targets }) {
+  const errors = {};
+  const b = String(brief || '').trim();
+  if (!b) errors.brief = '請描述分析需求'; else if (b.length > 1000) errors.brief = '分析需求最多 1,000 字';
+  const rows = (targets || []).filter((t) => String(t.name || '').trim() || t.isOwn);
+  const seen = new Set();
+  errors.targets = rows.map((t) => { const n = String(t.name || '').trim(); if (!n) return '請輸入名稱'; if (n.length > 40) return '名稱最多 40 字'; if (seen.has(n.toLowerCase())) return '名稱重複'; seen.add(n.toLowerCase()); return null; });
+  if (rows.length < 2) errors.count = '請輸入至少 2 個比較對象'; else if (rows.length > 5) errors.count = '最多 5 個比較對象';
+  else if (rows.filter((t) => t.isOwn).length > 1) errors.count = '只能標記一個「我方」';
+  const ok = !errors.brief && !errors.count && !errors.targets.some(Boolean);
+  return { ok, errors, value: { brief: b, targets: rows.map((t) => ({ name: String(t.name).trim(), isOwn: !!t.isOwn })) } };
+}
+
 export function validateProject({ name, urls, mode = 'own' }) {
   const errors = { urls: [], keyPages: [] };
   if (!String(name || '').trim()) errors.name = '請輸入專案名稱';

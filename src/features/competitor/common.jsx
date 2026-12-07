@@ -36,7 +36,7 @@ export function SiteLabel({ site, size = 'md', noWrap = true }) {
           <Typography fontSize={sm ? 13 : 14} fontWeight={600} noWrap={noWrap}>{site.name}</Typography>
           {site.isOwn && <Chip size="small" label="我方" color="primary" sx={{ height: 18, fontSize: 11, fontWeight: 600 }} />}
         </Stack>
-        {!sm && <Typography fontSize={12} color="text.disabled" noWrap>{hostOf(site.origin || site.url)}</Typography>}
+        {!sm && !isShotsTarget(site) && <Typography fontSize={12} color="text.disabled" noWrap>{hostOf(site.origin || site.url)}</Typography>}
       </Box>
     </Stack>
   );
@@ -72,4 +72,6 @@ export function PreviewNotice({ demo, preview }) {
   return null;
 }
 
-export const shortHost = (s) => hostOf(s.origin || s.url);
+// 截圖分析的比較對象沒有網址（shots://）：顯示名稱
+export const isShotsTarget = (s) => /^shots:/.test(s?.url || s?.origin || '');
+export const shortHost = (s) => (isShotsTarget(s) ? s.name : hostOf(s.origin || s.url));

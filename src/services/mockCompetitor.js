@@ -3,7 +3,7 @@
 // - AI 分析在預覽模式一律「尚未啟用」（沒有 Worker 與 OpenAI Key），不會產生分析結果
 // - 唯一有分析結果的是「示範專案」（demo: true），使用虛構網域，畫面會標示「示範資料」
 // 規則（驗證、狀態轉換、權限）與正式版 RPC 相同，見 docs/ai-competitor-analysis.md
-import { AGENTS, DEFAULT_SETTINGS, MAX_KEY_PAGES, MAX_MANUAL_SHOTS, PAGE_CATEGORIES, originOf, parseKeyPages, validateManualFiles, validateProject, validateSettings } from '../features/competitor/constants';
+import { AGENTS, DEFAULT_SETTINGS, MAX_KEY_PAGES, MAX_MANUAL_SHOTS, MAX_SHOTS_PER_TARGET, validateShots, PAGE_CATEGORIES, originOf, parseKeyPages, validateManualFiles, validateProject, validateSettings } from '../features/competitor/constants';
 
 // 手動上傳的截圖（預覽模式）：只保留在這次瀏覽（object URL），重新整理後只剩線框示意
 const manualBlobs = new Map();
@@ -119,7 +119,7 @@ export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }
     const sites = sitesOf(s, p.id);
     return {
       id: p.id, name: p.name, description: p.description, status: p.status, demo: !!p.demo, runNo: p.runNo || 0,
-      sites: sites.map((x) => ({ id: x.id, name: x.name, origin: x.origin, isOwn: x.isOwn, status: x.status })),
+      sites: sites.map((x) => ({ id: x.id, name: x.name, origin: x.origin, url: x.url, isOwn: x.isOwn, status: x.status })),
       progress: { found: sites.reduce((n, x) => n + x.pagesFound, 0), done: sites.reduce((n, x) => n + x.pagesDone, 0), failed: sites.reduce((n, x) => n + x.pagesFailed, 0) },
       createdByName: userName(p.createdBy), createdAt: p.createdAt, updatedAt: p.updatedAt,
     };
@@ -191,6 +191,20 @@ export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }
       persist();
       return structuredClone(summary(s, p));
     },
+    // 截圖分析（與正式版 ca_create_shots 相同規則）
+    async createShots({ name, description, targets, settings }) {
+      const u = await guard('ai.competitor_manage'); await delay(200);
+      if (!String(name || '').trim()) throw new ApiError(422, '請輸入專案名稱', { code: 'VALIDATION', errors: { name: '請輸入專案名稱' } });
+      const v = validateShots({ brief: settings?.brief, targets });
+      if (!v.ok) throw new ApiError(422, v.errors.brief || v.errors.count || '請修正比較對象名稱', { code: 'VALIDATION', errors: v.errors });
+      const st = { ...DEFAULT_SETTINGS, ...settings, mode: 'shots', brief: v.value.brief, ...(can(u, 'ai.competitor_budget') ? {} : { budgetUsd: config().defaults.budgetUsd }) };
+      const s = store(); const now = Date.now();
+      const p = { id: uid('cp'), name: String(name).trim().slice(0, 60), description: String(description || '').trim().slice(0, 200), status: 'draft', settings: { ...st, budgetUsd: Number(st.budgetUsd) }, runNo: 0, createdBy: u.id, createdAt: now, updatedAt: now };
+      s.projects.push(p);
+      v.value.targets.forEach((x, i) => { const sid = uid('cs'); s.sites.push({ id: sid, projectId: p.id, sort: i, url: `shots://${sid}`, origin: `shots://${sid}`, name: x.name, isOwn: x.isOwn, keyPages: [], status: 'pending', pagesFound: 0, pagesDone: 0, pagesFailed: 0, error: null }); });
+      persist();
+      return structuredClone(summary(s, p));
+    },
     async update(id, { name, description, settings }) {
       const u = await guard('ai.competitor_manage'); await delay(150);
       const s = store(); const p = find(s, id);
@@ -232,6 +246,7 @@ export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }
       await guard('ai.competitor_manage'); await delay(200);
       const s = store(); const p = find(s, id);
       if (p.demo) throw new ApiError(409, '示範專案不能重新擷取');
+      if (p.settings.mode === 'shots') throw new ApiError(409, '截圖分析不需要擷取網站');
       if (['crawling', 'analyzing'].includes(p.status)) throw new ApiError(409, '專案正在執行中');
       const sites = sitesOf(s, id);
       const plans = {};
@@ -273,6 +288,7 @@ export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }
       if (!site) throw new ApiError(404, '找不到這個網站', { code: 'NOT_FOUND' });
       const p = find(s, site.projectId);
       if (p.demo) throw new ApiError(409, '示範專案不能重新擷取');
+      if (p.settings.mode === 'shots') throw new ApiError(409, '截圖分析不需要關鍵頁面，請直接上傳截圖');
       tick(s, p);
       if (['crawling', 'analyzing'].includes(p.status)) throw new ApiError(409, '專案正在執行中');
       const r = parseKeyPages((urls || []).join('\n'), site.url);
@@ -296,11 +312,12 @@ export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }
       tick(s, p);
       if (['crawling', 'analyzing'].includes(p.status)) throw new ApiError(409, '專案正在執行中，請完成後再上傳');
       const have = s.pages.filter((x) => x.siteId === siteId && x.source === 'manual').length;
-      const err = validateManualFiles((items || []).map((x) => x.file), have);
+      const shotsMode = p.settings.mode === 'shots';
+      const err = validateManualFiles((items || []).map((x) => x.file), have, shotsMode ? MAX_SHOTS_PER_TARGET : MAX_MANUAL_SHOTS);
       if (err) throw new ApiError(422, err, { code: 'VALIDATION' });
       for (const it of items) {
         if (!PAGE_CATEGORIES[it.category]) throw new ApiError(422, '請選擇頁面類型', { code: 'VALIDATION' });
-        if (it.forUrl && originOf(it.forUrl)?.replace(/\/\/www\./, '//') !== site.origin.replace(/\/\/www\./, '//')) throw new ApiError(422, '原始網址需與網站同網域', { code: 'VALIDATION' });
+        if (it.forUrl && !shotsMode && originOf(it.forUrl)?.replace(/\/\/www\./, '//') !== site.origin.replace(/\/\/www\./, '//')) throw new ApiError(422, '原始網址需與網站同網域', { code: 'VALIDATION' });
       }
       for (const it of items) {
         const id = uid('pg');
@@ -329,7 +346,10 @@ export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }
       const s = store(); const p = find(s, id);
       tick(s, p);
       if (p.demo) throw new ApiError(409, '示範專案不能重新分析');
-      if (!['crawled', 'partial', 'completed'].includes(p.status)) throw new ApiError(409, '請先完成網站擷取');
+      if (p.settings.mode === 'shots') {
+        const missing = sitesOf(s, id).filter((x) => !s.pages.some((g) => g.siteId === x.id && g.source === 'manual'));
+        if (missing.length) throw new ApiError(409, `請先為「${missing.map((x) => x.name).join('、')}」上傳至少 1 張截圖`);
+      } else if (!['crawled', 'partial', 'completed'].includes(p.status)) throw new ApiError(409, '請先完成網站擷取');
       // 預覽模式：沒有 Worker 與 OpenAI Key，如實拒絕，不產生任何分析結果
       throw new ApiError(409, 'AI 分析尚未啟用：需要部署 Worker 並設定 OpenAI API Key。', { code: 'AI_DISABLED' });
     },

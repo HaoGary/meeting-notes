@@ -150,9 +150,9 @@ function SiteTables({ sites, report, render }) {
   );
 }
 
-function DiffSection({ results, sites, c, report }) {
+function DiffSection({ results, sites, c, report, title = '2. 競品關鍵差異比較' }) {
   const [allFeatures, setAllFeatures] = useState(false);
-  if (!c) return <Section title="2. 競品關鍵差異比較"><Box p={2}><NoData>資料不足：{results.compare?.project?.reason || '沒有進行競品比較'}</NoData></Box></Section>;
+  if (!c) return <Section title={title}><Box p={2}><NoData>資料不足：{results.compare?.project?.reason || '沒有進行競品比較'}</NoData></Box></Section>;
   const best = (scores) => Math.max(...sites.map((s) => scores[s.id] ?? -1)); // 最高分以全部網站比較
   const differs = (m) => new Set(sites.map((s) => m.values[s.id] ?? 'none')).size > 1;
   const features = (c.matrix || []).filter((m) => allFeatures || differs(m));
@@ -242,7 +242,7 @@ function DiffSection({ results, sites, c, report }) {
     );
   };
   return (
-    <Section title="2. 競品關鍵差異比較">
+    <Section title={title}>
       <Box sx={{ p: { xs: 1.5, sm: 2 } }}>
         <SiteTables sites={sites} report={report} render={table} />
       </Box>
@@ -251,7 +251,7 @@ function DiffSection({ results, sites, c, report }) {
 }
 
 // ── 3. 各競品主要優勢與待改善項目（與第 2 節同樣的對照表樣式） ──
-function SitesSection({ sites, c, report, unverified = {} }) {
+function SitesSection({ sites, c, report, unverified = {}, title = '3. 各競品主要優勢與待改善項目' }) {
   const anyUnv = sites.some((s) => unverified[s.id]?.length);
   const table = (sites, all) => (
           <TableContainer>
@@ -283,7 +283,7 @@ function SitesSection({ sites, c, report, unverified = {} }) {
           </TableContainer>
   );
   return (
-    <Section title="3. 各競品主要優勢與待改善項目">
+    <Section title={title}>
       <Box sx={{ p: { xs: 1.5, sm: 2 } }}>
         {!c?.perSite ? <NoData /> : <SiteTables sites={sites} report={report} render={table} />}
       </Box>
@@ -345,10 +345,10 @@ function FindingsSection({ results, sites, c, chips, report }) {
 const PRI_CHIP = { P0: ['#dc2626', '#fee2e2'], P1: ['#b45309', '#fef3c7'], P2: ['#4b5563', '#f3f4f6'] };
 
 // market：市場研究模式（沒有我方網站）→ 標題改為「值得參考的做法」、不分 P0–P2，依採用網站數排序
-function ActionsSection({ o, items: all, report, market, thumb }) {
+function ActionsSection({ o, items: all, report, market, thumb, num = 5 }) {
   const [filter, setFilter] = useState('all');
   const [open, setOpen] = useState({});
-  const title = market ? '5. 值得參考的做法' : '5. 優先改善建議';
+  const title = market ? `${num}. 值得參考的做法` : `${num}. 優先改善建議`;
   if (!o) return <Section title={title}><Box p={2}><NoData>資料不足：AI 沒有產生{market ? '可參考的做法' : '改善建議'}</NoData></Box></Section>;
   const items = market ? all.slice().sort((a, b) => (b.sites?.length || 0) - (a.sites?.length || 0)) : all;
   const list = market || filter === 'all' ? items : items.filter((x) => x.priority === filter);
@@ -429,6 +429,7 @@ export default function ResultsTab({ project, results, pages, report = false }) 
   const c = ok(results.compare?.project); const o = ok(results.optimize?.project); const m = ok(results.master?.project);
   const sites = orderSites(project.sites);
   const items = o?.items || [];
+  const shots = project.settings?.mode === 'shots'; // 截圖分析：沒有單站發現（第 4 節），建議改為第 4 節
   // 舊的分析結果中，被當成卡關點或表單問題的「看不到」內容也列入未驗證項目
   const unverified = useMemo(() => {
     const extra = {};
@@ -442,10 +443,10 @@ export default function ResultsTab({ project, results, pages, report = false }) 
   return (
     <Stack gap={1.5}>
       <SummarySection c={c} m={m} unverified={unverified} sites={sites} />
-      <DiffSection results={results} sites={sites} c={c} report={report} />
-      <SitesSection sites={sites} c={c} report={report} unverified={unverified} />
-      <FindingsSection results={results} sites={sites} c={c} chips={ev.chips} report={report} />
-      <ActionsSection project={project} o={o} items={items} report={report} thumb={ev.thumb} market={project.settings?.mode === 'market' || !project.sites.some((s) => s.isOwn)} />
+      <DiffSection results={results} sites={sites} c={c} report={report} title={shots ? '2. 關鍵差異比較' : undefined} />
+      <SitesSection sites={sites} c={c} report={report} unverified={unverified} title={shots ? '3. 各對象主要優勢與待改善項目' : undefined} />
+      {!shots && <FindingsSection results={results} sites={sites} c={c} chips={ev.chips} report={report} />}
+      <ActionsSection project={project} o={o} items={items} report={report} thumb={ev.thumb} num={shots ? 4 : 5} market={project.settings?.mode === 'market' || !project.sites.some((s) => s.isOwn)} />
       {!c && !o && !m && <Alert severity="info" sx={{ fontSize: 13 }}>這次分析沒有產生跨網站比較；各網站的分析可在「功能流程詳細」查看。</Alert>}
       {ev.dialog}
     </Stack>

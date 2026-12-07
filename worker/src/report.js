@@ -31,6 +31,7 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
   const items = optimize?.items || [];
   const h2 = (t) => `<h2>${esc(t)}</h2>`;
   const out = [];
+  const shotsMode = project.settings?.mode === 'shots';
   const ordered = [...sites].sort((a, b) => Number(!!b.is_own) - Number(!!a.is_own)); // 我方放第一欄
   const limitations = [...(master?.limitations || [])];
   for (const [agent, label] of [['compare', '競品比較'], ['optimize', '優化建議'], ['master', '結論摘要']]) if (agents[agent]?.project?.insufficient) limitations.push(`${label}資料不足：${agents[agent].project.reason}`);
@@ -47,6 +48,7 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
 
   out.push(`<header class="cover"><h1>${esc(project.name)}</h1>
     <div class="meta">產出時間 ${esc(fmtTime(report.created_at))}・${sites.length} 個網站</div>
+    ${shotsMode && project.settings?.brief ? `<div class="meta">截圖分析・分析需求：${esc(project.settings.brief)}</div>` : ''}
     <div class="chips">${sites.map((s) => `<span class="chip${s.is_own ? ' own' : ''}">${esc(s.name)}${s.is_own && !s.name.includes('我方') ? '（我方）' : ''}</span>`).join('')}</div></header>`);
 
   // 1. 整體分析摘要
@@ -121,8 +123,8 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
     ];
   };
   const byArea = ordered.map((s) => [s, areaOf(s.id)]);
-  out.push(h2('4. 響應式、功能及流程重點發現'));
-  out.push(`<table class="grid">${siteHead('面向')}<tbody>${['響應式', '功能與流程'].map((label, ai) => `<tr><td class="lab"><b>${label}</b></td>${byArea.map(([s, areas]) => {
+  if (!shotsMode) out.push(h2('4. 響應式、功能及流程重點發現'));
+  if (!shotsMode) out.push(`<table class="grid">${siteHead('面向')}<tbody>${['響應式', '功能與流程'].map((label, ai) => `<tr><td class="lab"><b>${label}</b></td>${byArea.map(([s, areas]) => {
     const list = areas[ai][1];
     if (list == null) return '<td class="muted">未分析</td>';
     if (list === 'insufficient') return '<td class="muted">資料不足</td>';
@@ -133,7 +135,8 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
   }).join('')}</tr>`).join('')}</tbody></table><div class="note">每格最多列 2 項；已在第 2、3 節提到的發現不重複列出。</div>`);
 
   // 5. 優先改善建議（市場研究模式：值得參考的做法）
-  out.push(h2(market ? '5. 值得參考的做法' : optimize?.target ? `5. 優先改善建議（${optimize.target.name}）` : '5. 優先改善建議'));
+  const n5 = shotsMode ? '4' : '5'; // 截圖分析沒有第 4 節（單站發現）
+  out.push(h2(market ? `${n5}. 值得參考的做法` : optimize?.target ? `${n5}. 優先改善建議（${optimize.target.name}）` : `${n5}. 優先改善建議`));
   if (!optimize) out.push('<p class="muted">資料不足：AI 沒有產生改善建議</p>');
   else if (!items.length) out.push('<p class="muted">沒有產生有足夠依據的改善建議</p>');
   else if (market) {
@@ -169,7 +172,7 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
   out.push(`<div class="sites">${ordered.map((s) => {
     const ux = ok(agents.uiux?.[s.id]) ? agents.uiux[s.id] : null; const rs = ok(agents.research?.[s.id]) ? agents.research[s.id] : null;
     return `<div class="site">${thumbs[s.id] ? `<img src="${thumbs[s.id]}" alt="">` : '<div class="noimg">沒有首頁截圖</div>'}
-      <div class="sname">${esc(s.name)}${s.is_own ? '<span class="tag">我方</span>' : ''}</div><div class="url">${esc(s.url)}</div>
+      <div class="sname">${esc(s.name)}${s.is_own ? '<span class="tag">我方</span>' : ''}</div>${/^shots:/.test(s.url) ? '' : `<div class="url">${esc(s.url)}</div>`}
       ${rs?.stats ? `<div class="small">分析 ${rs.stats.pageCount} 頁${rs.stats.failed ? `・失敗 ${rs.stats.failed} 頁` : ''}</div>` : ''}
       <div class="small">${esc(ux?.summary || rs?.summary || '')}</div></div>`;
   }).join('')}</div>`);
@@ -245,7 +248,8 @@ export async function processPdfJob(job, { store, browser, log = console.log }) 
   const pages = new Map(pageRows.map((p) => [p.id, p]));
   const thumbs = {};
   for (const s of sites) {
-    const home = pageRows.filter((p) => p.site_id === s.id && p.status === 'done' && p.source !== 'manual').sort((a, b) => a.depth - b.depth)[0];
+    const shotsMode = project.settings?.mode === 'shots'; // 截圖分析：以第一張上傳的截圖當縮圖
+    const home = pageRows.filter((p) => p.site_id === s.id && p.status === 'done' && (shotsMode || p.source !== 'manual')).sort((a, b) => (a.meta?.step ?? 0) - (b.meta?.step ?? 0) || a.depth - b.depth)[0];
     const t = await thumbOf(store, home); if (t) thumbs[s.id] = t;
   }
   // 建議縮圖：每項建議的我方、競品第一張有截圖的依據頁

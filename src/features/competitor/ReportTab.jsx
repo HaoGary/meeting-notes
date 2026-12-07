@@ -90,13 +90,14 @@ export default function ReportTab({ api, project: p, results: current, pages }) 
       <Paper id="ca-report" variant="outlined" sx={{ borderRadius: 2, p: { xs: 2.5, sm: 4 }, maxWidth: 1200, mx: 'auto', width: '100%' }}>
         {p.demo && <Typography fontSize={12} color="text.disabled">示範資料</Typography>}
         <Typography fontSize={26} fontWeight={800} mt={0.5}>{p.name}</Typography>
-        <Typography fontSize={13} color="text.secondary" mt={0.5}>產出時間 {fmt(r.createdAt)}・{p.sites.length} 個網站</Typography>
+        <Typography fontSize={13} color="text.secondary" mt={0.5}>產出時間 {fmt(r.createdAt)}・{p.sites.length} 個{p.settings?.mode === 'shots' ? '比較對象（截圖分析）' : '網站'}</Typography>
+        {p.settings?.mode === 'shots' && p.settings.brief && <Typography fontSize={13.5} mt={1} sx={{ whiteSpace: 'pre-wrap' }}><b>分析需求：</b>{p.settings.brief}</Typography>}
         <Stack direction="row" gap={0.75} flexWrap="wrap" mt={1.5}>
-          {p.sites.map((s) => <Chip key={s.id} size="small" label={`${s.name}（${hostOf(s.url)}）`} color={s.isOwn ? 'primary' : 'default'} variant={s.isOwn ? 'filled' : 'outlined'} />)}
+          {p.sites.map((s) => <Chip key={s.id} size="small" label={/^shots:/.test(s.url || '') ? s.name : `${s.name}（${hostOf(s.url)}）`} color={s.isOwn ? 'primary' : 'default'} variant={s.isOwn ? 'filled' : 'outlined'} />)}
         </Stack>
         <Divider sx={{ my: 2.5 }} />
         <ResultsTab project={p} results={results} pages={pages} report />
-        <Typography fontSize={12} color="text.disabled" mt={3}>分析依據為擷取當下的公開頁面與截圖；評分屬 AI 判讀，建議搭配實際數據（轉換率、使用者訪談）一起評估。</Typography>
+        <Typography fontSize={12} color="text.disabled" mt={3}>{p.settings?.mode === 'shots' ? '分析依據為使用者上傳的截圖；' : '分析依據為擷取當下的公開頁面與截圖；'}評分屬 AI 判讀，建議搭配實際數據（轉換率、使用者訪談）一起評估。</Typography>
       </Paper>
 
       <Section title="歷史紀錄">

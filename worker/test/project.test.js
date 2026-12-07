@@ -336,3 +336,52 @@ test('未驗證：表單問題中看不到送出後畫面的內容移到未驗�
   assert.equal(classify('https://a.com/tours/japan-5d'), 'detail', '既有規則優先');
 });
 
+
+test('截圖分析：一次看全部截圖、引用檢查、我方建議排序、結果寫成 compare／optimize／master 與報告', async () => {
+  const img = await sharp({ create: { width: 1200, height: 900, channels: 3, background: '#fff' } }).png().toBuffer();
+  const store = memoryStore({ project: { id: 'p1', name: '流程比較', settings: { mode: 'shots', brief: '比較兩種報名流程哪個比較順', budgetUsd: 2, devices: ['desktop'], focus: ['function'] } },
+    sites: [{ id: 'a', name: '方案 A', is_own: true, status: 'pending', pages_done: 0, url: 'shots://a' }, { id: 'b', name: '方案 B', is_own: false, status: 'pending', pages_done: 0, url: 'shots://b' }] });
+  const mp = (id, site, step) => ({ id, site_id: site, project_id: 'p1', url: `manual://${id}`, path: '/（手動上傳）', title: `${site} 步驟 ${step}`, category: 'other', depth: 1, source: 'manual', status: 'done', shots: { desktop: `${id}.png` }, meta: { manual: true, step, note: `步驟 ${step}` } });
+  store.db.pages = [mp('a2', 'a', 2), mp('a1', 'a', 1), mp('b1', 'b', 1)];
+  store.db.blobs = { 'a1.png': img, 'a2.png': img, 'b1.png': img };
+  const calls = [];
+  const call = async (args) => {
+    calls.push(args);
+    return { usage: { input: 9000, cached: 0, output: 2000 }, output: {
+      summary: '方案 B 少一個步驟，T1 需要先登入。', keyPoints: ['B 步驟較少'],
+      rows: [{ topic: '步驟數', takeaway: 'B 較少', cells: [{ target: 'T1', verdict: 'lag', pros: [], cons: ['多一步登入', '送出後畫面無法確認'], shots: ['I1', 'I2'] }, { target: 'T2', verdict: 'lead', pros: ['一頁完成'], cons: [], shots: ['I3'] }] },
+        { topic: '假引用', takeaway: 'x', cells: [{ target: 'T1', verdict: 'lead', pros: ['好'], cons: [], shots: ['I3'] }, { target: 'T2', verdict: 'lag', pros: [], cons: ['差'], shots: ['I9'] }] }],
+      perTarget: [{ target: 'T1', strengths: [{ text: '欄位清楚', shots: ['I1'] }], weaknesses: [{ text: '先登入', shots: ['I2'] }] }],
+      recommendations: [
+        { area: '功能', title: '取消強制登入', current: '報名前要先登入', competitor: 'B 不需登入', gap: '多一步', solution: '改為訪客報名', metric: '報名完成率', impact: '高', cost: '中', ownShots: ['I2'], compShots: ['I3'] },
+        { area: '功能', title: '假設', current: '如果欄位太多', competitor: null, gap: 'x', solution: 'x', metric: 'x', impact: '高', cost: '低', ownShots: ['I1'], compShots: [] },
+      ],
+      unverified: [{ target: 'T2', text: 'unverified: 付款畫面無法確認' }], dataGaps: [],
+    } };
+  };
+  const out = await runAnalysis({ store, project: store.db.project, runNo: 1, budgetUsd: 2, models, callModel: call, log: () => {} });
+  assert.equal(calls.length, 1); assert.equal(calls[0].name, 'compare'); assert.equal(calls[0].model, 'gpt-5.5');
+  const content = calls[0].input[0].content;
+  assert.match(content[0].text, /分析需求：比較兩種報名流程哪個比較順/);
+  assert.equal(content.filter((c) => c.type === 'input_image').length, 3, '3 張截圖（高度不到一段）');
+  assert.match(content.map((c) => c.text || '').join(''), /\[截圖 I1\] 對象 T1（方案 A）・步驟 1/, '依步驟排序');
+  const R = (agent) => store.db.results.find((r) => r.agent === agent && !r.site_id)?.data;
+  const cmp = R('compare');
+  assert.equal(cmp.rows.length, 1, '引用其他對象截圖的列剔除');
+  assert.deepEqual(cmp.rows[0].cells.a.cons, ['多一步登入']);
+  assert.deepEqual(cmp.rows[0].cells.a.evidence.map((e) => e.pageId), ['a1', 'a2']);
+  assert.equal(cmp.summary, '方案 B 少一個步驟，方案 A 需要先登入。');
+  assert.ok(cmp.unverified.a.some((t) => /送出後畫面/.test(t))); assert.deepEqual(cmp.unverified.b, ['付款畫面無法確認']);
+  const opt = R('optimize');
+  assert.equal(opt.items.length, 1); assert.equal(opt.rejected, 1);
+  assert.equal(opt.items[0].priority, 'P0'); assert.match(opt.items[0].basis, /可信度高（我方 1 張、競品 1 張截圖）/);
+  assert.equal(R('master').summary, cmp.summary);
+  assert.equal(store.db.reports[0].site_count, 2); assert.ok(out.anyDone);
+  assert.equal(store.db.agentRuns.length, 1); assert.equal(store.db.agentRuns[0].agent, 'compare');
+  // PDF：沒有第 4 節，建議為第 4 節；封面顯示分析需求；不顯示 shots:// 網址
+  const { buildReportHtml } = await import('../src/report.js');
+  const agents = {}; for (const r of store.db.results) (agents[r.agent] ||= {})[r.site_id || 'project'] = r.data;
+  const html = buildReportHtml({ project: store.db.project, sites: Object.values(store.db.sites), report: { ...store.db.reports[0], created_at: new Date().toISOString() }, agents, pages: new Map(store.db.pages.map((p) => [p.id, p])) });
+  assert.ok(!html.includes('響應式、功能及流程重點發現')); assert.match(html, /4\. 優先改善建議（方案 A）/);
+  assert.match(html, /分析需求：比較兩種報名流程哪個比較順/); assert.ok(!html.includes('shots://'));
+});
