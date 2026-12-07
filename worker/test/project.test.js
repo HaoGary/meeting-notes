@@ -131,7 +131,7 @@ test('未驗證：卡關點分 observed／unverified；無法確認的不進事�
   const fl = r.function.a.flows[0];
   assert.deepEqual(fl.frictions, ['欄位多']);
   // 實測（手搖飲料官網）：模型把類型寫進文字、標成 observed 但內容是未擷取 → 移到未驗證並去掉標記
-  assert.deepEqual(fl.unverified, ['是否需登入', '預訂後續未確認', '送出後是否有回覆信未在擷取頁面中顯示', '列表頁無法核實', '付款：付款步驟無法確認']);
+  assert.deepEqual(fl.unverified, ['是否需登入', '預訂後續未確認', '送出後是否有回覆信未在擷取頁面中顯示'], '每條流程最多 3 項');
   assert.equal(fl.nodes[1].friction, null);
   const F = buildFacts({ sites, results: r, pagesById });
   assert.ok(!F.facts.some((f) => /無法確認|未確認|是否需登入/.test(f.text)));
@@ -319,3 +319,19 @@ test('頁面擷取：沒有 <nav> 時用頁首連結；沒有 <form> 的輸入�
     assert.deepEqual([loose.fields, loose.required, loose.submit], [2, 0, '搜尋行程']);
   } finally { await browser.close(); }
 });
+
+test('未驗證：表單問題中看不到送出後畫面的內容移到未驗證；分類辨識 _ 連接的路徑關鍵字（手搖飲料官網實測）', async () => {
+  const { buildFunctionSpec } = await import('../src/agents/function.js');
+  const { classify } = await import('../src/discover.js');
+  const pg = (id, extra) => ({ id, site_id: 's1', url: `https://a.example/${id}`, path: `/${id}`, title: id, depth: 1, category: 'form', status: 'done', source: 'link', shots: { desktop: 'x' }, meta: { formsDetail: [{ fields: 5, required: 2, labels: ['姓名'], submit: '確認送出' }] }, ...extra });
+  const spec = await buildFunctionSpec({ site: { id: 's1', name: 'A', origin: 'https://a.example' }, pages: [pg('a', { depth: 0, meta: {} }), pg('b')], devices: ['desktop'], model: 'm' });
+  const out = spec.postProcess({ summary: 's', features: [], flows: [], dataGaps: [], formIssues: [{ pageId: 'b', issues: ['表單送出按鈕文字為「確認送出」，但擷取中未顯示送出後的成功或錯誤回饋畫面（資料缺口）', '未觀察到提交後的回應頁', '必填欄位沒有標示'] }] });
+  assert.deepEqual(out.forms.find((f) => f.pageId === 'b').issues, ['必填欄位沒有標示']);
+  assert.equal(out.unverified.length, 2);
+  assert.ok(!out.unverified.some((t) => /unverified/i.test(t)));
+  assert.equal(classify('https://www.mr-wish.com/load_page/get_menu_page'), 'listing');
+  assert.equal(classify('https://www.mr-wish.com/load_page/get_address_list/all'), 'listing');
+  assert.equal(classify('https://www.mr-wish.com/load_page/about_navi_page/1/10'), 'about');
+  assert.equal(classify('https://a.com/tours/japan-5d'), 'detail', '既有規則優先');
+});
+

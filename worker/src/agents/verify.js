@@ -2,12 +2,14 @@
 // - 未驗證：擷取範圍內看不到、無法確認的內容，不能當成缺點或改善建議的依據，改列在各網站的「未驗證項目」
 // - 假設語氣：建議中出現「若、如果、可能…」代表沒有實際觀察到，該項建議剔除
 
-export const UNVERIFIED = /(未確認|無法確認|未能確認|無法驗證|無法核實|未驗證|無法判斷|證據不足|資料不足|無從得知|無法得知|看不到|未擷取|未能擷取|未被擷取|擷取未發現|擷取中未|未在擷取|不確定|unverified)/i;
+export const UNVERIFIED = /(未確認|無法確認|未能確認|無法驗證|無法核實|未驗證|無法判斷|證據不足|資料不足|無從得知|無法得知|看不到|未擷取|未能擷取|未被擷取|擷取未發現|擷取中未|未在擷取|擷取資料中未|擷取內容中未|資料缺口|未觀察到|不確定|unverified)/i;
 // 模型偶爾把類型標記寫進文字（「unverified:」「（observed）」）：移除
 export const stripTypeTags = (t) => String(t || '').replace(/[（(]\s*(unverified|observed)\s*[)）]/gi, '').replace(/\b(unverified|observed)\s*[:：]\s*/gi, '').replace(/\s{2,}/g, ' ').replace(/\s+([，。、；])/g, '$1').trim();
 export const HYPOTHETICAL = /(若|如果|假如|假設|可能|或許|也許|恐怕|建議確認|需確認|有待確認)/;
 
 export const isUnverified = (t) => UNVERIFIED.test(String(t || ''));
+// 未驗證項目文字：去掉標記、過長截斷
+export const unverifiedText = (t, n = 80) => { const s = stripTypeTags(t); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
 export const isHypothetical = (t) => HYPOTHETICAL.test(String(t || ''));
 
 // 分析任務（與前端 constants.js 的 TASKS 一致）

@@ -10,7 +10,7 @@ import {
 } from '@mui/material';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
-import { PRIORITY, chunkSites, featureValue, unverifiedOf } from './constants';
+import { PRIORITY, UNVERIFIED_RE, chunkSites, cleanUnverified, featureValue, unverifiedOf } from './constants';
 import { Section } from './OverviewTab';
 import { Sev, VAL, ValIcon, scoreDetailOf, scoreTip, useEvidence } from './ResultTabs';
 
@@ -30,7 +30,7 @@ function findingsOf(results, siteId) {
     ['功能與流程', 'function', area(fn, (d) => [
       ...(d.flows || []).flatMap((fl, a) => (fl.frictions || []).map((fr, b) => ({ src: `function:friction:${a}:${b}`, title: fr, context: `流程「${fl.name}」`, severity: 'medium', evidence: (fl.evidence || []).map((id) => ({ pageId: id })) }))),
       ...(d.forms || []).flatMap((f, a) => (f.issues || []).map((i, b) => ({ src: `function:form:${a}:${b}`, title: i, context: `表單「${f.name}」`, severity: 'low', evidence: [{ pageId: f.pageId }] }))),
-    ])],
+    ].filter((x) => !UNVERIFIED_RE.test(x.title)).map((x) => ({ ...x, title: cleanUnverified(x.title, 500) })))], // 舊的分析結果：看不到的內容改列未驗證項目；去掉 (observed) 標記
   ];
 }
 
@@ -429,7 +429,16 @@ export default function ResultsTab({ project, results, pages, report = false }) 
   const c = ok(results.compare?.project); const o = ok(results.optimize?.project); const m = ok(results.master?.project);
   const sites = orderSites(project.sites);
   const items = o?.items || [];
-  const unverified = useMemo(() => unverifiedOf(c?.unverified, o?.unverified), [c, o]);
+  // 舊的分析結果中，被當成卡關點或表單問題的「看不到」內容也列入未驗證項目
+  const unverified = useMemo(() => {
+    const extra = {};
+    for (const [siteId, d] of Object.entries(results.function || {})) {
+      if (!d || d.insufficient) continue;
+      extra[siteId] = [...(d.flows || []).flatMap((fl) => (fl.frictions || []).filter((t) => UNVERIFIED_RE.test(t)).map((t) => `${fl.name}：${t}`)),
+        ...(d.forms || []).flatMap((f) => (f.issues || []).filter((t) => UNVERIFIED_RE.test(t))), ...(d.unverified || [])];
+    }
+    return unverifiedOf(c?.unverified, o?.unverified, extra);
+  }, [c, o, results.function]);
   return (
     <Stack gap={1.5}>
       <SummarySection c={c} m={m} unverified={unverified} sites={sites} />

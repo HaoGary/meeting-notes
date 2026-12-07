@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { COMMON_RULES, PageRef, cleanDeep, dedupeGaps, knownGapsText } from './common.js';
 import { estimateImageTokens, estimateTextTokens, pageBrief, screenshotTiles } from './context.js';
 import { sampleGaps, sufficiency } from './evidence.js';
-import { isUnverified, stripTypeTags } from './verify.js';
+import { isUnverified, stripTypeTags, unverifiedText } from './verify.js';
 
 // 功能檢核表（通用，適用各產業；舊版為旅遊專用清單）
 export const FEATURES = [
@@ -64,6 +64,7 @@ ${COMMON_RULES}
 - 表單問題只能依提供的欄位資料（欄位數、必填數、標籤、送出文字）判斷。搜尋／篩選類表單本來就常不設必填，不要把「必填 0」列為問題。
 - summary 描述觀察到的功能；擷取頁面中未發現的功能寫「未發現」，不要寫「缺少」「沒有」。
 - dataGaps 最多 5 條，每條一句。
+- 流程節點與連線標籤寫實際看到的步驟，不要寫「假定」「若…」「可能」；看不到的步驟 pageId 填 null 並標 unverified。
 - 「來源: 使用者手動上傳的截圖」的頁面沒有原始碼與文字，只能依附上的截圖判斷；依這類頁面得到的判斷，detail 或卡關點文字結尾加註「（依手動截圖）」。`;
 
 export async function buildFunctionSpec({ site, pages, devices, store, model, maxOutputTokens = 8000, maxManualShots = 4 }) {
@@ -113,10 +114,12 @@ export async function buildFunctionSpec({ site, pages, devices, store, model, ma
       const flows = o.flows.map((fl) => normalizeFlow(fl, known)).filter((fl) => { if (fl && fl.evidence.length) return true; dropped++; return false; });
       // 表單：數字由程式提供
       // 表單問題：「必填 0」是程式提供的數字不算問題；「無法判斷」屬於資料缺口，不列為問題
-      const realIssue = (t) => t && !/必填(數)?\s*(為|標示)?\s*0|非必填|沒有必填|無必填|無法判斷|無法確認/.test(t);
+      // 擷取不到送出後畫面等「看不到」的內容不是表單問題，移到未驗證項目
+      const unverified = [];
+      const realIssue = (t) => { if (!t || /必填(數)?\s*(為|標示)?\s*0|非必填|沒有必填|無必填/.test(t)) return false; if (isUnverified(t)) { unverified.push(unverifiedText(t)); return false; } return true; };
       const issuesOf = new Map(o.formIssues.filter((x) => known.has(x.pageId)).map((x) => [x.pageId, x.issues.filter(realIssue)]));
       const formsOut = forms.slice(0, 10).map((f) => ({ name: f.title?.split(/[｜|：:–—]| - /)[0]?.trim() || f.path, pageId: f.pageId, fields: f.fields, required: f.required, submit: f.submit || null, issues: issuesOf.get(f.pageId) || [] }));
-      return { summary: o.summary.replace(/缺少/g, '未發現'), features, flows, forms: formsOut, dataGaps: dedupeGaps(o.dataGaps, gaps), _dropped: dropped };
+      return { summary: o.summary.replace(/缺少/g, '未發現'), features, flows, forms: formsOut, unverified: [...new Set(unverified)].slice(0, 4), dataGaps: dedupeGaps(o.dataGaps, gaps), _dropped: dropped };
     },
   };
 }
@@ -159,5 +162,5 @@ export function normalizeFlow(fl, known) {
   for (const n of nodes) if (n.friction) { const t = stripTypeTags(n.friction); if (isUnverified(n.friction)) { unverified.push(`${n.label}：${t}`); n.friction = null; } else { n.friction = t; observed.push(`${n.label}：${t}`); } }
   const frictions = [...new Set(observed)].slice(0, 6);
   const evidence = [...new Set([...(fl.evidence || []).map((e) => e.pageId), ...nodes.map((n) => n.pageId)])].filter((id) => id && known.has(id));
-  return { name: cutText(fl.name, 30), nodes, edges, steps: order.map((id) => byId.get(id).label), stepPages: order.map((id) => byId.get(id).pageId), frictions, unverified: [...new Set(unverified)].slice(0, 6), evidence };
+  return { name: cutText(fl.name, 30), nodes, edges, steps: order.map((id) => byId.get(id).label), stepPages: order.map((id) => byId.get(id).pageId), frictions, unverified: [...new Set(unverified.map((t) => unverifiedText(t)))].slice(0, 3), evidence };
 }

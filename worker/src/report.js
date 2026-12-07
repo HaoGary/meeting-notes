@@ -3,6 +3,7 @@
 // - 以 Playwright 產生 A4 PDF（Docker 映像已安裝 Noto CJK 字型），存到 {projectId}/reports/run-{n}.pdf
 // - 每條結論附依據（網站・頁面路徑・裝置）；網站概覽附首頁截圖縮圖
 import sharp from 'sharp';
+import { isUnverified, unverifiedText } from './agents/verify.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const PRIORITY = { P0: ['P0・立即處理', '#b91c1c', '#fef2f2'], P1: ['P1・近期改善', '#b45309', '#fffbeb'], P2: ['P2・持續優化', '#0369a1', '#f0f9ff'] };
@@ -37,6 +38,11 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
   // 未驗證項目（擷取範圍內無法確認，不列為缺點）：比較與建議兩處合併
   const unverified = {};
   for (const m of [compare?.unverified, optimize?.unverified]) for (const [id, list] of Object.entries(m || {})) for (const t of list || []) { const cur = (unverified[id] ||= []); if (!cur.includes(t)) cur.push(t); }
+  for (const [id, d] of Object.entries(agents.function || {})) if (d && !d.insufficient) {
+    const cur = (unverified[id] ||= []);
+    for (const t of [...(d.forms || []).flatMap((f) => (f.issues || []).filter(isUnverified)), ...(d.unverified || [])]) if (!cur.includes(t)) cur.push(t);
+  }
+  for (const id of Object.keys(unverified)) unverified[id] = [...new Set(unverified[id].map((t) => unverifiedText(t)))];
   const unverifiedCount = Object.values(unverified).reduce((n, l) => n + l.length, 0);
 
   out.push(`<header class="cover"><h1>${esc(project.name)}</h1>
@@ -111,7 +117,7 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
     return [
       ['響應式', pack(rw, (d) => (d.issues || []).map((x, i) => ({ src: `rwd:issue:${i}`, t: x.title, sev: x.severity, ev: x.evidence })))],
       ['功能與流程', pack(fn, (d) => [...(d.flows || []).flatMap((fl, a) => (fl.frictions || []).map((fr, b) => ({ src: `function:friction:${a}:${b}`, t: `${fl.name}：${fr}`, sev: 'medium', ev: fl.evidence }))),
-        ...(d.forms || []).flatMap((f, a) => (f.issues || []).map((i, b) => ({ src: `function:form:${a}:${b}`, t: `${f.name}：${i}`, sev: 'low', ev: [f.pageId] })))])],
+        ...(d.forms || []).flatMap((f, a) => (f.issues || []).map((i, b) => ({ src: `function:form:${a}:${b}`, t: `${f.name}：${i}`, sev: 'low', ev: [f.pageId] })))].filter((x) => !isUnverified(x.t)))],
     ];
   };
   const byArea = ordered.map((s) => [s, areaOf(s.id)]);

@@ -31,9 +31,15 @@ export const featureValue = (feature, value, site) => {
   return value === 'not_found' && need && cats && !need.some((c) => cats[c] > 0) ? 'unverified' : value;
 };
 // 未驗證項目：比較與建議兩處合併（每站去重）
+// 與 Worker agents/verify.js 一致：看不到、無法確認的內容不是缺點（舊的分析結果也在畫面上套用）
+export const UNVERIFIED_RE = /(未確認|無法確認|未能確認|無法驗證|無法核實|未驗證|無法判斷|證據不足|資料不足|無從得知|無法得知|看不到|未擷取|未能擷取|未被擷取|擷取未發現|擷取中未|未在擷取|擷取資料中未|擷取內容中未|資料缺口|未觀察到|不確定|unverified)/i;
+export const cleanUnverified = (t, n = 80) => {
+  const s = String(t || '').replace(/[（(]\s*(unverified|observed)\s*[)）]/gi, '').replace(/\b(unverified|observed)\s*[:：]\s*/gi, '').replace(/\s{2,}/g, ' ').trim();
+  return s.length > n ? `${s.slice(0, n - 1)}…` : s;
+};
 export function unverifiedOf(...maps) {
   const out = {};
-  for (const m of maps) for (const [id, list] of Object.entries(m || {})) for (const t of list || []) { const cur = (out[id] ||= []); if (!cur.includes(t)) cur.push(t); }
+  for (const m of maps) for (const [id, list] of Object.entries(m || {})) for (const raw of list || []) { const t = cleanUnverified(raw); const cur = (out[id] ||= []); if (t && !cur.includes(t)) cur.push(t); }
   return out;
 }
 export const MAX_KEY_PAGES = 5;

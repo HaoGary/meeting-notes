@@ -61,6 +61,7 @@ export function buildFacts({ sites, results, pagesById, perSiteLimit = 36 }) {
     }
     if (usable(fn)) {
       (fn.flows || []).forEach((fl) => (fl.unverified || []).forEach((t) => unv.push(`${fl.name}：${t}`)));
+      (fn.unverified || []).forEach((t) => unv.push(t));
       (fn.flows || []).forEach((fl, a) => (fl.frictions || []).forEach((fr, b) => push({ src: `function:friction:${a}:${b}`, area: '功能', kind: 'issue', severity: 'medium', text: cut(`流程「${fl.name}」卡關點：${fr}`, 170), evidence: fl.evidence })));
       (fn.forms || []).forEach((f, a) => (f.issues || []).forEach((i, b) => push({ src: `function:form:${a}:${b}`, area: '功能', kind: 'issue', severity: 'low', text: cut(`表單「${f.name}」（${f.fields} 欄、必填 ${f.required}）：${i}`, 170), evidence: [f.pageId] })));
       for (const f of fn.features || []) if (f.value !== 'not_found') push({ src: `function:feature:${f.name}`, area: '功能', kind: 'feature', text: cut(`${f.name}（${f.value === 'yes' ? '有' : '部分'}）：${f.detail || ''}`, 120), evidence: f.evidence, feature: f.name });

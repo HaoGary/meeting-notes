@@ -90,6 +90,10 @@ const RULES = [
   ['article', /\/(blog|news|article|articles|post|posts|story|stories|magazine|guide|faq|press|insights?)\/[^/]+/i],
   ['listing', /\/(blog|news|products?|tours?|trips?|category|categories|collections?|list|shop|destinations?|events?)\/?(\?.*)?$/i],
   ['detail', /\/(products?|tours?|trips?|item|items|p|detail|destinations?|events?|packages?|itinerar(y|ies)|goods|prod)\/[^/]+/i],
+  // 路徑片段中以 _ 或 - 連接的關鍵字（例如 /load_page/get_menu_page、/get_news_list、/about_navi_page）
+  ['about', /(^|[/_-])(about|aboutus)([/_-]|$)/i],
+  ['contact', /(^|[/_-])(contact|contactus)([/_-]|$)/i],
+  ['listing', /(^|[/_-])(menu|menus|list|catalog|address|stores?|shops?|locations?)([/_-]|$)/i],
 ];
 export function classify(url, features = {}, { startPath = null } = {}) {
   const path = pathOf(url);

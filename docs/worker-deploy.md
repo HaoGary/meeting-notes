@@ -43,7 +43,7 @@ unzip -q meeting-notes.zip && cd meeting-notes/worker
 
 ```bash
 gcloud artifacts repositories create ca --repository-format=docker --location=$REGION --description="競品分析 Worker"
-gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.14.0 .
+gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.14.1 .
 ```
 
 （第一次建置約 5–8 分鐘；之後更新只要重跑 `gcloud builds submit`，版本號改成新的）
@@ -68,7 +68,7 @@ gcloud secrets add-iam-policy-binding ca-supabase-secret \
 
 ```bash
 gcloud run jobs create ca-worker \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.14.0 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.14.1 --region=$REGION \
   --service-account=ca-worker@$PROJECT_ID.iam.gserviceaccount.com \
   --cpu=2 --memory=4Gi --task-timeout=3600 --max-retries=0 --tasks=1 \
   --set-env-vars=SUPABASE_URL=https://lvfpljcpyajhkdpzxcde.supabase.co,CONCURRENCY=2,MAX_RUNTIME_MIN=50 \
@@ -104,7 +104,7 @@ gcloud secrets add-iam-policy-binding ca-trigger-secret \
 
 # 部署喚醒服務
 gcloud run deploy ca-trigger \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.14.0 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.14.1 --region=$REGION \
   --service-account=ca-dispatcher@$PROJECT_ID.iam.gserviceaccount.com \
   --command=node --args=src/trigger.js \
   --cpu=1 --memory=512Mi --min-instances=0 --max-instances=1 --concurrency=10 \
@@ -216,6 +216,7 @@ gcloud run jobs execute ca-worker --region=$REGION --wait \
 ## 分析結果呈現（0.9.0）
 
 - 後台分頁：總覽｜分析結果｜UI/UX 詳細｜功能流程詳細｜網站與截圖｜報告（舊網址 ~compare、~optimize 自動導向「分析結果」）
+- 0.14.1：表單問題中「擷取中未顯示送出後畫面」「資料缺口」「未觀察到」等改列未驗證；未驗證項目去標記、每條流程最多 3 項、每項 80 字內；PDF 第 4 節不列未驗證內容；流程不寫「假定／若」；頁面分類辨識 _ 或 - 連接的路徑關鍵字（menu、list、address、about、contact 等，例如 /load_page/get_menu_page 為列表）
 - 0.14.0：手動上傳截圖：功能分析附上手動截圖（每站最多 4 張）並註明「依手動截圖」；擷取時不計入、不覆蓋手動頁面；關鍵頁面與手動頁面不當成首頁；未驗證文字移除模型寫入的 observed／unverified 標記，「擷取未發現」「未在擷取」等也視為未驗證（需先執行 SQL 20261212）
 - 0.13.1：功能分析輸出上限 5,000 → 8,000 tokens（實際用量已達 4,500–4,900，超過時 JSON 被截斷，顯示「模型輸出不符合格式」）；輸出被截斷時重試會把上限加大 1.6 倍，仍失敗則顯示「模型輸出超過長度上限」；格式錯誤的原因寫入 Cloud Run 記錄
 - 0.13.0：頁面分類修正（搜尋欄不算表單、有「報名／立即訂購」按鈕為詳情頁、有分頁為列表；同標題詳情頁與 0 字頁標為略過）；P0 階段 B：未驗證項目與缺點分開、比較模式的建議改為必要欄位（我方現況、競品做法、差距、影響任務、驗證指標）並由程式計算優先順序、剔除假設語氣，PDF 建議附縮圖

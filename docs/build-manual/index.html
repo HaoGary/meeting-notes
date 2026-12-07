@@ -244,6 +244,7 @@ ${ul(['.gitignore 已排除 node_modules、dist、dist-mock、preview、測試�
 <h3>尚未完成／待確認 ${tg('Q')}</h3>${ul(['20261203、20261205 的執行方式；20261206、20261207、20261208 是否已執行。','Worker 0.11.0／0.11.1 是否已部署；OPENAI_API_KEY 的設定方式。','GitHub commit 紀錄與最後一次推送內容。','CSP 警告的來源。','Notion 文件同步：20261209 是否已執行、3 支函式是否已部署、真實帳號測試結果。'])}
 <h3>建議做法 ${tg('S')}</h3>${ul(['每個建置階段至少一個 commit，訊息寫「模組：做了什麼」。','部署時把指令與輸出貼到 Figma「說明」區或 docs/。','worker/package.json 的 version 與 VERSION 一致；更新 worker-deploy.md 第 5 節版本號。','費用頁 E2E 測試放寬等待時間。'])}`],
 ['changelog','更新紀錄',()=>`<p>系統每次改動後，在最上方加一筆，並同步修改相關章節。</p><div class="scroll log"><table><thead><tr><th>日期</th><th>改動</th><th>影響範圍</th><th>使用者端要做的事</th></tr></thead><tbody>${[
+['2026/12/07','正式環境測試競品分析頁（含手動上傳、刪除實測）；修正：表單問題中看不到送出後畫面的內容改列未驗證（舊結果畫面也套用）、未驗證文字去標記並縮短、PDF 第 4 節不列未驗證內容、流程不寫假定、頁面分類辨識 get_menu_page 這類路徑','Worker 0.14.1；ResultsTab.jsx、constants.js','部署 Worker 0.14.1；推送 GitHub；希望好茶重新擷取後覆蓋率才會更新'],
 ['2026/12/07','競品分析按鈕文字縮短為 4 個字：「補上關鍵頁面」→「關鍵頁面」、「手動上傳截圖」→「手動上傳」（總覽覆蓋率、提醒對話框、網站與截圖）','OverviewTab.jsx、SitesTab.jsx、CompetitorProjectPage.jsx；E2E','推送 GitHub'],
 ['2026/12/07','競品分析手動上傳截圖：覆蓋率、提醒對話框、網站與截圖可上傳（個資確認、每站 10 張、PNG／JPG／WebP），失敗頁可直接上傳、404 提示換網址，可刪除；分析時附上截圖並標示依手動截圖；重新擷取保留。未驗證文字清理（新增階段 S25）','資料庫 20261212；Worker 0.14.0；競品分析前端','SQL Editor 執行 20261212；部署 Worker 0.14.0；推送 GitHub'],
 ['2026/12/07','修正競品分析「模型輸出不符合格式，重試後仍失敗」：功能分析輸出上限 5,000 → 8,000 tokens；輸出被截斷時自動加大上限重試；錯誤原因寫入記錄','worker/src/agents/runtime.js、function.js；Worker 0.13.1','部署 Worker 0.13.1；失敗的專案重新分析'],
