@@ -43,7 +43,7 @@ unzip -q meeting-notes.zip && cd meeting-notes/worker
 
 ```bash
 gcloud artifacts repositories create ca --repository-format=docker --location=$REGION --description="競品分析 Worker"
-gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.15.0 .
+gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.15.1 .
 ```
 
 （第一次建置約 5–8 分鐘；之後更新只要重跑 `gcloud builds submit`，版本號改成新的）
@@ -68,7 +68,7 @@ gcloud secrets add-iam-policy-binding ca-supabase-secret \
 
 ```bash
 gcloud run jobs create ca-worker \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.15.0 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.15.1 --region=$REGION \
   --service-account=ca-worker@$PROJECT_ID.iam.gserviceaccount.com \
   --cpu=2 --memory=4Gi --task-timeout=3600 --max-retries=0 --tasks=1 \
   --set-env-vars=SUPABASE_URL=https://lvfpljcpyajhkdpzxcde.supabase.co,CONCURRENCY=2,MAX_RUNTIME_MIN=50 \
@@ -104,7 +104,7 @@ gcloud secrets add-iam-policy-binding ca-trigger-secret \
 
 # 部署喚醒服務
 gcloud run deploy ca-trigger \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.15.0 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.15.1 --region=$REGION \
   --service-account=ca-dispatcher@$PROJECT_ID.iam.gserviceaccount.com \
   --command=node --args=src/trigger.js \
   --cpu=1 --memory=512Mi --min-instances=0 --max-instances=1 --concurrency=10 \
@@ -216,6 +216,7 @@ gcloud run jobs execute ca-worker --region=$REGION --wait \
 ## 分析結果呈現（0.9.0）
 
 - 後台分頁：總覽｜分析結果｜UI/UX 詳細｜功能流程詳細｜網站與截圖｜報告（舊網址 ~compare、~optimize 自動導向「分析結果」）
+- 0.15.1：方案 1：擷取每頁時等內容載入完成（由程式產生的內容等文字長度穩定、慢速捲到底觸發延遲載入、等網路閒置與圖片載入）再截圖；連結實際是檔案下載時標示略過、不算失敗，/download/ 這類路徑排在最後。每頁擷取時間約增加 2–6 秒
 - 0.15.0：截圖分析模式（settings.mode = 'shots'）：強模型一次讀取分析需求與全部截圖（最多 24 張），輸出比較表、各對象優缺點、建議（有我方時依影響與可信度排序）、未驗證項目；引用截圖編號由程式檢查；結果寫成 compare／optimize／master，執行紀錄記為 compare；PDF 沒有第 4 節、封面顯示分析需求（需先執行 SQL 20261213）
 - 0.14.4：同一個已擷取頁面底下的子頁面最多 2 頁（例如 /menu 底下的各區菜單；首頁底下不限）；沒有文字但主要內容有圖片或嵌入內容的頁面不再當成空頁（例如只有檢驗報告圖片的頁面）
 - 0.14.3：擷取依覆蓋率調整順序：分析任務需要的頁面類型還沒擷取到時，可能是該類型的頁面優先（加盟、聯絡、預約、報名等連結文字也算轉換頁）；同一種網址樣式（數字片段視為相同，例如 /news-detail/123）最多 2 頁，避免新聞或出發日佔滿頁數

@@ -63,16 +63,36 @@ async function openPage(context, url) {
   try {
     res = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: NAV_TIMEOUT });
     await page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {});
-    // 觸發延遲載入：捲到底再回頂端
-    await page.evaluate(async () => {
-      const h = Math.min(document.documentElement.scrollHeight, 12000);
-      for (let y = 0; y < h; y += 900) { window.scrollTo(0, y); await new Promise((r) => setTimeout(r, 120)); }
-      window.scrollTo(0, 0);
-    }).catch(() => {});
-    await page.waitForTimeout(400);
+    await settle(page);
   } catch (e) { error = e; }
   return { page, res, error };
 }
+
+// 等內容載入完成再擷取（方案 1）：
+// 1. 由程式產生內容的頁面：等主要文字長度穩定（最多 4 秒）
+// 2. 捲動才載入的內容：慢慢捲到底（每次 600px、停 200ms，最多 15,000px），捲完再等網路閒置與圖片載入，最後回到頂端
+export async function settle(page, { maxWaitMs = 4000, maxScroll = 15000 } = {}) {
+  await page.evaluate(async (max) => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const len = () => (document.body?.innerText || '').length;
+    let prev = -1; let same = 0;
+    for (let t = 0; t < max && same < 2; t += 300) { const n = len(); same = n > 0 && n === prev ? same + 1 : 0; prev = n; await sleep(300); }
+  }, maxWaitMs).catch(() => {});
+  await page.evaluate(async (limit) => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    for (let y = 0; y < Math.min(document.documentElement.scrollHeight, limit); y += 600) { window.scrollTo(0, y); await sleep(200); }
+  }, maxScroll).catch(() => {});
+  await page.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => {});
+  await page.evaluate(async () => {
+    const pending = [...document.images].filter((i) => !i.complete && i.loading !== 'lazy');
+    await Promise.race([Promise.all(pending.map((i) => new Promise((r) => { i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }); }))), new Promise((r) => setTimeout(r, 3000))]);
+    window.scrollTo(0, 0);
+  }).catch(() => {});
+  await page.waitForTimeout(300);
+}
+
+// 連結實際是檔案下載（例如 /download/…）：不是網頁，標示略過
+export const isDownload = (e) => /Download is starting|net::ERR_ABORTED.*download/i.test(String(e?.message || e || ''));
 
 async function screenshot(page, device) {
   const height = await page.evaluate(() => document.documentElement.scrollHeight).catch(() => VIEWPORT[device].height);
@@ -190,6 +210,7 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
       const t = classify(q.url);
       if (q.source !== 'key' && q.source !== 'start' && (catCount[t] || 0) >= cap) v -= 100;
       if (need.size && q.source !== 'key' && (need.has(t) || ((need.has('form') || need.has('contact')) && (q.convert || CONVERT_URL.test(pathOf(q.url)))) || (need.has('detail') && ['listing', 'search'].includes(q.parentCat)))) v += 120;
+      if (q.source !== 'key' && /(^|\/)(download|downloads|dl|file|files|attachment|attachments)(\/|$)/i.test(pathOf(q.url))) v -= 200; // 多半是檔案下載
       if (q.source !== 'key' && (patCount[patternOf(q.url)] || 0) >= 2) v -= 150;
       // 同一個已擷取頁面底下的子頁面（例如 /menu 底下的 /menu/A-menu、/menu/B-menu）最多 2 頁
       else if (q.source !== 'key' && (childCount[parentOf(q.url)] || 0) >= 2 && capturedPaths.has(parentOf(q.url)) && parentOf(q.url) !== homePath && parentOf(q.url) !== '/') v -= 250;
@@ -229,7 +250,10 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
           await store.upsertPage({ ...row, status: 'failed', http_status: status, error: blocked, category: 'other', meta: {}, shots: {} });
           break;
         }
-        if (error || !data || (status && status >= 400)) {
+        if (error && isDownload(error)) {
+          await store.upsertPage({ ...row, status: 'skipped', http_status: null, error: '連結是檔案下載，不是網頁，已略過', category: 'other', meta: {}, shots: {} });
+          processed--;
+        } else if (error || !data || (status && status >= 400)) {
           await store.upsertPage({ ...row, status: 'failed', http_status: status, error: errorText(error, status), category: 'other', meta: {}, shots: {} });
           refused = [401, 403, 429].includes(status) ? refused + 1 : 0;
           if (refused >= 3) { blocked = `網站連續拒絕存取（${status}），已停止擷取（不嘗試繞過）`; await store.siteCounts(site.id); break; }

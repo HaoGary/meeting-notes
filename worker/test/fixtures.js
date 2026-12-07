@@ -37,6 +37,12 @@ export function startSite({ blocked = false, refuseAfterHome = false } = {}) {
       case '/blank': return send(200, '<!doctype html><html><head><title>每日行程</title></head><body><main></main></body></html>');
       // 覆蓋率測試（依希望好茶實際結構簡化）：首頁連到多個新聞列表與新聞內容；加盟表單連結沒有關鍵字網址
       case '/drink': return send(200, layout('飲料首頁', [1, 2, 3, 4, 5].map((i) => `<a href="/load_page/get_news_list/${i}">消息 ${i}</a>`).join('') + [1, 2, 3, 4, 5, 6].map((i) => `<a href="/load_page/get_news_content/1/${i}">新聞 ${i}</a>`).join('') + '<a href="/load_page/get_menu_page">飲品菜單</a><a href="/load_page/get_has_navi_page/2/11">加盟洽詢</a>'));
+      // 方案 1：由程式延遲產生內容、捲動才載入的內容、檔案下載連結
+      case '/lazy': return send(200, '<!doctype html><html><head><title>延遲載入</title></head><body><main id="m"></main><div style="height:3000px"></div><div id="tail">底部</div><a href="/files/report">下載報告</a><a href="/lazy2">下一頁</a>'
+        + '<script>setTimeout(()=>{document.getElementById("m").innerHTML="<h1>行程列表</h1><p>"+"由程式產生的內容。".repeat(20)+"</p>"},1500);'
+        + 'new IntersectionObserver((es)=>{if(es[0].isIntersecting){const p=document.createElement("p");p.textContent="捲動後才載入的推薦行程";document.getElementById("m").appendChild(p)}}).observe(document.getElementById("tail"));</script></body></html>');
+      case '/files/report': res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="report.bin"' }); return res.end('binary');
+      case '/lazy2': return send(200, '<!doctype html><html><head><title>第二頁</title></head><body><main><p>' + '第二頁內容。'.repeat(20) + '</p></main></body></html>');
       case '/m': return send(200, layout('菜單首頁', '<a href="/m/menu">菜單</a><a href="/m/report">檢驗報告</a><a href="/m/contact-us">聯絡我們</a>'));
       case '/m/menu': return send(200, layout('菜單', ['north', 'south', 'east', 'west', 'central'].map((x) => `<a href="/m/menu/${x}-menu">${x}</a>`).join('')));
       case '/m/report': return send(200, '<!doctype html><html><head><title>檢驗報告</title></head><body><main><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="400" height="600" alt=""></main></body></html>');

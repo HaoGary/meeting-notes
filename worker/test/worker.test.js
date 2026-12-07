@@ -311,3 +311,22 @@ test('子頁面上限與只有圖片的頁面（TeaTop 菜單佔 5 頁、清心�
   } finally { await site.close(); }
 });
 
+test('方案 1：等程式產生的內容與捲動載入的內容；檔案下載連結標示略過', { timeout: 120_000 }, async () => {
+  const site = await startSite();
+  try {
+    const store = memoryStore({ project: { id: 'p1', status: 'crawling', settings: { maxPages: 4, maxDepth: 1, devices: ['desktop'], exclude: '/tours\n/about\n/blog\n/contact\n/old-page\n/booking\n/search', focus: ['function'], budgetUsd: 2, scopePath: false } },
+      sites: [{ id: 's1', project_id: 'p1', url: `${site.origin}/lazy`, origin: site.origin, name: 'A', key_pages: [] }] });
+    store.db.jobs = [{ id: 'j1', project_id: 'p1', site_id: 's1', kind: 'crawl', status: 'queued', payload: {} }];
+    await run(store, { concurrency: 1 });
+    const by = (p) => store.db.pages.find((x) => x.path === p);
+    const lazy = by('/lazy');
+    assert.equal(lazy.status, 'done');
+    assert.match(lazy.text_excerpt, /由程式產生的內容/, '等程式產生的內容');
+    assert.match(lazy.text_excerpt, /捲動後才載入的推薦行程/, '捲動才載入的內容');
+    const dl = by('/files/report');
+    assert.ok(dl, '下載連結有嘗試（排在最後）'); assert.equal(dl.status, 'skipped'); assert.match(dl.error, /檔案下載/);
+    assert.equal(by('/lazy2')?.status, 'done', '下載不佔頁數，下一頁仍會擷取');
+    assert.equal(store.db.sites.s1.pages_failed, 0);
+  } finally { await site.close(); }
+});
+
