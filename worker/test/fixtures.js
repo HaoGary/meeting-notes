@@ -55,6 +55,13 @@ export function startSite({ blocked = false, refuseAfterHome = false } = {}) {
       case '/i/stores': return send(200, layout(`門市搜尋結果 ${url.searchParams.get('city') || ''}`, '<ul>' + [1, 2, 3, 4, 5, 6].map((i) => `<li><div class="item">門市 ${i}</div></li>`).join('') + '</ul>'));
       case '/i/more-item': return send(200, layout('更多商品', '<p>NT$ 1,200 起</p>'));
       case '/i/post-search': case '/i/contact': case '/i/buy': return send(200, layout('不應到達', '<p>x</p>'));
+      // 門市頁優先、列表分頁不佔額度（希望好茶實測：最新消息分頁佔滿 10 頁，門市據點與菜單沒擷取到）
+      case '/w': return send(200, layout('飲料首頁', '<a href="/w/load_page/get_news_list">最新消息</a><a href="/index.php/w/load_page/get_news_list/1">最新消息</a><a href="/w/load_page/get_drink_list">飲品</a><a href="/w/load_page/get_address_list/all">門市據點</a><a href="/w/shops-near">找店</a>'));
+      case '/w/load_page/get_news_list': case '/index.php/w/load_page/get_news_list/1':
+        return send(200, layout('最新消息', '<ul>' + [1, 2, 3, 4, 5, 6].map((i) => `<li><a href="/w/load_page/get_news_content/${i}">消息 ${i}</a></li>`).join('') + '</ul>' + [1, 2, 3, 10].map((i) => `<a href="/w/load_page/get_news_list/${i}">${i}</a><a href="/w/load_page/get_news_list/1/${i}">p${i}</a>`).join('')));
+      case '/w/load_page/get_drink_list': return send(200, layout('飲品', '<ul>' + [1, 2, 3, 4, 5, 6].map((i) => `<li><a href="/w/drink/${i}">飲品 ${i}</a></li>`).join('') + '</ul>'));
+      case '/w/load_page/get_address_list/all': return send(200, layout('門市據點', '<ul>' + [1, 2, 3, 4, 5, 6].map((i) => `<li>門市 ${i} 台中市</li>`).join('') + '</ul>'));
+      case '/w/shops-near': return send(200, layout('找店', '<p>附近門市</p>'));
       case '/m': return send(200, layout('菜單首頁', '<a href="/m/menu">菜單</a><a href="/m/report">檢驗報告</a><a href="/m/contact-us">聯絡我們</a>'));
       case '/m/menu': return send(200, layout('菜單', ['north', 'south', 'east', 'west', 'central'].map((x) => `<a href="/m/menu/${x}-menu">${x}</a>`).join('')));
       case '/m/report': return send(200, '<!doctype html><html><head><title>檢驗報告</title></head><body><main><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="400" height="600" alt=""></main></body></html>');
@@ -64,6 +71,8 @@ export function startSite({ blocked = false, refuseAfterHome = false } = {}) {
       case '/outside': return send(200, layout('其他區塊', '<p>不在範圍內</p>'));
       case '/booking': return send(200, layout('線上預約', '<form>' + Array.from({ length: 8 }, (_, i) => `<input name="f${i}" placeholder="欄位${i}" ${i < 5 ? 'required' : ''}>`).join('') + '<button>送出</button></form>'));
       default:
+        if (/^\/w\/load_page\/get_news_list\//.test(url.pathname)) return send(200, layout(`最新消息 ${url.pathname}`, '<ul>' + [1, 2, 3, 4, 5, 6].map((i) => `<li><a href="/w/load_page/get_news_content/${i}">消息 ${i}</a></li>`).join('') + '</ul>'));
+        if (url.pathname.startsWith('/w/load_page/get_news_content/') || url.pathname.startsWith('/w/drink/')) return send(200, layout(`內容 ${url.pathname}`, `<p>${'內容說明。'.repeat(40)}</p>`));
         if (url.pathname.startsWith('/m/menu/')) return send(200, layout(`分區菜單 ${url.pathname}`, '<ul>' + [1, 2, 3, 4, 5, 6, 7].map((i) => `<li><div class="item">飲品 ${i}</div></li>`).join('') + '</ul>'));
         if (url.pathname.startsWith('/load_page/get_news_list/')) return send(200, layout(`消息列表 ${url.pathname.slice(-1)}`, [1, 2, 3].map((i) => `<a href="/load_page/get_news_content/1/${i + 10 * Number(url.pathname.slice(-1))}">新聞</a>`).join('')));
         if (url.pathname.startsWith('/load_page/get_news_content/')) return send(200, layout(`新聞 ${url.pathname}`, `<p>${'最新消息內容。'.repeat(40)}</p>`));

@@ -1,6 +1,6 @@
 // 分析結果：依閱讀優先順序呈現（先結論、再差異、再建議），詳細內容預設收合
 // 1. 整體分析摘要  2. 競品關鍵差異比較  3. 各競品主要優勢與待改善項目  4. 響應式、功能及流程重點發現  5. 優先改善建議
-// - 未驗證項目（擷取範圍內無法確認）不列為缺點：第 3 節另列一列，摘要顯示數量
+// - 未驗證項目（擷取範圍內無法確認）不列為缺點：第 3 節另列一列
 // - 比較模式的建議：我方現況 → 競品做法縮圖、差距、影響任務、驗證指標、判斷依據（優先順序由 Worker 依影響與可信度計算）
 // - 相同的發現只出現一次：已在第 2、3 節引用的單站發現，第 4 節不再列出（依 compare.cited）
 // - 依據、評分理由、完整清單都收在「依據 n」、點開或詳細分頁中，不會刪除
@@ -60,32 +60,15 @@ function FindingItem({ item, chips }) {
 }
 
 // ── 1. 整體分析摘要 ──
-function SummarySection({ c, m, unverified, sites }) {
-  const [showUnv, setShowUnv] = useState(false);
+// 未驗證項目只在第 3 節另列一列，摘要不顯示數量
+function SummarySection({ c, m }) {
   const summary = m?.summary || c?.summary;
-  const unvCount = Object.values(unverified || {}).reduce((n, l) => n + l.length, 0);
   return (
     <Section title="1. 整體分析摘要">
       <Box p={2}>
         {summary ? <Typography fontSize={14.5} lineHeight={1.8}>{summary}</Typography> : <NoData>資料不足：AI 結論摘要沒有完成</NoData>}
         {m?.keyPoints?.length > 0 && (
           <Box component="ul" sx={{ m: 0, mt: 1, pl: 2.25, '& li': { fontSize: 13.5, lineHeight: 1.8 } }}>{m.keyPoints.slice(0, 3).map((t, i) => <li key={i}>{t}</li>)}</Box>
-        )}
-        {unvCount > 0 && (
-          <Box mt={1}>
-            <Box component="button" type="button" onClick={() => setShowUnv(!showUnv)} aria-expanded={showUnv} data-testid="ca-unverified-toggle"
-              sx={{ border: 0, bgcolor: 'transparent', p: 0, cursor: 'pointer', color: 'text.secondary', fontSize: 12.5, textDecoration: 'underline dotted' }}>
-              本次未驗證 {unvCount} 項（擷取範圍內無法確認，不列為缺點）
-            </Box>
-            {showUnv && (
-              <Stack gap={0.5} mt={0.75}>
-                {sites.filter((st) => unverified[st.id]?.length).map((st) => (
-                  <Box key={st.id}><Typography fontSize={12.5} fontWeight={600} color="text.secondary">{st.name}</Typography>
-                    <Box component="ul" sx={{ m: 0, pl: 2.25, '& li': { fontSize: 12.5, color: 'text.secondary', lineHeight: 1.7 } }}>{unverified[st.id].map((t, i) => <li key={i}>{t}</li>)}</Box></Box>
-                ))}
-              </Stack>
-            )}
-          </Box>
         )}
       </Box>
     </Section>

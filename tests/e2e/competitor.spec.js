@@ -41,10 +41,10 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   await page.getByRole('button', { name: /^放大截圖：競品做法/ }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.getByRole('dialog').getByRole('button', { name: '關閉' }).click();
-  // 未驗證項目：第 3 節另列，摘要顯示數量並可展開
+  // 未驗證項目：第 3 節另列；摘要不顯示「本次未驗證」
   await expect(page.getByTestId('ca-unverified-row')).toContainText('送出後是否寄確認信無法確認');
-  await page.getByTestId('ca-unverified-toggle').click();
-  await expect(page.getByTestId('ca-unverified-toggle')).toContainText('本次未驗證 2 項');
+  await expect(page.getByTestId('ca-unverified-toggle')).toHaveCount(0);
+  await expect(page.getByText(/本次未驗證/)).toHaveCount(0);
   await shot(page, 'd-results');
   // 重點發現：點項目看說明，再點依據開啟截圖
   await page.getByText('輪播在行動版佔滿首屏').click();
