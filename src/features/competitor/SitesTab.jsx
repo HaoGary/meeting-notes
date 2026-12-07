@@ -50,7 +50,7 @@ export default function SitesTab({ project: p, pages, onManual, onRemoveManual }
             <Box sx={{ p: 1.5, borderBottom: 1, borderColor: 'divider' }}>
               <Stack direction="row" alignItems="center" gap={1}>
                 <Box flex={1} minWidth={0}><SiteLabel site={site} /></Box>
-                {onManual && <Button size="small" onClick={() => onManual(site)} sx={{ flex: 'none' }}>手動上傳</Button>}
+                {onManual && <Button size="small" onClick={() => onManual(site)} sx={{ flex: 'none' }}>{/^shots:/.test(site.url || site.origin || '') ? '上傳截圖' : '手動上傳'}</Button>}
               </Stack>
               <Stack direction="row" gap={1} mt={1.5}>
                 <TextField select size="small" fullWidth value={cat} onChange={(e) => setCat(e.target.value)} slotProps={{ select: { displayEmpty: true, SelectDisplayProps: { 'aria-label': '頁面分類' } } }}>

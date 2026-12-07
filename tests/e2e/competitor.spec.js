@@ -197,6 +197,7 @@ test('報告列印：網站分組、表格不超出頁寬', async ({ page }) => 
 
   await login(page, 'competitor-cp_demo~report');
   await expect(page.locator('#ca-report')).toContainText('5. 優先改善建議');
+  await expect(page.getByRole('button', { name: /PDF/ })).toHaveCount(0); // 已移除匯出／下載 PDF
   await page.emulateMedia({ media: 'print' });
   // 列印時只印報告；寬表格填滿頁寬，不會被裁切
   await expect(page.getByRole('button', { name: '列印' })).toBeHidden();
