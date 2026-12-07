@@ -165,7 +165,7 @@ export function shouldScope(prefix, links = []) {
 // 只依明確字樣判斷（避免把內容少的正常頁面誤判）
 const EMPTY_TEXT = /(無團號資料|查無(此|資料|相關|商品|行程)|找不到(頁面|網頁|您要的)|頁面不存在|已下架|已結束販售|page not found)/i;
 const EMPTY_TITLE = /(無團號資料|查無|找不到|頁面不存在|已下架|not found|^404|\b404\b)/i;
-export function looksEmpty({ title = '', text = '' }) {
-  return !String(text).trim() || EMPTY_TITLE.test(title) || EMPTY_TEXT.test(String(text).slice(0, 300));
+export function looksEmpty({ title = '', text = '', media = 0 }) {
+  return (!String(text).trim() && !media) || EMPTY_TITLE.test(title) || EMPTY_TEXT.test(String(text).slice(0, 300));
 }
 

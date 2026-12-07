@@ -37,11 +37,16 @@ export function startSite({ blocked = false, refuseAfterHome = false } = {}) {
       case '/blank': return send(200, '<!doctype html><html><head><title>每日行程</title></head><body><main></main></body></html>');
       // 覆蓋率測試（依希望好茶實際結構簡化）：首頁連到多個新聞列表與新聞內容；加盟表單連結沒有關鍵字網址
       case '/drink': return send(200, layout('飲料首頁', [1, 2, 3, 4, 5].map((i) => `<a href="/load_page/get_news_list/${i}">消息 ${i}</a>`).join('') + [1, 2, 3, 4, 5, 6].map((i) => `<a href="/load_page/get_news_content/1/${i}">新聞 ${i}</a>`).join('') + '<a href="/load_page/get_menu_page">飲品菜單</a><a href="/load_page/get_has_navi_page/2/11">加盟洽詢</a>'));
+      case '/m': return send(200, layout('菜單首頁', '<a href="/m/menu">菜單</a><a href="/m/report">檢驗報告</a><a href="/m/contact-us">聯絡我們</a>'));
+      case '/m/menu': return send(200, layout('菜單', ['north', 'south', 'east', 'west', 'central'].map((x) => `<a href="/m/menu/${x}-menu">${x}</a>`).join('')));
+      case '/m/report': return send(200, '<!doctype html><html><head><title>檢驗報告</title></head><body><main><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="400" height="600" alt=""></main></body></html>');
+      case '/m/contact-us': return send(200, layout('聯絡我們', '<form><input name="name" required><input type="email" name="email"><button type="submit">送出</button></form>'));
       case '/load_page/get_menu_page': return send(200, layout('飲品菜單', '<ul>' + [1, 2, 3, 4, 5, 6, 7].map((i) => `<li><div class="item">飲品 ${i}</div></li>`).join('') + '</ul>'));
       case '/load_page/get_has_navi_page/2/11': return send(200, layout('加盟創業', '<form><input name="name" placeholder="姓名" required><input type="tel" name="tel" placeholder="電話" required><input type="email" name="email"><input name="city"><button type="submit">確認送出</button></form>'));
       case '/outside': return send(200, layout('其他區塊', '<p>不在範圍內</p>'));
       case '/booking': return send(200, layout('線上預約', '<form>' + Array.from({ length: 8 }, (_, i) => `<input name="f${i}" placeholder="欄位${i}" ${i < 5 ? 'required' : ''}>`).join('') + '<button>送出</button></form>'));
       default:
+        if (url.pathname.startsWith('/m/menu/')) return send(200, layout(`分區菜單 ${url.pathname}`, '<ul>' + [1, 2, 3, 4, 5, 6, 7].map((i) => `<li><div class="item">飲品 ${i}</div></li>`).join('') + '</ul>'));
         if (url.pathname.startsWith('/load_page/get_news_list/')) return send(200, layout(`消息列表 ${url.pathname.slice(-1)}`, [1, 2, 3].map((i) => `<a href="/load_page/get_news_content/1/${i + 10 * Number(url.pathname.slice(-1))}">新聞</a>`).join('')));
         if (url.pathname.startsWith('/load_page/get_news_content/')) return send(200, layout(`新聞 ${url.pathname}`, `<p>${'最新消息內容。'.repeat(40)}</p>`));
         if (url.pathname.startsWith('/tours/t')) return send(200, layout(`行程 ${url.pathname.slice(8)}`, '<p>NT$ 30,000 起</p>'));

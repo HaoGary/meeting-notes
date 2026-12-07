@@ -5,6 +5,8 @@ export function extractInPage({ maxText = 8000 } = {}) {
   const vis = (el) => { const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none'; };
   const main = document.querySelector('main, [role=main], article') || document.body;
   const text = clean(main.innerText).slice(0, maxText);
+  // 主要內容中的圖片、嵌入內容（例如只有檢驗報告圖片的頁面沒有文字，但不是空頁）
+  const media = main.querySelectorAll('img, iframe, embed, object, canvas, video, svg image').length;
   const headings = [...document.querySelectorAll('h1, h2, h3')].filter(vis).slice(0, 40).map((h) => ({ level: Number(h.tagName[1]), text: clean(h.innerText).slice(0, 120) })).filter((h) => h.text);
   const links = [...document.querySelectorAll('a[href]')].map((a) => a.href).filter((h) => /^https?:/i.test(h));
   // 連結文字提示：看起來會進入詳情、預訂、報名的連結（給擷取優先順序用）
@@ -95,7 +97,7 @@ export function extractInPage({ maxText = 8000 } = {}) {
     title: clean(document.title).slice(0, 200),
     description: clean(document.querySelector('meta[name=description]')?.content).slice(0, 300),
     lang: document.documentElement.lang || null,
-    text, headings, links, linkHints, convertHints, nav: [...new Set(nav)].slice(0, 30), forms, ctas, images, imagesNoAlt,
+    text, media, headings, links, linkHints, convertHints, nav: [...new Set(nav)].slice(0, 30), forms, ctas, images, imagesNoAlt,
     viewportMeta: document.querySelector('meta[name=viewport]')?.content || null,
     scrollHeight: document.documentElement.scrollHeight,
     features: {

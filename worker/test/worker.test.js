@@ -296,3 +296,18 @@ test('覆蓋率優先：缺少轉換頁時加盟／聯絡連結優先；同一�
   } finally { await site.close(); }
 });
 
+test('子頁面上限與只有圖片的頁面（TeaTop 菜單佔 5 頁、清心福全檢驗報告被當成空頁）', { timeout: 120_000 }, async () => {
+  const site = await startSite();
+  try {
+    const store = memoryStore({ project: { id: 'p1', status: 'crawling', settings: { maxPages: 7, maxDepth: 2, devices: ['desktop'], exclude: '/tours\n/about\n/blog\n/contact\n/search\n/booking\n/old-page\n/sitemap', focus: ['function'], budgetUsd: 2, scopePath: false } },
+      sites: [{ id: 's1', project_id: 'p1', url: `${site.origin}/m`, origin: site.origin, name: 'A', key_pages: [] }] });
+    store.db.jobs = [{ id: 'j1', project_id: 'p1', site_id: 's1', kind: 'crawl', status: 'queued', payload: {} }];
+    await run(store, { concurrency: 1 });
+    const by = (p) => store.db.pages.find((x) => x.path === p);
+    if (process.env.DBG) console.log(store.db.pages.map((p) => [p.path, p.category, p.status]));
+    assert.equal(by('/m/report').status, 'done', '只有圖片的頁面不是空頁');
+    assert.equal(by('/m/contact-us').status, 'done');
+    assert.ok(store.db.pages.filter((p) => p.path.startsWith('/m/menu/') && p.status === 'done').length <= 2);
+  } finally { await site.close(); }
+});
+

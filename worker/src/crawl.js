@@ -173,7 +173,9 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
   const cap = Math.ceil(budget * 0.4); const catCount = {}; let sitemapCount = 0;
   // 覆蓋率：分析任務需要的頁面類型還沒擷取到時，可能是該類型的頁面優先；同一種網址樣式最多 2 頁（避免新聞、出發日佔滿頁數）
   const tasks = (Array.isArray(s.tasks) && s.tasks.length ? s.tasks : ['find', 'detail', 'convert']).filter((k) => TASK_CATS[k]);
-  const gotCat = {}; const patCount = {};
+  const gotCat = {}; const patCount = {}; const childCount = {}; const capturedPaths = new Set();
+  const homePath = startPath.replace(/\/$/, '') || '/';
+  const parentOf = (url) => pathOf(url).split('?')[0].replace(/\/[^/]*\/?$/, '') || '/';
   for (const p of existing.values()) if (p.status === 'done' && p.category) gotCat[p.category] = (gotCat[p.category] || 0) + 1;
   const neededCats = () => new Set(tasks.filter((k) => !TASK_CATS[k].some((c) => gotCat[c] > 0)).flatMap((k) => TASK_CATS[k])); const detailTitles = new Map();
   const pickNext = () => {
@@ -189,6 +191,8 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
       if (q.source !== 'key' && q.source !== 'start' && (catCount[t] || 0) >= cap) v -= 100;
       if (need.size && q.source !== 'key' && (need.has(t) || ((need.has('form') || need.has('contact')) && (q.convert || CONVERT_URL.test(pathOf(q.url)))) || (need.has('detail') && ['listing', 'search'].includes(q.parentCat)))) v += 120;
       if (q.source !== 'key' && (patCount[patternOf(q.url)] || 0) >= 2) v -= 150;
+      // 同一個已擷取頁面底下的子頁面（例如 /menu 底下的 /menu/A-menu、/menu/B-menu）最多 2 頁
+      else if (q.source !== 'key' && (childCount[parentOf(q.url)] || 0) >= 2 && capturedPaths.has(parentOf(q.url)) && parentOf(q.url) !== homePath && parentOf(q.url) !== '/') v -= 250;
       if (v > bestV) { bestV = v; best = i; }
     }
     return best;
@@ -235,7 +239,7 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
         } else if (finalUrl && finalUrl !== item.url && !crawlable(finalUrl, ctx)) {
           await store.upsertPage({ ...row, status: 'skipped', http_status: status, error: '重新導向到其他網站，已略過', category: 'other', meta: { redirectTo: finalUrl }, shots: {} });
           processed--;
-        } else if (item.source !== 'start' && item.source !== 'key' && looksEmpty({ title: data.title, text: data.text })) {
+        } else if (item.source !== 'start' && item.source !== 'key' && looksEmpty({ title: data.title, text: data.text, media: data.media })) {
           await store.upsertPage({ ...row, status: 'skipped', http_status: status, error: '頁面沒有內容（例如商品已下架），已略過', category: 'other', meta: {}, shots: {} });
           processed--;
         } else if (item.source !== 'start' && item.source !== 'key' && data.title && classify(item.url, data.features, { startPath }) === 'detail' && detailTitles.has(data.title)) {
@@ -267,6 +271,7 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
           if (cat === 'detail' && data.title && !detailTitles.has(data.title)) detailTitles.set(data.title, item.url);
           if (item.source !== 'key' && item.source !== 'start') catCount[cat] = (catCount[cat] || 0) + 1;
           gotCat[cat] = (gotCat[cat] || 0) + 1; patCount[patternOf(item.url)] = (patCount[patternOf(item.url)] || 0) + 1;
+          capturedPaths.add(pathOf(item.url).split('?')[0].replace(/\/$/, '') || '/'); childCount[parentOf(item.url)] = (childCount[parentOf(item.url)] || 0) + 1;
           if (item.source === 'start' && prefix && !scope) {
             scope = shouldScope(prefix, sameLinks) ? prefix : null;
             log(`[crawl] 起始路徑 ${prefix}：${scope ? '只擷取此路徑下的頁面' : '連結多在路徑外，不限制'}`);
