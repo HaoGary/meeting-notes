@@ -58,7 +58,7 @@
 <header><div class="bar"><img src="./favicon.svg" alt=""><b>Meeting Notes</b></div></header>
 <main>
   <h1>隱私權政策</h1>
-  <p class="meta">生效與最後更新日期：2026 年 12 月 6 日</p>
+  <p class="meta">生效與最後更新日期：2026 年 12 月 7 日</p>
 
   <nav class="card toc" aria-label="目錄">
     <h2>目錄</h2>
@@ -155,7 +155,7 @@
   <section class="card" id="revoke">
     <h2>7. 中斷連結與撤銷授權</h2>
     <h3>在本系統中斷連結</h3>
-    <p>在「Notion 文件同步」頁的帳號卡片按「中斷連結」，本系統會立即刪除該服務的連結紀錄與加密授權憑證。中斷後，相關同步任務會因沒有授權而無法執行，直到重新連結。</p>
+    <p>在「Notion 文件同步」頁的帳號卡片按「中斷連結」，本系統會立即刪除該服務的連結紀錄與加密授權憑證；後台帳號被刪除時也會一併刪除。中斷後，相關同步任務會因沒有授權而無法執行，直到重新連結。</p>
     <div class="warn">本系統的「中斷連結」只會刪除本系統保存的憑證，<b>不會自動通知 Google 或 Notion 撤銷授權</b>。如要完全撤銷，請同時到下列位置移除本系統：</div>
     <ul>
       <li><b>Google</b>：到 <a href="https://myaccount.google.com/permissions" rel="noopener">Google 帳戶 › 第三方應用程式和服務</a>，找到「Meeting Notes」並移除存取權。</li>
@@ -170,7 +170,7 @@
       <li><b>同步任務</b>：保存到你刪除任務為止。刪除任務時，任務與其執行紀錄會一併刪除。</li>
       <li><b>Google 文件</b>：存放在你的雲端硬碟，刪除任務時預設<b>保留</b>；若你勾選「同時把 Google 文件移到垃圾桶」，本系統會把該文件移到垃圾桶。你也可以隨時在 Google 雲端硬碟自行刪除。</li>
       <li><b>執行紀錄</b>：每個任務只保留最近 200 筆、且 90 天內的紀錄，較舊的紀錄會自動刪除。</li>
-      <li><b>授權憑證與連結紀錄</b>：保存到你中斷連結為止；中斷時立即刪除。</li>
+      <li><b>授權憑證與連結紀錄</b>：保存到你中斷連結為止；中斷連結或你的後台帳號被刪除時，會立即一併刪除。</li>
       <li><b>授權流程暫存</b>：10 分鐘內失效，使用後立即刪除。</li>
       <li><b>Notion 頁面內容</b>：不保存，只在同步當下處理。</li>
     </ul>
@@ -216,7 +216,7 @@
     <h2>12. 聯絡我們與政策更新</h2>
     <p>營運者：Meeting Notes 開發者<br>Email：<a href="mailto:chen.hao.tsung@gmail.com">chen.hao.tsung@gmail.com</a></p>
     <p>本政策若有修改，會更新本頁面上方的日期；涉及資料使用方式的重大變更，會在使用者重新授權或使用相關功能前於系統中告知。</p>
-    <p class="meta">最後更新日期：2026 年 12 月 6 日</p>
+    <p class="meta">最後更新日期：2026 年 12 月 7 日</p>
   </section>
 
   <section class="card" id="en" lang="en">
@@ -226,11 +226,11 @@
       <li><b>Google data.</b> We request only <code>openid</code>, <code>email</code> and <code>drive.file</code>. We use your Google email and account ID to show which account is connected. With <code>drive.file</code> we can access only the folders you pick in the Google Picker and the Google Docs this app creates, in order to create a Doc in your chosen folder, update that same Doc, check that it still exists, and move it to trash only if you choose to when deleting a task. We do not access any other Drive files or Google services.</li>
       <li><b>Notion data.</b> We read only the Notion pages you share with the integration. Page content is processed in memory during each sync and is not stored in our database; we store only the page ID, URL, title, last-edited time and a SHA-256 hash used to detect changes.</li>
       <li><b>Tokens.</b> OAuth tokens are stored encrypted in Supabase Vault and used only by server-side functions. The Google refresh token never reaches the browser; the Picker receives a short-lived (about 1 hour) access token only. Tables use row-level security and are not directly accessible from the frontend; the feature is limited to administrators by default.</li>
-      <li><b>Revocation.</b> “Disconnect” in the app deletes the stored tokens immediately but does not revoke access at the provider. To revoke fully, remove Meeting Notes at <a href="https://myaccount.google.com/permissions" rel="noopener">myaccount.google.com/permissions</a> and in Notion › Settings › My connections.</li>
+      <li><b>Revocation.</b> “Disconnect” in the app (or deletion of your admin account) deletes the stored tokens immediately but does not revoke access at the provider. To revoke fully, remove Meeting Notes at <a href="https://myaccount.google.com/permissions" rel="noopener">myaccount.google.com/permissions</a> and in Notion › Settings › My connections.</li>
       <li><b>Retention.</b> Tasks are kept until you delete them (run history is deleted with them and otherwise limited to the latest 200 entries within 90 days). Google Docs stay in your Drive unless you choose to trash them. Deleted data may remain in Supabase platform backups until they expire.</li>
       <li><b>Sharing.</b> We do not sell data, use it for advertising, send it to AI services, or use it to train AI/ML models.</li>
       <li><b>Limited Use.</b> Meeting Notes' use and transfer to any other app of information received from Google APIs will adhere to the Google API Services User Data Policy, including the Limited Use requirements.</li>
-      <li><b>Contact.</b> <a href="mailto:chen.hao.tsung@gmail.com">chen.hao.tsung@gmail.com</a>. Last updated: December 6, 2026.</li>
+      <li><b>Contact.</b> <a href="mailto:chen.hao.tsung@gmail.com">chen.hao.tsung@gmail.com</a>. Last updated: December 7, 2026.</li>
     </ul>
   </section>
 </main>
