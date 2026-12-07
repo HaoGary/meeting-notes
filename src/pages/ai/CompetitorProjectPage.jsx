@@ -220,8 +220,8 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
       </AppDialog>
       <AppDialog open={dialog === 'coverage'} title="部分頁面尚未擷取" onClose={() => setDialog(null)} maxWidth="sm"
         actions={<>
-          <Button color="inherit" onClick={() => { const first = missing[0]?.site; setDialog(null); if (first) openKey(first); }}>補上關鍵頁面</Button>
-          <Button color="inherit" onClick={() => { const first = missing[0]?.site; setDialog(null); if (first) openManual(first); }}>手動上傳截圖</Button>
+          <Button color="inherit" onClick={() => { const first = missing[0]?.site; setDialog(null); if (first) openKey(first); }}>關鍵頁面</Button>
+          <Button color="inherit" onClick={() => { const first = missing[0]?.site; setDialog(null); if (first) openManual(first); }}>手動上傳</Button>
           <Button variant="contained" disabled={acting} onClick={() => { setDialog(null); run(() => api.competitor.startAnalysis(p.id), '已開始 AI 分析'); }}>仍要分析</Button>
         </>}>
         <Typography fontSize={14} mb={1}>以下項目未擷取到需要的頁面：</Typography>

@@ -247,7 +247,7 @@ test('P0：我方網站必填、市場研究模式、關鍵頁面與覆蓋率檢
   await expect(page.getByText(/查看詳情（1 頁）/)).toBeVisible();
   await expect(page.getByText(/關鍵頁面：\/tours\/kyoto-5d/)).toBeVisible();
   // 補上關鍵頁面：只擷取這幾頁
-  await page.getByRole('button', { name: '補上關鍵頁面' }).first().click();
+  await page.getByRole('button', { name: '關鍵頁面', exact: true }).first().click();
   const kd = page.getByRole('dialog');
   await kd.getByLabel('關鍵頁面網址').fill('https://alpha-travel.example/tours/osaka');
   await kd.getByRole('button', { name: '開始擷取' }).click();
@@ -259,7 +259,7 @@ test('P0：我方網站必填、市場研究模式、關鍵頁面與覆蓋率檢
   // P1-M 手動上傳截圖：從覆蓋率進入，格式、個資確認檢查；上傳後覆蓋率顯示「手動 n 張」
   await page.getByRole('tab', { name: '總覽' }).click();
   const gamma = page.getByTestId(/coverage-/).filter({ hasText: 'gamma-tour.example' });
-  await gamma.getByRole('button', { name: '手動上傳截圖' }).click();
+  await gamma.getByRole('button', { name: '手動上傳', exact: true }).click();
   const md = page.getByRole('dialog');
   await expect(md.getByText('手動上傳截圖：gamma-tour.example')).toBeVisible();
   await md.getByLabel('頁面類型').click();

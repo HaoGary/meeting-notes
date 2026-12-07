@@ -103,8 +103,8 @@ export default function OverviewTab({ project: p, config, hasReport, pages, onAd
                       ))}
                     </Stack>
                     <Stack direction="row" gap={0.5} flex="none" alignSelf={{ xs: 'flex-start', md: 'center' }}>
-                      {onAddKeyPages && <Button size="small" variant={missing.length ? 'outlined' : 'text'} onClick={() => onAddKeyPages(s)}>補上關鍵頁面</Button>}
-                      {onManual && missing.length > 0 && <Button size="small" variant="text" onClick={() => onManual(s)}>手動上傳截圖</Button>}
+                      {onAddKeyPages && <Button size="small" variant={missing.length ? 'outlined' : 'text'} onClick={() => onAddKeyPages(s)}>關鍵頁面</Button>}
+                      {onManual && missing.length > 0 && <Button size="small" variant="text" onClick={() => onManual(s)}>手動上傳</Button>}
                     </Stack>
                   </Stack>
                   {s.keyPages?.length > 0 && (

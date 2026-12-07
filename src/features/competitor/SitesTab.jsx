@@ -48,7 +48,7 @@ export default function SitesTab({ project: p, pages, onManual, onRemoveManual }
             <Box sx={{ p: 1.5, borderBottom: 1, borderColor: 'divider' }}>
               <Stack direction="row" alignItems="center" gap={1}>
                 <Box flex={1} minWidth={0}><SiteLabel site={site} /></Box>
-                {onManual && <Button size="small" onClick={() => onManual(site)} sx={{ flex: 'none' }}>手動上傳截圖</Button>}
+                {onManual && <Button size="small" onClick={() => onManual(site)} sx={{ flex: 'none' }}>手動上傳</Button>}
               </Stack>
               <Stack direction="row" gap={1} mt={1.5}>
                 <TextField select size="small" fullWidth value={cat} onChange={(e) => setCat(e.target.value)} slotProps={{ select: { displayEmpty: true, SelectDisplayProps: { 'aria-label': '頁面分類' } } }}>
@@ -93,11 +93,11 @@ export default function SitesTab({ project: p, pages, onManual, onRemoveManual }
                 </Stack>
                 {/* 擷取失敗：頁面不存在改用關鍵頁面換網址；其他（被擋、需登入）可手動上傳截圖 */}
                 {page.status === 'failed' && (isGonePage(page)
-                  ? <Typography fontSize={12.5} color="text.secondary" mb={1.25} data-testid="gone-hint">頁面不存在（{page.httpStatus}），不需要上傳截圖；可以在「總覽」用「補上關鍵頁面」換一個正確的網址。</Typography>
+                  ? <Typography fontSize={12.5} color="text.secondary" mb={1.25} data-testid="gone-hint">頁面不存在（{page.httpStatus}），不需要上傳截圖；可以在「總覽」用「關鍵頁面」換一個正確的網址。</Typography>
                   : onManual && (
                     <Stack direction="row" alignItems="center" gap={1} mb={1.25} flexWrap="wrap">
                       <Typography fontSize={12.5} color="text.secondary" flex={1} minWidth={200}>這一頁擷取失敗。如果在瀏覽器看得到（例如需要登入），可以手動上傳截圖。</Typography>
-                      <Button size="small" variant="outlined" onClick={() => onManual(site, { category: page.category === 'other' ? undefined : page.category, forUrl: /^https?:/.test(page.url) ? page.url : '' })}>手動上傳截圖</Button>
+                      <Button size="small" variant="outlined" onClick={() => onManual(site, { category: page.category === 'other' ? undefined : page.category, forUrl: /^https?:/.test(page.url) ? page.url : '' })}>手動上傳</Button>
                     </Stack>
                   ))}
                 {page.source === 'manual' && (
