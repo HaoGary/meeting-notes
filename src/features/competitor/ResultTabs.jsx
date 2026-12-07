@@ -36,8 +36,25 @@ export function useEvidence(pages, sites) {
       })}
     </Stack>
   );
+  // 依據縮圖（改善建議用）：第一張有截圖的依據頁；點擊放大
+  const thumb = (list = [], label) => {
+    const ev = list.find((e) => byId[e.pageId]?.shots?.length) || list.find((e) => byId[e.pageId]);
+    const pg = ev && byId[ev.pageId];
+    const device = ev?.device && pg?.shots?.includes(ev.device) ? ev.device : pg?.shots?.[0] || 'desktop';
+    const url = pg?.shotUrls?.[device];
+    return (
+      <Box component="figure" sx={{ m: 0, width: { xs: '100%', sm: 220 }, flex: 'none' }}>
+        <Box component={pg ? 'button' : 'div'} type={pg ? 'button' : undefined} onClick={pg ? () => setOpen({ page: pg, device }) : undefined} aria-label={pg ? `放大截圖：${label}・${pg.title || pg.path}` : undefined}
+          sx={{ all: 'unset', boxSizing: 'border-box', display: 'block', width: '100%', aspectRatio: '16 / 10', border: 1, borderColor: 'divider', borderRadius: 1, overflow: 'hidden', bgcolor: '#f3f4f6', cursor: pg ? 'zoom-in' : 'default', '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' } }}>
+          {url ? <Box component="img" src={url} alt="" loading="lazy" sx={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'top', display: 'block' }} />
+            : <Stack alignItems="center" justifyContent="center" sx={{ height: '100%', color: 'text.disabled', fontSize: 12, px: 1, textAlign: 'center' }}>{pg ? '模擬截圖（預覽模式）' : '沒有截圖'}</Stack>}
+        </Box>
+        <Typography component="figcaption" fontSize={11.5} color="text.secondary" mt={0.4} noWrap title={pg?.url}>{label}{pg ? `・${siteName(pg.siteId) || ''} ${shortPath(pg.path)}` : ''}</Typography>
+      </Box>
+    );
+  };
   const dialog = <ShotDialog key={open?.page.id + open?.device} page={open?.page} device={open?.device} onClose={() => setOpen(null)} />;
-  return { chips, dialog };
+  return { chips, thumb, dialog };
 }
 
 export const Sev = ({ s }) => { const v = SEVERITY[s] || SEVERITY.low; return <Chip size="small" label={`影響${v.label}`} sx={{ height: 20, fontSize: 11, fontWeight: 600, color: v.color, bgcolor: v.bg }} />; };
@@ -77,6 +94,7 @@ export const VAL = {
   not_found: { icon: HighlightOff, color: '#d1d5db', label: '未擷取' },
   no: { icon: HighlightOff, color: '#d1d5db', label: '沒有' },
   none: { icon: HelpOutline, color: '#e5e7eb', label: '無分析' },
+  unverified: { icon: HelpOutline, color: '#9ca3af', label: '未驗證' },
 };
 export const ValIcon = ({ v, title }) => { const x = VAL[v] || VAL.none; const I = x.icon; return <Tooltip title={title || x.label}><I sx={{ fontSize: 20, color: x.color }} aria-label={x.label} /></Tooltip>; };
 

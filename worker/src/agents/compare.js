@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { cleanText, dedupeGaps } from './common.js';
 import { estimateTextTokens } from './context.js';
 import { factsText, resolveFacts, stripFactIds } from './facts.js';
+import { addUnverified, isUnverified, mergeUnverified } from './verify.js';
 
 const Point = z.object({ text: z.string().describe('20 字以內的關鍵字短句，不寫網站名稱與編號'), facts: z.array(z.string()).describe('支持這一點的事實編號，例如 ["F3","F12"]，至少 1 個') });
 export const VERDICTS = ['lead', 'par', 'lag', 'unknown'];
@@ -41,6 +42,7 @@ const INSTRUCTIONS = `你是競品分析顧問，根據各網站的分析事實�
 - 文字中直接寫網站名稱，不要寫事實編號或網站代號（S1、F3 之類）。
 - 分數是 AI 依截圖判讀的結果，差距 5 分以內視為相近，不要誇大。
 - 功能矩陣的 not_found 代表「擷取頁面中未發現」，不可寫成「沒有」。
+- 「未確認」「無法確認」「證據不足」這類資料不足的情況不是缺點，不可寫進缺點、弱點或矩陣；寫進 dataGaps。
 - 標示為我方的網站，比較時以「我方」稱呼並放在比較的核心；沒有標示我方網站時，不可出現「我方」。
 - 無法比較的項目（例如某站資料不足）寫進 dataGaps，最多 5 條。
 - 一律使用繁體中文。`;
@@ -66,13 +68,14 @@ export function buildCompareSpec({ project, sites, facts: F, pagesById, model, m
     estInputTokens: estimateTextTokens(INSTRUCTIONS + text) + 200, meta: { facts: F.facts.length, tiles: 0, pages: [] },
     postProcess: (o) => {
       let dropped = 0;
+      const moved = {}; // 程式保險檢查：含「無法確認」等字眼的優缺點移到未驗證項目
       const point = (p) => { const r = resolveFacts(p.facts, F.factById); if (!r.valid.length) { dropped++; return null; } return { text: clean(p.text), evidence: r.evidence }; };
       const keyToId = Object.fromEntries(Object.entries(F.siteKeys).map(([id, k]) => [k, id]));
       const perSite = {};
       for (const ps of o.perSite || []) {
         const id = keyToId[ps.site]; if (!id) continue;
         // 優勢／弱點只能引用該網站自己的事實（功能差距 M 編號除外）
-        const own = (p) => { const r = point(p); if (!r) return null; if (!r.evidence.some((e) => e.siteId === id)) { dropped++; return null; } return r; };
+        const own = (p) => { if (isUnverified(p.text)) { addUnverified(moved, id, clean(p.text)); return null; } const r = point(p); if (!r) return null; if (!r.evidence.some((e) => e.siteId === id)) { dropped++; return null; } return r; };
         perSite[id] = { strengths: (ps.strengths || []).map(own).filter(Boolean), weaknesses: (ps.weaknesses || []).map(own).filter(Boolean) };
       }
       // 矩陣：每格的依據必須是該網站的事實（我方可用功能差距 M 編號）；沒有有效依據改為資料不足
@@ -83,8 +86,9 @@ export function buildCompareSpec({ project, sites, facts: F, pagesById, model, m
           const id = keyToId[c.site]; if (!id || cells[id]) continue;
           const mine = resolveFacts(c.facts, F.factById).valid.filter((fid) => F.factById.get(fid).siteId === id);
           const ev = resolveFacts(mine, F.factById).evidence;
-          const pros = (c.pros || []).map((t) => short(t, 30)).filter(Boolean).slice(0, 2);
-          const cons = (c.cons || []).map((t) => short(t, 30)).filter(Boolean).slice(0, 2);
+          const keep = (t) => { if (!isUnverified(t)) return true; addUnverified(moved, id, `${clean(row.topic)}：${clean(t)}`); return false; };
+          const pros = (c.pros || []).filter(keep).map((t) => short(t, 30)).filter(Boolean).slice(0, 2);
+          const cons = (c.cons || []).filter(keep).map((t) => short(t, 30)).filter(Boolean).slice(0, 2);
           const empty = !pros.length && !cons.length;
           if (c.verdict !== 'unknown' && (!ev.length || empty)) { dropped++; cells[id] = { verdict: 'unknown', pros: [], cons: [], text: '資料不足', evidence: [] }; continue; }
           // text：給報告、優化建議等舊格式使用的一句話摘要
@@ -107,7 +111,7 @@ export function buildCompareSpec({ project, sites, facts: F, pagesById, model, m
       for (const ps of o.perSite || []) for (const p of [...(ps.strengths || []), ...(ps.weaknesses || [])]) cite(p.facts);
       return {
         summary: clean(o.summary), rows, highlights, perSite, cited: [...cited],
-        dimensions: F.scores, matrix: F.matrix,
+        dimensions: F.scores, matrix: F.matrix, unverified: mergeUnverified(F.unverified, moved),
         dataGaps: dedupeGaps((o.dataGaps || []).map(clean)), _dropped: dropped,
       };
     },

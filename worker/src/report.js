@@ -6,7 +6,9 @@ import sharp from 'sharp';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const PRIORITY = { P0: ['P0・立即處理', '#b91c1c', '#fef2f2'], P1: ['P1・近期改善', '#b45309', '#fffbeb'], P2: ['P2・持續優化', '#0369a1', '#f0f9ff'] };
-const VAL = { yes: ['●', '有', '#059669'], partial: ['◐', '部分', '#d97706'], not_found: ['○', '未擷取', '#9ca3af'], no: ['○', '沒有', '#9ca3af'] };
+const VAL = { yes: ['●', '有', '#059669'], partial: ['◐', '部分', '#d97706'], not_found: ['○', '未擷取', '#9ca3af'], no: ['○', '沒有', '#9ca3af'], unverified: ['?', '未驗證', '#9ca3af'] };
+// 功能檢核項目需要的頁面類型：該網站沒有擷取到這些類型時，「未擷取」改顯示「未驗證」（與前端 constants.js 一致）
+export const FEATURE_NEEDS = { '篩選與排序': ['listing', 'search'], '商品／服務詳情': ['detail'], '價格資訊': ['detail', 'listing'], '線上購買／預訂': ['detail', 'form'], '線上付款': ['form'], '詢問／聯絡表單': ['form', 'contact'], '會員登入／註冊': ['auth'], '訂單／紀錄查詢': ['auth'] };
 const fmtUsd = (n) => `US$${Number(n || 0).toFixed(Number(n) < 1 ? 3 : 2)}`;
 const fmtTime = (t) => new Date(t).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
 const ok = (d) => d && !d.insufficient;
@@ -16,7 +18,7 @@ const shortPath = (path, max = 32) => { const [p, q] = String(path || '/').split
 /**
  * data: { project, sites:[{id,name,url,is_own}], report, agents:{agent:{siteId|'project':data}}, pages: Map(id→{path,site_id}), thumbs:{siteId:dataUrl} }
  */
-export function buildReportHtml({ project, sites, report, agents, pages, thumbs = {} }) {
+export function buildReportHtml({ project, sites, report, agents, pages, thumbs = {}, shots = {} }) {
   const siteName = (id) => sites.find((s) => s.id === id)?.name || '';
   const ev = (list) => {
     const items = (list || []).map((e) => { const id = typeof e === 'string' ? e : e.pageId; const p = pages.get(id); if (!p) return null; return `${siteName(p.site_id)}・${shortPath(p.path)}${e.device ? `・${e.device === 'mobile' ? 'Mobile' : 'Desktop'}` : ''}`; }).filter(Boolean);
@@ -32,6 +34,10 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
   const limitations = [...(master?.limitations || [])];
   for (const [agent, label] of [['compare', '競品比較'], ['optimize', '優化建議'], ['master', '結論摘要']]) if (agents[agent]?.project?.insufficient) limitations.push(`${label}資料不足：${agents[agent].project.reason}`);
   const gaps = [...new Set([...limitations, ...(compare?.dataGaps || []), ...(optimize?.dataGaps || [])])];
+  // 未驗證項目（擷取範圍內無法確認，不列為缺點）：比較與建議兩處合併
+  const unverified = {};
+  for (const m of [compare?.unverified, optimize?.unverified]) for (const [id, list] of Object.entries(m || {})) for (const t of list || []) { const cur = (unverified[id] ||= []); if (!cur.includes(t)) cur.push(t); }
+  const unverifiedCount = Object.values(unverified).reduce((n, l) => n + l.length, 0);
 
   out.push(`<header class="cover"><h1>${esc(project.name)}</h1>
     <div class="meta">產出時間 ${esc(fmtTime(report.created_at))}・${sites.length} 個網站</div>
@@ -43,6 +49,7 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
   if (master?.keyPoints?.length) out.push(`<ul>${master.keyPoints.slice(0, 3).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`);
   const market = !sites.some((s) => s.is_own); // 市場研究模式：不分 P0–P2，依採用網站數排序
   if (items.length && !market) out.push(`<div class="small">改善建議：${Object.keys(PRIORITY).map((k) => `${k} ${items.filter((x) => x.priority === k).length} 項`).join('・')}${gaps.length ? `；資料不足／分析限制 ${gaps.length} 項（見附錄）` : ''}</div>`);
+  if (unverifiedCount) out.push(`<div class="small">本次未驗證 ${unverifiedCount} 項（擷取範圍內無法確認，不列為缺點，見第 3 節）</div>`);
 
   // 第 2～5 節共用的對照表樣式：網站色標頭（可再分兩欄）、第一欄淡粉底、全格線
   const COLORS = ['#8b3f86', '#3a8fd4', '#2458b5', '#0f766e', '#b45309'];
@@ -74,10 +81,12 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
   }
   const differs = (m) => new Set(ordered.map((s) => m.values[s.id] ?? 'none')).size > 1;
   const diffFeatures = (compare?.matrix || []).filter(differs);
-  const featureTable = (list) => `<table class="grid">${siteHead('功能')}<tbody>${list.map((m) => `<tr><td class="lab">${esc(m.feature)}<span class="grp">${esc(m.group)}</span></td>${ordered.map((s) => { const v = VAL[m.values[s.id]]; return `<td class="c" style="color:${v ? v[2] : '#d1d5db'}"><span style="display:inline-block;width:5.5em;text-align:left">${v ? `${v[0]} ${v[1]}` : '—'}</span></td>`; }).join('')}</tr>`).join('')}</tbody></table>`;
+  const catsOf = Object.fromEntries(ordered.map((s) => [s.id, new Set([...pages.values()].filter((p) => p.site_id === s.id && p.status === 'done').map((p) => p.category))]));
+  const valOf = (m, s) => (m.values[s.id] === 'not_found' && FEATURE_NEEDS[m.feature] && !FEATURE_NEEDS[m.feature].some((c) => catsOf[s.id].has(c)) ? VAL.unverified : VAL[m.values[s.id]]);
+  const featureTable = (list) => `<table class="grid">${siteHead('功能')}<tbody>${list.map((m) => `<tr><td class="lab">${esc(m.feature)}<span class="grp">${esc(m.group)}</span></td>${ordered.map((s) => { const v = valOf(m, s); return `<td class="c" style="color:${v ? v[2] : '#d1d5db'}"><span style="display:inline-block;width:5.5em;text-align:left">${v ? `${v[0]} ${v[1]}` : '—'}</span></td>`; }).join('')}</tr>`).join('')}</tbody></table>`;
   if (compare?.matrix?.length) {
     out.push('<h3>功能差異</h3>');
-    out.push(diffFeatures.length ? `${featureTable(diffFeatures)}<div class="note">只列各站結果不同的功能（完整檢核見附錄）；「未擷取」代表擷取的頁面中沒有看到，不代表網站沒有。</div>` : '<p class="muted">各網站功能檢核結果相同。</p>');
+    out.push(diffFeatures.length ? `${featureTable(diffFeatures)}<div class="note">只列各站結果不同的功能（完整檢核見附錄）；「未擷取」代表擷取頁面中未發現，不代表網站沒有；「未驗證」代表該網站沒有擷取到能確認此功能的頁面類型。</div>` : '<p class="muted">各網站功能檢核結果相同。</p>');
   }
 
   // 3. 各競品主要優勢與待改善項目
@@ -89,6 +98,7 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
         const ps = compare.perSite[s.id];
         return ps ? `<td class="l">${pts(txt(ps.strengths))}</td><td class="l">${pts(txt(ps.weaknesses))}</td>` : '<td colspan="2" class="muted">資料不足</td>';
       }).join('')}</tr>
+      ${unverifiedCount ? `<tr><td class="lab"><b>未驗證項目</b><div class="small">擷取範圍內無法確認</div></td>${ordered.map((s) => `<td colspan="2" class="l muted">${unverified[s.id]?.length ? pts(unverified[s.id].slice(0, 6)) : '—'}</td>`).join('')}</tr>` : ''}
     </tbody></table>`);
   } else out.push('<p class="muted">資料不足</p>');
 
@@ -124,6 +134,19 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
     out.push('<div class="small">市場研究模式：整理各網站值得參考的做法，依採用網站數排序。</div>');
     out.push(`<table class="grid"><thead><tr><th style="width:18%">採用網站</th><th style="width:24%">做法</th><th>常見缺口／參考做法／效益</th><th style="width:10%">面向</th><th style="width:7%">成本</th></tr></thead><tbody>${items.slice().sort((a, b) => (b.sites?.length || 0) - (a.sites?.length || 0)).map((x) => `<tr><td class="l">${esc((x.sites || []).join('、') || '—')}</td><td class="l"><b>${esc(x.title)}</b></td>
         <td class="l"><div><b>缺口</b> ${esc(x.problem)}</div><div><b>做法</b> ${esc(x.solution)}</div><div><b>效益</b> ${esc(x.benefit)}</div></td><td>${esc(x.area)}</td><td>${esc(x.cost)}</td></tr>`).join('')}</tbody></table>`);
+  } else if (items.some((x) => x.current)) {
+    // 比較模式（P0 階段 B）：我方現況 → 競品做法縮圖、差距、影響任務、驗證指標、判斷依據
+    const img = (list, label) => { const e = (list || []).find((x) => shots[x.pageId]); return e ? `<figure><img src="${shots[e.pageId]}" alt=""><figcaption>${esc(label)}・${esc(shortPath(pages.get(e.pageId)?.path))}</figcaption></figure>` : `<figure class="none"><div class="noimg">${esc(label)}：沒有截圖</div></figure>`; };
+    out.push('<div class="small">優先順序由系統依影響程度與依據計算：影響高且可信度不是低 → P0（最多 3 項）；影響中，或影響高但可信度低 → P1；其他 → P2。</div>');
+    if (optimize.rejected) out.push(`<div class="small">已剔除 ${optimize.rejected} 項依據不足或語氣為假設的建議。</div>`);
+    out.push(items.map((x) => {
+      const [, color] = PRIORITY[x.priority] || PRIORITY.P2;
+      return `<div class="rec2"><div class="rh"><span class="pri" style="color:${color};border-color:${color}">${x.priority}</span><b>${esc(x.title)}</b><span class="small">${esc(x.area)}・成本${esc(x.cost)}</span></div>
+        <div class="thumbs">${img(x.ownEvidence, '我方現況')}${x.competitor ? img(x.compEvidence, '競品做法') : ''}</div>
+        <table class="kv"><tbody><tr><th>我方現況</th><td>${esc(x.current)}</td></tr>${x.competitor ? `<tr><th>競品做法</th><td>${esc(x.competitor)}</td></tr>` : ''}
+        <tr><th>差距</th><td>${esc(x.gap)}</td></tr>${x.solution ? `<tr><th>改善做法</th><td>${esc(x.solution)}</td></tr>` : ''}<tr><th>影響任務</th><td>${esc(x.taskLabel || x.task)}</td></tr>
+        <tr><th>驗證指標</th><td>${esc(x.metric)}</td></tr><tr><th>判斷依據</th><td>${esc(x.basis)}</td></tr></tbody></table></div>`;
+    }).join(''));
   } else {
     if (!optimize.target) out.push('<div class="small">未指定我方網站：以下為各競品值得參考的做法。</div>');
     out.push(`<table class="grid"><thead><tr><th style="width:9%;white-space:nowrap">優先級</th><th style="width:24%">建議</th><th>問題／方案／效益</th><th style="width:10%">面向</th><th style="width:7%">成本</th></tr></thead><tbody>${items.map((x) => {
@@ -184,6 +207,10 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
   ol.pts { margin: 0; padding-left: 16px; } ol.pts li { margin-bottom: 2px; } .good { color: #047857; } .bad { color: #b91c1c; }
   ul { margin: 4px 0; padding-left: 20px; } li { margin-bottom: 3px; }
   .foot { margin-top: 24px; color: #9ca3af; font-size: 8.5pt; }
+  .rec2 { border: 1px solid #d1d5db; border-radius: 6px; padding: 8px 10px; margin-bottom: 10px; break-inside: avoid; }
+  .rec2 .rh { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; } .pri { border: 1px solid; border-radius: 10px; padding: 0 6px; font-weight: 700; font-size: 9pt; }
+  .thumbs { display: flex; gap: 8px; margin-bottom: 6px; } .thumbs figure { margin: 0; width: 38%; } .thumbs img, .thumbs .noimg { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; object-position: top; border: 1px solid #e5e7eb; border-radius: 4px; }
+  .thumbs figcaption { font-size: 8pt; color: #6b7280; } table.kv th { width: 72px; background: none; color: #6b7280; vertical-align: top; } table.kv td, table.kv th { border-bottom: 1px solid #f3f4f6; padding: 3px 6px; }
   </style></head><body>${out.join('\n')}</body></html>`;
 }
 
@@ -215,7 +242,15 @@ export async function processPdfJob(job, { store, browser, log = console.log }) 
     const home = pageRows.filter((p) => p.site_id === s.id && p.status === 'done').sort((a, b) => a.depth - b.depth)[0];
     const t = await thumbOf(store, home); if (t) thumbs[s.id] = t;
   }
-  const html = buildReportHtml({ project, sites, report, agents, pages, thumbs });
+  // 建議縮圖：每項建議的我方、競品第一張有截圖的依據頁
+  const shots = {};
+  for (const x of (ok(agents.optimize?.project) ? agents.optimize.project.items : []) || []) {
+    for (const list of [x.ownEvidence, x.compEvidence]) {
+      const e = (list || []).find((y) => pages.get(y.pageId)?.shots && Object.keys(pages.get(y.pageId).shots).length);
+      if (e && !(e.pageId in shots)) { const t = await thumbOf(store, pages.get(e.pageId)); if (t) shots[e.pageId] = t; }
+    }
+  }
+  const html = buildReportHtml({ project, sites, report, agents, pages, thumbs, shots });
   const ctx = await browser.newContext();
   try {
     const page = await ctx.newPage();

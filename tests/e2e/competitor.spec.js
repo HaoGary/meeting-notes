@@ -27,9 +27,20 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   // 分析結果：五段依序呈現；建議預設收合，點開才顯示問題／方案
   await page.getByRole('tab', { name: '分析結果', exact: true }).click();
   for (const t of ['1. 整體分析摘要', '2. 競品關鍵差異比較', '3. 各競品主要優勢與待改善項目', '4. 響應式、功能及流程重點發現', '5. 優先改善建議']) await expect(page.getByText(t)).toBeVisible();
-  await expect(page.getByText('輪播縮為 240px')).toHaveCount(0);
+  await expect(page.getByText('輪播縮小，搜尋框置於首屏')).toHaveCount(0);
   await page.getByText('行動版首屏加入行程搜尋').click();
-  await expect(page.getByText(/輪播縮為 240px/)).toBeVisible();
+  await expect(page.getByText('輪播縮小，搜尋框置於首屏')).toBeVisible();
+  // 階段 B：建議顯示我方現況／競品做法縮圖、影響任務、驗證指標、判斷依據
+  await expect(page.getByText('影響高・可信度高（我方 1 張、競品 1 張截圖）・成本低')).toBeVisible();
+  await expect(page.getByText('搜尋使用率、進入行程頁比例')).toBeVisible();
+  await expect(page.getByText(/已剔除 1 項依據不足/)).toBeVisible();
+  await page.getByRole('button', { name: /^放大截圖：競品做法/ }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: '關閉' }).click();
+  // 未驗證項目：第 3 節另列，摘要顯示數量並可展開
+  await expect(page.getByTestId('ca-unverified-row')).toContainText('送出後是否寄確認信無法確認');
+  await page.getByTestId('ca-unverified-toggle').click();
+  await expect(page.getByTestId('ca-unverified-toggle')).toContainText('本次未驗證 2 項');
   await shot(page, 'd-results');
   // 重點發現：點項目看說明，再點依據開啟截圖
   await page.getByText('輪播在行動版佔滿首屏').click();

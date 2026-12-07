@@ -31,6 +31,10 @@ export function startSite({ blocked = false, refuseAfterHome = false } = {}) {
       case '/sec': return send(200, layout('區塊首頁', '<p>區塊介紹</p><a href="/sec/a">A 詳情</a><a href="/sec/b">B</a><a href="/sec/c">C</a><a href="/outside">外部區塊</a><a href="/sec/gone">已下架</a>'));
       case '/sec/a': case '/sec/b': case '/sec/c': return send(200, layout(`區塊 ${url.pathname}`, '<p>NT$ 12,000 起，區塊內容頁面。</p>'));
       case '/sec/gone': return send(200, layout('無團號資料｜AOJ05', '<p>查無此行程</p>'));
+      // 分類測試（依鳳凰、喜鴻實際頁面簡化）：搜尋欄＋分頁的區域頁、出發日列表、同商品不同日期、0 字頁
+      case '/hall': return send(200, layout('區域館', '<form><select name="depart"><option>不限</option></select><input placeholder="請選擇目的地"><input placeholder="請輸入日期"><input placeholder="請輸入日期"><input name="group_keyword"><button type="submit">搜尋</button></form><p>' + '冬季限定行程介紹。'.repeat(80) + '</p><a href="/dep/A1">團 A1</a><a href="/dep/A2">團 A2</a><a href="/blank">空白</a><button>Previous</button><button>Next</button><button>1</button><button>2</button><button>3</button>'));
+      case '/dep/A1': case '/dep/A2': return send(200, layout('關島自由行4天', '<table><tr><td>2026.12.16</td><td>31,400</td><td><button>報名</button></td></tr></table>'));
+      case '/blank': return send(200, '<!doctype html><html><head><title>每日行程</title></head><body><main></main></body></html>');
       case '/outside': return send(200, layout('其他區塊', '<p>不在範圍內</p>'));
       case '/booking': return send(200, layout('線上預約', '<form>' + Array.from({ length: 8 }, (_, i) => `<input name="f${i}" placeholder="欄位${i}" ${i < 5 ? 'required' : ''}>`).join('') + '<button>送出</button></form>'));
       default:

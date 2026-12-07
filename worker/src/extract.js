@@ -10,6 +10,10 @@ export function extractInPage({ maxText = 8000 } = {}) {
   // 連結文字提示：看起來會進入詳情、預訂、報名的連結（給擷取優先順序用）
   const HINT = /(報名|訂購|預訂|預約|立即|購買|詳情|詳細|查看|看更多|了解更多|行程內容|book|buy|detail|view|more)/i;
   const linkHints = [...new Set([...document.querySelectorAll('a[href]')].filter((a) => /^https?:/i.test(a.href) && HINT.test(clean(a.innerText || a.getAttribute('aria-label') || a.title || '').slice(0, 30))).map((a) => a.href))].slice(0, 200);
+  const PERSONAL = /(name|email|e-mail|mail|phone|tel|mobile|cellphone|address|姓名|名字|電話|手機|信箱|郵件|地址|身分證)/i;
+  const SEARCH_SUBMIT = /^(搜尋|搜索|查詢|篩選|search|find|filter|go|開始搜尋|立即搜尋|找行程)$/i;
+  const BOOK_CTA = /(報名|立即訂購|立即預訂|立即購買|馬上訂|我要訂|加入購物車|book now|buy now|add to cart|reserve now)/i;
+  const PAGER = /^(next|下一頁|下頁|›|»|>|最後一頁)$/i;
   const navOf = (sel) => [...document.querySelectorAll(sel)].filter(vis).map((a) => clean(a.innerText)).filter((t) => t && t.length <= 20);
   let nav = navOf('header nav a, nav a, [role=navigation] a');
   // 沒有 <nav> 標記的網站：改用頁首區域（header 或頁面最上方 220px 內）的連結
@@ -34,12 +38,19 @@ export function extractInPage({ maxText = 8000 } = {}) {
       submit: clean(f.querySelector('button[type=submit], input[type=submit], button:not([type])')?.innerText || f.querySelector('input[type=submit]')?.value || (f.tagName !== 'FORM' && f.querySelector('button, [role=button]')?.innerText) || '').slice(0, 30),
       loose: f.tagName !== 'FORM' || undefined,
     };
+  }).map((f) => {
+    // 搜尋欄（目的地、日期、關鍵字＋「搜尋」）不算轉換表單；有個資欄位（姓名、email、電話…）或必填欄位才算
+    const personal = f.types.some((t) => t === 'email' || t === 'tel') || f.labels.some((l) => PERSONAL.test(l));
+    const searchy = SEARCH_SUBMIT.test(f.submit);
+    return { ...f, kind: personal || (!searchy && f.required > 0) ? 'conversion' : searchy ? 'search' : 'other' };
   });
   const buttons = [...document.querySelectorAll('button, a[role=button], .btn, [class*=button i]')].filter(vis).slice(0, 60);
   const ctas = buttons.map((b) => clean(b.innerText)).filter((t) => t && t.length <= 24).slice(0, 20);
   const images = document.images.length;
   const imagesNoAlt = [...document.images].filter((i) => !i.getAttribute('alt')).length;
   const priceLike = /(NT\$|TWD|\$|元|起)\s*[\d,]{3,}/.test(text);
+  const bookCta = ctas.filter((t) => BOOK_CTA.test(t)).length;
+  const pager = ctas.some((t) => PAGER.test(t)) || ctas.filter((t) => /^\d{1,3}$/.test(t)).length >= 3;
   const cards = document.querySelectorAll('[class*=card i], article, li [class*=item i]').length;
 
   // ── 計算後樣式取樣：統計顏色、字體、字級、圓角、間距（只取可見元素，最多 800 個）──
@@ -86,7 +97,7 @@ export function extractInPage({ maxText = 8000 } = {}) {
     scrollHeight: document.documentElement.scrollHeight,
     features: {
       passwordInput: !!document.querySelector('input[type=password]'), searchInput: !!document.querySelector('input[type=search], input[name=q], input[name=keyword]'),
-      formFields: forms.reduce((n, f) => n + f.fields, 0), article: !!document.querySelector('article') && text.length > 1500, mainText: text.length, priceLike, cards,
+      formFields: forms.reduce((n, f) => n + f.fields, 0), convFields: forms.filter((f) => f.kind === 'conversion').reduce((n, f) => n + f.fields, 0), searchForm: forms.some((f) => f.kind === 'search'), bookCta, pager, article: !!document.querySelector('article') && text.length > 1500, mainText: text.length, priceLike, cards,
     },
     style,
   };

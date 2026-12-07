@@ -170,7 +170,7 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
   const prefix = s.scopePath === false ? null : scopePrefixOf(startUrl);
   let scope = null;
   const startPath = pathOf(startUrl).split('?')[0];
-  const cap = Math.ceil(budget * 0.4); const catCount = {}; let sitemapCount = 0;
+  const cap = Math.ceil(budget * 0.4); const catCount = {}; let sitemapCount = 0; const detailTitles = new Map();
   const pickNext = () => {
     let best = -1; let bestV = -Infinity;
     for (let i = 0; i < queue.length; i++) {
@@ -231,6 +231,9 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
         } else if (item.source !== 'start' && item.source !== 'key' && looksEmpty({ title: data.title, text: data.text })) {
           await store.upsertPage({ ...row, status: 'skipped', http_status: status, error: '頁面沒有內容（例如商品已下架），已略過', category: 'other', meta: {}, shots: {} });
           processed--;
+        } else if (item.source !== 'start' && item.source !== 'key' && data.title && classify(item.url, data.features, { startPath }) === 'detail' && detailTitles.has(data.title)) {
+          await store.upsertPage({ ...row, status: 'skipped', http_status: status, title: data.title, error: '與已擷取的詳情頁標題相同（例如同商品不同日期），已略過', category: 'detail', meta: { sameAs: detailTitles.get(data.title) }, shots: {} });
+          processed--;
         } else {
           // 截圖：主要裝置用同一個頁面；其他裝置另開
           const shots = {};
@@ -254,6 +257,7 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
           });
           ok++; refused = 0; captured.add(keyOf(item.url)); if (finalUrl) { captured.add(keyOf(finalUrl)); seen.add(keyOf(finalUrl)); }
           const cat = classify(item.url, data.features, { startPath });
+          if (cat === 'detail' && data.title && !detailTitles.has(data.title)) detailTitles.set(data.title, item.url);
           if (item.source !== 'key' && item.source !== 'start') catCount[cat] = (catCount[cat] || 0) + 1;
           if (item.source === 'start' && prefix && !scope) {
             scope = shouldScope(prefix, sameLinks) ? prefix : null;

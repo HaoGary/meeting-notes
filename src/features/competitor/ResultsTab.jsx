@@ -1,5 +1,7 @@
 // 分析結果：依閱讀優先順序呈現（先結論、再差異、再建議），詳細內容預設收合
 // 1. 整體分析摘要  2. 競品關鍵差異比較  3. 各競品主要優勢與待改善項目  4. 響應式、功能及流程重點發現  5. 優先改善建議
+// - 未驗證項目（擷取範圍內無法確認）不列為缺點：第 3 節另列一列，摘要顯示數量
+// - 比較模式的建議：我方現況 → 競品做法縮圖、差距、影響任務、驗證指標、判斷依據（優先順序由 Worker 依影響與可信度計算）
 // - 相同的發現只出現一次：已在第 2、3 節引用的單站發現，第 4 節不再列出（依 compare.cited）
 // - 依據、評分理由、完整清單都收在「依據 n」、點開或詳細分頁中，不會刪除
 import { Fragment, useMemo, useState } from 'react';
@@ -8,7 +10,7 @@ import {
 } from '@mui/material';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
-import { PRIORITY, chunkSites } from './constants';
+import { PRIORITY, chunkSites, featureValue, unverifiedOf } from './constants';
 import { Section } from './OverviewTab';
 import { Sev, VAL, ValIcon, scoreDetailOf, scoreTip, useEvidence } from './ResultTabs';
 
@@ -56,14 +58,32 @@ function FindingItem({ item, chips }) {
 }
 
 // ── 1. 整體分析摘要 ──
-function SummarySection({ c, m }) {
+function SummarySection({ c, m, unverified, sites }) {
+  const [showUnv, setShowUnv] = useState(false);
   const summary = m?.summary || c?.summary;
+  const unvCount = Object.values(unverified || {}).reduce((n, l) => n + l.length, 0);
   return (
     <Section title="1. 整體分析摘要">
       <Box p={2}>
         {summary ? <Typography fontSize={14.5} lineHeight={1.8}>{summary}</Typography> : <NoData>資料不足：AI 結論摘要沒有完成</NoData>}
         {m?.keyPoints?.length > 0 && (
           <Box component="ul" sx={{ m: 0, mt: 1, pl: 2.25, '& li': { fontSize: 13.5, lineHeight: 1.8 } }}>{m.keyPoints.slice(0, 3).map((t, i) => <li key={i}>{t}</li>)}</Box>
+        )}
+        {unvCount > 0 && (
+          <Box mt={1}>
+            <Box component="button" type="button" onClick={() => setShowUnv(!showUnv)} aria-expanded={showUnv} data-testid="ca-unverified-toggle"
+              sx={{ border: 0, bgcolor: 'transparent', p: 0, cursor: 'pointer', color: 'text.secondary', fontSize: 12.5, textDecoration: 'underline dotted' }}>
+              本次未驗證 {unvCount} 項（擷取範圍內無法確認，不列為缺點）
+            </Box>
+            {showUnv && (
+              <Stack gap={0.5} mt={0.75}>
+                {sites.filter((st) => unverified[st.id]?.length).map((st) => (
+                  <Box key={st.id}><Typography fontSize={12.5} fontWeight={600} color="text.secondary">{st.name}</Typography>
+                    <Box component="ul" sx={{ m: 0, pl: 2.25, '& li': { fontSize: 12.5, color: 'text.secondary', lineHeight: 1.7 } }}>{unverified[st.id].map((t, i) => <li key={i}>{t}</li>)}</Box></Box>
+                ))}
+              </Stack>
+            )}
+          </Box>
         )}
       </Box>
     </Section>
@@ -207,12 +227,13 @@ function DiffSection({ results, sites, c, report }) {
                   {features.map((m) => (
                     <TableRow key={m.feature}>
                       <TableCell sx={{ ...labelCell, py: 1, fontSize: 13.5 }}>{m.feature}</TableCell>
-                      {sites.map((s) => { const v = m.values[s.id]; const x = VAL[v] || VAL.none; return (
+                      {sites.map((s) => { const v = featureValue(m.feature, m.values[s.id], s); const x = VAL[v] || VAL.none; return (
                         <TableCell key={s.id} colSpan={2} sx={center}><Stack direction="row" alignItems="center" justifyContent="flex-start" gap={0.75} sx={{ width: 84, mx: 'auto' }}><ValIcon v={v} /><Typography fontSize={13.5} color={['yes', 'partial'].includes(v) ? 'text.primary' : 'text.disabled'}>{x.label}</Typography></Stack></TableCell>
                       ); })}
                     </TableRow>
                   ))}
                   {!features.length && <TableRow><TableCell colSpan={cols} sx={{ ...center, color: 'text.disabled' }}>各網站功能檢核結果相同</TableCell></TableRow>}
+                  <TableRow><TableCell colSpan={cols} sx={{ ...gridCell, fontSize: 12, color: 'text.secondary', py: 0.75 }}>「未擷取」：擷取頁面中未發現，不代表網站沒有。「未驗證」：該網站沒有擷取到能確認此功能的頁面類型（例如詳情頁、表單頁）。</TableCell></TableRow>
                 </>
               )}
             </TableBody>
@@ -230,7 +251,8 @@ function DiffSection({ results, sites, c, report }) {
 }
 
 // ── 3. 各競品主要優勢與待改善項目（與第 2 節同樣的對照表樣式） ──
-function SitesSection({ sites, c, report }) {
+function SitesSection({ sites, c, report, unverified = {} }) {
+  const anyUnv = sites.some((s) => unverified[s.id]?.length);
   const table = (sites, all) => (
           <TableContainer>
             <Table size="small" sx={tableSx(150 + sites.length * 340)}>
@@ -248,6 +270,14 @@ function SitesSection({ sites, c, report }) {
                     ];
                   })}
                 </TableRow>
+                {anyUnv && (
+                  <TableRow data-testid="ca-unverified-row">
+                    <TableCell sx={labelCell}><Typography fontSize={14.5} fontWeight={700}>未驗證項目</Typography><Typography fontSize={12} color="text.secondary" mt={0.5}>擷取範圍內無法確認</Typography></TableCell>
+                    {sites.map((s) => (
+                      <TableCell key={s.id} colSpan={2} sx={{ ...gridCell, color: 'text.secondary' }}>{unverified[s.id]?.length ? <Points items={unverified[s.id].slice(0, 6)} /> : <NoData>—</NoData>}</TableCell>
+                    ))}
+                  </TableRow>
+                )}
               </TableBody>
             </Table>
           </TableContainer>
@@ -315,7 +345,7 @@ function FindingsSection({ results, sites, c, chips, report }) {
 const PRI_CHIP = { P0: ['#dc2626', '#fee2e2'], P1: ['#b45309', '#fef3c7'], P2: ['#4b5563', '#f3f4f6'] };
 
 // market：市場研究模式（沒有我方網站）→ 標題改為「值得參考的做法」、不分 P0–P2，依採用網站數排序
-function ActionsSection({ o, items: all, report, market }) {
+function ActionsSection({ o, items: all, report, market, thumb }) {
   const [filter, setFilter] = useState('all');
   const [open, setOpen] = useState({});
   const title = market ? '5. 值得參考的做法' : '5. 優先改善建議';
@@ -333,6 +363,11 @@ function ActionsSection({ o, items: all, report, market }) {
       </Stack>
     )}>
       <Box sx={{ p: { xs: 1.5, sm: 2 } }}>
+        {!market && items.some((x) => x.current) && (
+          <Typography fontSize={12} color="text.secondary" mb={1}>
+            優先順序由系統依影響程度與依據計算：影響高且可信度不是低 → P0（最多 3 項）；影響中，或影響高但可信度低 → P1；其他 → P2。{o.rejected > 0 && ` 已剔除 ${o.rejected} 項依據不足或語氣為假設的建議。`}
+          </Typography>
+        )}
         {!items.length ? <NoData>沒有產生有足夠依據的改善建議</NoData> : (
           <TableContainer>
             <Table size="small" sx={tableSx(600)}>
@@ -354,8 +389,16 @@ function ActionsSection({ o, items: all, report, market }) {
                       {expanded && (
                         <TableRow>
                           <TableCell colSpan={report ? 4 : 5} sx={{ ...gridCell, bgcolor: '#f9fafb', py: 1.25 }}>
+                            {it.current && (
+                              <Stack direction={{ xs: 'column', sm: 'row' }} gap={1.5} mb={1.25} className="ca-rec-thumbs">
+                                {thumb(it.ownEvidence, '我方現況')}
+                                {it.competitor && thumb(it.compEvidence, '競品做法')}
+                              </Stack>
+                            )}
                             <Stack gap={0.5}>
-                              {(market ? [['常見缺口', it.problem], ['參考做法', it.solution], ['效益', it.benefit]] : [['問題', it.problem], ['改善方案', it.solution], ['預期效益', it.benefit]]).map(([k, v]) => (
+                              {(market ? [['常見缺口', it.problem], ['參考做法', it.solution], ['效益', it.benefit]]
+                                : it.current ? [['我方現況', it.current], ...(it.competitor ? [['競品做法', it.competitor]] : []), ['差距', it.gap], ['改善做法', it.solution], ['影響任務', it.taskLabel], ['驗證指標', it.metric], ['判斷依據', it.basis]]
+                                : [['問題', it.problem], ['改善方案', it.solution], ['預期效益', it.benefit]]).map(([k, v]) => (
                                 <Stack key={k} direction="row" gap={2} alignItems="flex-start">
                                   <Typography fontSize={13} fontWeight={600} color="text.secondary" sx={{ width: 64, flex: 'none', lineHeight: 1.7 }}>{k}</Typography>
                                   <Typography fontSize={13} lineHeight={1.7}>{v || '資料不足'}</Typography>
@@ -386,13 +429,14 @@ export default function ResultsTab({ project, results, pages, report = false }) 
   const c = ok(results.compare?.project); const o = ok(results.optimize?.project); const m = ok(results.master?.project);
   const sites = orderSites(project.sites);
   const items = o?.items || [];
+  const unverified = useMemo(() => unverifiedOf(c?.unverified, o?.unverified), [c, o]);
   return (
     <Stack gap={1.5}>
-      <SummarySection c={c} m={m} />
+      <SummarySection c={c} m={m} unverified={unverified} sites={sites} />
       <DiffSection results={results} sites={sites} c={c} report={report} />
-      <SitesSection sites={sites} c={c} report={report} />
+      <SitesSection sites={sites} c={c} report={report} unverified={unverified} />
       <FindingsSection results={results} sites={sites} c={c} chips={ev.chips} report={report} />
-      <ActionsSection project={project} o={o} items={items} report={report} market={project.settings?.mode === 'market' || !project.sites.some((s) => s.isOwn)} />
+      <ActionsSection project={project} o={o} items={items} report={report} thumb={ev.thumb} market={project.settings?.mode === 'market' || !project.sites.some((s) => s.isOwn)} />
       {!c && !o && !m && <Alert severity="info" sx={{ fontSize: 13 }}>這次分析沒有產生跨網站比較；各網站的分析可在「功能流程詳細」查看。</Alert>}
       {ev.dialog}
     </Stack>

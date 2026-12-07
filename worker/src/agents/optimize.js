@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { cleanText, dedupeGaps } from './common.js';
 import { estimateTextTokens } from './context.js';
 import { factsText, resolveFacts, stripFactIds } from './facts.js';
+import { DEFAULT_TASKS, TASK_LABEL, addUnverified, basisText, confidenceOf, isHypothetical, isUnverified, rankItems } from './verify.js';
 
 export const AREAS = ['UI/UX', '功能', '響應式', '架構', '信任', '內容'];
 export const OptimizeSchema = z.object({
@@ -21,6 +22,27 @@ export const OptimizeSchema = z.object({
   })).describe('3–8 條，依優先級排序；相同或相似的建議合併成一條'),
   dataGaps: z.array(z.string()),
 });
+
+// 比較模式（有我方網站）：每項建議的必要欄位；優先順序由程式依影響程度與可信度計算
+export function ownSchema(tasks) {
+  return z.object({
+    items: z.array(z.object({
+      area: z.enum(AREAS),
+      title: z.string().describe('建議標題，動詞開頭，18 字內'),
+      current: z.string().describe('我方現況：在我方頁面或截圖中實際看到的做法或問題，一句話、40 字以內'),
+      competitor: z.string().nullable().describe('競品做法：哪個網站、什麼做法，40 字以內；我方問題本身就明確、沒有競品可對照時填 null'),
+      gap: z.string().describe('差距：一句話說明差在哪，30 字以內'),
+      solution: z.string().describe('改善做法，40 字以內'),
+      task: z.enum(tasks).describe(`影響的分析任務：${tasks.map((k) => `${k}＝${TASK_LABEL[k]}`).join('、')}`),
+      metric: z.string().describe('驗證指標：上線後看什麼（例如搜尋使用率、表單完成率），定性描述，不寫數字預測'),
+      impact: z.enum(['高', '中', '低']).describe('影響程度：高＝直接影響找商品、看詳情、轉換等主要任務；中＝對體驗有明顯幫助；低＝細節'),
+      cost: z.enum(['低', '中', '高']).describe('開發成本'),
+      ownFacts: z.array(z.string()).describe('支持「我方現況」的我方事實編號（F 或 M），至少 1 個'),
+      compFacts: z.array(z.string()).describe('支持「競品做法」的競品事實編號；competitor 為 null 時填空陣列'),
+    })).describe('3–8 條；相同或相似的建議合併成一條'),
+    dataGaps: z.array(z.string()),
+  });
+}
 
 const RULES = `共通規則（必須遵守）：
 - 只能使用輸入的事實清單與比較結果，不可依據你對品牌的既有印象，也不可推測看不到的內容（流量、轉換率、營收、載入速度、後台）。
@@ -40,8 +62,9 @@ export function buildOptimizeSpec({ project, sites, facts: F, compare, pagesById
   const ownFacts = own ? F.facts.filter((f) => f.siteId === own.id && ['issue', 'gap', 'finding'].includes(f.kind)) : [];
   if (own && !ownFacts.length) return { ...base, instructions: '', insufficient: `我方網站「${own.name}」沒有可用的分析結果` };
   if (!own && !F.facts.some((f) => f.kind === 'strength' || f.kind === 'feature')) return { ...base, instructions: '', insufficient: '沒有可參考的競品優點' };
+  const tasks = (project.settings?.tasks || DEFAULT_TASKS).filter((k) => TASK_LABEL[k]);
   const instructions = own
-    ? `你是網站優化顧問，要為「${own.name}」（我方）提出改善建議，並參考競品做得好的地方。\n${RULES}\n- 每條建議至少引用 1 個我方的事實（我方問題、觀察或功能差距 M 編號）；參考競品做法時，再引用該競品的事實。`
+    ? `你是網站優化顧問，要為「${own.name}」（我方）提出改善建議，並參考競品做得好的地方。\n${RULES}\n- 每條建議的 ownFacts 至少引用 1 個我方的事實（我方問題、觀察或功能差距 M 編號），current 必須是這些事實中實際看到的內容；參考競品做法時，compFacts 引用該競品的事實。\n- 不要寫優先級，優先級由系統依影響程度與依據計算。\n- 禁止假設語氣：不可使用「若、如果、假如、可能、或許、也許、建議確認、需確認」；看不到、無法確認的內容不能當成建議，寫進 dataGaps。\n- task 只能從本專案勾選的分析任務中選擇：${tasks.map((k) => TASK_LABEL[k]).join('、')}。`
     : `你是網站優化顧問。本專案沒有標示我方網站，請整理各競品值得參考的做法，作為同類網站的參考做法。\n${RULES}\n- 每條建議引用展示該做法的網站事實；problem 寫「常見的問題或缺口」，solution 寫可參考的具體做法與網站。`;
   const name = (id) => sites.find((s) => s.id === id)?.name;
   const text = [
@@ -55,12 +78,15 @@ export function buildOptimizeSpec({ project, sites, facts: F, compare, pagesById
   ].filter(Boolean).join('\n\n');
   const clean = (t) => stripFactIds(cleanText(t, pagesById));
   const order = { P0: 0, P1: 1, P2: 2 };
+  if (own) return buildOwn({ base: { ...base, schema: ownSchema(tasks) }, instructions, text, own, sites, F, pagesById, clean, name, tasks });
   return {
     ...base, instructions, input: [{ role: 'user', content: [{ type: 'input_text', text }] }],
     estInputTokens: estimateTextTokens(instructions + text) + 200, meta: { facts: F.facts.length, tiles: 0, pages: [] },
     postProcess: (o) => {
       let dropped = 0;
+      let rejected = 0;
       const items = (o.items || []).map((it) => {
+        if ([it.title, it.problem, it.solution].some(isHypothetical) || [it.title, it.problem].some(isUnverified)) { rejected++; return null; }
         const r = resolveFacts(it.facts, F.factById);
         if (!r.valid.length) { dropped++; return null; }
         if (own && !r.valid.some((id) => F.factById.get(id).siteId === own.id)) { dropped++; return null; } // 我方建議必須有我方依據
@@ -76,7 +102,51 @@ export function buildOptimizeSpec({ project, sites, facts: F, compare, pagesById
         else merged.push(it);
       }
       const final = merged.map((x, i) => ({ id: `o${i + 1}`, ...x }));
-      return { target: own ? { siteId: own.id, name: own.name } : null, items: final, dataGaps: dedupeGaps((o.dataGaps || []).map(clean)), _dropped: dropped };
+      return { target: own ? { siteId: own.id, name: own.name } : null, items: final, rejected, dataGaps: dedupeGaps((o.dataGaps || []).map(clean)), _dropped: dropped };
+    },
+  };
+}
+
+// 比較模式：必要欄位檢查、假設語氣與未驗證檢查、可信度與優先順序由程式計算
+function buildOwn({ base, instructions, text, own, sites, F, pagesById, clean, name, tasks }) {
+  const hasShot = (e) => { const p = pagesById.get(e.pageId); return !!p && Object.keys(p.shots || {}).length > 0; };
+  return {
+    ...base, instructions, input: [{ role: 'user', content: [{ type: 'input_text', text }] }],
+    estInputTokens: estimateTextTokens(instructions + text) + 200, meta: { facts: F.facts.length, tiles: 0, pages: [] },
+    postProcess: (o) => {
+      let dropped = 0; let rejected = 0; const unverified = {};
+      const out = [];
+      for (const it of o.items || []) {
+        const t = { title: clean(it.title), current: clean(it.current), competitor: it.competitor ? clean(it.competitor) : null, gap: clean(it.gap), solution: clean(it.solution), metric: clean(it.metric) };
+        // 看不到、無法確認的內容不是建議：移到我方的未驗證項目
+        if ([t.current, t.gap].some(isUnverified)) { addUnverified(unverified, own.id, t.current); rejected++; continue; }
+        if ([t.title, t.current, t.competitor, t.gap, t.solution].some(isHypothetical)) { rejected++; continue; }
+        if (!t.title || !t.current || !t.gap || !t.metric || !tasks.includes(it.task) || !['高', '中', '低'].includes(it.impact)) { rejected++; continue; }
+        const ownIds = resolveFacts(it.ownFacts, F.factById).valid.filter((id) => F.factById.get(id).siteId === own.id);
+        if (!ownIds.length) { dropped++; continue; } // 我方現況必須有我方依據
+        const compIds = t.competitor ? resolveFacts(it.compFacts, F.factById).valid.filter((id) => F.factById.get(id).siteId !== own.id) : [];
+        if (t.competitor && !compIds.length) t.competitor = null; // 競品做法沒有依據就不顯示
+        // 依頁面所屬網站分開（功能差距 M 編號的依據是競品頁面）
+        const all = resolveFacts([...ownIds, ...compIds], F.factById).evidence;
+        const ownEvidence = all.filter((e) => e.siteId === own.id);
+        const compEvidence = all.filter((e) => e.siteId !== own.id);
+        const ownShots = new Set(ownEvidence.filter(hasShot).map((e) => e.pageId)).size;
+        const compShots = new Set(compEvidence.filter(hasShot).map((e) => e.pageId)).size;
+        out.push({ area: it.area, ...t, task: it.task, taskLabel: TASK_LABEL[it.task], impact: it.impact, cost: it.cost, ownShots, compShots, confidence: confidenceOf(ownShots, compShots),
+          ownEvidence, compEvidence, evidence: [...ownEvidence, ...compEvidence].slice(0, 6),
+          sites: [...new Set([own.id, ...compIds.map((id) => F.factById.get(id).siteId)])].map(name),
+          // 相容舊畫面、結論摘要：problem／benefit
+          problem: t.current, benefit: t.metric });
+      }
+      // 標題相同的建議合併
+      const merged = [];
+      for (const it of out) {
+        const key = it.title.replace(/[\s，。、]/g, '');
+        if (merged.some((m) => m.title.replace(/[\s，。、]/g, '') === key)) { dropped++; continue; }
+        merged.push(it);
+      }
+      const items = rankItems(merged).map((x, i) => ({ id: `o${i + 1}`, ...x, basis: basisText(x) }));
+      return { target: { siteId: own.id, name: own.name }, items, rejected, unverified, dataGaps: dedupeGaps((o.dataGaps || []).map(clean)), _dropped: dropped };
     },
   };
 }

@@ -24,6 +24,18 @@ export const TASKS = [
   { key: 'member', label: '會員', desc: '登入、註冊（不擷取需登入的頁面）', cats: ['auth'], need: '登入或會員頁' },
 ];
 export const TASK = Object.fromEntries(TASKS.map((t) => [t.key, t]));
+// 功能檢核項目需要的頁面類型：網站沒有擷取到這些類型時，「未擷取」改顯示「未驗證」（與 Worker report.js 一致）
+export const FEATURE_NEEDS = { '篩選與排序': ['listing', 'search'], '商品／服務詳情': ['detail'], '價格資訊': ['detail', 'listing'], '線上購買／預訂': ['detail', 'form'], '線上付款': ['form'], '詢問／聯絡表單': ['form', 'contact'], '會員登入／註冊': ['auth'], '訂單／紀錄查詢': ['auth'] };
+export const featureValue = (feature, value, site) => {
+  const need = FEATURE_NEEDS[feature]; const cats = site?.categories;
+  return value === 'not_found' && need && cats && !need.some((c) => cats[c] > 0) ? 'unverified' : value;
+};
+// 未驗證項目：比較與建議兩處合併（每站去重）
+export function unverifiedOf(...maps) {
+  const out = {};
+  for (const m of maps) for (const [id, list] of Object.entries(m || {})) for (const t of list || []) { const cur = (out[id] ||= []); if (!cur.includes(t)) cur.push(t); }
+  return out;
+}
 export const MAX_KEY_PAGES = 5;
 
 // 覆蓋率：依分析任務檢查各網站已擷取的頁面類型（categories：{ category: 頁數 }）

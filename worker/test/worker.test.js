@@ -50,6 +50,12 @@ test('Sitemap 與分類', () => {
   assert.equal(classify('https://a.com/tours/japan-5d'), 'detail');
   assert.equal(classify('https://a.com/blog/how-to'), 'article');
   assert.equal(classify('https://a.com/x', { passwordInput: true }), 'auth');
+  // 搜尋欄不算表單；有個資欄位才算（鳳凰區域頁誤判為表單的修正）
+  assert.equal(classify('https://a.com/HALL/Index/EU', { formFields: 7, convFields: 0, searchForm: true, mainText: 4000, pager: true }), 'listing');
+  assert.equal(classify('https://a.com/Home/indexG', { formFields: 7, convFields: 0, searchForm: true, mainText: 857 }), 'search');
+  assert.equal(classify('https://a.com/THSR', { formFields: 27, convFields: 27, mainText: 1600 }), 'form');
+  assert.equal(classify('https://a.com/TOU/TOU0010/26GUM', { formFields: 1, convFields: 0, bookCta: 7, mainText: 800 }), 'detail');
+  assert.equal(classify('https://a.com/old', { formFields: 5, mainText: 900 }), 'form', '舊資料沒有 convFields 時沿用 formFields');
 });
 
 test('網路防護：擋下內部位址', async () => {
@@ -232,5 +238,25 @@ test('P0：起始路徑限制、已下架頁不計入、關鍵頁面', { timeout
     const key = store.db.pages.find((p) => p.path === '/outside');
     assert.equal(key.status, 'done'); assert.equal(key.source, 'key');
     assert.ok(store.db.pages.find((p) => p.path === '/sec/a'), '其他頁面保留');
+  } finally { await site.close(); }
+});
+
+test('分類修正：搜尋欄不算表單、報名按鈕為詳情、同標題詳情頁與 0 字頁略過', { timeout: 120_000 }, async () => {
+  const site = await startSite();
+  try {
+    const store = memoryStore({ project: { id: 'p1', status: 'crawling', settings: { maxPages: 6, maxDepth: 2, devices: ['desktop'], exclude: '/tours\n/about\n/blog\n/contact\n/search\n/booking', focus: ['function'], budgetUsd: 2, scopePath: false } },
+      sites: [{ id: 's1', project_id: 'p1', url: `${site.origin}/hall`, origin: site.origin, name: 'A', key_pages: [] }] });
+    store.db.jobs = [{ id: 'j1', project_id: 'p1', site_id: 's1', kind: 'crawl', status: 'queued', payload: {} }];
+    await run(store, { concurrency: 1 });
+    const by = (p) => store.db.pages.find((x) => x.path === p);
+    if (process.env.DBG) console.log(store.db.pages.map((p) => [p.path, p.status, p.category, p.source]));
+    const hall = by('/hall');
+    assert.equal(hall.category, 'home', '起始頁');
+    assert.equal(hall.meta.formsDetail[0].kind, 'search');
+    const deps = ['/dep/A1', '/dep/A2'].map(by);
+    assert.equal(deps.filter((d) => d.status === 'done').length, 1, '同標題只保留 1 頁');
+    assert.equal(deps.find((d) => d.status === 'done').category, 'detail');
+    assert.match(deps.find((d) => d.status === 'skipped').error, /標題相同/);
+    assert.equal(by('/blank').status, 'skipped');
   } finally { await site.close(); }
 });

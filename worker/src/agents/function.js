@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { COMMON_RULES, PageRef, cleanDeep, dedupeGaps, knownGapsText } from './common.js';
 import { estimateTextTokens, pageBrief } from './context.js';
 import { sampleGaps, sufficiency } from './evidence.js';
+import { isUnverified } from './verify.js';
 
 // 功能檢核表（通用，適用各產業；舊版為旅遊專用清單）
 export const FEATURES = [
@@ -35,14 +36,17 @@ export const FunctionSchema = z.object({
       label: z.string().describe('節點名稱，12 字以內'),
       detail: z.string().nullable().describe('這一步在頁面上看到的內容，40 字以內；沒有填 null'),
       pageId: z.string().nullable().describe('此步驟對應的擷取頁面；擷取資料中沒有對應頁面時填 null'),
-      friction: z.string().nullable().describe('這一步觀察到的卡關點，30 字以內；沒有填 null'),
+      friction: z.string().nullable().describe('這一步在頁面上實際看到的卡關點，30 字以內；沒有或無法確認填 null（無法確認的寫進流程的 frictions 並標 unverified）'),
     })).describe('流程節點 3–12 個，必須有 1 個 start 與至少 1 個 end'),
     edges: z.array(z.object({
       from: z.string(), to: z.string(),
       label: z.string().nullable().describe('條件分支的說明，例如「已登入」「未登入」「返回修改」；一般順序填 null'),
       kind: z.enum(['next', 'branch', 'back']).describe('next＝下一步；branch＝條件分支；back＝返回前面的步驟'),
     })).describe('節點之間的連線（方向由 from 到 to）'),
-    frictions: z.array(z.string()).describe('整條流程觀察到的卡關點'),
+    frictions: z.array(z.object({
+      text: z.string().describe('卡關點，一句話'),
+      type: z.enum(['observed', 'unverified']).describe('observed＝在截圖或頁面中實際看到的阻礙；unverified＝擷取頁面中看不到、無法確認的步驟或資訊'),
+    })).describe('整條流程的卡關點；看不到、無法確認的一律標 unverified，不可當成問題'),
     evidence: z.array(PageRef),
   })).describe('主要操作流程，1–3 條；只描述能從擷取頁面推得的步驟'),
   formIssues: z.array(z.object({ pageId: z.string(), issues: z.array(z.string()) })).describe('各表單的問題（依欄位標籤、必填、送出按鈕判斷）'),
@@ -55,7 +59,8 @@ ${COMMON_RULES}
 - 功能清單是適用各產業的通用名稱，請依網站類型對應判斷（例如旅遊網站的行程、課程網站的課程都算「商品／服務詳情」；遊戲官網的預購或平台購買連結算「線上購買／預訂」）。
 - 擷取頁數有限，找不到的功能一律標 not_found（擷取頁面中未發現），不可判定網站沒有。
 - 流程以節點（nodes）與連線（edges）描述：一般步驟用 step，條件判斷用 decision（至少 2 條 branch 連線並寫出條件），可返回前一步時用 back 連線，分支可在後面的節點合併。
-- 流程步驟只能使用擷取到的頁面；中間無法確認的步驟 pageId 填 null 並在 frictions 或 dataGaps 說明，不要猜測看不到的步驟。
+- 流程步驟只能使用擷取到的頁面；中間無法確認的步驟 pageId 填 null 並在 frictions（type 標 unverified）或 dataGaps 說明，不要猜測看不到的步驟。
+- 卡關點分兩種：observed 只能是截圖或頁面中實際看到的阻礙（例如按鈕被遮擋、必填欄位過多、找不到入口）；「未確認」「無法確認」「證據不足」這類看不到的內容一律標 unverified，它們不是網站的缺點。
 - 表單問題只能依提供的欄位資料（欄位數、必填數、標籤、送出文字）判斷。搜尋／篩選類表單本來就常不設必填，不要把「必填 0」列為問題。
 - summary 描述觀察到的功能；擷取頁面中未發現的功能寫「未發現」，不要寫「缺少」「沒有」。
 - dataGaps 最多 5 條，每條一句。`;
@@ -132,7 +137,14 @@ export function normalizeFlow(fl, known) {
   while (queue.length) { const id = queue.shift(); if (visit.has(id)) continue; visit.add(id); order.push(id); for (const e of edges) if (e.source === id && e.kind !== 'back') queue.push(e.target); }
   for (const n of nodes) if (!visit.has(n.id)) order.push(n.id);
   const byId = new Map(nodes.map((n) => [n.id, n]));
-  const frictions = [...new Set([...(fl.frictions || []), ...nodes.filter((n) => n.friction).map((n) => `${n.label}：${n.friction}`)])].slice(0, 6);
+  // 卡關點：observed 才是問題；unverified 或含「無法確認」等字眼的移到 unverified（舊資料為字串陣列）
+  const observed = []; const unverified = [];
+  for (const f of fl.frictions || []) {
+    const text = String(typeof f === 'string' ? f : f?.text || '').trim(); if (!text) continue;
+    ((typeof f === 'object' && f?.type === 'unverified') || isUnverified(text) ? unverified : observed).push(text);
+  }
+  for (const n of nodes) if (n.friction) { if (isUnverified(n.friction)) { unverified.push(`${n.label}：${n.friction}`); n.friction = null; } else observed.push(`${n.label}：${n.friction}`); }
+  const frictions = [...new Set(observed)].slice(0, 6);
   const evidence = [...new Set([...(fl.evidence || []).map((e) => e.pageId), ...nodes.map((n) => n.pageId)])].filter((id) => id && known.has(id));
-  return { name: cutText(fl.name, 30), nodes, edges, steps: order.map((id) => byId.get(id).label), stepPages: order.map((id) => byId.get(id).pageId), frictions, evidence };
+  return { name: cutText(fl.name, 30), nodes, edges, steps: order.map((id) => byId.get(id).label), stepPages: order.map((id) => byId.get(id).pageId), frictions, unverified: [...new Set(unverified)].slice(0, 6), evidence };
 }

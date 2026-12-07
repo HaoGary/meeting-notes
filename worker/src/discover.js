@@ -97,11 +97,14 @@ export function classify(url, features = {}, { startPath = null } = {}) {
   if (startPath && startPath !== '/' && path.replace(/\/$/, '') === startPath.replace(/\/$/, '')) return 'home'; // 起始網址（例如 /e_web/）視為首頁
   for (const [cat, re] of RULES) if (re.test(path)) return cat;
   if (features.passwordInput) return 'auth';
-  if (features.searchInput && features.mainText < 600) return 'search';
-  if (features.formFields >= 4) return 'form';
+  if ((features.searchInput || features.searchForm) && features.mainText < 600) return 'search';
+  // 只計算轉換表單的欄位（搜尋欄不算）；舊資料沒有 convFields 時沿用 formFields
+  if ((features.convFields ?? features.formFields) >= 4) return 'form';
   if (features.article) return 'article';
   if (features.priceLike && features.cards < 4) return 'detail';
-  if (features.cards >= 6) return 'listing';
+  if (features.bookCta >= 1 && !(features.cards >= 6)) return 'detail'; // 有「報名／立即訂購」按鈕：商品或出發日頁
+  if (features.cards >= 6 || features.pager) return 'listing';
+  if (features.searchForm && features.mainText < 1500) return 'search';
   return 'other';
 }
 
@@ -153,6 +156,6 @@ export function shouldScope(prefix, links = []) {
 const EMPTY_TEXT = /(無團號資料|查無(此|資料|相關|商品|行程)|找不到(頁面|網頁|您要的)|頁面不存在|已下架|已結束販售|page not found)/i;
 const EMPTY_TITLE = /(無團號資料|查無|找不到|頁面不存在|已下架|not found|^404|\b404\b)/i;
 export function looksEmpty({ title = '', text = '' }) {
-  return EMPTY_TITLE.test(title) || EMPTY_TEXT.test(String(text).slice(0, 300));
+  return !String(text).trim() || EMPTY_TITLE.test(title) || EMPTY_TEXT.test(String(text).slice(0, 300));
 }
 

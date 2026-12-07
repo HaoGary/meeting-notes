@@ -5,6 +5,7 @@
 //   因此跨網站結論一定對應到真實擷取的頁面，模型無法自行產生依據
 import { FEATURES } from './function.js';
 import { SCORE_KEYS } from './uiux.js';
+import { isUnverified } from './verify.js';
 
 const cut = (t, n) => { const s = String(t || '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n)}…` : s; };
 const SEV_ORDER = { high: 0, medium: 1, low: 2 };
@@ -40,10 +41,15 @@ export function normEvidence(list, pagesById, siteId) {
  */
 export function buildFacts({ sites, results, pagesById, perSiteLimit = 36 }) {
   const facts = [];
+  const unverified = {}; // 各網站的未驗證項目（不進事實清單，不能支持優缺點與建議）
   const siteKeys = Object.fromEntries(sites.map((s, i) => [s.id, `S${i + 1}`]));
   for (const s of sites) {
     const list = [];
-    const push = (f) => { const evidence = normEvidence(f.evidence, pagesById, s.id); if (evidence.length) list.push({ ...f, siteId: s.id, evidence }); };
+    const unv = (unverified[s.id] = []);
+    const push = (f) => {
+      if (f.kind !== 'feature' && isUnverified(f.text)) { unv.push(f.text.replace(/^流程「[^」]+」卡關點：/, '')); return; }
+      const evidence = normEvidence(f.evidence, pagesById, s.id); if (evidence.length) list.push({ ...f, siteId: s.id, evidence });
+    };
     const ux = results.uiux?.[s.id]; const rwd = results.rwd?.[s.id]; const fn = results.function?.[s.id]; const rs = results.research?.[s.id];
     if (usable(ux)) {
       (ux.issues || []).forEach((x, i) => push({ src: `uiux:issue:${i}`, area: 'UI/UX', kind: 'issue', severity: x.severity, text: cut(`${x.title}：${x.detail || ''}`, 170), evidence: x.evidence }));
@@ -54,6 +60,7 @@ export function buildFacts({ sites, results, pagesById, perSiteLimit = 36 }) {
       (rwd.strengths || []).forEach((x, i) => push({ src: `rwd:strength:${i}`, area: '響應式', kind: 'strength', text: cut(x.text ?? x, 140), evidence: x.evidence }));
     }
     if (usable(fn)) {
+      (fn.flows || []).forEach((fl) => (fl.unverified || []).forEach((t) => unv.push(`${fl.name}：${t}`)));
       (fn.flows || []).forEach((fl, a) => (fl.frictions || []).forEach((fr, b) => push({ src: `function:friction:${a}:${b}`, area: '功能', kind: 'issue', severity: 'medium', text: cut(`流程「${fl.name}」卡關點：${fr}`, 170), evidence: fl.evidence })));
       (fn.forms || []).forEach((f, a) => (f.issues || []).forEach((i, b) => push({ src: `function:form:${a}:${b}`, area: '功能', kind: 'issue', severity: 'low', text: cut(`表單「${f.name}」（${f.fields} 欄、必填 ${f.required}）：${i}`, 170), evidence: [f.pageId] })));
       for (const f of fn.features || []) if (f.value !== 'not_found') push({ src: `function:feature:${f.name}`, area: '功能', kind: 'feature', text: cut(`${f.name}（${f.value === 'yes' ? '有' : '部分'}）：${f.detail || ''}`, 120), evidence: f.evidence, feature: f.name });
@@ -97,7 +104,8 @@ export function buildFacts({ sites, results, pagesById, perSiteLimit = 36 }) {
         evidence: holders.flatMap((h) => h.evidence).slice(0, 3) });
     }
   }
-  return { facts, factById: new Map(facts.map((f) => [f.id, f])), scores, matrix, siteKeys, own };
+  for (const k of Object.keys(unverified)) unverified[k] = [...new Set(unverified[k])].slice(0, 8);
+  return { facts, factById: new Map(facts.map((f) => [f.id, f])), scores, matrix, siteKeys, own, unverified };
 }
 
 // 事實清單文字（給模型）

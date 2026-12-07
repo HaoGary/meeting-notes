@@ -6,7 +6,8 @@ import sharp from 'sharp';
 import { memoryStore } from './fixtures.js';
 import { buildFacts, resolveFacts, stripFactIds } from '../src/agents/facts.js';
 import { buildCompareSpec, compareSchema } from '../src/agents/compare.js';
-import { buildOptimizeSpec, OptimizeSchema } from '../src/agents/optimize.js';
+import { buildOptimizeSpec, OptimizeSchema, ownSchema } from '../src/agents/optimize.js';
+import { normalizeFlow } from '../src/agents/function.js';
 import { MasterSchema } from '../src/agents/master.js';
 import { runAnalysis, processAnalyzeJob, runTestMode, projectReserve } from '../src/analyze.js';
 import { loadPricing } from '../src/agents/pricing.js';
@@ -81,25 +82,71 @@ test('Compare：引用換成依據、無效引用剔除、各站優弱勢只能�
   assert.match(buildCompareSpec({ project: { name: 'P' }, sites: [sites[0]], facts: one, pagesById, model: 'gpt-5.5' }).insufficient, /少於 2/);
 });
 
-test('Optimize：我方建議必須引用我方事實、依優先級排序', () => {
+test('Optimize（比較模式）：必要欄位、我方依據、假設語氣、未驗證、程式計算優先順序', () => {
   const F = buildFacts({ sites, results: siteResults, pagesById });
   const own = F.facts.find((f) => f.siteId === 'a' && f.kind === 'issue').id;
   const comp = F.facts.find((f) => f.siteId === 'b' && f.kind === 'strength').id;
-  const spec = buildOptimizeSpec({ project: { name: 'P' }, sites, facts: F, compare: null, pagesById, model: 'gpt-5.5' });
-  assert.match(spec.instructions, /「我方」（我方）|為「我方」/);
-  const item = (priority, facts, title = 't') => ({ priority, area: 'UI/UX', title, problem: 'p', solution: 's', benefit: 'b', cost: '低', facts });
-  const out = spec.postProcess({ items: [item('P2', [own], '晚'), item('P0', ['M1', comp], '付款'), item('P1', [comp], '只有競品'), item('P0', ['F999'], '編造')], dataGaps: [] });
-  assert.deepEqual(out.items.map((x) => [x.id, x.priority, x.title]), [['o1', 'P0', '付款'], ['o2', 'P2', '晚']]);
-  assert.deepEqual(out.target, { siteId: 'a', name: '我方' });
-  assert.equal(out._dropped, 2);
-  assert.ok(out.items[0].evidence.every((e) => e.siteId === 'b'));
-  // 標題相同的建議合併
-  const merged = spec.postProcess({ items: [item('P0', [own], '控管浮動元件'), item('P1', [own], '控管 浮動元件')], dataGaps: [] });
-  assert.equal(merged.items.length, 1); assert.equal(merged.items[0].priority, 'P0'); assert.equal(merged._dropped, 1);
+  const spec = buildOptimizeSpec({ project: { name: 'P', settings: { tasks: ['find', 'convert'] } }, sites, facts: F, compare: null, pagesById, model: 'gpt-5.5' });
+  assert.match(spec.instructions, /為「我方」/);
+  assert.match(spec.instructions, /禁止假設語氣/);
+  const item = (title, o = {}) => ({ area: 'UI/UX', title, current: '首頁搜尋框在第二屏', competitor: null, gap: '入口較晚出現', solution: '移到首屏', task: 'find', metric: '搜尋使用率', impact: '高', cost: '低', ownFacts: [own], compFacts: [], ...o });
+  const out = spec.postProcess({ items: [
+    item('移動搜尋框', { competitor: '競品B 首屏即有搜尋', compFacts: [comp] }),
+    item('補上付款', { ownFacts: ['M1'], impact: '高', cost: '高' }),
+    item('細節', { impact: '低' }),
+    item('只有競品', { ownFacts: [comp] }),
+    item('假設', { current: '若會員流程不清楚' }),
+    item('未驗證', { current: '預訂流程無法確認' }),
+    item('任務不符', { task: 'member' }),
+    item('編造', { ownFacts: ['F999'] }),
+  ], dataGaps: [] });
+  const by = Object.fromEntries(out.items.map((x) => [x.title, x]));
+  assert.deepEqual(out.items.map((x) => x.title), ['移動搜尋框', '補上付款', '細節']);
+  // 我方 a1、競品 b1 都有截圖 → 可信度高 → 影響高 → P0
+  assert.equal(by['移動搜尋框'].confidence, '高'); assert.equal(by['移動搜尋框'].priority, 'P0');
+  assert.match(by['移動搜尋框'].basis, /影響高・可信度高（我方 1 張、競品 1 張截圖）・成本低/);
+  assert.equal(by['移動搜尋框'].taskLabel, '找到商品或內容');
+  assert.equal(by['補上付款'].confidence, '中', '功能差距只有競品截圖'); assert.equal(by['補上付款'].priority, 'P0'); assert.ok(by['補上付款'].compEvidence.length, '功能差距的依據是競品頁面');
+  assert.equal(by['細節'].priority, 'P2');
+  assert.equal(out.rejected, 3); assert.equal(out._dropped, 2);
+  assert.deepEqual(out.unverified, { a: ['預訂流程無法確認'] });
+  // P0 最多 3 項，其餘降為 P1；成本低的排前面
+  const many = spec.postProcess({ items: [1, 2, 3, 4].map((i) => item(`建議${i}`, { cost: i === 4 ? '低' : '高', competitor: '競品B 做法', compFacts: [comp] })), dataGaps: [] });
+  assert.deepEqual(many.items.map((x) => x.priority), ['P0', 'P0', 'P0', 'P1']);
+  assert.equal(many.items[0].title, '建議4');
+});
+
+test('Optimize（市場研究模式）：假設語氣的做法剔除', () => {
+  const mk = [{ id: 'a', name: 'A', is_own: false }, { id: 'b', name: '競品B', is_own: false }];
+  const F = buildFacts({ sites: mk, results: siteResults, pagesById });
+  const comp = F.facts.find((f) => f.siteId === 'b' && f.kind === 'strength').id;
+  const spec = buildOptimizeSpec({ project: { name: 'P' }, sites: mk, facts: F, compare: null, pagesById, model: 'gpt-5.5' });
+  const it = (title, problem) => ({ priority: 'P1', area: 'UI/UX', title, problem, solution: 's', benefit: 'b', cost: '低', facts: [comp] });
+  const out = spec.postProcess({ items: [it('首屏搜尋', '入口不明顯'), it('會員', '如果會員流程不清楚')], dataGaps: [] });
+  assert.deepEqual(out.items.map((x) => x.title), ['首屏搜尋']); assert.equal(out.rejected, 1);
+});
+
+test('未驗證：卡關點分 observed／unverified；無法確認的不進事實清單、比較中的移到未驗證項目', () => {
+  const r = { ...siteResults, function: { ...siteResults.function, a: { ...siteResults.function.a, flows: [normalizeFlow({ name: '預約', nodes: [{ id: 'n1', type: 'start', label: '首頁', pageId: 'a1' }, { id: 'n2', type: 'end', label: '付款', pageId: null, friction: '付款步驟無法確認' }], edges: [], frictions: [{ text: '欄位多', type: 'observed' }, { text: '是否需登入', type: 'unverified' }, '預訂後續未確認'], evidence: [{ pageId: 'a2' }] }, new Set(['a1', 'a2']))] } } };
+  const fl = r.function.a.flows[0];
+  assert.deepEqual(fl.frictions, ['欄位多']);
+  assert.deepEqual(fl.unverified, ['是否需登入', '預訂後續未確認', '付款：付款步驟無法確認']);
+  assert.equal(fl.nodes[1].friction, null);
+  const F = buildFacts({ sites, results: r, pagesById });
+  assert.ok(!F.facts.some((f) => /無法確認|未確認|是否需登入/.test(f.text)));
+  assert.ok(F.unverified.a.includes('預約：是否需登入'));
+  const spec = buildCompareSpec({ project: { name: 'P' }, sites, facts: F, pagesById, model: 'gpt-5.5' });
+  const fa = F.facts.find((f) => f.siteId === 'a').id; const fb = F.facts.find((f) => f.siteId === 'b').id;
+  const out = spec.postProcess({ summary: 's', rows: [{ topic: '預訂', takeaway: 't', cells: [{ site: 'S1', verdict: 'lag', pros: [], cons: ['欄位多', '會員證據不足'], facts: [fa] }, { site: 'S2', verdict: 'lead', pros: ['清楚'], cons: [], facts: [fb] }] }],
+    perSite: [{ site: 'S1', strengths: [], weaknesses: [{ text: '表單驗證未確認', facts: [fa] }, { text: '欄位多', facts: [fa] }] }], dataGaps: [] });
+  assert.deepEqual(out.rows[0].cells.a.cons, ['欄位多']);
+  assert.deepEqual(out.perSite.a.weaknesses.map((x) => x.text), ['欄位多']);
+  assert.ok(out.unverified.a.includes('預訂：會員證據不足'));
+  assert.ok(out.unverified.a.includes('表單驗證未確認'));
 });
 
 test('跨網站 Agent 輸出格式都能轉為 OpenAI 嚴格 JSON Schema', () => {
-  for (const s of [compareSchema(['S1', 'S2']), OptimizeSchema, MasterSchema]) {
+  for (const s of [compareSchema(['S1', 'S2']), OptimizeSchema, ownSchema(['find', 'detail']), MasterSchema]) {
     const js = z.toJSONSchema(s);
     const walk = (n) => { if (n?.type === 'object') { assert.deepEqual(Object.keys(n.properties).sort(), [...n.required].sort()); Object.values(n.properties).forEach(walk); } if (n?.items) walk(n.items); (n?.anyOf || []).forEach(walk); };
     walk(js);
@@ -129,7 +176,8 @@ const router = ({ failCompare = false } = {}) => {
         strengths: [{ text: '優點', evidence: [{ pageId: p('1'), device: 'desktop' }] }], issues: [{ title: '首屏問題', severity: 'high', detail: 'd', recommendation: 'r', evidence: [{ pageId: p('1'), device: 'desktop' }] }], dataGaps: [] }),
       function: () => ({ summary: 's', features: [{ name: '線上付款', value: site === 'b' ? 'yes' : 'not_found', detail: 'd', evidence: site === 'b' ? [{ pageId: 'b2' }] : [] }], flows: [], formIssues: [], dataGaps: [] }),
       compare: () => { if (failCompare) throw Object.assign(new Error('boom'), { status: 500 }); return { summary: '比較摘要', rows: [{ topic: '首屏', takeaway: '差異', cells: [{ site: 'S1', verdict: 'lag', pros: [], cons: ['首屏問題'], facts: ['F1'] }, { site: 'S2', verdict: 'lead', pros: ['較好'], cons: [], facts: ['F3'] }] }], perSite: [{ site: 'S1', strengths: [], weaknesses: [{ text: '首屏', facts: ['F1'] }] }], dataGaps: [] }; },
-      optimize: () => ({ items: [{ priority: 'P0', area: '功能', title: '補上線上付款', problem: 'p', solution: 's', benefit: 'b', cost: '高', facts: ['M1'] }, { priority: 'P1', area: 'UI/UX', title: '首屏', problem: 'p', solution: 's', benefit: 'b', cost: '低', facts: ['F1'] }], dataGaps: [] }),
+      optimize: () => ({ items: [{ area: '功能', title: '補上線上付款', current: '我方擷取頁面中未發現線上付款', competitor: '競品B 提供線上付款', gap: '少了付款', solution: '串接付款', task: 'convert', metric: '線上成交數', impact: '高', cost: '高', ownFacts: ['M1'], compFacts: [] },
+        { area: 'UI/UX', title: '首屏', current: '首屏問題', competitor: null, gap: '首屏較弱', solution: 's', task: 'find', metric: '跳出率', impact: '中', cost: '低', ownFacts: ['F1'], compFacts: [] }], dataGaps: [] }),
       master: () => ({ summary: '總結', keyPoints: ['重點一'] }),
     }[args.name]();
     return { output: out, usage: { input: 3000, cached: 0, output: 800 } };
@@ -226,6 +274,8 @@ test('報告 PDF：內容取自分析結果、附依據、跳脫 HTML、上傳�
   assert.ok(!html.includes('<script>')); assert.ok(html.includes('我方&lt;script&gt;'));
   assert.match(html, /總結/); assert.match(html, /補上線上付款/); assert.ok(!html.slice(html.indexOf('5. 優先改善建議'), html.indexOf('附錄')).includes('依據：'), '改善建議不附依據'); assert.match(html, /P0<\/span>/);
   assert.match(html, /未擷取 尚未擷取，未納入分析/); assert.match(html, /A. 網站概覽/); assert.match(html, /B. 完整功能檢核/); assert.match(html, /2. 競品關鍵差異比較/); assert.match(html, /<th class="pro">優點<\/th>/); assert.match(html, /首屏問題/); assert.match(html, /5. 優先改善建議/); assert.match(html, /2026\/12\/01\s16:00/);
+  // 比較模式的建議：我方現況、差距、影響任務、驗證指標、判斷依據
+  assert.match(html, /<th>我方現況<\/th><td>我方擷取頁面中未發現線上付款/); assert.match(html, /<th>影響任務<\/th><td>轉換/); assert.match(html, /<th>判斷依據<\/th><td>影響高・可信度/);
   const browser = await chromium.launch();
   try {
     const r = await processPdfJob({ project_id: 'p1', run_no: 1 }, { store, browser, log: () => {} });
