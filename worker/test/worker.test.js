@@ -353,7 +353,7 @@ test('方案 2：安全互動只送出 GET 搜尋表單、展開分頁籤與 det
 test('擷取順序：門市據點頁優先；已擷取列表的分頁與 /index.php 重複網址不佔額度', { timeout: 120_000 }, async () => {
   const site = await startSite();
   try {
-    const store = memoryStore({ project: { id: 'p1', status: 'crawling', settings: { maxPages: 5, maxDepth: 3, devices: ['desktop'], exclude: '', focus: ['function'], budgetUsd: 2, scopePath: false } },
+    const store = memoryStore({ project: { id: 'p1', status: 'crawling', settings: { maxPages: 8, maxDepth: 3, devices: ['desktop'], exclude: '', focus: ['function'], budgetUsd: 2, scopePath: false } },
       sites: [{ id: 's1', project_id: 'p1', url: `${site.origin}/w`, origin: site.origin, name: 'W', key_pages: [] }] });
     store.db.jobs = [{ id: 'j1', project_id: 'p1', site_id: 's1', kind: 'crawl', status: 'queued', payload: {} }];
     await run(store, { concurrency: 1 });
@@ -361,6 +361,9 @@ test('擷取順序：門市據點頁優先；已擷取列表的分頁與 /index.
     assert.ok(done.includes('/w/load_page/get_address_list/all'), `門市據點應被擷取：${done.join(',')}`);
     assert.ok(!done.some((p) => /get_news_list\/\d/.test(p)), `消息列表的分頁不應佔額度：${done.join(',')}`);
     assert.ok(!done.includes('/w/shops-near'), '已擷取門市頁後，其他門市連結不再加分');
+    assert.ok(!done.some((p) => /get_address_list\/all\/all/.test(p)), `門市列表的分頁不應佔額度：${done.join(',')}`);
+    const iNews = done.indexOf('/w/news_catalogs/store');
+    assert.ok(iNews === -1 || iNews > done.indexOf('/w/load_page/get_address_list/all'), `「門市消息」不算門市頁，不應排在門市據點前：${done.join(',')}`);
   } finally { await site.close(); }
 });
 

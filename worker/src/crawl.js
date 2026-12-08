@@ -1,7 +1,7 @@
 // 網站探索與擷取（一個 crawl 任務 = 一個網站）
 // 流程：robots.txt → Sitemap → 首頁與內部連結（廣度優先）→ 每頁擷取文字／結構／樣式 → Desktop／Mobile 截圖 → 寫入 ca_pages
 import { randomUUID } from 'node:crypto';
-import { CONVERT_URL, STORE_URL, TASK_CATS, bareHost, classify, crawlable, depthOf, diversify, inScope, looksEmpty, normalizeUrl, parseExclude, parseRobots, parseSitemap, pageBaseOf, pathOf, patternOf, scopePrefixOf, shouldScope, urlPriority } from './discover.js';
+import { CONVERT_URL, TASK_CATS, bareHost, classify, crawlable, depthOf, diversify, inScope, isStorePath, looksEmpty, normalizeUrl, parseExclude, parseRobots, parseSitemap, pageBaseOf, pathOf, patternOf, scopePrefixOf, shouldScope, urlPriority } from './discover.js';
 import { interactPage } from './interact.js';
 import { extractInPage, looksLikeChallenge } from './extract.js';
 
@@ -197,6 +197,8 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
   const interactLeft = { forms: 3, clicks: 10 }; // 方案 2：每個網站的互動上限
   const gotCat = {}; const patCount = {}; const childCount = {}; const capturedPaths = new Set(); let gotStore = false; // 已擷取門市據點頁
   const homePath = startPath.replace(/\/$/, '') || '/';
+  // 分頁的列表本頁或其上層已擷取（/list/all/all/all/2 → /list/all 已擷取）；首頁與根目錄不算
+  const capturedUnder = (base) => { for (let p = base; p && p !== '/' && p !== homePath; p = p.replace(/\/[^/]*$/, '')) if (capturedPaths.has(p)) return true; return false; };
   const parentOf = (url) => pathOf(url).split('?')[0].replace(/\/[^/]*\/?$/, '') || '/';
   for (const p of existing.values()) if (p.status === 'done' && p.category) gotCat[p.category] = (gotCat[p.category] || 0) + 1;
   const neededCats = () => new Set(tasks.filter((k) => !TASK_CATS[k].some((c) => gotCat[c] > 0)).flatMap((k) => TASK_CATS[k])); const detailTitles = new Map();
@@ -214,10 +216,10 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
       if (need.size && q.source !== 'key' && (need.has(t) || ((need.has('form') || need.has('contact')) && (q.convert || CONVERT_URL.test(pathOf(q.url)))) || (need.has('detail') && ['listing', 'search'].includes(q.parentCat)))) v += 120;
       if (q.source !== 'key' && /(^|\/)(download|downloads|dl|file|files|attachment|attachments)(\/|$)/i.test(pathOf(q.url))) v -= 200; // 多半是檔案下載
       // 門市據點頁：還沒擷取到時優先（實體店家的門市資訊常在列表額度用完後才排到）
-      if (!gotStore && q.source !== 'key' && (q.store || STORE_URL.test(pathOf(q.url).split('?')[0]))) v += 110;
+      if (!gotStore && q.source !== 'key' && (q.store || isStorePath(pathOf(q.url).split('?')[0]))) v += 110;
       // 已擷取列表的分頁或重複網址（/news/2、/index.php/news）排到最後，不佔用額度
       const base = q.source !== 'key' ? pageBaseOf(q.url) : null;
-      if (base && capturedPaths.has(base) && (t === 'listing' || /\/page\/\d+\/?$|[?&](page|p|pg|paged|offset|start)=/i.test(q.url))) v -= 200; // 只限列表；/tours/123 這類詳情頁不受影響
+      if (base && capturedUnder(base) && (t === 'listing' || /\/page\/\d+\/?$|[?&](page|p|pg|paged|offset|start)=/i.test(q.url))) v -= 200; // 只限列表；/tours/123 這類詳情頁不受影響
       if (q.source !== 'key' && (patCount[patternOf(q.url)] || 0) >= 2) v -= 150;
       // 同一個已擷取頁面底下的子頁面（例如 /menu 底下的 /menu/A-menu、/menu/B-menu）最多 2 頁
       else if (q.source !== 'key' && (childCount[parentOf(q.url)] || 0) >= 2 && capturedPaths.has(parentOf(q.url)) && parentOf(q.url) !== homePath && parentOf(q.url) !== '/') v -= 250;
@@ -301,7 +303,7 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
           if (cat === 'detail' && data.title && !detailTitles.has(data.title)) detailTitles.set(data.title, item.url);
           if (item.source !== 'key' && item.source !== 'start') catCount[cat] = (catCount[cat] || 0) + 1;
           gotCat[cat] = (gotCat[cat] || 0) + 1; patCount[patternOf(item.url)] = (patCount[patternOf(item.url)] || 0) + 1;
-          if (item.store || STORE_URL.test(pathOf(item.url).split('?')[0])) gotStore = true;
+          if (item.store || isStorePath(pathOf(item.url).split('?')[0])) gotStore = true;
           capturedPaths.add(pathOf(item.url).split('?')[0].replace(/\/$/, '') || '/'); childCount[parentOf(item.url)] = (childCount[parentOf(item.url)] || 0) + 1;
           if (item.source === 'start' && prefix && !scope) {
             scope = shouldScope(prefix, sameLinks) ? prefix : null;
