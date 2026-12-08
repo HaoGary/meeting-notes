@@ -182,7 +182,7 @@ const router = ({ failCompare = false } = {}) => {
       optimize: () => ({ items: [{ area: '功能', title: '補上線上付款', current: '我方擷取頁面中未發現線上付款', competitor: '競品B 提供線上付款', gap: '少了付款', solution: '串接付款', task: 'convert', metric: '線上成交數', impact: '高', cost: '高', ownFacts: ['M1'], compFacts: [] },
         { area: 'UI/UX', title: '首屏', current: '首屏問題', competitor: null, gap: '首屏較弱', solution: 's', task: 'find', metric: '跳出率', impact: '中', cost: '低', ownFacts: ['F1'], compFacts: [] }], dataGaps: [] }),
       master: () => ({ summary: '總結', keyPoints: ['重點一'] }),
-      flowplan: () => ({ summary: '整合規劃', principles: [{ text: '付款前不強制登入', reason: '減少流失' }],
+      flowplan: () => ({ summary: '整合規劃', principles: [{ text: '付款前不強制登入。', reason: '減少流失' }],
         features: [{ key: 'F1', group: '下單', name: '線上付款', desc: '結帳頁直接付款', level: '必要', source: 'observed', shots: ['I3'], merged: ['競品B 結帳付款'] },
           { key: 'F2', group: '下單', name: '訂單追蹤', desc: '付款後可查詢', level: '輔助', source: 'observed', shots: [], merged: [] }],
         flows: [{ name: '下單', goal: 'g', rationale: ['合併確認頁'], nodes: [{ id: 'n1', type: 'start', label: '進入', detail: null, feature: null, source: 'ai', shots: [] },
@@ -225,6 +225,7 @@ test('完整分析：依分析重點執行、跨網站分析、寫入報告、�
   // 流程規劃：記在 function／project；observed 沒有有效依據改為 AI 規劃建議；功能有依據時節點沿用；無效連線移除；補上終點；判斷至少 2 條分支
   const plan = R('function');
   assert.equal(plan.kind, 'flowplan'); assert.deepEqual(plan.groups, ['下單']);
+  assert.equal(plan.principles[0].text, '付款前不強制登入'); // 標題結尾句號去掉
   const fp = call.calls.find((c) => c.name === 'flowplan');
   assert.equal(fp.model, 'gpt-5.5');
   assert.equal(fp.input[0].content.filter((x) => x.type === 'input_image').length, 4, '兩站各 2 張截圖');

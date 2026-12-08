@@ -181,6 +181,8 @@ test('功能流程：跨競品整合的建議功能（依使用情境分組）�
   // 不再依網站切換
   await expect(page.getByRole('tab', { name: '示範旅行社 B' })).toHaveCount(0);
   await expect(page.getByText('規劃摘要')).toBeVisible();
+  // 整合原則標題結尾不顯示句號（避免「。：」）
+  await expect(page.locator('li b', { hasText: '搜尋入口固定在首屏' })).toHaveText('搜尋入口固定在首屏');
   // 功能依使用情境分組，標示等級與來源
   for (const g of ['找到行程', '了解行程', '預訂與付款', '售後與客服']) await expect(page.getByText(g, { exact: true })).toBeVisible();
   const f1 = page.getByTestId('ca-flowplan-feature').filter({ hasText: '首屏目的地搜尋' });

@@ -518,7 +518,7 @@ export function buildCompetitorSeed(now = Date.now()) {
   const O = (ev, sitesN) => ({ source: 'observed', evidence: ev, sites: sitesN, pageId: ev[0].pageId });
   results.push(R('function', null, { kind: 'flowplan', model: 'gpt-5.5', dataGaps: [],
     summary: '整合 B 的首屏搜尋與線上付款、C 的評價與保障資訊，並把 A 的 14 欄預約表單拆成分步填寫；付款前不強制登入，改為訪客結帳後再引導加入會員。',
-    principles: [{ text: '搜尋入口固定在首屏', reason: 'B 首屏即可搜尋，A 行動版搜尋落在第二屏' }, { text: '付款前不強制登入', reason: 'B 付款前強制登入是主要卡關點，改為訪客結帳' }, { text: '表單分步並即時驗證', reason: 'A 的 14 欄一次填寫，錯誤送出後才出現' }],
+    principles: [{ text: '搜尋入口固定在首屏。', reason: 'B 首屏即可搜尋，A 行動版搜尋落在第二屏' }, { text: '付款前不強制登入', reason: 'B 付款前強制登入是主要卡關點，改為訪客結帳' }, { text: '表單分步並即時驗證', reason: 'A 的 14 欄一次填寫，錯誤送出後才出現' }],
     groups: ['找到行程', '了解行程', '預訂與付款', '售後與客服'],
     features: [
       { key: 'F1', group: '找到行程', name: '首屏目的地搜尋', desc: '首屏放目的地與日期搜尋，行動版同樣置頂。', level: '必要', ...O([E('cs_b', '/', 'mobile'), E('cs_c', '/')], ['示範旅行社 B', '示範旅行社 C']), merged: ['B 首屏搜尋＋熱門目的地', 'C 首屏搜尋欄'] },

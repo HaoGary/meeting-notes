@@ -12,7 +12,7 @@ export const NODE_TYPES = ['start', 'action', 'system', 'decision', 'end'];
 export const EDGE_KINDS = ['next', 'branch', 'back', 'alt', 'error'];
 
 export const FlowplanSchema = z.object({
-  summary: z.string().describe('整體規劃摘要，1–2 句、100 字以內'),
+  summary: z.string().describe('整體規劃摘要，1 句、50 字以內'),
   features: z.array(z.object({
     key: z.string().describe('功能代號，例如 F1'),
     group: z.string().describe('功能目的／使用情境分組名稱，10 字以內（例如：找到商品、了解詳情、下單、找門市、售後與客服），不可用網站名稱分組'),
@@ -42,7 +42,7 @@ export const FlowplanSchema = z.object({
       label: z.string().nullable().describe('條件或說明，10 字以內；沒有填 null'),
     })),
   })).describe('建議流程，數量與節點由你依功能需要決定'),
-  principles: z.array(z.object({ text: z.string().describe('整合原則，40 字以內'), reason: z.string().describe('理由，50 字以內') })).describe('2–5 條'),
+  principles: z.array(z.object({ text: z.string().describe('整合原則（短標題），10 字以內，結尾不加標點'), reason: z.string().describe('理由，20 字以內') })).describe('2–5 條'),
 });
 
 const INSTRUCTIONS = `你是資深 UI/UX 設計師與產品規劃師。請整合多個競品網站的功能與操作方式，重新規劃一套建議的功能與操作流程，供設計與開發參考。
@@ -57,6 +57,8 @@ const INSTRUCTIONS = `你是資深 UI/UX 設計師與產品規劃師。請整合
 - 文字中直接寫網站名稱，不要寫截圖編號或頁面代號。一律使用繁體中文。`;
 
 const SHOT_ORDER = ['home', 'search', 'listing', 'detail', 'form', 'contact', 'auth', 'other', 'article', 'about'];
+// 標題結尾的標點（句號、逗號等）去掉，避免畫面出現「。：」
+export const noEndPunct = (t) => String(t || '').replace(/[。．.，,、；;：:！!？?\s]+$/u, '');
 const cut = (t, n) => { const s = String(t || '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
 
 // 各站功能分析摘要（給 AI 的文字資料）
@@ -163,9 +165,9 @@ export async function buildFlowplanSpec({ project, sites, pages, fnResults = {},
         flows.push({ name: clean(fl.name, 16) || `流程 ${flows.length + 1}`, goal: clean(fl.goal, 60), rationale: (fl.rationale || []).map((t) => clean(t, 60)).filter(Boolean).slice(0, 4), nodes, edges,
           evidence: nodes.flatMap((x) => x.evidence).slice(0, 12) });
       }
-      const principles = (o.principles || []).map((p) => ({ text: clean(p.text, 60), reason: clean(p.reason, 80) })).filter((p) => p.text).slice(0, 5);
+      const principles = (o.principles || []).map((p) => ({ text: noEndPunct(clean(p.text, 20)), reason: clean(p.reason, 32) })).filter((p) => p.text).slice(0, 5);
       const groups = [...new Set(features.map((f) => f.group))];
-      return { kind: 'flowplan', summary: clean(o.summary, 120), groups, features, flows, principles, _dropped: downgraded };
+      return { kind: 'flowplan', summary: clean(o.summary, 70), groups, features, flows, principles, _dropped: downgraded };
     },
   };
 }

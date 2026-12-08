@@ -107,7 +107,7 @@ export function FlowPlanView({ project, plan, pages, report = false }) {
             <Typography fontSize={12.5} color="text.secondary" mt={0.75}>整合 {project.sites.length} 個網站的做法：{plan.features.length} 項功能（競品觀察 {count.observed}、AI 規劃建議 {count.ai}）、{plan.flows.length} 條建議流程。</Typography>
             {plan.principles?.length > 0 && (
               <Box component="ul" sx={{ m: 0, mt: 1, pl: 2.25, '& li': { fontSize: 13.5, lineHeight: 1.8 } }}>
-                {plan.principles.map((p, i) => <li key={i}><b>{p.text}</b>{p.reason && <Typography component="span" fontSize={13} color="text.secondary">：{p.reason}</Typography>}</li>)}
+                {plan.principles.map((p, i) => <li key={i}><b>{p.text.replace(/[。．.，,、；;：:！!？?\s]+$/u, '')}</b>{p.reason && <Typography component="span" fontSize={13} color="text.secondary">：{p.reason}</Typography>}</li>)}
               </Box>
             )}
           </Box>
