@@ -3,7 +3,7 @@
 // - AI 撰寫比較摘要、「競品分析矩陣」（面向 × 網站，每格一句短評＋領先／相近／落後）、各站優勢／弱點
 // - 每一格、每一點都要引用事實編號；沒有有效引用的格子改為「資料不足」，不會被當成結論
 import { z } from 'zod';
-import { cleanText, dedupeGaps } from './common.js';
+import { briefText, cleanText, dedupeGaps } from './common.js';
 import { estimateTextTokens } from './context.js';
 import { factsText, resolveFacts, stripFactIds } from './facts.js';
 import { addUnverified, isUnverified, mergeUnverified } from './verify.js';
@@ -58,6 +58,7 @@ export function buildCompareSpec({ project, sites, facts: F, pagesById, model, m
   const fmtVal = { yes: '有', partial: '部分', not_found: '未發現' };
   const text = [
     `專案：${project.name}`,
+    briefText(project),
     `網站：${sites.map((s) => `${F.siteKeys[s.id]}＝${s.name}${s.is_own ? '（我方）' : ''}`).join('、')}`,
     statuses.length ? `資料不足或未完成的分析：${statuses.join('；')}` : null,
     `分數表（0–100，空白＝無資料）：\n${F.scores.map((d) => `${d.label}：${sites.map((s) => `${s.name} ${d.scores[s.id] ?? '—'}`).join('｜')}`).join('\n') || '無'}`,

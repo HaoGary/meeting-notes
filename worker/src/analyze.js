@@ -121,7 +121,7 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
   // 流程規劃：同一次分析已完成時沿用，不重複付費
   if (planOn && !(reuse && agents == null && has('function'))) { // 只依單站功能分析，不受比較等步驟重跑影響
     const fnResults = Object.fromEntries(Object.entries(results.function || {}).filter(([k, d]) => k !== 'project' && usable(d)));
-    const spec = await buildFlowplanSpec({ sites, pages, fnResults, store, model: models.strong });
+    const spec = await buildFlowplanSpec({ project, sites, pages, fnResults, store, model: models.strong });
     const market = !sites.some((x) => x.is_own);
     const r = await rt.runAgent(market ? { ...spec, postProcess: (o) => marketClean('flowplan', spec.postProcess(o)) } : spec);
     record('flowplan', null, r, spec.meta);

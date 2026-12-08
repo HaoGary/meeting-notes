@@ -159,7 +159,7 @@ test('跨網站 Agent 輸出格式都能轉為 OpenAI 嚴格 JSON Schema', async
 // ── 完整流程 ──
 const mkProjectStore = async ({ budgetUsd = 2 } = {}) => {
   const img = await sharp({ create: { width: 1440, height: 1600, channels: 3, background: '#fff' } }).jpeg().toBuffer();
-  const store = memoryStore({ project: { id: 'p1', name: '測試專案', settings: { devices: ['desktop'], focus: ['uiux', 'function'], budgetUsd } },
+  const store = memoryStore({ project: { id: 'p1', name: '測試專案', description: '重點看線上付款流程', settings: { devices: ['desktop'], focus: ['uiux', 'function'], budgetUsd } },
     sites: [{ id: 'a', name: '我方', is_own: true, origin: 'https://a.example', pages_done: 2, status: 'done' }, { id: 'b', name: '競品B', is_own: false, origin: 'https://b.example', pages_done: 2, status: 'done' },
       { id: 'c', name: '未擷取', is_own: false, origin: 'https://c.example', pages_done: 0, status: 'pending' }] });
   store.db.blobs = { d: img };
@@ -219,6 +219,9 @@ test('完整分析：依分析重點執行、跨網站分析、寫入報告、�
   assert.equal(rep.finding_count, 0 + 2);
   assert.equal(rep.cost_usd, Math.round(out.spent * 10000) / 10000);
   assert.ok(out.spent > 0 && out.spent < 2);
+  // 專案說明作為跨網站分析的重點（單站分析不使用）
+  for (const name of ['compare', 'optimize', 'master', 'flowplan']) assert.match(call.calls.find((c) => c.name === name).input[0].content[0].text, /使用者的分析說明.*重點看線上付款流程/, name);
+  assert.ok(!call.calls.find((c) => c.name === 'function').input[0].content[0].text.includes('重點看線上付款流程'));
   // 流程規劃：記在 function／project；observed 沒有有效依據改為 AI 規劃建議；功能有依據時節點沿用；無效連線移除；補上終點；判斷至少 2 條分支
   const plan = R('function');
   assert.equal(plan.kind, 'flowplan'); assert.deepEqual(plan.groups, ['下單']);

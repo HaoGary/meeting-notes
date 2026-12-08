@@ -4,7 +4,7 @@
 // - 程式把關：引用的截圖編號換回頁面依據；標 observed 但沒有有效依據的改為 ai（AI 規劃建議）；連線兩端必須存在；確保起點與終點
 // - 執行紀錄與結果記在 agent = 'function'、site_id = null（ca_agent_runs 的 agent 欄位有固定清單，不改資料結構）
 import { z } from 'zod';
-import { cleanText } from './common.js';
+import { briefText, cleanText } from './common.js';
 import { estimateImageTokens, estimateTextTokens, screenshotTiles } from './context.js';
 
 export const LEVELS = ['必要', '輔助', '選用'];
@@ -76,14 +76,14 @@ function siteText(site, fn, pages) {
 /**
  * sites：已擷取的網站；pages：本專案頁面；fnResults：{ siteId: 單站功能分析結果 }
  */
-export async function buildFlowplanSpec({ sites, pages, fnResults = {}, store, model, maxOutputTokens = 16000, maxImages = 24 }) {
+export async function buildFlowplanSpec({ project, sites, pages, fnResults = {}, store, model, maxOutputTokens = 16000, maxImages = 24 }) {
   const pagesById = new Map(pages.map((p) => [p.id, p]));
   const base = { agent: 'function', callName: 'flowplan', siteId: null, model, maxOutputTokens, schema: FlowplanSchema, instructions: INSTRUCTIONS, evidenceFields: [], pagesById, reasoningEffort: 'medium' };
   const usable = sites.filter((s) => pages.some((p) => p.site_id === s.id && p.status === 'done' && Object.keys(p.shots || {}).length));
   if (usable.length < 1) return { ...base, insufficient: '沒有可用的擷取頁面' };
   const market = !sites.some((s) => s.is_own);
   const text = [`網站：${usable.map((s) => s.name).join('、')}`, market ? '（市場研究：沒有我方網站，規劃一套通用的建議方案，不可出現「我方」。）' : `（「${sites.find((s) => s.is_own).name}」是我方，建議方案以我方為設計對象。）`,
-    ...usable.map((s) => siteText(s, fnResults[s.id], pages))].join('\n');
+    briefText(project), ...usable.map((s) => siteText(s, fnResults[s.id], pages))].filter(Boolean).join('\n');
   const content = [{ type: 'input_text', text }];
   let est = estimateTextTokens(INSTRUCTIONS + text) + 600; let tiles = 0;
   const idOf = new Map(); const gaps = []; let n = 0;

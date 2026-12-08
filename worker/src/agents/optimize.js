@@ -3,7 +3,7 @@
 // - 沒有我方網站：整理各競品值得參考的做法
 // - 依據由事實編號換算，沒有有效依據的建議會被剔除
 import { z } from 'zod';
-import { cleanText, dedupeGaps } from './common.js';
+import { briefText, cleanText, dedupeGaps } from './common.js';
 import { estimateTextTokens } from './context.js';
 import { factsText, resolveFacts, stripFactIds } from './facts.js';
 import { DEFAULT_TASKS, TASK_LABEL, addUnverified, basisText, confidenceOf, isHypothetical, isUnverified, rankItems } from './verify.js';
@@ -69,6 +69,7 @@ export function buildOptimizeSpec({ project, sites, facts: F, compare, pagesById
   const name = (id) => sites.find((s) => s.id === id)?.name;
   const text = [
     `專案：${project.name}`,
+    briefText(project),
     `網站：${sites.map((s) => `${s.name}${s.is_own ? '（我方）' : ''}`).join('、')}`,
     compare ? `比較摘要：${compare.summary}` : '比較摘要：未完成',
     compare?.highlights?.length ? `關鍵差異：\n${compare.highlights.map((h) => `- ${h.title}：${h.detail}`).join('\n')}` : null,

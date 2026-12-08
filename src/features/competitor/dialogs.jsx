@@ -222,7 +222,7 @@ export function NewProjectDialog({ open, api, defaults, aiEnabled, canBudget = t
               <TextField id="ca-name" fullWidth autoFocus value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} error={!!errors.name} placeholder="例如：2027 春季旅遊官網改版競品分析" slotProps={{ htmlInput: { maxLength: 60 } }} />
             </Field>
             <Field label="說明（選填）" htmlFor="ca-desc">
-              <TextField id="ca-desc" fullWidth multiline minRows={3} value={v.description} onChange={(e) => setV({ ...v, description: e.target.value })} placeholder="分析目的、想特別注意的地方" slotProps={{ htmlInput: { maxLength: 200 } }} />
+              <TextField id="ca-desc" fullWidth multiline minRows={3} value={v.description} onChange={(e) => setV({ ...v, description: e.target.value })} placeholder="分析目的、想特別注意的地方（AI 分析時會作為比較與建議的重點）" slotProps={{ htmlInput: { maxLength: 200 } }} />
             </Field>
           </Stack>
         )}

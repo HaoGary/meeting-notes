@@ -72,3 +72,10 @@ export function marketClean(agent, data) {
   if (agent === 'optimize' && Array.isArray(out.items)) out.items = out.items.filter((it) => it.title && it.problem);
   return out;
 }
+
+// 專案說明（建立專案時填寫的「說明」）：作為跨網站分析的重點；只影響 AI 分析，不影響擷取哪些頁面
+export function briefText(project) {
+  const d = String(project?.description || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  return d ? `使用者的分析說明（請以此作為比較、建議與規劃的重點；只能依提供的資料判斷，說明中提到但資料裡看不到的內容不可推測或當成結論）：${d}` : null;
+}
+

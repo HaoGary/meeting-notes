@@ -2,7 +2,7 @@
 // - 任務分配與執行順序由程式控制（analyze.js），不交給模型決定，費用與流程可預期
 // - 模型只根據比較結果與優化建議撰寫報告的結論摘要；分析限制（資料不足、失敗、預算停止）由程式整理後附加
 import { z } from 'zod';
-import { cleanText } from './common.js';
+import { briefText, cleanText } from './common.js';
 import { estimateTextTokens } from './context.js';
 import { stripFactIds } from './facts.js';
 
@@ -25,11 +25,12 @@ export function buildMasterSpec({ project, sites, pages, compare, optimize, limi
   const done = pages.filter((p) => p.status === 'done');
   const text = [
     `專案：${project.name}`,
+    briefText(project),
     `範圍：${sites.length} 個網站（${sites.map((s) => `${s.name}${s.is_own ? '・我方' : ''}`).join('、')}），共擷取 ${done.length} 頁`,
     compare ? `比較摘要：${compare.summary}\n關鍵差異：\n${(compare.highlights || []).map((h) => `- ${h.title}：${h.detail}`).join('\n') || '無'}` : '比較：未完成',
     optimize?.items?.length ? `改善建議：\n${optimize.items.map((x) => `- ${x.priority}｜${x.area}｜${x.title}：${x.problem}`).join('\n')}` : '改善建議：未完成',
     `分析限制：${limitations.length ? limitations.join('；') : '無'}`,
-  ].join('\n\n');
+  ].filter(Boolean).join('\n\n');
   const clean = (t) => stripFactIds(cleanText(t, pagesById));
   return {
     ...base, input: [{ role: 'user', content: [{ type: 'input_text', text }] }], estInputTokens: estimateTextTokens(INSTRUCTIONS + text) + 100, meta: { tiles: 0, pages: [] },
