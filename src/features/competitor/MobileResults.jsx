@@ -97,8 +97,8 @@ export function MobileDiff({ c, sites, results, features, hidden, allFeatures, o
       {c.matrix?.length > 0 && (
         <Box sx={card}>
           <Stack direction="row" alignItems="center" gap={1} sx={{ px: 1.5, py: 1, bgcolor: '#f3f4f6' }}>
-            <Typography fontSize={13} fontWeight={700} color="text.secondary" flex={1}>功能差異</Typography>
-            {hidden > 0 && <Box component="button" type="button" onClick={onToggleFeatures} sx={{ border: 0, bgcolor: 'transparent', p: 0, minHeight: 32, cursor: 'pointer', color: 'primary.main', fontSize: 12.5 }}>{allFeatures ? '只看有差異的' : `顯示全部（+${hidden}）`}</Box>}
+            <Typography fontSize={13} fontWeight={700} color="text.secondary" flex={1}>功能差異（核心功能）</Typography>
+            {hidden > 0 && <Box component="button" type="button" onClick={onToggleFeatures} sx={{ border: 0, bgcolor: 'transparent', p: 0, minHeight: 32, cursor: 'pointer', color: 'primary.main', fontSize: 12.5 }}>{allFeatures ? '只看核心功能' : `顯示全部（+${hidden}）`}</Box>}
           </Stack>
           <Stack divider={<Box sx={{ borderTop: 1, borderColor: '#f0f1f3' }} />}>
             {features.map((m) => (
@@ -112,7 +112,7 @@ export function MobileDiff({ c, sites, results, features, hidden, allFeatures, o
                 </Box>
               </Box>
             ))}
-            {!features.length && <Typography fontSize={13} color="text.disabled" sx={{ px: 1.5, py: 1.25 }}>各網站功能檢核結果相同</Typography>}
+            {!features.length && <Typography fontSize={13} color="text.disabled" sx={{ px: 1.5, py: 1.25 }}>沒有核心功能的檢核結果</Typography>}
           </Stack>
         </Box>
       )}

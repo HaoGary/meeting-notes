@@ -10,7 +10,7 @@ import {
 } from '@mui/material';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
-import { PRIORITY, UNVERIFIED_RE, chunkSites, cleanUnverified, featureValue } from './constants';
+import { CORE_FEATURES, PRIORITY, UNVERIFIED_RE, chunkSites, cleanUnverified, featureValue } from './constants';
 import { Section } from './OverviewTab';
 import { DOC_TABLE_SX, useDoc } from './doc';
 import { Sev, VAL, ValIcon, scoreDetailOf, scoreTip, staleEvidence, useEvidence } from './ResultTabs';
@@ -145,9 +145,12 @@ function CompareSection({ results, sites, c, chips, report, findings = true }) {
   const areas = data[0]?.areas.map(([label]) => label) || [];
   if (!c && !areas.length) return <Section title={title}><Box p={2}><NoData>資料不足：{results.compare?.project?.reason || '沒有進行競品比較'}</NoData></Box></Section>;
   const best = (scores) => Math.max(...sites.map((s) => scores[s.id] ?? -1)); // 最高分以全部網站比較
-  const differs = (m) => new Set(sites.map((s) => m.values[s.id] ?? 'none')).size > 1;
-  const features = (c?.matrix || []).filter((m) => allFeatures || differs(m));
-  const hidden = (c?.matrix || []).length - (c?.matrix || []).filter(differs).length;
+  // 功能差異：預設只看 10 項核心功能（依 CORE_FEATURES 順序）；顯示全部時核心在前、其餘依原順序
+  const rank = (m) => { const i = CORE_FEATURES.indexOf(m.feature); return i < 0 ? CORE_FEATURES.length : i; };
+  const ranked = (c?.matrix || []).slice().sort((a, b) => rank(a) - rank(b));
+  const core = ranked.filter((m) => CORE_FEATURES.includes(m.feature));
+  const features = allFeatures ? ranked : core;
+  const hidden = ranked.length - core.length;
   const Group = ({ title: t, extra, cols }) => (
     <TableRow className="ca-keep-next"><TableCell colSpan={cols} sx={{ ...gridCell, bgcolor: '#f3f4f6', py: 0.9, fontSize: 13, fontWeight: 700, color: 'text.secondary' }}>
       <Stack direction="row" alignItems="center" gap={1.5} flexWrap="wrap">{t}{extra}</Stack>
@@ -231,9 +234,9 @@ function CompareSection({ results, sites, c, chips, report, findings = true }) {
             )}
             {c?.matrix?.length > 0 && (
               <>
-                <Group cols={cols} title="功能差異" extra={hidden > 0 && (
+                <Group cols={cols} title={`功能差異（核心 ${core.length} 項）`} extra={hidden > 0 && (
                   <Box component="button" type="button" onClick={() => setAllFeatures(!allFeatures)} sx={{ ...screenOnly, border: 0, bgcolor: 'transparent', p: 0, cursor: 'pointer', color: 'primary.main', fontSize: 12, fontWeight: 400 }}>
-                    {allFeatures ? '只看有差異的功能' : `顯示全部（另有 ${hidden} 項各站相同）`}
+                    {allFeatures ? `只看核心 ${core.length} 項` : `顯示全部（另有 ${hidden} 項）`}
                   </Box>)} />
                 {features.map((m) => (
                   <TableRow key={m.feature}>
@@ -243,7 +246,7 @@ function CompareSection({ results, sites, c, chips, report, findings = true }) {
                     ); })}
                   </TableRow>
                 ))}
-                {!features.length && <TableRow><TableCell colSpan={cols} sx={{ ...center, color: 'text.disabled' }}>各網站功能檢核結果相同</TableCell></TableRow>}
+                {!features.length && <TableRow><TableCell colSpan={cols} sx={{ ...center, color: 'text.disabled' }}>沒有核心功能的檢核結果</TableCell></TableRow>}
               </>
             )}
           </TableBody>

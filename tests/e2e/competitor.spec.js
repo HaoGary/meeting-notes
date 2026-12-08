@@ -31,6 +31,12 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   // 分析結果：三段依序呈現；建議預設收合，點開才顯示問題／方案
   await page.getByRole('tab', { name: '分析結果', exact: true }).click();
   for (const t of ['1. 整體分析摘要', '2. 競品比較', '3. 優先改善建議']) await expect(page.getByText(t)).toBeVisible();
+  // 功能差異：預設只看核心功能（依 UX 重要性排序），其餘按「顯示全部」
+  await expect(page.getByText('功能差異（核心 5 項）')).toBeVisible();
+  await expect(page.getByRole('cell', { name: '即時客服／聊天', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: '顯示全部（另有 1 項）' }).click();
+  await expect(page.getByRole('cell', { name: '即時客服／聊天', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '只看核心 5 項' }).click();
   await expect(page.getByText('輪播縮小，搜尋框置於首屏')).toHaveCount(0);
   await page.getByText('行動版首屏加入行程搜尋').click();
   await expect(page.getByText('輪播縮小，搜尋框置於首屏')).toBeVisible();
@@ -186,12 +192,13 @@ test('功能流程：跨競品整合的建議功能（依使用情境分組）�
   // 功能依使用情境分組，標示等級與來源
   for (const g of ['找到行程', '了解行程', '預訂與付款', '售後與客服']) await expect(page.getByText(g, { exact: true })).toBeVisible();
   const f1 = page.getByTestId('ca-flowplan-feature').filter({ hasText: '首屏目的地搜尋' });
-  await expect(f1).toContainText('必要'); await expect(f1).toContainText('競品觀察'); await expect(f1).toContainText('參考：示範旅行社 B、示範旅行社 C');
+  await expect(f1).toContainText('必要'); await expect(f1).toContainText('競品觀察');
   await expect(page.getByTestId('ca-flowplan-feature').filter({ hasText: '訪客結帳' })).toContainText('AI 規劃建議');
-  await f1.getByRole('button', { name: /查看依據/ }).click();
-  await page.getByRole('button', { name: /^查看依據截圖：示範旅行社 B/ }).first().click();
-  await expect(page.getByRole('dialog')).toBeVisible();
-  await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+  // 建議功能以表格呈現，不列參考、整合、依據
+  await expect(page.getByTestId('ca-flowplan-table').locator('thead th')).toHaveText(['功能', '說明', '等級', '來源']);
+  await expect(page.getByTestId('ca-flowplan-table')).not.toContainText('參考：');
+  await expect(page.getByTestId('ca-flowplan-table')).not.toContainText('整合：');
+  await expect(f1.getByRole('button', { name: /查看依據/ })).toHaveCount(0);
   // 建議流程：起點、使用者操作、系統處理、條件判斷、分支、返回、替代、異常
   const fig = page.getByRole('figure', { name: /搜尋到完成預訂流程圖/ });
   await expect(fig).toBeVisible();

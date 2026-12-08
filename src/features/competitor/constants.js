@@ -248,3 +248,6 @@ export function chunkSites(sites, max = 3) {
   const size = Math.ceil(sites.length / n);
   return Array.from({ length: n }, (_, i) => sites.slice(i * size, (i + 1) * size)).filter((x) => x.length);
 }
+
+// 功能差異預設只顯示 10 項核心功能（UX 角度：找得到 → 看得懂 → 做得到 → 有人幫 → 信得過），依此順序排列；其餘可按「顯示全部」查看
+export const CORE_FEATURES = ['站內搜尋', '篩選與排序', '商品／服務詳情', '價格資訊', '線上購買／預訂', '線上付款', '會員登入／註冊', '客服電話／門市資訊', '詢問／聯絡表單', '評價／口碑'];

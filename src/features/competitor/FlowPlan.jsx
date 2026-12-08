@@ -1,12 +1,12 @@
 // 功能流程：跨競品整合的建議功能與流程（Worker 流程規劃 Agent，結果在 function／project）
 // - 功能依使用情境分組（不依網站），標示等級（必要／輔助／選用）與來源（競品觀察／AI 規劃建議）
-// - 有競品依據的功能與節點可查看原始截圖；AI 補充、推論或優化的內容一律標示「AI 規劃建議」
+// - 建議功能以表格呈現（不列參考、整合、依據）；流程節點仍可查看原始截圖；AI 補充、推論或優化的內容一律標示「AI 規劃建議」
 import { useMemo } from 'react';
-import { Alert, Box, Chip, Stack, Typography } from '@mui/material';
+import { Alert, Box, Chip, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
 import FlowDiagram, { EDGE_COLOR, EDGE_NAME } from './FlowDiagram';
 import { Section } from './OverviewTab';
-import { EvidenceButton, useEvidence } from './ResultTabs';
-import { DOC_TYPE, useDoc } from './doc';
+import { useEvidence } from './ResultTabs';
+import { DOC_TABLE_SX, DOC_TYPE, useDoc } from './doc';
 
 const LEVEL = { 必要: { color: '#b91c1c', bg: '#fef2f2' }, 輔助: { color: '#b45309', bg: '#fffbeb' }, 選用: { color: '#475569', bg: '#f1f5f9' } };
 export const isFlowplan = (d) => d?.kind === 'flowplan';
@@ -33,64 +33,49 @@ function Legend() {
   );
 }
 
-function Features({ plan, chips, report }) {
-  const doc = useDoc();
-  // 報告（文件式排版）：分組用 H4 標題＋清單，不加外框
-  if (doc) {
-    return (
-      <Stack gap={2.5}>
-        {plan.groups.map((g) => (
-          <Box key={g}>
-            <Typography component="h4" sx={DOC_TYPE.h4} mb={0.75}>{g}</Typography>
-            <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
-              {plan.features.filter((f) => f.group === g).map((f) => (
-                <Box component="li" key={f.key} data-testid="ca-flowplan-feature" sx={{ py: 1, borderTop: 1, borderColor: 'divider', '&:last-child': { borderBottom: 1, borderColor: 'divider' } }}>
-                  <Stack direction="row" gap={0.75} alignItems="center" flexWrap="wrap">
-                    <Typography fontSize={14.5} fontWeight={600}>{f.name}</Typography><LevelChip level={f.level} /><SourceChip source={f.source} />
-                  </Stack>
-                  {f.desc && <Typography fontSize={14} color="text.secondary" mt={0.25}>{f.desc}</Typography>}
-                  {f.source === 'observed' && (f.sites?.length > 0 || f.merged?.length > 0) && (
-                    <Typography fontSize={12.5} color="text.secondary" mt={0.25}>{f.sites?.length > 0 && `參考：${f.sites.join('、')}`}{f.merged?.length > 0 && `（整合：${f.merged.join('；')}）`}</Typography>
-                  )}
-                </Box>
-              ))}
-            </Box>
-          </Box>
-        ))}
-      </Stack>
-    );
-  }
+// 建議功能：一張表（情境分組列 → 功能｜說明｜等級｜來源），不列參考網站、整合說明與依據，方便快速預覽
+// 手機：等級與來源改顯示在功能名稱下方，表格只保留兩欄
+const wide = { display: { xs: 'none', sm: 'table-cell' } };
+function Features({ plan }) {
   return (
-    <Stack gap={1.5}>
-      {plan.groups.map((g) => (
-        <Box key={g} sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, overflow: 'hidden', breakInside: 'avoid' }}>
-          <Typography fontSize={13.5} fontWeight={700} sx={{ px: 2, py: 1, bgcolor: '#f8fafc', borderBottom: 1, borderColor: 'divider' }}>{g}</Typography>
-          <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
-            {plan.features.filter((f) => f.group === g).map((f) => (
-              <Box component="li" key={f.key} data-testid="ca-flowplan-feature" sx={{ px: 2, py: 1.25, borderBottom: 1, borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}>
-                <Stack direction="row" gap={0.75} alignItems="center" flexWrap="wrap">
-                  <Typography fontSize={14} fontWeight={600}>{f.name}</Typography><LevelChip level={f.level} /><SourceChip source={f.source} />
-                </Stack>
-                {f.desc && <Typography fontSize={13} color="text.secondary" lineHeight={1.7} mt={0.4}>{f.desc}</Typography>}
-                {f.source === 'observed' && (
-                  <Stack direction="row" gap={1} alignItems="center" flexWrap="wrap" mt={0.25}>
-                    {f.sites?.length > 0 && <Typography fontSize={12} color="text.secondary">參考：{f.sites.join('、')}</Typography>}
-                    {f.merged?.length > 0 && <Typography fontSize={12} color="text.disabled">（整合：{f.merged.join('；')}）</Typography>}
-                    {!report && <EvidenceButton list={f.evidence} chips={chips} />}
-                  </Stack>
-                )}
-              </Box>
-            ))}
-          </Box>
-        </Box>
-      ))}
-    </Stack>
+    <Box sx={DOC_TABLE_SX}>
+      <TableContainer>
+        <Table size="small" data-testid="ca-flowplan-table">
+          <TableHead>
+            <TableRow>
+              <TableCell sx={{ width: { xs: '38%', sm: '24%' } }}>功能</TableCell>
+              <TableCell>說明</TableCell>
+              <TableCell sx={{ ...wide, width: 72 }}>等級</TableCell>
+              <TableCell sx={{ ...wide, width: 116 }}>來源</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {plan.groups.map((g) => [
+              <TableRow key={`g-${g}`} className="ca-keep-next">
+                <TableCell colSpan={4} sx={{ '&&': { bgcolor: '#faf9f7 !important', fontWeight: 700, fontSize: '13px !important', color: 'text.secondary', py: '7px !important' } }}>{g}</TableCell>
+              </TableRow>,
+              ...plan.features.filter((f) => f.group === g).map((f) => (
+                <TableRow key={f.key} data-testid="ca-flowplan-feature">
+                  <TableCell>
+                    {f.name}
+                    <Stack direction="row" gap={0.5} mt={0.5} flexWrap="wrap" sx={{ display: { xs: 'flex', sm: 'none' } }}><LevelChip level={f.level} /><SourceChip source={f.source} /></Stack>
+                  </TableCell>
+                  <TableCell sx={{ color: 'text.secondary' }}>{f.desc || '—'}</TableCell>
+                  <TableCell sx={wide}><LevelChip level={f.level} /></TableCell>
+                  <TableCell sx={wide}><SourceChip source={f.source} /></TableCell>
+                </TableRow>
+              )),
+            ])}
+          </TableBody>
+        </Table>
+      </TableContainer>
+    </Box>
   );
 }
 
 /**
  * plan：流程規劃結果（results.function.project）
- * report：報告模式（不顯示依據按鈕；流程圖仍可點節點查看）
+ * report：報告模式（流程圖仍可點節點查看）
  */
 export function FlowPlanView({ project, plan, pages, report = false }) {
   const doc = useDoc();
@@ -114,7 +99,7 @@ export function FlowPlanView({ project, plan, pages, report = false }) {
         </Section>
       )}
       <Section title="建議功能">
-        <Box p={{ xs: 1.5, sm: 2 }}><Features plan={plan} chips={ev.chips} report={report} /></Box>
+        <Box p={{ xs: 1.5, sm: 2 }}><Features plan={plan} /></Box>
       </Section>
       <Section title="建議流程">
         <Box sx={{ px: 2, pt: 1.5 }} className="ca-legend"><Legend /></Box>
