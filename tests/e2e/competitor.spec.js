@@ -328,6 +328,14 @@ test('P0：我方網站必填、市場研究模式、關鍵頁面與覆蓋率檢
   await md.getByRole('checkbox', { name: /截圖不含個人資料/ }).check();
   await md.getByRole('button', { name: '上傳' }).click();
   await expect(page.getByText('已上傳 1 張截圖到「gamma-tour.example」')).toBeVisible();
+  // 分析範圍可補上或修改專案說明（AI 分析時作為重點）
+  await page.getByRole('button', { name: '更多操作' }).click();
+  await page.getByRole('menuitem', { name: '分析範圍' }).click();
+  const sd = page.getByRole('dialog');
+  await sd.getByLabel('說明（選填）').fill('重點看預訂流程與付款');
+  await sd.getByRole('button', { name: '儲存' }).click();
+  await expect(page.getByText('已更新分析範圍')).toBeVisible();
+  await expect(page.getByText('重點看預訂流程與付款').first()).toBeVisible();
   await expect(gamma).toContainText('查看詳情（手動 1 張）');
   // 頁面清單：標示「手動上傳」，可刪除
   await page.getByRole('tab', { name: '網站截圖' }).click();

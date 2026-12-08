@@ -51,6 +51,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
   const [dialog, setDialog] = useState(null); // 'scope' | 'delete' | 'recrawl'
   const [scope, setScope] = useState(null);
   const [scopeErr, setScopeErr] = useState({});
+  const [scopeDesc, setScopeDesc] = useState(''); // 專案說明（分析範圍中可修改）
   const [acting, setActing] = useState(false);
   const [keySite, setKeySite] = useState(null); // 補上關鍵頁面的網站
   const [keyText, setKeyText] = useState('');
@@ -187,7 +188,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
     const errs = validateSettings(scope);
     setScopeErr(errs);
     if (Object.keys(errs).length) return;
-    await run(() => api.competitor.update(p.id, { settings: scope }), '已更新分析範圍');
+    await run(() => api.competitor.update(p.id, { settings: scope, description: scopeDesc }), '已更新分析範圍');
     setDialog(null);
   };
 
@@ -216,12 +217,16 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
           <ListItemIcon><ReplayOutlined fontSize="small" /></ListItemIcon>重新擷取失敗頁面{failedPages ? `（${failedPages}）` : ''}
         </MenuItem>}
         {!shotsMode && <MenuItem disabled={!canCrawl || p.status === 'draft'} onClick={() => { setMenu(null); setDialog('recrawl'); }}><ListItemIcon><RefreshOutlined fontSize="small" /></ListItemIcon>全部重新擷取</MenuItem>}
-        {!shotsMode && <MenuItem disabled={!canCrawl} onClick={() => { setMenu(null); setScope({ ...p.settings, focus: cleanFocus(p.settings.focus) }); setScopeErr({}); setDialog('scope'); }}><ListItemIcon><TuneOutlined fontSize="small" /></ListItemIcon>分析範圍</MenuItem>}
+        {!shotsMode && <MenuItem disabled={!canCrawl} onClick={() => { setMenu(null); setScope({ ...p.settings, focus: cleanFocus(p.settings.focus) }); setScopeDesc(p.description || ''); setScopeErr({}); setDialog('scope'); }}><ListItemIcon><TuneOutlined fontSize="small" /></ListItemIcon>分析範圍</MenuItem>}
         <MenuItem disabled={busy} onClick={() => { setMenu(null); setDialog('delete'); }} sx={{ color: 'error.main' }}><ListItemIcon><DeleteOutline fontSize="small" color="error" /></ListItemIcon>刪除專案</MenuItem>
       </Menu>
       <AppDialog open={dialog === 'scope'} title="分析範圍" onClose={() => setDialog(null)} maxWidth="sm"
         actions={<><Button color="inherit" onClick={() => setDialog(null)}>取消</Button><Button variant="contained" onClick={saveScope} disabled={acting}>儲存</Button></>}>
         <Typography fontSize={13} mb={2}>修改後需要重新擷取或重新分析才會套用。</Typography>
+        {/* 說明：AI 分析時作為比較與建議的重點（不影響擷取哪些頁面） */}
+        <Typography component="label" htmlFor="ca-scope-desc" fontSize={13.5} fontWeight={600} display="block" mb={0.75}>說明（選填）</Typography>
+        <TextField id="ca-scope-desc" fullWidth multiline minRows={2} value={scopeDesc} onChange={(e) => setScopeDesc(e.target.value)} sx={{ mb: 2.5 }}
+          placeholder="分析目的、想特別注意的地方（AI 分析時會作為比較與建議的重點）" slotProps={{ htmlInput: { maxLength: 200 } }} helperText={`${scopeDesc.length}/200`} />
         {scope && <SettingsFields value={scope} onChange={setScope} errors={scopeErr} canBudget={!!config?.canBudget} />}
       </AppDialog>
       <AppDialog open={dialog === 'keys'} title={`補上關鍵頁面：${keySite?.name || ''}`} onClose={() => setDialog(null)} maxWidth="sm"
