@@ -137,7 +137,6 @@ function SiteTables({ sites, report, render }) {
 // ── 2. 競品比較（原 2 關鍵差異、3 優勢與待改善、4 重點發現整合為一張對照表） ──
 // 每個網站一組欄位，下分「優點」「缺點」；列：關鍵差異面向 → 整體評估 → 重點發現（響應式、功能與流程）→ 體驗分數 → 功能差異
 function CompareSection({ results, sites, c, chips, report, findings = true }) {
-  const [allFeatures, setAllFeatures] = useState(false);
   const { isMobile } = useDevice();
   const cited = useMemo(() => new Set(c?.cited || []), [c]);
   const title = '2. 競品比較';
@@ -145,12 +144,8 @@ function CompareSection({ results, sites, c, chips, report, findings = true }) {
   const areas = data[0]?.areas.map(([label]) => label) || [];
   if (!c && !areas.length) return <Section title={title}><Box p={2}><NoData>資料不足：{results.compare?.project?.reason || '沒有進行競品比較'}</NoData></Box></Section>;
   const best = (scores) => Math.max(...sites.map((s) => scores[s.id] ?? -1)); // 最高分以全部網站比較
-  // 功能差異：預設只看 10 項核心功能（依 CORE_FEATURES 順序）；顯示全部時核心在前、其餘依原順序
-  const rank = (m) => { const i = CORE_FEATURES.indexOf(m.feature); return i < 0 ? CORE_FEATURES.length : i; };
-  const ranked = (c?.matrix || []).slice().sort((a, b) => rank(a) - rank(b));
-  const core = ranked.filter((m) => CORE_FEATURES.includes(m.feature));
-  const features = allFeatures ? ranked : core;
-  const hidden = ranked.length - core.length;
+  // 功能差異：只列 10 項核心功能（依 CORE_FEATURES 順序），其餘不顯示
+  const features = CORE_FEATURES.map((f) => (c?.matrix || []).find((m) => m.feature === f)).filter(Boolean);
   const Group = ({ title: t, extra, cols }) => (
     <TableRow className="ca-keep-next"><TableCell colSpan={cols} sx={{ ...gridCell, bgcolor: '#f3f4f6', py: 0.9, fontSize: 13, fontWeight: 700, color: 'text.secondary' }}>
       <Stack direction="row" alignItems="center" gap={1.5} flexWrap="wrap">{t}{extra}</Stack>
@@ -234,10 +229,7 @@ function CompareSection({ results, sites, c, chips, report, findings = true }) {
             )}
             {c?.matrix?.length > 0 && (
               <>
-                <Group cols={cols} title={`功能差異（核心 ${core.length} 項）`} extra={hidden > 0 && (
-                  <Box component="button" type="button" onClick={() => setAllFeatures(!allFeatures)} sx={{ ...screenOnly, border: 0, bgcolor: 'transparent', p: 0, cursor: 'pointer', color: 'primary.main', fontSize: 12, fontWeight: 400 }}>
-                    {allFeatures ? `只看核心 ${core.length} 項` : `顯示全部（另有 ${hidden} 項）`}
-                  </Box>)} />
+                <Group cols={cols} title={`功能差異（核心 ${features.length} 項）`} />
                 {features.map((m) => (
                   <TableRow key={m.feature}>
                     <TableCell sx={{ ...labelCell, py: 1, fontSize: 13.5 }}>{m.feature}</TableCell>
@@ -259,7 +251,7 @@ function CompareSection({ results, sites, c, chips, report, findings = true }) {
       <Box sx={{ p: { xs: 1.5, sm: 2 } }}>
         {isMobile && !report ? (
           <Stack gap={1.5}>
-            {c && <MobileDiff c={c} sites={sites} results={results} features={features} hidden={hidden} allFeatures={allFeatures} onToggleFeatures={() => setAllFeatures(!allFeatures)} scoreDetailOf={scoreDetailOf} />}
+            {c && <MobileDiff c={c} sites={sites} results={results} features={features} scoreDetailOf={scoreDetailOf} />}
             {c?.perSite && <MobileSites c={c} sites={sites} />}
             {areas.length > 0 && <MobileFindings sites={sites} cited={cited} data={data.map(({ s, areas: a }) => ({ s, areas: a.map(([lb, k, x]) => [lb, k, { ...x, items: sorted(x.items) }]) }))} renderItem={renderFresh} />}
           </Stack>

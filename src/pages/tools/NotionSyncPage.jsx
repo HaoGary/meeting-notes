@@ -149,7 +149,7 @@ export default function NotionSyncPage({ api }) {
   const stateCell = (t) => (
     <Box minWidth={0}>
       <StateChip task={t} />
-      {t.lastError && taskState(t) !== 'running' && <Typography fontSize={12} color={t.status === 'error' ? 'error.main' : 'warning.dark'} sx={{ mt: 0.5, overflowWrap: 'anywhere' }}>{t.lastError}</Typography>}
+      {/* 錯誤原因不在列表顯示（依需求移除），點開任務詳細仍可查看 */}
     </Box>
   );
   const lastCell = (t) => (

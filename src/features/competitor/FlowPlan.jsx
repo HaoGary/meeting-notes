@@ -82,14 +82,12 @@ export function FlowPlanView({ project, plan, pages, report = false }) {
   const ev = useEvidence(pages, project.sites);
   const pagesById = useMemo(() => Object.fromEntries((pages || []).map((x) => [x.id, x])), [pages]);
   const features = useMemo(() => new Map((plan.features || []).map((f) => [f.key, f])), [plan]);
-  const count = { observed: plan.features.filter((f) => f.source === 'observed').length, ai: plan.features.filter((f) => f.source === 'ai').length };
   return (
     <Stack gap={doc ? 0 : 1.5}>
       {plan.summary && (
         <Section title="規劃摘要">
           <Box p={2}>
             <Typography fontSize={14.5} lineHeight={1.8}>{plan.summary}</Typography>
-            <Typography fontSize={12.5} color="text.secondary" mt={0.75}>整合 {project.sites.length} 個網站的做法：{plan.features.length} 項功能（競品觀察 {count.observed}、AI 規劃建議 {count.ai}）、{plan.flows.length} 條建議流程。</Typography>
             {plan.principles?.length > 0 && (
               <Box component="ul" sx={{ m: 0, mt: 1, pl: 2.25, '& li': { fontSize: 13.5, lineHeight: 1.8 } }}>
                 {plan.principles.map((p, i) => <li key={i}><b>{p.text.replace(/[。．.，,、；;：:！!？?\s]+$/u, '')}</b>{p.reason && <Typography component="span" fontSize={13} color="text.secondary">：{p.reason}</Typography>}</li>)}

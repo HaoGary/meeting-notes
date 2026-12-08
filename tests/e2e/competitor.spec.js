@@ -31,12 +31,10 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   // 分析結果：三段依序呈現；建議預設收合，點開才顯示問題／方案
   await page.getByRole('tab', { name: '分析結果', exact: true }).click();
   for (const t of ['1. 整體分析摘要', '2. 競品比較', '3. 優先改善建議']) await expect(page.getByText(t)).toBeVisible();
-  // 功能差異：預設只看核心功能（依 UX 重要性排序），其餘按「顯示全部」
+  // 功能差異：只列核心功能（依 UX 重要性排序），其餘不顯示
   await expect(page.getByText('功能差異（核心 5 項）')).toBeVisible();
   await expect(page.getByRole('cell', { name: '即時客服／聊天', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: '顯示全部（另有 1 項）' }).click();
-  await expect(page.getByRole('cell', { name: '即時客服／聊天', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '只看核心 5 項' }).click();
+  await expect(page.getByRole('button', { name: /顯示全部/ })).toHaveCount(0);
   await expect(page.getByText('輪播縮小，搜尋框置於首屏')).toHaveCount(0);
   await page.getByText('行動版首屏加入行程搜尋').click();
   await expect(page.getByText('輪播縮小，搜尋框置於首屏')).toBeVisible();
@@ -187,6 +185,7 @@ test('功能流程：跨競品整合的建議功能（依使用情境分組）�
   // 不再依網站切換
   await expect(page.getByRole('tab', { name: '示範旅行社 B' })).toHaveCount(0);
   await expect(page.getByText('規劃摘要')).toBeVisible();
+  await expect(page.getByText(/整合 \d+ 個網站的做法/)).toHaveCount(0);
   // 整合原則標題結尾不顯示句號（避免「。：」）
   await expect(page.locator('li b', { hasText: '搜尋入口固定在首屏' })).toHaveText('搜尋入口固定在首屏');
   // 功能依使用情境分組，標示等級與來源

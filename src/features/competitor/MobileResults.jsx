@@ -52,7 +52,7 @@ function Marked({ items, kind }) {
 }
 
 // 第 2 節：比較面向 → 每個面向一張卡，內含各網站的判定與優缺點
-export function MobileDiff({ c, sites, results, features, hidden, allFeatures, onToggleFeatures, scoreDetailOf }) {
+export function MobileDiff({ c, sites, results, features, scoreDetailOf }) {
   const best = (scores) => Math.max(...sites.map((s) => scores[s.id] ?? -1));
   return (
     <Stack gap={1.5} data-testid="ca-mobile-diff">
@@ -97,8 +97,7 @@ export function MobileDiff({ c, sites, results, features, hidden, allFeatures, o
       {c.matrix?.length > 0 && (
         <Box sx={card}>
           <Stack direction="row" alignItems="center" gap={1} sx={{ px: 1.5, py: 1, bgcolor: '#f3f4f6' }}>
-            <Typography fontSize={13} fontWeight={700} color="text.secondary" flex={1}>功能差異（核心功能）</Typography>
-            {hidden > 0 && <Box component="button" type="button" onClick={onToggleFeatures} sx={{ border: 0, bgcolor: 'transparent', p: 0, minHeight: 32, cursor: 'pointer', color: 'primary.main', fontSize: 12.5 }}>{allFeatures ? '只看核心功能' : `顯示全部（+${hidden}）`}</Box>}
+            <Typography fontSize={13} fontWeight={700} color="text.secondary" flex={1}>功能差異（核心 {features.length} 項）</Typography>
           </Stack>
           <Stack divider={<Box sx={{ borderTop: 1, borderColor: '#f0f1f3' }} />}>
             {features.map((m) => (
