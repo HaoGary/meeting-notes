@@ -72,7 +72,7 @@ export default function ReportTab({ api, project: p, results: current, pages }) 
       <Stack direction="row" gap={1} justifyContent="flex-end" flexWrap="wrap" sx={{ maxWidth: 1080, width: '100%', mx: 'auto' }}>
         <Button variant="outlined" startIcon={<PrintOutlined />} onClick={() => window.print()}>列印</Button>
       </Stack>
-      {/* 文件式排版：單一頁面、單欄連續閱讀；標題層級 H1／H2／H3，章節以留白與細分隔線區分 */}
+      {/* 文件式排版：單一頁面、單欄連續閱讀；標題層級 H1／H2／H3，章節以留白區分（不加分隔線） */}
       <Box component="article" id="ca-report" aria-label={`${p.name} 分析報告`}
         sx={{ bgcolor: 'background.paper', border: 1, borderColor: 'divider', borderRadius: { xs: 0, sm: 1 }, borderLeftWidth: { xs: 0, sm: 1 }, borderRightWidth: { xs: 0, sm: 1 }, mx: { xs: -1.5, sm: 'auto' }, width: { xs: 'auto', sm: '100%' }, maxWidth: 1080, boxSizing: 'border-box',
           // 左右間距隨裝置寬度變化（16–64px）
