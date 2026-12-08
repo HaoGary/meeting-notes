@@ -27,7 +27,7 @@ import ReportTab from '../../features/competitor/ReportTab';
 import ManualUploadDialog from '../../features/competitor/ManualUploadDialog';
 import ShotsOverview from '../../features/competitor/ShotsOverview';
 
-// 順序：總覽 → 網站截圖 → 分析結果（摘要 → 差異 → 優劣 → 重點發現 → 建議）→ 功能流程 → 報告
+// 順序：總覽 → 網站截圖 → 分析結果（摘要 → 競品比較 → 建議）→ 功能流程 → 報告
 const TABS = [
   { key: 'overview', label: '總覽' },
   { key: 'sites', label: '網站截圖', short: '截圖' },

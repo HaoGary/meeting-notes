@@ -18,7 +18,7 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   await expect(page.getByText('Competitor Comparison Agent')).toBeVisible();
   await shot(page, 'd-overview');
   await expect(page.getByRole('tablist').first().getByRole('tab')).toHaveText(['總覽', '網站截圖', '分析結果', '功能流程', '報告']);
-  for (const [tab, text] of [['網站截圖', '模擬截圖（預覽模式）'], ['分析結果', '1. 整體分析摘要'], ['功能流程', '建議流程'], ['報告', '5. 優先改善建議']]) {
+  for (const [tab, text] of [['網站截圖', '模擬截圖（預覽模式）'], ['分析結果', '1. 整體分析摘要'], ['功能流程', '建議流程'], ['報告', '3. 優先改善建議']]) {
     await page.getByRole('tab', { name: tab, exact: true }).click();
     await expect(page.getByText(text).first()).toBeVisible();
     await shot(page, `d-${tab.replace(/\W+/g, '') || tab}`);
@@ -28,9 +28,9 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   await expect(page.getByText('互動取得・更多').first()).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Design System' })).toHaveCount(0);
   await expect(page.getByRole('tab', { name: /UI\/UX/ })).toHaveCount(0);
-  // 分析結果：五段依序呈現；建議預設收合，點開才顯示問題／方案
+  // 分析結果：三段依序呈現；建議預設收合，點開才顯示問題／方案
   await page.getByRole('tab', { name: '分析結果', exact: true }).click();
-  for (const t of ['1. 整體分析摘要', '2. 競品關鍵差異比較', '3. 各競品主要優勢與待改善項目', '4. 響應式、功能及流程重點發現', '5. 優先改善建議']) await expect(page.getByText(t)).toBeVisible();
+  for (const t of ['1. 整體分析摘要', '2. 競品比較', '3. 優先改善建議']) await expect(page.getByText(t)).toBeVisible();
   await expect(page.getByText('輪播縮小，搜尋框置於首屏')).toHaveCount(0);
   await page.getByText('行動版首屏加入行程搜尋').click();
   await expect(page.getByText('輪播縮小，搜尋框置於首屏')).toBeVisible();
@@ -138,7 +138,7 @@ test('手機版：列表與專案頁', async ({ page }) => {
   await expect(page.getByText('AI Agent 執行狀態')).toBeVisible();
   await shot(page, 'm-overview');
   await page.goto('./#competitor-cp_demo~compare'); // 舊網址導向「分析結果」
-  await expect(page.getByText('2. 競品關鍵差異比較')).toBeVisible();
+  await expect(page.getByText('2. 競品比較')).toBeVisible();
   await shot(page, 'm-compare');
 });
 
@@ -212,7 +212,7 @@ test('功能流程：跨競品整合的建議功能（依使用情境分組）�
   await shot(page, 'd-flowplan');
   // 報告也有「建議功能與流程」章節
   await page.getByRole('tab', { name: '報告', exact: true }).click();
-  await expect(page.getByTestId('ca-report-flowplan')).toContainText('6. 建議功能與流程');
+  await expect(page.getByTestId('ca-report-flowplan')).toContainText('4. 建議功能與流程');
   await expect(page.getByTestId('ca-report-flowplan')).toContainText('首屏目的地搜尋');
   errors.assertNone();
 });
@@ -223,11 +223,11 @@ test('報告列印：網站分組、表格不超出頁寬', async ({ page }) => 
   expect(len(3)).toEqual([3]); expect(len(4)).toEqual([2, 2]); expect(len(5)).toEqual([3, 2]); expect(len(1)).toEqual([1]);
 
   await login(page, 'competitor-cp_demo~report');
-  await expect(page.locator('#ca-report')).toContainText('5. 優先改善建議');
+  await expect(page.locator('#ca-report')).toContainText('3. 優先改善建議');
   // 文件式排版：H1／H2／H3 標題層級；報告內不使用卡片外框（沒有巢狀卡片）
   const rep = page.locator('#ca-report');
   await expect(rep.locator('h1')).toHaveText('示範：旅遊網站比較');
-  await expect(rep.locator('h2')).toHaveText(['1. 整體分析摘要', '2. 競品關鍵差異比較', '3. 各競品主要優勢與待改善項目', '4. 響應式、功能及流程重點發現', '5. 優先改善建議', '6. 建議功能與流程']);
+  await expect(rep.locator('h2')).toHaveText(['1. 整體分析摘要', '2. 競品比較', '3. 優先改善建議', '4. 建議功能與流程']);
   await expect(rep.locator('h3')).toHaveText(['規劃摘要', '建議功能', '建議流程']);
   await expect(rep.locator('.MuiPaper-outlined')).toHaveCount(0);
   // 比較面向只顯示名稱，不顯示副標（結論句）
@@ -245,7 +245,7 @@ test('報告列印：網站分組、表格不超出頁寬', async ({ page }) => 
     });
     expect(r.page, `寬度 ${w} 頁面被撐寬`).toBeLessThanOrEqual(0);
     expect(r.outside, `寬度 ${w} 表格區超出內容寬度`).toBe(0);
-    expect(r.tables, `寬度 ${w} 也用表格呈現`).toBeGreaterThan(3);
+    expect(r.tables, `寬度 ${w} 也用表格呈現`).toBeGreaterThanOrEqual(2);
     if (w === 1440) expect(r.scrolls, '桌機不需要左右滑動').toBe(0);
     if (w === 390) expect(r.scrolls, '手機寬度由表格區左右滑動').toBeGreaterThan(0);
   }

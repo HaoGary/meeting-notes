@@ -11,3 +11,14 @@ export const DOC_TYPE = {
   h3: { fontSize: { xs: 16.5, sm: 18 }, fontWeight: 700, lineHeight: 1.45 },
   h4: { fontSize: 15, fontWeight: 700, lineHeight: 1.5 },
 };
+// 表格樣式（參考 Claude 文件的呈現）：報告與分析結果頁共用
+// 填滿內容寬度、文字換行；放不下時只有表格區左右滑動；淺灰細格線、淺灰表頭（粗體）、內容靠左、白底；網站以色點標示
+export const DOC_TABLE_SX = {
+  '& .MuiTableContainer-root': { overflowX: 'auto', WebkitOverflowScrolling: 'touch', '@media print': { overflowX: 'visible' } },
+  '& table': { width: '100%', border: 'none !important', borderCollapse: 'collapse', fontSize: 14 },
+  '& th, & td': { border: '1px solid #e2e0dc !important', bgcolor: '#fff !important', color: 'text.primary', textAlign: 'left !important', verticalAlign: 'top !important',
+    px: '12px !important', py: '10px !important', fontSize: '14px !important', lineHeight: 1.65, overflowWrap: 'break-word' },
+  '& thead th': { bgcolor: '#f4f3f1 !important', fontWeight: '700 !important', verticalAlign: 'middle !important', py: '11px !important' },
+  '& thead tr + tr th': { fontWeight: '600 !important', fontSize: '13px !important', color: 'text.secondary !important', py: '7px !important' },
+  '& tbody td:first-of-type': { fontWeight: 600 },
+};

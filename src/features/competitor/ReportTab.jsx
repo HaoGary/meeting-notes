@@ -9,7 +9,7 @@ import { hostOf } from './constants';
 import { Section } from './OverviewTab';
 import ResultsTab from './ResultsTab';
 import { FlowPlanView, isFlowplan } from './FlowPlan';
-import { DOC_TYPE, DocContext } from './doc';
+import { DOC_TABLE_SX, DOC_TYPE, DocContext } from './doc';
 
 // 報告列印版面：A4 橫式；只印報告本身（其他畫面不佔版面、不產生空白頁）；
 // 解除外框固定高度與捲動區，內容才不會只印出可視範圍；寬表格改為填滿頁寬（網站多時由 ResultsTab 分組成多張表）
@@ -77,15 +77,8 @@ export default function ReportTab({ api, project: p, results: current, pages }) 
         sx={{ bgcolor: 'background.paper', border: 1, borderColor: 'divider', borderRadius: { xs: 0, sm: 1 }, borderLeftWidth: { xs: 0, sm: 1 }, borderRightWidth: { xs: 0, sm: 1 }, mx: { xs: -1.5, sm: 'auto' }, width: { xs: 'auto', sm: '100%' }, maxWidth: 1080, boxSizing: 'border-box',
           // 左右間距隨裝置寬度變化（16–64px）
           px: 'clamp(16px, 5vw, 64px)', py: 'clamp(24px, 5vw, 48px)', '& p, & li': { lineHeight: 1.8 },
-          // 表格（參考 Claude 文件的呈現）：填滿內容寬度、文字換行；放不下時只有表格區左右滑動，頁面不被撐寬；第一欄固定
-          // 樣式：淺灰細格線、淺灰表頭（粗體）、內容靠左、白底；不使用網站色塊（網站以色點標示）
-          '& .MuiTableContainer-root': { overflowX: 'auto', WebkitOverflowScrolling: 'touch', '@media print': { overflowX: 'visible' } },
-          '& table': { width: '100%', border: 'none !important', borderCollapse: 'collapse', fontSize: 14 },
-          '& th, & td': { border: '1px solid #e2e0dc !important', bgcolor: '#fff !important', color: 'text.primary', textAlign: 'left !important', verticalAlign: 'top !important',
-            px: '12px !important', py: '10px !important', fontSize: '14px !important', lineHeight: 1.65, overflowWrap: 'break-word' },
-          '& thead th': { bgcolor: '#f4f3f1 !important', fontWeight: '700 !important', verticalAlign: 'middle !important', py: '11px !important' },
-          '& thead tr + tr th': { fontWeight: '600 !important', fontSize: '13px !important', color: 'text.secondary !important', py: '7px !important' },
-          '& tbody td:first-of-type': { fontWeight: 600 },
+          // 表格樣式與分析結果頁共用（DOC_TABLE_SX）
+          ...DOC_TABLE_SX,
         }}>
         <Box component="header">
           {p.demo && <Typography fontSize={12} color="text.disabled" mb={0.5}>示範資料</Typography>}
@@ -101,7 +94,7 @@ export default function ReportTab({ api, project: p, results: current, pages }) 
             <ResultsTab project={p} results={results} pages={pages} report />
             {isFlowplan(results.function?.project) && (
               <Box data-testid="ca-report-flowplan">
-                <Section title="6. 建議功能與流程"><FlowPlanView project={p} plan={results.function.project} pages={pages} report /></Section>
+                <Section title="4. 建議功能與流程"><FlowPlanView project={p} plan={results.function.project} pages={pages} report /></Section>
               </Box>
             )}
           </Box>
