@@ -77,16 +77,15 @@ export default function ReportTab({ api, project: p, results: current, pages }) 
         sx={{ bgcolor: 'background.paper', border: 1, borderColor: 'divider', borderRadius: { xs: 0, sm: 1 }, borderLeftWidth: { xs: 0, sm: 1 }, borderRightWidth: { xs: 0, sm: 1 }, mx: { xs: -1.5, sm: 'auto' }, width: { xs: 'auto', sm: '100%' }, maxWidth: 1080, boxSizing: 'border-box',
           // 左右間距隨裝置寬度變化（16–64px）
           px: 'clamp(16px, 5vw, 64px)', py: 'clamp(24px, 5vw, 48px)', '& p, & li': { lineHeight: 1.8 },
-          // 表格（參考 Claude 的呈現）：填滿內容寬度、文字換行；放不下時只有表格區左右滑動，頁面不被撐寬；第一欄固定
-          // 簡潔樣式：細橫線分隔、表頭粗體加底線、沒有直線格線與大面積背景色
+          // 表格（參考 Claude 文件的呈現）：填滿內容寬度、文字換行；放不下時只有表格區左右滑動，頁面不被撐寬；第一欄固定
+          // 樣式：淺灰細格線、淺灰表頭（粗體）、內容靠左、白底；不使用網站色塊（網站以色點標示）
           '& .MuiTableContainer-root': { overflowX: 'auto', WebkitOverflowScrolling: 'touch', '@media print': { overflowX: 'visible' } },
-          '& table': { width: '100%', border: 'none !important', borderCollapse: 'collapse' },
-          '& th, & td': { border: 'none !important', borderBottom: (t) => `1px solid ${t.palette.divider} !important`, bgcolor: 'transparent !important', color: 'text.primary', overflowWrap: 'break-word' },
-          '& thead th': { borderBottom: '1.5px solid #cbd5e1 !important', fontWeight: '700 !important', textAlign: 'left !important', fontSize: '13.5px !important', py: '10px !important' },
-          '& thead tr + tr th': { color: 'text.secondary !important', fontWeight: '600 !important', fontSize: '12.5px !important', borderBottomWidth: '1px !important' },
-          '& tbody td:first-of-type': { textAlign: 'left !important', fontWeight: 600 },
-          // 固定的第一欄需要不透明底色，左右滑動時才不會與其他欄重疊
-          '& tbody td:first-of-type, & thead th:first-of-type': { bgcolor: 'background.paper !important' },
+          '& table': { width: '100%', border: 'none !important', borderCollapse: 'collapse', fontSize: 14 },
+          '& th, & td': { border: '1px solid #e2e0dc !important', bgcolor: '#fff !important', color: 'text.primary', textAlign: 'left !important', verticalAlign: 'top !important',
+            px: '12px !important', py: '10px !important', fontSize: '14px !important', lineHeight: 1.65, overflowWrap: 'break-word' },
+          '& thead th': { bgcolor: '#f4f3f1 !important', fontWeight: '700 !important', verticalAlign: 'middle !important', py: '11px !important' },
+          '& thead tr + tr th': { fontWeight: '600 !important', fontSize: '13px !important', color: 'text.secondary !important', py: '7px !important' },
+          '& tbody td:first-of-type': { fontWeight: 600 },
         }}>
         <Box component="header">
           {p.demo && <Typography fontSize={12} color="text.disabled" mb={0.5}>示範資料</Typography>}

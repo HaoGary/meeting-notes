@@ -59,9 +59,11 @@ section.band:nth-of-type(even){background:color-mix(in srgb,var(--panel) 45%,var
 .tag.R{color:var(--r);background:color-mix(in srgb,var(--r) 10%,transparent)}
 :root[data-theme=dark] .tag.R{color:#f0654b}
 .tag.C{color:var(--c)}.tag.S{color:var(--s)}.tag.Q{color:var(--q)}
-.scroll{overflow-x:auto}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+/* 表格：淺灰格線、淺灰表頭；手機放不下時表格區左右滑動 */
 table{border-collapse:collapse;width:100%;background:var(--panel);font-size:14px}
 th,td{border:1px solid var(--rule);padding:9px 11px;text-align:left;vertical-align:top}
+td{overflow-wrap:anywhere}
 th{background:color-mix(in srgb,var(--ink) 7%,var(--panel));font-weight:600;white-space:nowrap}
 td code,p code,li code{font-size:13px;background:color-mix(in srgb,var(--ink) 7%,transparent);padding:1px 5px;border-radius:3px;overflow-wrap:anywhere}
 pre{margin:6px 0 4px;background:var(--code);color:#ece8e2;padding:12px 14px;font:13px/1.6 ui-monospace,"SFMono-Regular",Menlo,monospace;border-radius:4px;overflow-x:auto;white-space:pre}
@@ -86,7 +88,7 @@ p,dd{overflow-wrap:anywhere}
 .log td:first-child{white-space:nowrap;font-variant-numeric:tabular-nums}
 footer{font-size:13px;color:var(--mute)}
 @media(max-width:720px){.lane{grid-template-columns:1fr}.lane h4{border-right:0;border-bottom:1px solid var(--rule)}.stage dl{grid-template-columns:1fr}.stage dt{padding-bottom:0;border-top:1px solid var(--rule)}.stage dd{border-top:0;padding-top:4px}}
-@media(max-width:600px){table{font-size:13px}th,td{padding:7px 6px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;color:var(--mute);font-size:12px}.stack td:empty{display:none}.stack table,.stack{background:var(--panel)}}
+@media(max-width:600px){table{font-size:13px;min-width:calc(var(--n,4)*9em)}th,td{padding:7px 8px}}
 @media(prefers-reduced-motion:no-preference){.stop .dot{transition:transform .15s}.stop:hover .dot{transform:scale(1.12)}}
 </style>
 </head>
@@ -112,7 +114,7 @@ const tg=ks=>ks.split('').map(k=>`<span class="tag ${k}">${TAG[k]}</span>`).join
 // 行內格式：[R] 開頭轉標籤、`code` 轉程式碼、$ 開頭為指令區塊
 const inline=s=>{let ks='';s=String(s);while(/^\[[RCSQ]\]/.test(s)){ks+=s[1];s=s.slice(3).trimStart();}return (ks?tg(ks):'')+esc(s).replace(/`([^`]+)`/g,'<code>$1</code>');};
 const block=v=>(Array.isArray(v)?v:[v]).map(s=>s.startsWith('$')?`<div class="code"><pre>${esc(s.slice(1))}</pre><button class="copy" type="button">複製</button></div>`:`<p>${inline(s)}</p>`).join('');
-const table=(cols,rows,cls='stack')=>`<div class="scroll ${cls}"><table><thead><tr>${cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(c=>`<td>${/^@[RCSQ]+$/.test(c)?tg(c.slice(1)):inline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+const table=(cols,rows,cls='stack')=>`<div class="scroll ${cls}"><table style="--n:${cols.length}"><thead><tr>${cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(c=>`<td>${/^@[RCSQ]+$/.test(c)?tg(c.slice(1)):inline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 const ul=a=>`<ul>${a.map(x=>`<li>${inline(x)}</li>`).join('')}</ul>`;
 const code=s=>block('$'+s);
 
@@ -246,7 +248,9 @@ ${ul(['.gitignore 已排除 node_modules、dist、dist-mock、preview、測試�
 ['summary','12. 總覽與待確認',()=>table(['階段','內容','版本／日期','狀態'],[['S1–S4','前端骨架、Supabase、帳號與寄信、GitHub Pages','20261126 前後','已完成'],['S5–S6','通知、強制登出、外部成員','20261126–27','已完成'],['S7–S9','圖片向量化、效能優化、多媒體轉檔','20261128 前後','已完成'],['S10–S11','平台費用管理、表單中心','20261201–02','已完成'],['S12–S14','競品分析規格、資料表、擷取 Worker','Phase 1–4','已完成'],['S15–S16','AI Agent、跨網站分析、PDF','2026/12/02 測試通過','已完成'],['S17–S21','評分依據、呈現優化、權限、流程圖、Figma 同步','12/02–12/04','程式已完成，部署待確認'],['S22','Notion 文件同步','12/04・20261209','程式已完成，待設定與實測']])+`
 <h3>尚未完成／待確認 ${tg('Q')}</h3>${ul(['20261203、20261205 的執行方式；20261206、20261207、20261208 是否已執行。','Worker 0.11.0／0.11.1 是否已部署；OPENAI_API_KEY 的設定方式。','GitHub commit 紀錄與最後一次推送內容。','CSP 警告的來源。','Notion 文件同步：20261209 是否已執行、3 支函式是否已部署、真實帳號測試結果。'])}
 <h3>建議做法 ${tg('S')}</h3>${ul(['每個建置階段至少一個 commit，訊息寫「模組：做了什麼」。','部署時把指令與輸出貼到 Figma「說明」區或 docs/。','worker/package.json 的 version 與 VERSION 一致；更新 worker-deploy.md 第 5 節版本號。','費用頁 E2E 測試放寬等待時間。'])}`],
-['changelog','更新紀錄',()=>`<p>系統每次改動後，在最上方加一筆，並同步修改相關章節。</p><div class="scroll log"><table><thead><tr><th>日期</th><th>改動</th><th>影響範圍</th><th>使用者端要做的事</th></tr></thead><tbody>${[
+['changelog','更新紀錄',()=>`<p>系統每次改動後，在最上方加一筆，並同步修改相關章節。</p><div class="scroll log"><table style="--n:4"><thead><tr><th>日期</th><th>改動</th><th>影響範圍</th><th>使用者端要做的事</th></tr></thead><tbody>${[
+['2026/12/08','報告頁表格改為與建置手冊相同的文件表格樣式：淺灰細格線、淺灰表頭（粗體）、內容靠左、白底；網站以色點標示，不使用色塊；RWD 與列印行為不變（表格區左右滑動、列印分組縮放）','競品分析前端','推送 GitHub'],
+['2026/12/08','建置手冊表格恢復淺灰格線與淺灰表頭（使用者確認此樣式為參考樣式）；手機版維持表格區左右滑動','建置手冊','無'],
 ['2026/12/08','報告表格改為參考 Claude 的呈現：桌機填滿內容寬度完整顯示；平板與手機也用表格（不再改為卡片或拆表），放不下時只有表格區左右滑動、頁面不被撐寬，第一欄固定；簡潔樣式（細橫線、表頭粗體加底線、無直線格線與色塊，網站以色點標示）；列印 A4 仍依網站分組並縮放到紙張寬度。分析結果分頁維持原樣','競品分析前端','推送 GitHub'],
 ['2026/12/08','報告 A4 列印不裁切：修正列印時因版面依紙張寬度重新排列（手機／桌機切換、表格分組）導致最後幾頁內容被截掉（新增 useStableMediaQuery，列印期間不切換版面）；報告中的流程圖依長寬比自動選擇排列方向，整張縮放到畫布內，列印時隱藏縮放按鈕；標題不與內容分頁、清單與手機版卡片列不跨頁。以 1440／1000／390 寬度輸出 PDF 驗證：頁數完整（12／14／17 頁）、流程圖節點與文字皆在頁內','前端（競品分析報告、useDevice）','推送 GitHub'],
 ['2026/12/08','各競品主要優勢與待改善項目：「整體評估」移除副標「各站最具代表性的項目」（畫面與 Worker 報告產生程式一致）','競品分析前端；Worker 報告產生程式（下次部署時套用）','推送 GitHub'],
