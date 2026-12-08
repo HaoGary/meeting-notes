@@ -24,12 +24,10 @@ export const TASKS = [
   { key: 'member', label: '會員', desc: '登入、註冊（不擷取需登入的頁面）', cats: ['auth'], need: '登入或會員頁' },
 ];
 export const TASK = Object.fromEntries(TASKS.map((t) => [t.key, t]));
-// 功能檢核項目需要的頁面類型：網站沒有擷取到這些類型時，「未擷取」改顯示「未驗證」（與 Worker report.js 一致）
+// 功能檢核項目需要的頁面類型（保留供其他程式使用；畫面不再據此顯示「未驗證」）
 export const FEATURE_NEEDS = { '篩選與排序': ['listing', 'search'], '商品／服務詳情': ['detail'], '價格資訊': ['detail', 'listing'], '線上購買／預訂': ['detail', 'form'], '線上付款': ['form'], '詢問／聯絡表單': ['form', 'contact'], '會員登入／註冊': ['auth'], '訂單／紀錄查詢': ['auth'] };
-export const featureValue = (feature, value, site) => {
-  const need = FEATURE_NEEDS[feature]; const cats = site?.categories;
-  return value === 'not_found' && need && cats && !need.some((c) => cats[c] > 0) ? 'unverified' : value;
-};
+// 畫面只顯示 有／部分／無：AI 依頁面文字與截圖判定，找不到即為「無」（not_found）
+export const featureValue = (feature, value) => value;
 // 未驗證項目：比較與建議兩處合併（每站去重）
 // 與 Worker agents/verify.js 一致：看不到、無法確認的內容不是缺點（舊的分析結果也在畫面上套用）
 export const UNVERIFIED_RE = /(未確認|無法確認|未能確認|無法驗證|無法核實|未驗證|無法判斷|證據不足|資料不足|無從得知|無法得知|看不到|未擷取|未能擷取|未被擷取|擷取未發現|擷取中未|未在擷取|擷取資料中未|擷取內容中未|資料缺口|未觀察到|不確定|unverified)/i;

@@ -57,7 +57,7 @@ const INSTRUCTIONS = `你是產品分析師，根據擷取的頁面資料判斷�
 ${COMMON_RULES}
 - 功能清單必須逐一判斷全部項目。只有在頁面資料中看到明確證據（按鈕、連結、表單、文字）才能判定 yes 或 partial，並引用該頁。
 - 功能清單是適用各產業的通用名稱，請依網站類型對應判斷（例如旅遊網站的行程、課程網站的課程都算「商品／服務詳情」；遊戲官網的預購或平台購買連結算「線上購買／預訂」）。
-- 擷取頁數有限，找不到的功能一律標 not_found（擷取頁面中未發現），不可判定網站沒有。
+- 每個功能都要依頁面文字與附上的頁面截圖判定：截圖或文字中看到明確的按鈕、連結、表單、價格等 → yes 或 partial 並引用該頁；看完所有頁面文字與截圖仍找不到 → not_found（畫面顯示為「無」），不要猜測。
 - 流程以節點（nodes）與連線（edges）描述：一般步驟用 step，條件判斷用 decision（至少 2 條 branch 連線並寫出條件），可返回前一步時用 back 連線，分支可在後面的節點合併。
 - 流程步驟只能使用擷取到的頁面；中間無法確認的步驟 pageId 填 null 並在 frictions（type 標 unverified）或 dataGaps 說明，不要猜測看不到的步驟。
 - 卡關點分兩種：observed 只能是截圖或頁面中實際看到的阻礙（例如按鈕被遮擋、必填欄位過多、找不到入口）；「未確認」「無法確認」「證據不足」這類看不到的內容一律標 unverified，它們不是網站的缺點。
@@ -66,13 +66,15 @@ ${COMMON_RULES}
 - dataGaps 最多 5 條，每條一句。
 - 流程節點與連線標籤寫實際看到的步驟，不要寫「假定」「若…」「可能」；看不到的步驟 pageId 填 null 並標 unverified。
 - 「來源: 使用者手動上傳的截圖」的頁面沒有原始碼與文字，只能依附上的截圖判斷；依這類頁面得到的判斷，detail 或卡關點文字結尾加註「（依手動截圖）」。
-- 標示「[頁面截圖]」的是文字很少、內容以圖片呈現的頁面（例如圖片菜單、價目表），請看截圖中的文字與圖片判斷；依這類截圖得到的判斷，detail 結尾加註「（依頁面截圖）」。看不清楚的內容標 unverified，不要猜。`;
+- 標示「[頁面截圖]」的是擷取頁面的畫面截圖；其中註明「文字很少、內容以圖片呈現」的頁面（例如圖片菜單、價目表）只能看截圖判斷，依這類截圖得到的判斷，detail 結尾加註「（依頁面截圖）」。看不清楚的內容不要猜。`;
 
 // 方案 3：文字很少、以圖片為主的頁面（圖片菜單、價目表）改用截圖判斷
 export const isImagePage = (p) => p.status === 'done' && p.source !== 'manual' && Object.keys(p.shots || {}).length > 0
   && (p.meta?.media || 0) > 0 && (p.meta?.textLength ?? String(p.text_excerpt || '').length) < 300;
 
-export async function buildFunctionSpec({ site, pages, devices, store, model, maxOutputTokens = 8000, maxManualShots = 4, maxPageShots = 3 }) {
+// 其他頁面也附截圖，讓 AI 依畫面判定功能（按鈕、浮動選單、圖片中的文字）；依頁面類型挑選，每站最多 maxShots 張（含圖片頁）
+const SHOT_ORDER = ['home', 'detail', 'listing', 'search', 'form', 'contact', 'auth', 'other', 'article', 'about'];
+export async function buildFunctionSpec({ site, pages, devices, store, model, maxOutputTokens = 8000, maxManualShots = 4, maxPageShots = 3, maxShots = 8 }) {
   const sitePages = pages.filter((p) => p.site_id === site.id);
   const pagesById = new Map(sitePages.map((p) => [p.id, p]));
   const base = { agent: 'function', siteId: site.id, model, maxOutputTokens, schema: FunctionSchema, instructions: INSTRUCTIONS,
@@ -110,9 +112,26 @@ export async function buildFunctionSpec({ site, pages, devices, store, model, ma
     content.push({ type: 'input_image', image: t.dataUrl, detail: 'high' });
     est += estimateImageTokens(t); tiles++; imagePages.add(p.id);
   }
+  const shotPages = new Set(imagePages);
+  const rank = (p) => { const i = SHOT_ORDER.indexOf(p.category); return (i < 0 ? SHOT_ORDER.length : i) * 10 + (p.depth || 0); };
+  const rest = done.filter((p) => p.source !== 'manual' && !imagePages.has(p.id) && Object.keys(p.shots || {}).length).sort((a, b) => rank(a) - rank(b));
+  // 每種頁面類型先取 1 張，再依序補滿
+  const picked = []; const seenCat = new Set();
+  for (const p of rest) if (!seenCat.has(p.category)) { seenCat.add(p.category); picked.push(p); }
+  for (const p of rest) if (!picked.includes(p)) picked.push(p);
+  for (const p of picked) {
+    if (shotPages.size >= maxShots || !store) break;
+    const device = (p.shots.desktop && 'desktop') || Object.keys(p.shots)[0];
+    let buf; try { buf = await store.download(p.shots[device]); } catch { continue; }
+    const [t] = await screenshotTiles(buf, device, { maxTiles: 1 }).catch(() => []);
+    if (!t) continue;
+    content.push({ type: 'input_text', text: `[頁面截圖] pageId=${p.id} ${p.path}` });
+    content.push({ type: 'input_image', image: t.dataUrl, detail: 'high' });
+    est += estimateImageTokens(t); tiles++; shotPages.add(p.id);
+  }
   return {
     ...base, input: [{ role: 'user', content }], estInputTokens: est, gaps,
-    meta: { pages: done.map((p) => p.id), tiles, imagePages: [...imagePages] },
+    meta: { pages: done.map((p) => p.id), tiles, imagePages: [...imagePages], shotPages: [...shotPages] },
     postProcess: (out) => {
       const o = cleanDeep(out, pagesById);
       let dropped = 0;
@@ -144,7 +163,7 @@ export async function buildFunctionSpec({ site, pages, devices, store, model, ma
 }
 
 // 流程圖資料整理（結構化 JSON，前端用 React Flow 動態繪製）
-// - 節點代號不可重複；連線兩端必須是存在的節點；頁面必須是擷取成功的頁面，否則改為 null（顯示「未擷取」）
+// - 節點代號不可重複；連線兩端必須是存在的節點；頁面必須是擷取成功的頁面，否則改為 null
 // - 保證有開始與結束節點；同時產生 steps／stepPages（依順序的步驟清單）給舊畫面與報告使用
 const cutText = (t, n) => { const s = String(t || '').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
 export function normalizeFlow(fl, known) {

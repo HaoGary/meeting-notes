@@ -231,17 +231,17 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
           helperText={keyErr || `每行一個網址，最多 ${MAX_KEY_PAGES} 個（已設定 ${keySite?.keyPages?.length || 0} 個），需與 ${keySite?.origin || '網站'} 同網域`}
           slotProps={{ htmlInput: { 'aria-label': '關鍵頁面網址', spellCheck: false, style: { fontFamily: 'ui-monospace, monospace', fontSize: 13 } } }} />
       </AppDialog>
-      <AppDialog open={dialog === 'coverage'} title="部分頁面尚未擷取" onClose={() => setDialog(null)} maxWidth="sm"
+      <AppDialog open={dialog === 'coverage'} title="部分頁面類型缺少" onClose={() => setDialog(null)} maxWidth="sm"
         actions={<>
           <Button color="inherit" onClick={() => { const first = missing[0]?.site; setDialog(null); if (first) openKey(first); }}>關鍵頁面</Button>
           <Button color="inherit" onClick={() => { const first = missing[0]?.site; setDialog(null); if (first) openManual(first); }}>手動上傳</Button>
           <Button variant="contained" disabled={acting} onClick={() => { setDialog(null); run(() => api.competitor.startAnalysis(p.id), '已開始 AI 分析'); }}>仍要分析</Button>
         </>}>
-        <Typography fontSize={14} mb={1}>以下項目未擷取到需要的頁面：</Typography>
+        <Typography fontSize={14} mb={1}>以下項目缺少需要的頁面：</Typography>
         <Box component="ul" sx={{ m: 0, pl: 2.5, mb: 1.5, '& li': { fontSize: 14, lineHeight: 1.8 } }}>
           {missing.map(({ site, missing: m }) => <li key={site.id}><b>{site.name}</b>：{m.map((c) => c.label).join('、')}</li>)}
         </Box>
-        <Typography fontSize={13} color="text.secondary">仍要分析時，未擷取的部分會標示為「未驗證」，不會列為缺點。</Typography>
+        <Typography fontSize={13} color="text.secondary">仍要分析時，AI 會依已擷取頁面的文字與截圖判定；找不到的功能顯示為「無」。</Typography>
       </AppDialog>
       <ManualUploadDialog open={!!manual} site={manual?.site} defaults={manual?.defaults} existing={manual ? manualCount(manual.site.id) : 0} shots={shotsMode} max={shotsMode ? MAX_SHOTS_PER_TARGET : MAX_MANUAL_SHOTS} busy={acting} onClose={() => setManual(null)} onSubmit={saveManual} />
       <ConfirmDialog open={!!delPage} title="刪除手動截圖" confirmText="刪除" onClose={() => setDelPage(null)} onConfirm={removeManual}>

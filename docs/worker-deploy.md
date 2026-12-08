@@ -43,7 +43,7 @@ unzip -q meeting-notes.zip && cd meeting-notes/worker
 
 ```bash
 gcloud artifacts repositories create ca --repository-format=docker --location=$REGION --description="競品分析 Worker"
-gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.16.4 .
+gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.17.0 .
 ```
 
 （第一次建置約 5–8 分鐘；之後更新只要重跑 `gcloud builds submit`，版本號改成新的）
@@ -68,7 +68,7 @@ gcloud secrets add-iam-policy-binding ca-supabase-secret \
 
 ```bash
 gcloud run jobs create ca-worker \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.16.4 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.17.0 --region=$REGION \
   --service-account=ca-worker@$PROJECT_ID.iam.gserviceaccount.com \
   --cpu=2 --memory=4Gi --task-timeout=3600 --max-retries=0 --tasks=1 \
   --set-env-vars=SUPABASE_URL=https://lvfpljcpyajhkdpzxcde.supabase.co,CONCURRENCY=2,MAX_RUNTIME_MIN=50 \
@@ -104,7 +104,7 @@ gcloud secrets add-iam-policy-binding ca-trigger-secret \
 
 # 部署喚醒服務
 gcloud run deploy ca-trigger \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.16.4 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.17.0 --region=$REGION \
   --service-account=ca-dispatcher@$PROJECT_ID.iam.gserviceaccount.com \
   --command=node --args=src/trigger.js \
   --cpu=1 --memory=512Mi --min-instances=0 --max-instances=1 --concurrency=10 \
@@ -222,6 +222,7 @@ gcloud run jobs execute ca-worker --region=$REGION --wait \
 - 0.16.2：分頁判斷改為「已擷取列表底下、尾端為數字」都算分頁（例如 /get_address_list/all/all/all/2）；網址或連結文字含 news、blog、catalog、消息、活動等的頁面不算門市據點頁（例如 /news_catalogs/store）。不需執行 SQL
 - 0.16.3：連結文字是「門市資訊」但網址是消息分類（/news_catalogs/store）時不算門市頁，避免擋住真正的門市頁（清心福全 /store.php）。不需執行 SQL
 - 0.16.4：Storage 上傳遇到暫時性錯誤（5xx，例如 520）自動重試 2 次（間隔 1、3 秒）；截圖或 HTML 仍上傳失敗時只影響該頁，不中止整站；擷取中途中止時網站狀態改為「部分完成」並記錄原因，不再顯示完成。不需執行 SQL
+- 0.17.0：功能判定改由 AI 依頁面文字與截圖判定：除圖片為主的頁面外，其他擷取頁面也附截圖（每種頁面類型先取 1 張，每站最多 8 張；功能分析每站約多 US$0.003–0.01）；看完仍找不到的功能標為「無」。報告不再顯示「未擷取」「未驗證」。不需執行 SQL；需重新分析才會套用
 - 0.15.0：截圖分析模式（settings.mode = 'shots'）：強模型一次讀取分析需求與全部截圖（最多 24 張），輸出比較表、各對象優缺點、建議（有我方時依影響與可信度排序）、未驗證項目；引用截圖編號由程式檢查；結果寫成 compare／optimize／master，執行紀錄記為 compare；PDF 沒有第 4 節、封面顯示分析需求（需先執行 SQL 20261213）
 - 0.14.4：同一個已擷取頁面底下的子頁面最多 2 頁（例如 /menu 底下的各區菜單；首頁底下不限）；沒有文字但主要內容有圖片或嵌入內容的頁面不再當成空頁（例如只有檢驗報告圖片的頁面）
 - 0.14.3：擷取依覆蓋率調整順序：分析任務需要的頁面類型還沒擷取到時，可能是該類型的頁面優先（加盟、聯絡、預約、報名等連結文字也算轉換頁）；同一種網址樣式（數字片段視為相同，例如 /news-detail/123）最多 2 頁，避免新聞或出發日佔滿頁數

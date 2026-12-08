@@ -82,9 +82,9 @@ function StepNode({ data, selected }) {
       <Handles dir={dir} />
       {node.friction && <WarningAmberRounded sx={{ position: 'absolute', top: 6, right: 6, fontSize: 15, color: '#d97706' }} aria-label="有卡關點" />}
       <Typography fontSize={13} fontWeight={600} lineHeight={1.35} pr={node.friction ? 2 : 0} sx={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{node.label}</Typography>
-      <Typography fontSize={11} color={node.pageId ? 'text.secondary' : 'text.disabled'} noWrap mt={0.25} sx={{ fontFamily: node.pageId ? 'ui-monospace, monospace' : undefined }}>
-        {node.pageId ? shortPath(page?.path || '', 26) : '未擷取頁面'}
-      </Typography>
+      {node.pageId && (
+        <Typography fontSize={11} color="text.secondary" noWrap mt={0.25} sx={{ fontFamily: 'ui-monospace, monospace' }}>{shortPath(page?.path || '', 26)}</Typography>
+      )}
     </Box>
   );
 }
@@ -182,11 +182,12 @@ function NodeDetail({ graph, nodeId, pagesById, chips }) {
       <Typography fontSize={15} fontWeight={700}>{n.label}</Typography>
       {n.detail && <Typography fontSize={13} color="text.secondary" lineHeight={1.7}>{n.detail}</Typography>}
       {n.friction && <Alert severity="warning" icon={<WarningAmberRounded fontSize="small" />} sx={{ py: 0, fontSize: 12.5 }}>卡關點：{n.friction}</Alert>}
-      <Box>
-        <Typography fontSize={12} fontWeight={700} color="text.secondary" mb={0.25}>對應頁面</Typography>
-        {page ? <><Typography fontSize={12.5} mb={0.5}>{page.title || page.path}</Typography>{chips([{ pageId: n.pageId }])}</>
-          : <Typography fontSize={12.5} color="text.disabled">擷取的頁面中沒有對應頁面</Typography>}
-      </Box>
+      {page && (
+        <Box>
+          <Typography fontSize={12} fontWeight={700} color="text.secondary" mb={0.25}>對應頁面</Typography>
+          <Typography fontSize={12.5} mb={0.5}>{page.title || page.path}</Typography>{chips([{ pageId: n.pageId }])}
+        </Box>
+      )}
       {(inc.length > 0 || out.length > 0) && (
         <Box>
           <Typography fontSize={12} fontWeight={700} color="text.secondary" mb={0.25}>連接</Typography>

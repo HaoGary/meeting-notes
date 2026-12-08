@@ -121,8 +121,8 @@ export function MobileDiff({ c, sites, results, features, hidden, allFeatures, o
   );
 }
 
-// 第 3 節：每個網站一張卡（主要優勢、待改善、未驗證項目）
-export function MobileSites({ c, sites, unverified = {} }) {
+// 第 3 節：每個網站一張卡（主要優勢、待改善）
+export function MobileSites({ c, sites }) {
   const txt = (arr) => (arr || []).slice(0, 3).map((x) => (typeof x === 'string' ? x : x.text));
   return (
     <Stack gap={1.5} data-testid="ca-mobile-sites">
@@ -136,12 +136,6 @@ export function MobileSites({ c, sites, unverified = {} }) {
                 <Box><Typography fontSize={12} fontWeight={700} color="#047857" mb={0.25}>主要優勢</Typography>{txt(ps.strengths).length ? <Marked items={txt(ps.strengths)} kind="pro" /> : <Typography fontSize={13} color="text.disabled">—</Typography>}</Box>
                 <Box><Typography fontSize={12} fontWeight={700} color="#b91c1c" mb={0.25}>待改善</Typography>{txt(ps.weaknesses).length ? <Marked items={txt(ps.weaknesses)} kind="con" /> : <Typography fontSize={13} color="text.disabled">—</Typography>}</Box>
               </Stack>
-            )}
-            {unverified[s.id]?.length > 0 && (
-              <Box mt={1} pl={1.5} data-testid="ca-mobile-unverified">
-                <Typography fontSize={12} fontWeight={700} color="text.secondary" mb={0.25}>未驗證項目</Typography>
-                <Box component="ul" sx={{ m: 0, pl: 2, '& li': { fontSize: 13, color: 'text.secondary', lineHeight: 1.6 } }}>{unverified[s.id].slice(0, 6).map((t, i) => <li key={i}>{t}</li>)}</Box>
-              </Box>
             )}
           </Box>
         );

@@ -7,8 +7,8 @@ import { isUnverified, unverifiedText } from './agents/verify.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const PRIORITY = { P0: ['P0・立即處理', '#b91c1c', '#fef2f2'], P1: ['P1・近期改善', '#b45309', '#fffbeb'], P2: ['P2・持續優化', '#0369a1', '#f0f9ff'] };
-const VAL = { yes: ['●', '有', '#059669'], partial: ['◐', '部分', '#d97706'], not_found: ['○', '未擷取', '#9ca3af'], no: ['○', '沒有', '#9ca3af'], unverified: ['?', '未驗證', '#9ca3af'] };
-// 功能檢核項目需要的頁面類型：該網站沒有擷取到這些類型時，「未擷取」改顯示「未驗證」（與前端 constants.js 一致）
+const VAL = { yes: ['●', '有', '#059669'], partial: ['◐', '部分', '#d97706'], not_found: ['○', '無', '#9ca3af'], no: ['○', '沒有', '#9ca3af'], unverified: ['?', '未驗證', '#9ca3af'] };
+// 功能檢核項目需要的頁面類型（保留供其他程式使用；報告不再據此顯示「未驗證」）
 export const FEATURE_NEEDS = { '篩選與排序': ['listing', 'search'], '商品／服務詳情': ['detail'], '價格資訊': ['detail', 'listing'], '線上購買／預訂': ['detail', 'form'], '線上付款': ['form'], '詢問／聯絡表單': ['form', 'contact'], '會員登入／註冊': ['auth'], '訂單／紀錄查詢': ['auth'] };
 const fmtUsd = (n) => `US$${Number(n || 0).toFixed(Number(n) < 1 ? 3 : 2)}`;
 const fmtTime = (t) => new Date(t).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
@@ -57,7 +57,6 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
   if (master?.keyPoints?.length) out.push(`<ul>${master.keyPoints.slice(0, 3).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`);
   const market = !sites.some((s) => s.is_own); // 市場研究模式：不分 P0–P2，依採用網站數排序
   if (items.length && !market) out.push(`<div class="small">改善建議：${Object.keys(PRIORITY).map((k) => `${k} ${items.filter((x) => x.priority === k).length} 項`).join('・')}${gaps.length ? `；資料不足／分析限制 ${gaps.length} 項（見附錄）` : ''}</div>`);
-  if (unverifiedCount) out.push(`<div class="small">本次未驗證 ${unverifiedCount} 項（擷取範圍內無法確認，不列為缺點，見第 3 節）</div>`);
 
   // 第 2～5 節共用的對照表樣式：網站色標頭（可再分兩欄）、第一欄淡粉底、全格線
   const COLORS = ['#8b3f86', '#3a8fd4', '#2458b5', '#0f766e', '#b45309'];
@@ -90,11 +89,11 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
   const differs = (m) => new Set(ordered.map((s) => m.values[s.id] ?? 'none')).size > 1;
   const diffFeatures = (compare?.matrix || []).filter(differs);
   const catsOf = Object.fromEntries(ordered.map((s) => [s.id, new Set([...pages.values()].filter((p) => p.site_id === s.id && p.status === 'done').map((p) => p.category))]));
-  const valOf = (m, s) => (m.values[s.id] === 'not_found' && FEATURE_NEEDS[m.feature] && !FEATURE_NEEDS[m.feature].some((c) => catsOf[s.id].has(c)) ? VAL.unverified : VAL[m.values[s.id]]);
+  const valOf = (m, s) => VAL[m.values[s.id]]; // 畫面不顯示「未驗證」：AI 依頁面與截圖判定，找不到即為「無」
   const featureTable = (list) => `<table class="grid">${siteHead('功能')}<tbody>${list.map((m) => `<tr><td class="lab">${esc(m.feature)}<span class="grp">${esc(m.group)}</span></td>${ordered.map((s) => { const v = valOf(m, s); return `<td class="c" style="color:${v ? v[2] : '#d1d5db'}"><span style="display:inline-block;width:5.5em;text-align:left">${v ? `${v[0]} ${v[1]}` : '—'}</span></td>`; }).join('')}</tr>`).join('')}</tbody></table>`;
   if (compare?.matrix?.length) {
     out.push('<h3>功能差異</h3>');
-    out.push(diffFeatures.length ? `${featureTable(diffFeatures)}<div class="note">只列各站結果不同的功能（完整檢核見附錄）；「未擷取」代表擷取頁面中未發現，不代表網站沒有；「未驗證」代表該網站沒有擷取到能確認此功能的頁面類型。</div>` : '<p class="muted">各網站功能檢核結果相同。</p>');
+    out.push(diffFeatures.length ? `${featureTable(diffFeatures)}<div class="note">只列各站結果不同的功能（完整檢核見附錄）。</div>` : '<p class="muted">各網站功能檢核結果相同。</p>');
   }
 
   // 3. 各競品主要優勢與待改善項目
@@ -106,7 +105,6 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
         const ps = compare.perSite[s.id];
         return ps ? `<td class="l">${pts(txt(ps.strengths))}</td><td class="l">${pts(txt(ps.weaknesses))}</td>` : '<td colspan="2" class="muted">資料不足</td>';
       }).join('')}</tr>
-      ${unverifiedCount ? `<tr><td class="lab"><b>未驗證項目</b><div class="small">擷取範圍內無法確認</div></td>${ordered.map((s) => `<td colspan="2" class="l muted">${unverified[s.id]?.length ? pts(unverified[s.id].slice(0, 6)) : '—'}</td>`).join('')}</tr>` : ''}
     </tbody></table>`);
   } else out.push('<p class="muted">資料不足</p>');
 

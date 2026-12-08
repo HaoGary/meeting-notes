@@ -1,6 +1,6 @@
 // 分析結果：依閱讀優先順序呈現（先結論、再差異、再建議），詳細內容預設收合
 // 1. 整體分析摘要  2. 競品關鍵差異比較  3. 各競品主要優勢與待改善項目  4. 響應式、功能及流程重點發現  5. 優先改善建議
-// - 未驗證項目（擷取範圍內無法確認）不列為缺點：第 3 節另列一列
+// - 看不到、無法確認的內容不列為缺點，也不在畫面上顯示（「未驗證」不呈現）
 // - 比較模式的建議：我方現況 → 競品做法縮圖、差距、影響任務、驗證指標、判斷依據（優先順序由 Worker 依影響與可信度計算）
 // - 相同的發現只出現一次：已在第 2、3 節引用的單站發現，第 4 節不再列出（依 compare.cited）
 // - 依據、評分理由、完整清單都收在「依據 n」、點開或詳細分頁中，不會刪除
@@ -10,7 +10,7 @@ import {
 } from '@mui/material';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
-import { PRIORITY, UNVERIFIED_RE, chunkSites, cleanUnverified, featureValue, unverifiedOf } from './constants';
+import { PRIORITY, UNVERIFIED_RE, chunkSites, cleanUnverified, featureValue } from './constants';
 import { Section } from './OverviewTab';
 import { Sev, VAL, ValIcon, scoreDetailOf, scoreTip, staleEvidence, useEvidence } from './ResultTabs';
 import { MobileDiff, MobileFindings, MobileSites } from './MobileResults';
@@ -60,7 +60,6 @@ function FindingItem({ item, chips }) {
 }
 
 // ── 1. 整體分析摘要 ──
-// 未驗證項目只在第 3 節另列一列，摘要不顯示數量
 function SummarySection({ c, m }) {
   const summary = m?.summary || c?.summary;
   return (
@@ -237,9 +236,8 @@ function DiffSection({ results, sites, c, report, title = '2. 競品關鍵差異
 }
 
 // ── 3. 各競品主要優勢與待改善項目（與第 2 節同樣的對照表樣式） ──
-function SitesSection({ sites, c, report, unverified = {}, title = '3. 各競品主要優勢與待改善項目' }) {
+function SitesSection({ sites, c, report, title = '3. 各競品主要優勢與待改善項目' }) {
   const { isMobile } = useDevice();
-  const anyUnv = sites.some((s) => unverified[s.id]?.length);
   const table = (sites, all) => (
           <TableContainer>
             <Table size="small" sx={tableSx(150 + sites.length * 340)}>
@@ -257,14 +255,6 @@ function SitesSection({ sites, c, report, unverified = {}, title = '3. 各競品
                     ];
                   })}
                 </TableRow>
-                {anyUnv && (
-                  <TableRow data-testid="ca-unverified-row">
-                    <TableCell sx={labelCell}><Typography fontSize={14.5} fontWeight={700}>未驗證項目</Typography><Typography fontSize={12} color="text.secondary" mt={0.5}>擷取範圍內無法確認</Typography></TableCell>
-                    {sites.map((s) => (
-                      <TableCell key={s.id} colSpan={2} sx={{ ...gridCell, color: 'text.secondary' }}>{unverified[s.id]?.length ? <Points items={unverified[s.id].slice(0, 6)} /> : <NoData>—</NoData>}</TableCell>
-                    ))}
-                  </TableRow>
-                )}
               </TableBody>
             </Table>
           </TableContainer>
@@ -272,7 +262,7 @@ function SitesSection({ sites, c, report, unverified = {}, title = '3. 各競品
   return (
     <Section title={title}>
       <Box sx={{ p: { xs: 1.5, sm: 2 } }}>
-        {!c?.perSite ? <NoData /> : isMobile ? <MobileSites c={c} sites={sites} unverified={unverified} /> : <SiteTables sites={sites} report={report} render={table} />}
+        {!c?.perSite ? <NoData /> : isMobile ? <MobileSites c={c} sites={sites} /> : <SiteTables sites={sites} report={report} render={table} />}
       </Box>
     </Section>
   );
@@ -451,16 +441,6 @@ export default function ResultsTab({ project, results, pages, report = false }) 
   const sites = orderSites(project.sites);
   const items = o?.items || [];
   const shots = project.settings?.mode === 'shots'; // 截圖分析：沒有單站發現（第 4 節），建議改為第 4 節
-  // 舊的分析結果中，被當成卡關點或表單問題的「看不到」內容也列入未驗證項目
-  const unverified = useMemo(() => {
-    const extra = {};
-    for (const [siteId, d] of Object.entries(results.function || {})) {
-      if (!d || d.insufficient) continue;
-      extra[siteId] = [...(d.flows || []).flatMap((fl) => (fl.frictions || []).filter((t) => UNVERIFIED_RE.test(t)).map((t) => `${fl.name}：${t}`)),
-        ...(d.forms || []).flatMap((f) => (f.issues || []).filter((t) => UNVERIFIED_RE.test(t))), ...(d.unverified || [])];
-    }
-    return unverifiedOf(c?.unverified, o?.unverified, extra);
-  }, [c, o, results.function]);
   return (
     <Stack gap={1.5}>
       {stale?.missing > 0 && (
@@ -468,9 +448,9 @@ export default function ResultsTab({ project, results, pages, report = false }) 
           分析完成後網站已重新擷取，{stale.missing === stale.total ? '結論引用的頁面都' : `結論引用的 ${stale.total} 個頁面中有 ${stale.missing} 個`}已更新，舊截圖無法顯示。結論仍依上次擷取的內容，請按「重新分析」更新結論與依據。
         </Alert>
       )}
-      <SummarySection c={c} m={m} unverified={unverified} sites={sites} />
+      <SummarySection c={c} m={m} />
       <DiffSection results={results} sites={sites} c={c} report={report} title={shots ? '2. 關鍵差異比較' : undefined} />
-      <SitesSection sites={sites} c={c} report={report} unverified={unverified} title={shots ? '3. 各對象主要優勢與待改善項目' : undefined} />
+      <SitesSection sites={sites} c={c} report={report} title={shots ? '3. 各對象主要優勢與待改善項目' : undefined} />
       {!shots && <FindingsSection results={results} sites={sites} c={c} chips={ev.chips} report={report} />}
       <ActionsSection project={project} o={o} items={items} report={report} thumb={ev.thumb} num={shots ? 4 : 5} market={project.settings?.mode === 'market' || !project.sites.some((s) => s.isOwn)} />
       {!c && !o && !m && <Alert severity="info" sx={{ fontSize: 13 }}>這次分析沒有產生跨網站比較；各網站的分析可在「功能流程」查看。</Alert>}

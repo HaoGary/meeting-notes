@@ -111,7 +111,7 @@ export default function OverviewTab({ project: p, config, hasReport, pages, onAd
                     <Stack direction="row" gap={0.75} flexWrap="wrap" flex={1}>
                       {cov.map((c) => (
                         <Chip key={c.key} size="small" variant="outlined" icon={c.ok ? <CheckCircleRounded sx={{ fontSize: '16px !important', color: '#059669 !important' }} /> : <CancelOutlined sx={{ fontSize: '16px !important', color: '#b45309 !important' }} />}
-                          label={c.ok ? `${c.label}（${[c.count - manualOf(c.key) > 0 && `${c.count - manualOf(c.key)} 頁`, manualOf(c.key) > 0 && `手動 ${manualOf(c.key)} 張`].filter(Boolean).join('・')}）` : `${c.label}：未擷取${c.need}`}
+                          label={c.ok ? `${c.label}（${[c.count - manualOf(c.key) > 0 && `${c.count - manualOf(c.key)} 頁`, manualOf(c.key) > 0 && `手動 ${manualOf(c.key)} 張`].filter(Boolean).join('・')}）` : `${c.label}：缺少${c.need}`}
                           sx={{ height: 26, fontSize: 12.5, borderColor: c.ok ? '#a7f3d0' : '#fde68a', bgcolor: c.ok ? '#fff' : '#fffbeb', color: c.ok ? 'text.primary' : '#92400e' }} />
                       ))}
                     </Stack>

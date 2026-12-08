@@ -10,7 +10,7 @@ import HighlightOff from '@mui/icons-material/HighlightOff';
 import ImageSearchOutlined from '@mui/icons-material/ImageSearchOutlined';
 import HelpOutline from '@mui/icons-material/HelpOutline';
 import WarningAmberRounded from '@mui/icons-material/WarningAmberRounded';
-import { SEVERITY, shortPath } from './constants';
+import { SEVERITY, UNVERIFIED_RE, cleanUnverified, shortPath } from './constants';
 import { SitePicker } from './SitesTab';
 import { Section } from './OverviewTab';
 import FlowDiagram from './FlowDiagram';
@@ -115,12 +115,15 @@ function usePickSite(project, data) {
 export const VAL = {
   yes: { icon: CheckCircle, color: '#059669', label: '有' },
   partial: { icon: RemoveCircleOutline, color: '#d97706', label: '部分' },
-  not_found: { icon: HighlightOff, color: '#d1d5db', label: '未擷取' },
+  not_found: { icon: HighlightOff, color: '#d1d5db', label: '無' }, // AI 依頁面文字與截圖判定，找不到即為「無」
   no: { icon: HighlightOff, color: '#d1d5db', label: '沒有' },
   none: { icon: HelpOutline, color: '#e5e7eb', label: '無分析' },
   unverified: { icon: HelpOutline, color: '#9ca3af', label: '未驗證' },
 };
 export const ValIcon = ({ v, title }) => { const x = VAL[v] || VAL.none; const I = x.icon; return <Tooltip title={title || x.label}><I sx={{ fontSize: 20, color: x.color }} aria-label={x.label} /></Tooltip>; };
+
+// 畫面不顯示「未驗證／無法確認」類內容：卡關點只列實際看到的阻礙；資料不足說明不顯示
+const visibleFrictions = (fl) => (fl.frictions || []).filter((t) => !UNVERIFIED_RE.test(t)).map((t) => cleanUnverified(t, 200));
 
 export function FunctionTab({ project, results, pages }) {
   const { sites, site, setId, d } = usePickSite(project, results.function);
@@ -142,7 +145,6 @@ export function FunctionTab({ project, results, pages }) {
               ))}
             </Box>
           ))}
-          {d.features.some((f) => f.value === 'not_found') && <Typography fontSize={12} color="text.disabled" sx={{ px: 2, py: 1.25, borderTop: 1, borderColor: 'divider' }}>灰色＝擷取的頁面中未發現，不代表網站沒有此功能。</Typography>}
         </Section>
         <Stack gap={1.5}>
           {d.summary && <Section title="摘要"><Typography fontSize={14} lineHeight={1.8} p={2}>{d.summary}</Typography></Section>}
@@ -151,10 +153,10 @@ export function FunctionTab({ project, results, pages }) {
             {d.flows.map((fl, i) => (
               <Box key={`${fl.name}-${i}`} sx={{ p: 2, borderBottom: 1, borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}>
                 <FlowDiagram flow={fl} pagesById={pagesById} chips={ev.chips} />
-                {fl.frictions?.length > 0 && (
+                {visibleFrictions(fl).length > 0 && (
                   <Stack gap={1} sx={{ mt: 1.5, px: 1.75, py: 1.5, bgcolor: '#fff7ed', borderRadius: 2 }}>
                     <Typography fontSize={13} fontWeight={700} color="#9a3412">卡關點</Typography>
-                    {fl.frictions.map((t, k) => (
+                    {visibleFrictions(fl).map((t, k) => (
                       <Stack key={k} direction="row" gap={1} alignItems="flex-start">
                         <WarningAmberRounded sx={{ fontSize: 16, color: '#d97706', mt: '2px', flex: 'none' }} />
                         <Typography fontSize={13} lineHeight={1.6}>{t}</Typography>
@@ -165,7 +167,6 @@ export function FunctionTab({ project, results, pages }) {
               </Box>
             ))}
           </Section>
-          <DataGaps items={d.dataGaps} />
         </Stack>
       </Box>
       {ev.dialog}

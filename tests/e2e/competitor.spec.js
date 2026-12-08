@@ -42,8 +42,10 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.getByRole('dialog').getByRole('button', { name: '關閉' }).click();
   // 未驗證項目：第 3 節另列；摘要不顯示「本次未驗證」
-  await expect(page.getByTestId('ca-unverified-row')).toContainText('送出後是否寄確認信無法確認');
-  await expect(page.getByTestId('ca-unverified-toggle')).toHaveCount(0);
+  // 畫面不顯示「未驗證」「未擷取」：AI 依頁面與截圖判定，找不到的功能顯示「無」
+  await expect(page.getByTestId('ca-unverified-row')).toHaveCount(0);
+  await expect(page.getByText('送出後是否寄確認信無法確認')).toHaveCount(0);
+  await expect(page.getByText(/未驗證|未擷取/)).toHaveCount(0);
   await expect(page.getByText(/本次未驗證/)).toHaveCount(0);
   await shot(page, 'd-results');
   // 重點發現：點項目看說明，再點依據開啟截圖
@@ -180,6 +182,9 @@ test('操作流程圖：節點與連線、條件分支、點節點看詳細、�
   await expect(fig).toBeVisible();
   await expect(fig.locator('.react-flow__node')).toHaveCount(7);
   await expect(fig.locator('.react-flow__edge')).toHaveCount(8);
+  // 功能清單只顯示 有／部分／無；流程圖與卡關點不顯示「未擷取」「未驗證」
+  await expect(page.getByText(/未擷取|未驗證|擷取的頁面中未發現/)).toHaveCount(0);
+  await expect(page.getByLabel('無').first()).toBeVisible();
   await expect(fig.getByText('未登入')).toBeVisible();
   await expect(fig.getByText('返回修改')).toBeVisible();
   await fig.getByText('是否已登入').click();
@@ -248,7 +253,7 @@ test('P0：我方網站必填、市場研究模式、關鍵頁面與覆蓋率檢
   // 覆蓋率：beta 有關鍵頁面（詳情 ✓），alpha 沒有詳情頁
   const cov = page.getByText('頁面覆蓋率');
   await expect(cov).toBeVisible();
-  await expect(page.getByText('查看詳情：未擷取詳情頁').first()).toBeVisible();
+  await expect(page.getByText('查看詳情：缺少詳情頁').first()).toBeVisible();
   await expect(page.getByText(/查看詳情（1 頁）/)).toBeVisible();
   await expect(page.getByText(/關鍵頁面：\/tours\/kyoto-5d/)).toBeVisible();
   // 補上關鍵頁面：只擷取這幾頁

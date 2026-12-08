@@ -284,7 +284,7 @@ export function NewProjectDialog({ open, api, defaults, aiEnabled, canBudget = t
             <Box sx={{ bgcolor: '#f9fafb', borderRadius: 2, p: 2 }}>
               <Typography fontSize={13} fontWeight={700} mb={0.75}>接下來</Typography>
               <Typography fontSize={13} color="text.secondary" lineHeight={1.8}>
-                建立後到「截圖」分頁，為每個比較對象上傳截圖（每個最多 {MAX_SHOTS_PER_TARGET} 張，依順序代表步驟），再按「分析」。AI 只依截圖判斷，看不到的內容會列為「未驗證」。每次分析約 US$0.05–0.20，依截圖數量而定。
+                建立後到「截圖」分頁，為每個比較對象上傳截圖（每個最多 {MAX_SHOTS_PER_TARGET} 張，依順序代表步驟），再按「分析」。AI 只依截圖判斷。每次分析約 US$0.05–0.20，依截圖數量而定。
               </Typography>
               {!aiEnabled && <Stack direction="row" gap={0.75} alignItems="center" mt={1.5}><Dot color="#b45309" /><Typography fontSize={12.5} color="warning.dark">AI 分析尚未啟用，可以先建立並上傳截圖</Typography></Stack>}
             </Box>

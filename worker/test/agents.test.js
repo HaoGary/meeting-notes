@@ -488,3 +488,22 @@ test('方案 3：文字很少、以圖片為主的頁面附上頁面截圖，依
   assert.equal(out.features.find((f) => f.name === '價格資訊').detail, '菜單圖片列出各尺寸價格（依頁面截圖）');
   assert.equal(out.features.find((f) => f.name === '站內搜尋').detail, '首頁有搜尋');
 });
+
+test('功能判定：其他頁面也附截圖（每種頁面類型先取 1 張，每站最多 8 張），找不到的功能標 not_found（畫面顯示「無」）', async () => {
+  const { buildFunctionSpec } = await import('../src/agents/function.js');
+  const img = await sharp({ create: { width: 1280, height: 1600, channels: 3, background: '#eee' } }).jpeg().toBuffer();
+  const cats = ['home', 'listing', 'listing', 'listing', 'detail', 'detail', 'form', 'contact', 'other', 'article', 'about'];
+  const pages = cats.map((c, i) => ({ id: `p${i}`, site_id: 's1', url: `https://a.example/p${i}`, path: `/p${i}`, title: `p${i}`, depth: c === 'home' ? 0 : 1, category: c, status: 'done', source: 'link', shots: { desktop: `p${i}.jpg` }, meta: { media: 2, textLength: 900 }, text_excerpt: 'x'.repeat(900) }));
+  const store = memoryStore({ project: { id: 'p1', settings: {} }, sites: [{ id: 's1' }] });
+  store.db.blobs = Object.fromEntries(pages.map((p) => [`${p.id}.jpg`, img]));
+  const spec = await buildFunctionSpec({ site: { id: 's1', name: 'A', origin: 'https://a.example' }, pages, devices: ['desktop'], store, model: 'gpt-5-mini' });
+  const labels = spec.input[0].content.filter((c) => c.type === 'input_text' && c.text.startsWith('[頁面截圖]')).map((c) => c.text.split(' ')[1].replace('pageId=', ''));
+  assert.equal(labels.length, 8);
+  const catOf = Object.fromEntries(pages.map((p) => [p.id, p.category]));
+  assert.deepEqual([...new Set(labels.map((id) => catOf[id]))].sort(), ['about', 'article', 'contact', 'detail', 'form', 'home', 'listing', 'other'].sort(), '每種頁面類型先取 1 張');
+  assert.match(spec.instructions, /看完所有頁面文字與截圖仍找不到 → not_found（畫面顯示為「無」）/);
+  // 一般頁面截圖的依據不加註「依頁面截圖」（只有圖片為主的頁面加註）
+  const out = spec.postProcess({ summary: 's', flows: [], formIssues: [], dataGaps: [], features: [{ name: '站內搜尋', value: 'yes', detail: '首頁有搜尋框', evidence: [{ pageId: 'p0' }] }] });
+  assert.equal(out.features.find((f) => f.name === '站內搜尋').detail, '首頁有搜尋框');
+  assert.equal(out.features.find((f) => f.name === '線上付款').value, 'not_found');
+});
