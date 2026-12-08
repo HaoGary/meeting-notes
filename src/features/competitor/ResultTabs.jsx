@@ -15,6 +15,7 @@ import { SitePicker } from './SitesTab';
 import { Section } from './OverviewTab';
 import FlowDiagram from './FlowDiagram';
 import { ShotDialog } from './Screenshot';
+import { useDoc } from './doc';
 
 
 // 分析結果引用、但目前已不存在的依據頁面（分析後重新擷取，頁面被取代或移除）
@@ -37,6 +38,7 @@ export function staleEvidence(results, pages) {
 }
 
 export function useEvidence(pages, sites) {
+  const doc = useDoc(); // 報告（文件式排版）：截圖縮圖放大，充分利用內容寬度
   const siteName = (id) => sites?.find((x) => x.id === id)?.name;
   const byId = useMemo(() => Object.fromEntries((pages || []).map((x) => [x.id, x])), [pages]);
   const [open, setOpen] = useState(null);
@@ -67,7 +69,7 @@ export function useEvidence(pages, sites) {
     const device = ev?.device && pg?.shots?.includes(ev.device) ? ev.device : pg?.shots?.[0] || 'desktop';
     const url = pg?.shotUrls?.[device];
     return (
-      <Box component="figure" sx={{ m: 0, width: { xs: 'auto', sm: 220 }, flex: { xs: '1 1 0', sm: 'none' }, minWidth: 0, maxWidth: 220 }}>
+      <Box component="figure" sx={{ m: 0, minWidth: 0, ...(doc ? { flex: '1 1 0', maxWidth: 440 } : { width: { xs: 'auto', sm: 220 }, flex: { xs: '1 1 0', sm: 'none' }, maxWidth: 220 }) }}>
         <Box component={pg ? 'button' : 'div'} type={pg ? 'button' : undefined} onClick={pg ? () => setOpen({ page: pg, device }) : undefined} aria-label={pg ? `放大截圖：${label}・${pg.title || pg.path}` : undefined}
           sx={{ all: 'unset', boxSizing: 'border-box', display: 'block', width: '100%', aspectRatio: '16 / 10', border: 1, borderColor: 'divider', borderRadius: 1, overflow: 'hidden', bgcolor: '#f3f4f6', cursor: pg ? 'zoom-in' : 'default', '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' } }}>
           {url ? <Box component="img" src={url} alt="" loading="lazy" sx={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'top', display: 'block' }} />

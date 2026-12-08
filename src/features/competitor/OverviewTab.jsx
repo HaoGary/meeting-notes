@@ -6,6 +6,7 @@ import { tableHeadCellSx } from '../../components/common/tableStyles';
 import { useDevice } from '../../hooks/useDevice';
 import { AGENTS, FOCUS, TASK, coverageOf, fmtUsd, shortPath } from './constants';
 import { AgentStatus, Progress, SiteLabel, SiteStatus } from './common';
+import { DOC_TYPE, DocContext, useDoc } from './doc';
 
 // 10 步驟對應：設定（1-3）→ 擷取（4-5）→ AI 分析（6-7）→ 比較（8）→ 報告（9-10）
 const FLOW = ['建立專案與設定', '網站探索與擷取', 'AI Agent 分析', '競品比較', '產生報告'];
@@ -17,12 +18,26 @@ function flowStep(p, hasReport) {
   return 1;
 }
 
-export const Section = ({ title, extra, children, sx }) => (
-  <Paper variant="outlined" className="ca-section" sx={{ borderRadius: 1.5, overflow: 'hidden', ...sx }}>
-    {title && <Stack className="ca-section-head" direction="row" alignItems="center" gap={1} flexWrap="wrap" sx={{ px: 2, py: 1.5, borderBottom: 1, borderColor: 'divider' }}><Typography fontWeight={700} fontSize={15} flex={1} minWidth={0}>{title}</Typography>{extra}</Stack>}
-    {children}
-  </Paper>
-);
+export const Section = ({ title, extra, children, sx }) => {
+  const doc = useDoc();
+  // 報告（文件式排版）：標題＋內容直接排在文件中，不加外框；內容區塊不再額外內縮，與標題左右對齊
+  if (doc) {
+    const h = doc.level === 3 ? 'h3' : 'h2';
+    return (
+      <Box component="section" className={`ca-section ca-doc-${h}`} sx={{ ...(h === 'h2' ? { borderTop: 1, borderColor: 'divider', pt: { xs: 3, sm: 4 }, mt: { xs: 3, sm: 4 } } : { mt: { xs: 3, sm: 3.5 } }),
+        '& > .ca-doc-body > *': { px: '0 !important', pt: '0 !important', pb: '0 !important' } }}>
+        {title && <Stack className="ca-section-head" direction="row" alignItems="baseline" gap={1} flexWrap="wrap" mb={h === 'h2' ? 2 : 1.25}><Typography component={h} sx={DOC_TYPE[h]} flex={1} minWidth={0}>{title}</Typography>{extra}</Stack>}
+        <DocContext.Provider value={{ ...doc, level: 3 }}><Box className="ca-doc-body">{children}</Box></DocContext.Provider>
+      </Box>
+    );
+  }
+  return (
+    <Paper variant="outlined" className="ca-section" sx={{ borderRadius: 1.5, overflow: 'hidden', ...sx }}>
+      {title && <Stack className="ca-section-head" direction="row" alignItems="center" gap={1} flexWrap="wrap" sx={{ px: 2, py: 1.5, borderBottom: 1, borderColor: 'divider' }}><Typography fontWeight={700} fontSize={15} flex={1} minWidth={0}>{title}</Typography>{extra}</Stack>}
+      {children}
+    </Paper>
+  );
+};
 
 export default function OverviewTab({ project: p, config, hasReport, pages, onAddKeyPages, onManual }) {
   const { isMobile } = useDevice();

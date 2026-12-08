@@ -1,7 +1,7 @@
 // 報告：完整分析報告預覽、列印、歷史紀錄
 // （「匯出／下載 PDF」按鈕已依需求移除；api.competitor.exportPdf 與 Worker 的 PDF 產生程式保留，未刪除）
 import { useEffect, useState } from 'react';
-import { Alert, Box, Button, Chip, CircularProgress, Divider, GlobalStyles, Paper, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, CircularProgress, GlobalStyles, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material';
 import PrintOutlined from '@mui/icons-material/PrintOutlined';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
 import { useToast } from '../../components/common/ui';
@@ -9,6 +9,7 @@ import { hostOf } from './constants';
 import { Section } from './OverviewTab';
 import ResultsTab from './ResultsTab';
 import { FlowPlanView, isFlowplan } from './FlowPlan';
+import { DOC_TYPE, DocContext } from './doc';
 
 // 報告列印版面：A4 橫式；只印報告本身（其他畫面不佔版面、不產生空白頁）；
 // 解除外框固定高度與捲動區，內容才不會只印出可視範圍；寬表格改為填滿頁寬（網站多時由 ResultsTab 分組成多張表）
@@ -64,29 +65,38 @@ export default function ReportTab({ api, project: p, results: current, pages }) 
           正在檢視第 {r.runNo} 次分析的報告（過去的紀錄）。
         </Alert>
       )}
-      <Stack direction="row" gap={1} justifyContent="flex-end" flexWrap="wrap">
+      <Stack direction="row" gap={1} justifyContent="flex-end" flexWrap="wrap" sx={{ maxWidth: 1080, width: '100%', mx: 'auto' }}>
         <Button variant="outlined" startIcon={<PrintOutlined />} onClick={() => window.print()}>列印</Button>
       </Stack>
-      <Paper id="ca-report" variant="outlined" sx={{ borderRadius: 2, p: { xs: 2.5, sm: 4 }, maxWidth: 1200, mx: 'auto', width: '100%' }}>
-        {p.demo && <Typography fontSize={12} color="text.disabled">示範資料</Typography>}
-        <Typography fontSize={26} fontWeight={800} mt={0.5}>{p.name}</Typography>
-        <Typography fontSize={13} color="text.secondary" mt={0.5}>產出時間 {fmt(r.createdAt)}・{p.sites.length} 個{p.settings?.mode === 'shots' ? '比較對象（截圖分析）' : '網站'}</Typography>
-        {p.settings?.mode === 'shots' && p.settings.brief && <Typography fontSize={13.5} mt={1} sx={{ whiteSpace: 'pre-wrap' }}><b>分析需求：</b>{p.settings.brief}</Typography>}
-        <Stack direction="row" gap={0.75} flexWrap="wrap" mt={1.5}>
-          {p.sites.map((s) => <Chip key={s.id} size="small" label={/^shots:/.test(s.url || '') ? s.name : `${s.name}（${hostOf(s.url)}）`} color={s.isOwn ? 'primary' : 'default'} variant={s.isOwn ? 'filled' : 'outlined'} />)}
-        </Stack>
-        <Divider sx={{ my: 2.5 }} />
-        <ResultsTab project={p} results={results} pages={pages} report />
-        {isFlowplan(results.function?.project) && (
-          <Box mt={2} data-testid="ca-report-flowplan">
-            <Typography fontSize={18} fontWeight={800} mb={1.25}>6. 建議功能與流程</Typography>
-            <FlowPlanView project={p} plan={results.function.project} pages={pages} report />
+      {/* 文件式排版：單一頁面、單欄連續閱讀；標題層級 H1／H2／H3，章節以留白與細分隔線區分 */}
+      <Box component="article" id="ca-report" aria-label={`${p.name} 分析報告`}
+        sx={{ bgcolor: 'background.paper', border: 1, borderColor: 'divider', borderRadius: { xs: 0, sm: 1 }, borderLeftWidth: { xs: 0, sm: 1 }, borderRightWidth: { xs: 0, sm: 1 }, mx: { xs: -1.5, sm: 'auto' }, width: { xs: 'auto', sm: '100%' }, maxWidth: 1080, boxSizing: 'border-box',
+          px: { xs: 2, sm: 6, md: 8 }, py: { xs: 3, sm: 6 }, '& p, & li': { lineHeight: 1.8 } }}>
+        <Box component="header">
+          {p.demo && <Typography fontSize={12} color="text.disabled" mb={0.5}>示範資料</Typography>}
+          <Typography component="h1" sx={DOC_TYPE.h1}>{p.name}</Typography>
+          <Typography fontSize={14} color="text.secondary" mt={1}>產出時間 {fmt(r.createdAt)}・{p.sites.length} 個{p.settings?.mode === 'shots' ? '比較對象（截圖分析）' : '網站'}</Typography>
+          {p.settings?.mode === 'shots' && p.settings.brief && <Typography fontSize={14.5} mt={1.5} sx={{ whiteSpace: 'pre-wrap' }}><b>分析需求：</b>{p.settings.brief}</Typography>}
+          <Typography fontSize={14} color="text.secondary" mt={0.75}>
+            {p.sites.map((s, i) => <span key={s.id}>{i > 0 && '、'}<Box component="span" sx={{ color: 'text.primary', fontWeight: s.isOwn ? 700 : 500 }}>{s.name}{s.isOwn && !s.name.includes('我方') ? '（我方）' : ''}</Box>{!/^shots:/.test(s.url || '') && <Box component="span">（{hostOf(s.url)}）</Box>}</span>)}
+          </Typography>
+        </Box>
+        <DocContext.Provider value={{ level: 2 }}>
+          <Box mt={{ xs: 1, sm: 2 }}>
+            <ResultsTab project={p} results={results} pages={pages} report />
+            {isFlowplan(results.function?.project) && (
+              <Box data-testid="ca-report-flowplan">
+                <Section title="6. 建議功能與流程"><FlowPlanView project={p} plan={results.function.project} pages={pages} report /></Section>
+              </Box>
+            )}
           </Box>
-        )}
-      </Paper>
+        </DocContext.Provider>
+      </Box>
 
-      <Section title="歷史紀錄">
-        <Table size="small" sx={{ '& th': tableHeadCellSx }}>
+      {/* 歷史紀錄：報告以外的操作，放在文件下方 */}
+      <Box component="section" sx={{ maxWidth: 1080, width: '100%', mx: 'auto', mt: 1 }}>
+        <Typography component="h2" sx={{ ...DOC_TYPE.h4, mb: 1 }}>歷史紀錄</Typography>
+        <Table size="small" sx={{ '& th': tableHeadCellSx, bgcolor: 'background.paper', border: 1, borderColor: 'divider' }}>
           <TableHead><TableRow><TableCell>分析</TableCell><TableCell>產出時間</TableCell><TableCell align="right">網站</TableCell><TableCell align="right">發現</TableCell></TableRow></TableHead>
           <TableBody>
             {(history || []).map((h) => (
@@ -98,7 +108,7 @@ export default function ReportTab({ api, project: p, results: current, pages }) 
             {history && !history.length && <TableRow><TableCell colSpan={4} sx={{ textAlign: 'center', color: 'text.disabled', py: 3 }}>還沒有報告</TableCell></TableRow>}
           </TableBody>
         </Table>
-      </Section>
+      </Box>
     </Stack>
   );
 }

@@ -12,6 +12,7 @@ import ExpandMore from '@mui/icons-material/ExpandMore';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
 import { PRIORITY, UNVERIFIED_RE, chunkSites, cleanUnverified, featureValue } from './constants';
 import { Section } from './OverviewTab';
+import { useDoc } from './doc';
 import { Sev, VAL, ValIcon, scoreDetailOf, scoreTip, staleEvidence, useEvidence } from './ResultTabs';
 import { MobileDiff, MobileFindings, MobileSites } from './MobileResults';
 import { useDevice } from '../../hooks/useDevice';
@@ -441,10 +442,11 @@ export default function ResultsTab({ project, results, pages, report = false }) 
   const sites = orderSites(project.sites);
   const items = o?.items || [];
   const shots = project.settings?.mode === 'shots'; // 截圖分析：沒有單站發現（第 4 節），建議改為第 4 節
+  const doc = useDoc();
   return (
-    <Stack gap={1.5}>
+    <Stack gap={doc ? 0 : 1.5}>
       {stale?.missing > 0 && (
-        <Alert severity="warning" data-testid="ca-stale-notice" sx={{ fontSize: 13, '@media print': { display: 'none' } }}>
+        <Alert severity="warning" data-testid="ca-stale-notice" sx={{ fontSize: 13, mb: doc ? 1 : 0, '@media print': { display: 'none' } }}>
           分析完成後網站已重新擷取，{stale.missing === stale.total ? '結論引用的頁面都' : `結論引用的 ${stale.total} 個頁面中有 ${stale.missing} 個`}已更新，舊截圖無法顯示。結論仍依上次擷取的內容，請按「重新分析」更新結論與依據。
         </Alert>
       )}

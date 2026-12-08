@@ -6,6 +6,7 @@ import { Alert, Box, Chip, Stack, Typography } from '@mui/material';
 import FlowDiagram, { EDGE_COLOR, EDGE_NAME } from './FlowDiagram';
 import { Section } from './OverviewTab';
 import { EvidenceButton, useEvidence } from './ResultTabs';
+import { DOC_TYPE, useDoc } from './doc';
 
 const LEVEL = { 必要: { color: '#b91c1c', bg: '#fef2f2' }, 輔助: { color: '#b45309', bg: '#fffbeb' }, 選用: { color: '#475569', bg: '#f1f5f9' } };
 export const isFlowplan = (d) => d?.kind === 'flowplan';
@@ -33,6 +34,32 @@ function Legend() {
 }
 
 function Features({ plan, chips, report }) {
+  const doc = useDoc();
+  // 報告（文件式排版）：分組用 H4 標題＋清單，不加外框
+  if (doc) {
+    return (
+      <Stack gap={2.5}>
+        {plan.groups.map((g) => (
+          <Box key={g} sx={{ breakInside: 'avoid' }}>
+            <Typography component="h4" sx={DOC_TYPE.h4} mb={0.75}>{g}</Typography>
+            <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+              {plan.features.filter((f) => f.group === g).map((f) => (
+                <Box component="li" key={f.key} data-testid="ca-flowplan-feature" sx={{ py: 1, borderTop: 1, borderColor: 'divider', '&:last-child': { borderBottom: 1, borderColor: 'divider' } }}>
+                  <Stack direction="row" gap={0.75} alignItems="center" flexWrap="wrap">
+                    <Typography fontSize={14.5} fontWeight={600}>{f.name}</Typography><LevelChip level={f.level} /><SourceChip source={f.source} />
+                  </Stack>
+                  {f.desc && <Typography fontSize={14} color="text.secondary" mt={0.25}>{f.desc}</Typography>}
+                  {f.source === 'observed' && (f.sites?.length > 0 || f.merged?.length > 0) && (
+                    <Typography fontSize={12.5} color="text.secondary" mt={0.25}>{f.sites?.length > 0 && `參考：${f.sites.join('、')}`}{f.merged?.length > 0 && `（整合：${f.merged.join('；')}）`}</Typography>
+                  )}
+                </Box>
+              ))}
+            </Box>
+          </Box>
+        ))}
+      </Stack>
+    );
+  }
   return (
     <Stack gap={1.5}>
       {plan.groups.map((g) => (
@@ -66,12 +93,13 @@ function Features({ plan, chips, report }) {
  * report：報告模式（不顯示依據按鈕；流程圖仍可點節點查看）
  */
 export function FlowPlanView({ project, plan, pages, report = false }) {
+  const doc = useDoc();
   const ev = useEvidence(pages, project.sites);
   const pagesById = useMemo(() => Object.fromEntries((pages || []).map((x) => [x.id, x])), [pages]);
   const features = useMemo(() => new Map((plan.features || []).map((f) => [f.key, f])), [plan]);
   const count = { observed: plan.features.filter((f) => f.source === 'observed').length, ai: plan.features.filter((f) => f.source === 'ai').length };
   return (
-    <Stack gap={1.5}>
+    <Stack gap={doc ? 0 : 1.5}>
       {plan.summary && (
         <Section title="規劃摘要">
           <Box p={2}>
@@ -89,11 +117,11 @@ export function FlowPlanView({ project, plan, pages, report = false }) {
         <Box p={{ xs: 1.5, sm: 2 }}><Features plan={plan} chips={ev.chips} report={report} /></Box>
       </Section>
       <Section title="建議流程">
-        <Box sx={{ px: 2, pt: 1.5 }}><Legend /></Box>
+        <Box sx={{ px: 2, pt: 1.5 }} className="ca-legend"><Legend /></Box>
         {!plan.flows.length && <Typography fontSize={13} color="text.disabled" p={2}>這次沒有產生建議流程。</Typography>}
         {plan.flows.map((fl, i) => (
-          <Box key={`${fl.name}-${i}`} data-testid="ca-flowplan-flow" sx={{ p: 2, borderBottom: 1, borderColor: 'divider', '&:last-child': { borderBottom: 0 }, breakInside: 'avoid' }}>
-            <Typography fontSize={15} fontWeight={700}>{fl.name}</Typography>
+          <Box key={`${fl.name}-${i}`} data-testid="ca-flowplan-flow" sx={doc ? { mt: i ? 4 : 2 } : { p: 2, borderBottom: 1, borderColor: 'divider', '&:last-child': { borderBottom: 0 }, breakInside: 'avoid' }}>
+            <Typography component={doc ? 'h4' : 'p'} sx={doc ? DOC_TYPE.h4 : { fontSize: 15, fontWeight: 700 }}>{fl.name}</Typography>
             {fl.goal && <Typography fontSize={13} color="text.secondary" mt={0.25}>{fl.goal}</Typography>}
             {fl.rationale?.length > 0 && (
               <Box component="ul" sx={{ m: 0, mt: 0.75, mb: 1.25, pl: 2.25, '& li': { fontSize: 13, lineHeight: 1.7 } }}>{fl.rationale.map((t, k) => <li key={k}>{t}</li>)}</Box>
