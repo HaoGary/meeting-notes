@@ -110,7 +110,7 @@ export function TaskDialog({ open, api, task, onClose, onSaved }) {
   return (
     <Dialog open={!!open} onClose={busy ? undefined : onClose} maxWidth="sm" fullWidth fullScreen={isMobile} disableEnforceFocus={checking === 'folder'} aria-labelledby="ns-task-title">
       <DialogTitle id="ns-task-title" sx={{ pr: 6, fontSize: 17 }}>
-        {task ? '編輯同步任務' : '新增同步任務'}
+        {task ? '編輯同步任務' : '新增同步'}
         <IconButton aria-label="關閉" onClick={onClose} disabled={busy} sx={{ position: 'absolute', right: 10, top: 10 }}><CloseIcon fontSize="small" /></IconButton>
       </DialogTitle>
       <DialogContent sx={{ pt: '4px !important' }}>

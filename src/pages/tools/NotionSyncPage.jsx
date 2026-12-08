@@ -195,7 +195,7 @@ export default function NotionSyncPage({ api }) {
             ]}
             action={(
               <Tooltip title={ready ? '' : '請先連結 Notion 與 Google 帳號'}>
-                <span><Button variant="contained" startIcon={<Add />} disabled={!ready} onClick={() => setEditor({ task: null })}>新增同步任務</Button></span>
+                <span><Button variant="contained" startIcon={<Add />} disabled={!ready} onClick={() => setEditor({ task: null })}>新增同步</Button></span>
               </Tooltip>
             )} />
 

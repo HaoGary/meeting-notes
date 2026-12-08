@@ -11,7 +11,7 @@ test('新增任務：網址驗證、選擇資料夾、建立後立即同步、�
   await expect(page.getByText('已連結')).toHaveCount(2);
   await expect(page.getByRole('button', { name: '產品週會紀錄', exact: true })).toBeVisible();
 
-  await page.getByRole('button', { name: '新增同步任務' }).click();
+  await page.getByRole('button', { name: '新增同步' }).click();
   const dlg = page.getByRole('dialog');
   await dlg.getByRole('button', { name: '建立任務' }).click();
   await expect(dlg.getByText('請先驗證 Notion 頁面')).toBeVisible();
@@ -44,7 +44,7 @@ test('新增任務：網址驗證、選擇資料夾、建立後立即同步、�
   await expect(row.getByText('正常')).toBeVisible();
 
   // 同一頁面、同一資料夾不能重複建立
-  await page.getByRole('button', { name: '新增同步任務' }).click();
+  await page.getByRole('button', { name: '新增同步' }).click();
   await dlg.getByLabel('1. Notion 頁面網址').fill(NOTION);
   await dlg.getByRole('button', { name: '驗證' }).click();
   await dlg.getByLabel('2. Google Drive 資料夾').fill('https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQr');
@@ -114,10 +114,10 @@ test('帳號連結：中斷後不能新增任務，重新連結後恢復；沒�
   await page.getByRole('button', { name: '中斷連結' }).first().click();
   await page.getByRole('dialog').getByRole('button', { name: '中斷連結' }).click();
   await expect(page.getByText('未連結')).toBeVisible();
-  await expect(page.getByRole('button', { name: '新增同步任務' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: '新增同步' })).toBeDisabled();
   await page.getByRole('button', { name: '連結', exact: true }).click();
   await expect(page.getByText('已連結')).toHaveCount(2);
-  await expect(page.getByRole('button', { name: '新增同步任務' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: '新增同步' })).toBeEnabled();
 
   await page.getByRole('banner').getByText('Gary Chen').click();
   await page.getByRole('menuitem', { name: '登出' }).click();

@@ -9,7 +9,7 @@ import { AgentStatus, Progress, SiteLabel, SiteStatus } from './common';
 import { DOC_TYPE, DocContext, useDoc } from './doc';
 
 // 10 步驟對應：設定（1-3）→ 擷取（4-5）→ AI 分析（6-7）→ 比較（8）→ 報告（9-10）
-const FLOW = ['建立專案與設定', '網站探索與擷取', 'AI Agent 分析', '競品比較', '產生報告'];
+const FLOW = ['建立專案', '網站探索', 'AI Agent 分析', '競品比較', '產生報告'];
 function flowStep(p, hasReport) {
   if (hasReport) return 5;
   if (p.status === 'analyzing') return 2;
