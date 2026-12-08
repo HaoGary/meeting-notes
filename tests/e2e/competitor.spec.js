@@ -233,12 +233,21 @@ test('報告列印：網站分組、表格不超出頁寬', async ({ page }) => 
   // 比較面向只顯示名稱，不顯示副標（結論句）
   await expect(rep.getByText('首屏搜尋入口', { exact: true }).first()).toBeVisible();
   await expect(page.getByText('B 首屏即可搜尋；我方行動版搜尋落在第二屏。')).toHaveCount(0);
-  // 表格填滿內容寬度、不被裁切（桌機與平板寬度）
-  for (const w of [1440, 900]) {
+  await expect(rep.getByText('整體評估', { exact: true })).toBeVisible();
+  await expect(page.getByText('各站最具代表性的項目')).toHaveCount(0);
+  // 表格（參考 Claude）：桌機完整顯示；較窄時只有表格區左右滑動，頁面不被撐寬
+  for (const w of [1440, 900, 390]) {
     await page.setViewportSize({ width: w, height: 900 });
-    const over = await page.evaluate(() => { const a = document.querySelector('#ca-report'); const right = a.getBoundingClientRect().right - parseFloat(getComputedStyle(a).paddingRight);
-      return [...a.querySelectorAll('table')].filter((t) => t.offsetParent && t.getBoundingClientRect().right > right + 1).length; });
-    expect(over, `寬度 ${w} 有表格超出內容寬度`).toBe(0);
+    const r = await page.evaluate(() => { const a = document.querySelector('#ca-report'); const right = a.getBoundingClientRect().right - parseFloat(getComputedStyle(a).paddingRight) + 1;
+      const boxes = [...a.querySelectorAll('.MuiTableContainer-root')].filter((t) => t.offsetParent);
+      return { page: document.documentElement.scrollWidth - window.innerWidth, outside: boxes.filter((t) => t.getBoundingClientRect().right > right).length,
+        tables: [...a.querySelectorAll('table')].filter((t) => t.offsetParent).length, scrolls: boxes.filter((t) => t.scrollWidth > t.clientWidth + 1).length };
+    });
+    expect(r.page, `寬度 ${w} 頁面被撐寬`).toBeLessThanOrEqual(0);
+    expect(r.outside, `寬度 ${w} 表格區超出內容寬度`).toBe(0);
+    expect(r.tables, `寬度 ${w} 也用表格呈現`).toBeGreaterThan(3);
+    if (w === 1440) expect(r.scrolls, '桌機不需要左右滑動').toBe(0);
+    if (w === 390) expect(r.scrolls, '手機寬度由表格區左右滑動').toBeGreaterThan(0);
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(page.getByRole('button', { name: /PDF/ })).toHaveCount(0); // 已移除匯出／下載 PDF
@@ -411,7 +420,7 @@ test('截圖分析：建立（需求＋比較對象）、上傳截圖、每個�
 
 test.describe('手機版（390px）', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-  test('分析結果、報告、總覽都不需要左右滑動；改用卡片呈現', async ({ page }) => {
+  test('分析結果、總覽不需要左右滑動（卡片呈現）；報告頁面不被撐寬', async ({ page }) => {
     const errors = trackErrors(page);
     await login(page, 'competitor-cp_demo~results');
     await expect(page.getByTestId('ca-mobile-diff')).toBeVisible();
@@ -430,7 +439,9 @@ test.describe('手機版（390px）', () => {
     for (const tab of ['報告', '總覽', '截圖', '功能流程']) {
       await page.getByRole('tab', { name: tab, exact: true }).click();
       await page.waitForTimeout(500);
-      expect(await overflow(), tab).toEqual({ page: false, scrollers: 0 });
+      // 報告：表格參考 Claude 的呈現，只有表格區可左右滑動，頁面本身不被撐寬
+      if (tab === '報告') expect((await overflow()).page, tab).toBe(false);
+      else expect(await overflow(), tab).toEqual({ page: false, scrollers: 0 });
     }
     await expect(page.getByTestId('ca-mobile-flow')).toHaveCount(0); // 功能流程分頁沒有總覽進度
     await page.getByRole('tab', { name: '總覽', exact: true }).click();
@@ -474,4 +485,25 @@ test('依據已更新：分析後重新擷取使依據頁面不存在時，提�
   await page.getByText('行動版首屏加入行程搜尋').click();
   await expect(page.getByText('依據已更新，請重新分析').first()).toBeVisible();
   await shot(page, 'd-stale-all');
+});
+
+test('報告列印 A4：列印時版面不重新排列（避免最後幾頁被截掉）、流程圖整張在畫布內不裁切', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await login(page, 'competitor-cp_demo~report');
+  await expect(page.getByText('1. 整體分析摘要')).toBeVisible();
+  await page.waitForTimeout(500);
+  const tables = () => page.locator('#ca-report table').count();
+  const before = await tables();
+  await page.emulateMedia({ media: 'print' });
+  await page.waitForTimeout(500);
+  expect(await tables(), '列印時表格分組不變').toBe(before);
+  // 流程圖：所有節點都在畫布範圍內
+  const inside = await page.evaluate(() => [...document.querySelectorAll('#ca-report .ca-flow-canvas')].every((c) => {
+    const b = c.getBoundingClientRect();
+    return [...c.querySelectorAll('.react-flow__node')].every((n) => { const r = n.getBoundingClientRect(); return r.left >= b.left - 1 && r.right <= b.right + 1 && r.top >= b.top - 1 && r.bottom <= b.bottom + 1; });
+  }));
+  expect(inside, '流程圖節點超出畫布').toBe(true);
+  await page.emulateMedia({ media: 'screen' });
+  const pdf = await page.pdf({ preferCSSPageSize: true });
+  expect(pdf.length).toBeGreaterThan(10000);
 });

@@ -40,7 +40,7 @@ function Features({ plan, chips, report }) {
     return (
       <Stack gap={2.5}>
         {plan.groups.map((g) => (
-          <Box key={g} sx={{ breakInside: 'avoid' }}>
+          <Box key={g}>
             <Typography component="h4" sx={DOC_TYPE.h4} mb={0.75}>{g}</Typography>
             <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
               {plan.features.filter((f) => f.group === g).map((f) => (

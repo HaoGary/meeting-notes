@@ -101,7 +101,7 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
   if (compare?.perSite && Object.keys(compare.perSite).length) {
     const txt = (arr) => (arr || []).slice(0, 3).map((x) => x.text ?? x);
     out.push(`<table class="grid pc">${siteHead('項目', ['主要優勢', '待改善'])}<tbody>
-      <tr><td class="lab"><b>整體評估</b><div class="small">各站最具代表性的項目</div></td>${ordered.map((s) => {
+      <tr><td class="lab"><b>整體評估</b></td>${ordered.map((s) => {
         const ps = compare.perSite[s.id];
         return ps ? `<td class="l">${pts(txt(ps.strengths))}</td><td class="l">${pts(txt(ps.weaknesses))}</td>` : '<td colspan="2" class="muted">資料不足</td>';
       }).join('')}</tr>

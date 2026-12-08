@@ -9,6 +9,7 @@ import { Alert, Box, Chip, Stack, ToggleButton, ToggleButtonGroup, Typography } 
 import WarningAmberRounded from '@mui/icons-material/WarningAmberRounded';
 import { useDevice } from '../../hooks/useDevice';
 import { shortPath } from './constants';
+import { useDoc } from './doc';
 
 // 節點類型：step（各站觀察流程）；action（使用者操作）、system（系統處理）用於建議流程
 const SIZE = { start: [140, 44], end: [140, 44], step: [196, 66], action: [196, 70], system: [196, 70], decision: [168, 100] };
@@ -128,7 +129,7 @@ function TerminalNode({ data, selected }) {
 const NODE_TYPES = { step: StepNode, action: StepNode, system: StepNode, decision: DecisionNode, start: TerminalNode, end: TerminalNode };
 
 // ── 畫布 ──
-function Canvas({ graph, dir, pagesById, selected, onSelect, height }) {
+function Canvas({ graph, dir, pagesById, selected, onSelect, height, fitAll = false }) {
   const { fitView, getViewport, setViewport } = useReactFlow();
   const built = useMemo(() => {
     const { pos, routes } = layout(graph, dir);
@@ -160,17 +161,28 @@ function Canvas({ graph, dir, pagesById, selected, onSelect, height }) {
   // 橫向流程太長、縮到最小仍放不下時，從開始節點（最左側）開始顯示，其餘可拖曳畫布查看
   useEffect(() => {
     const t = setTimeout(async () => {
+      // 報告（fitAll）：整張圖都要在畫布內，不裁切
+      if (fitAll) { await fitView({ padding: 0.05, minZoom: 0.05, maxZoom: 1 }); return; }
       await fitView({ padding: 0.15, minZoom: 0.55 });
       const v = getViewport();
       if (dir === 'LR' && v.zoom <= 0.56) setViewport({ x: 16, y: v.y, zoom: v.zoom });
     }, 30);
     return () => clearTimeout(t);
-  }, [graph, dir, fitView, getViewport, setViewport]);
+  }, [graph, dir, fitAll, fitView, getViewport, setViewport]);
+  // 列印：整張流程圖縮放到畫布內，避免右側或下方的節點被裁切；列印結束後恢復
+  useEffect(() => {
+    const before = () => { fitView({ padding: 0.04, minZoom: 0.05, maxZoom: 1 }); };
+    const after = () => { if (fitAll) before(); else fitView({ padding: 0.15, minZoom: 0.55 }); };
+    const mql = window.matchMedia?.('print'); const onMedia = (e) => (e.matches ? before() : after());
+    window.addEventListener('beforeprint', before); window.addEventListener('afterprint', after); mql?.addEventListener('change', onMedia);
+    return () => { window.removeEventListener('beforeprint', before); window.removeEventListener('afterprint', after); mql?.removeEventListener('change', onMedia); };
+  }, [fitView, fitAll]);
   return (
-    <Box sx={{ height, border: 1, borderColor: 'divider', borderRadius: 1.5, bgcolor: '#fafbfc', '& .react-flow__edge-textbg': { stroke: 'none' } }}>
+    <Box className="ca-flow-canvas" sx={{ height, border: 1, borderColor: 'divider', borderRadius: 1.5, bgcolor: '#fafbfc', '& .react-flow__edge-textbg': { stroke: 'none' },
+      '@media print': { breakInside: 'avoid', '& .react-flow__controls, & .react-flow__attribution': { display: 'none' } } }}>
       <ReactFlow nodes={nodes} edges={edges} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} nodeTypes={NODE_TYPES} edgeTypes={EDGE_TYPES} nodesDraggable={false}
         onNodeClick={(_, n) => onSelect(n.id)} onPaneClick={() => onSelect(null)}
-        fitView fitViewOptions={{ padding: 0.15, minZoom: 0.55 }} minZoom={0.3} maxZoom={1.8} nodesConnectable={false} edgesFocusable={false} panOnDrag zoomOnPinch zoomOnScroll={false} preventScrolling={false}>
+        fitView fitViewOptions={fitAll ? { padding: 0.05, minZoom: 0.05, maxZoom: 1 } : { padding: 0.15, minZoom: 0.55 }} minZoom={0.05} maxZoom={1.8} nodesConnectable={false} edgesFocusable={false} panOnDrag zoomOnPinch zoomOnScroll={false} preventScrolling={false}>
         <Background gap={18} size={1} color="#e5e7eb" />
         <Controls showInteractive={false} position="bottom-right" />
       </ReactFlow>
@@ -225,18 +237,31 @@ function NodeDetail({ graph, nodeId, pagesById, chips, features }) {
  * 單一流程的流程圖
  * flow：{ name, nodes, edges, frictions } 或舊格式 { name, steps, stepPages }
  */
+// 報告：依流程圖的長寬比選擇排列方向（在約 A4 橫式可用範圍 1000×620 內縮放比例較大的方向），列印時不被裁切也較易閱讀
+function bestDir(graph) {
+  const zoomOf = (d) => {
+    const { pos } = layout(graph, d);
+    let w = 0; let h = 0;
+    for (const n of graph.nodes) { const p = pos.get(n.id); const [nw, nh] = SIZE[n.type] || SIZE.step; w = Math.max(w, p.x + nw); h = Math.max(h, p.y + nh); }
+    return Math.min(1000 / (w + 60), 620 / (h + 60));
+  };
+  return zoomOf('TB') > zoomOf('LR') ? 'TB' : 'LR';
+}
+
 export default function FlowDiagram({ flow, pagesById, chips, features, title = true }) {
   const { isMobile } = useDevice();
-  const [dir, setDir] = useState(isMobile ? 'TB' : 'LR');
-  const [selected, setSelected] = useState(null);
+  const doc = useDoc();
   const graph = useMemo(() => toGraph(flow), [flow]);
+  const [dir, setDir] = useState(() => (doc ? bestDir(graph) : isMobile ? 'TB' : 'LR'));
+  const [selected, setSelected] = useState(null);
   const depth = graph.nodes.length;
-  const height = dir === 'LR' ? { xs: 320, md: 340 } : { xs: Math.min(620, 120 + depth * 70), md: Math.min(660, 140 + depth * 76) };
+  // 報告：固定高度（約 A4 橫式一頁內），列印時整張圖縮放到畫布內
+  const height = doc ? { xs: 420, sm: 620 } : dir === 'LR' ? { xs: 320, md: 340 } : { xs: Math.min(620, 120 + depth * 70), md: Math.min(660, 140 + depth * 76) };
   return (
     <Box>
       <Stack direction="row" alignItems="center" gap={1} mb={1} flexWrap="wrap">
         <Typography fontWeight={700} fontSize={14} flex={1}>{title ? flow.name : ''}</Typography>
-        <ToggleButtonGroup size="small" exclusive value={dir} onChange={(_, v) => v && setDir(v)} aria-label={`${flow.name}排列方向`}>
+        <ToggleButtonGroup className="ca-flow-dir" sx={{ '@media print': { display: 'none' } }} size="small" exclusive value={dir} onChange={(_, v) => v && setDir(v)} aria-label={`${flow.name}排列方向`}>
           <ToggleButton value="LR" sx={{ px: 1.25, py: 0.25, fontSize: 12 }}>橫向</ToggleButton>
           <ToggleButton value="TB" sx={{ px: 1.25, py: 0.25, fontSize: 12 }}>縱向</ToggleButton>
         </ToggleButtonGroup>
@@ -244,7 +269,7 @@ export default function FlowDiagram({ flow, pagesById, chips, features, title = 
       <Stack gap={1.25}>
         <ReactFlowProvider>
           <Box role="figure" aria-label={`${flow.name}流程圖：${graph.nodes.map((n) => n.label).join('、')}`}>
-            <Canvas graph={graph} dir={dir} pagesById={pagesById} selected={selected} onSelect={setSelected} height={height} />
+            <Canvas graph={graph} dir={dir} pagesById={pagesById} selected={selected} onSelect={setSelected} height={height} fitAll={!!doc} />
           </Box>
         </ReactFlowProvider>
         {/* 節點詳細：選取節點後才顯示，沒有資訊時不顯示空白區塊 */}

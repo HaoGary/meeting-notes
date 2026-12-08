@@ -37,6 +37,10 @@ const PRINT_CSS = {
     '#ca-report thead': { display: 'table-header-group' },
     '#ca-report tr': { breakInside: 'avoid', pageBreakInside: 'avoid' },
     '#ca-report tr.ca-keep-next': { breakAfter: 'avoid', pageBreakAfter: 'avoid' },
+    // 文件式排版：標題不與內容分頁、手機版卡片的每一列不跨頁、流程圖不跨頁（圖片在畫布內完整縮放）
+    '#ca-report h1, #ca-report h2, #ca-report h3, #ca-report h4': { breakAfter: 'avoid', pageBreakAfter: 'avoid' },
+    '#ca-report [data-testid^="ca-mobile"] .MuiStack-root > div, #ca-report li': { breakInside: 'avoid', pageBreakInside: 'avoid' },
+    '#ca-report .ca-flow-canvas, #ca-report figure, #ca-report img': { breakInside: 'avoid', pageBreakInside: 'avoid' },
   },
 };
 
@@ -71,11 +75,18 @@ export default function ReportTab({ api, project: p, results: current, pages }) 
       {/* 文件式排版：單一頁面、單欄連續閱讀；標題層級 H1／H2／H3，章節以留白與細分隔線區分 */}
       <Box component="article" id="ca-report" aria-label={`${p.name} 分析報告`}
         sx={{ bgcolor: 'background.paper', border: 1, borderColor: 'divider', borderRadius: { xs: 0, sm: 1 }, borderLeftWidth: { xs: 0, sm: 1 }, borderRightWidth: { xs: 0, sm: 1 }, mx: { xs: -1.5, sm: 'auto' }, width: { xs: 'auto', sm: '100%' }, maxWidth: 1080, boxSizing: 'border-box',
-          // 左右間距隨裝置寬度變化（16–64px）；表格填滿內容寬度並自動換行，不裁切、不需左右捲動
+          // 左右間距隨裝置寬度變化（16–64px）
           px: 'clamp(16px, 5vw, 64px)', py: 'clamp(24px, 5vw, 48px)', '& p, & li': { lineHeight: 1.8 },
-          '& .MuiTableContainer-root': { overflow: 'visible !important' },
-          '& table': { minWidth: '0 !important', width: '100% !important', tableLayout: 'fixed' },
-          '& th, & td': { minWidth: '0 !important', position: 'static !important', overflowWrap: 'anywhere', wordBreak: 'break-word' }
+          // 表格（參考 Claude 的呈現）：填滿內容寬度、文字換行；放不下時只有表格區左右滑動，頁面不被撐寬；第一欄固定
+          // 簡潔樣式：細橫線分隔、表頭粗體加底線、沒有直線格線與大面積背景色
+          '& .MuiTableContainer-root': { overflowX: 'auto', WebkitOverflowScrolling: 'touch', '@media print': { overflowX: 'visible' } },
+          '& table': { width: '100%', border: 'none !important', borderCollapse: 'collapse' },
+          '& th, & td': { border: 'none !important', borderBottom: (t) => `1px solid ${t.palette.divider} !important`, bgcolor: 'transparent !important', color: 'text.primary', overflowWrap: 'break-word' },
+          '& thead th': { borderBottom: '1.5px solid #cbd5e1 !important', fontWeight: '700 !important', textAlign: 'left !important', fontSize: '13.5px !important', py: '10px !important' },
+          '& thead tr + tr th': { color: 'text.secondary !important', fontWeight: '600 !important', fontSize: '12.5px !important', borderBottomWidth: '1px !important' },
+          '& tbody td:first-of-type': { textAlign: 'left !important', fontWeight: 600 },
+          // 固定的第一欄需要不透明底色，左右滑動時才不會與其他欄重疊
+          '& tbody td:first-of-type, & thead th:first-of-type': { bgcolor: 'background.paper !important' },
         }}>
         <Box component="header">
           {p.demo && <Typography fontSize={12} color="text.disabled" mb={0.5}>示範資料</Typography>}
