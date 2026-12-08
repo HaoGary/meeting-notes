@@ -17,11 +17,15 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   await expect(page.getByText('示範資料').first()).toBeVisible();
   await expect(page.getByText('Competitor Comparison Agent')).toBeVisible();
   await shot(page, 'd-overview');
-  for (const [tab, text] of [['分析結果', '1. 整體分析摘要'], ['功能流程詳細', '操作流程'], ['網站與截圖', '模擬截圖（預覽模式）'], ['報告', '5. 優先改善建議']]) {
+  await expect(page.getByRole('tablist').first().getByRole('tab')).toHaveText(['總覽', '網站截圖', '分析結果', '功能流程', '報告']);
+  for (const [tab, text] of [['網站截圖', '模擬截圖（預覽模式）'], ['分析結果', '1. 整體分析摘要'], ['功能流程', '操作流程'], ['報告', '5. 優先改善建議']]) {
     await page.getByRole('tab', { name: tab, exact: true }).click();
     await expect(page.getByText(text).first()).toBeVisible();
     await shot(page, `d-${tab.replace(/\W+/g, '') || tab}`);
   }
+  // 方案 2：由安全互動取得的頁面標示來源
+  await page.getByRole('tab', { name: '網站截圖', exact: true }).click();
+  await expect(page.getByText('互動取得・更多').first()).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Design System' })).toHaveCount(0);
   await expect(page.getByRole('tab', { name: /UI\/UX/ })).toHaveCount(0);
   // 分析結果：五段依序呈現；建議預設收合，點開才顯示問題／方案
@@ -37,10 +41,10 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   await page.getByRole('button', { name: /^放大截圖：競品做法/ }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.getByRole('dialog').getByRole('button', { name: '關閉' }).click();
-  // 未驗證項目：第 3 節另列，摘要顯示數量並可展開
+  // 未驗證項目：第 3 節另列；摘要不顯示「本次未驗證」
   await expect(page.getByTestId('ca-unverified-row')).toContainText('送出後是否寄確認信無法確認');
-  await page.getByTestId('ca-unverified-toggle').click();
-  await expect(page.getByTestId('ca-unverified-toggle')).toContainText('本次未驗證 2 項');
+  await expect(page.getByTestId('ca-unverified-toggle')).toHaveCount(0);
+  await expect(page.getByText(/本次未驗證/)).toHaveCount(0);
   await shot(page, 'd-results');
   // 重點發現：點項目看說明，再點依據開啟截圖
   await page.getByText('輪播在行動版佔滿首屏').click();
@@ -94,11 +98,11 @@ test('建立專案：驗證、模擬擷取、失敗網站、AI 尚未啟用', as
   await shot(page, 'd-crawled');
   // AI 尚未啟用：按鈕停用、結果頁籤不顯示假資料
   await expect(page.getByRole('button', { name: '啟動 AI 分析' })).toBeDisabled();
-  await page.getByRole('tab', { name: '功能流程詳細', exact: true }).click();
+  await page.getByRole('tab', { name: '功能流程', exact: true }).click();
   await expect(page.getByText('AI 分析尚未啟用').first()).toBeVisible();
   await expect(page.getByText('系統不會用模擬資料代替分析結果', { exact: false })).toBeVisible();
   // 頁面清單：網址正規化（去掉追蹤參數）
-  await page.getByRole('tab', { name: '網站與截圖' }).click();
+  await page.getByRole('tab', { name: '網站截圖' }).click();
   await expect(page.getByText('alpha-travel.example').first()).toBeVisible();
   await shot(page, 'd-sites');
   // 重新擷取失敗頁面 → 仍被擋（不嘗試繞過）
@@ -255,7 +259,7 @@ test('P0：我方網站必填、市場研究模式、關鍵頁面與覆蓋率檢
   await expect(page.getByText(/已開始擷取「alpha-travel.example」的關鍵頁面/)).toBeVisible();
   await expect(page.getByTestId(/coverage-/).first()).toContainText('查看詳情（1 頁）', { timeout: 20_000 });
   // 頁面清單標示「關鍵頁面」
-  await page.getByRole('tab', { name: '網站與截圖' }).click();
+  await page.getByRole('tab', { name: '網站截圖' }).click();
   await expect(page.getByText('關鍵頁面', { exact: true }).first()).toBeVisible();
   // P1-M 手動上傳截圖：從覆蓋率進入，格式、個資確認檢查；上傳後覆蓋率顯示「手動 n 張」
   await page.getByRole('tab', { name: '總覽' }).click();
@@ -277,7 +281,7 @@ test('P0：我方網站必填、市場研究模式、關鍵頁面與覆蓋率檢
   await expect(page.getByText('已上傳 1 張截圖到「gamma-tour.example」')).toBeVisible();
   await expect(gamma).toContainText('查看詳情（手動 1 張）');
   // 頁面清單：標示「手動上傳」，可刪除
-  await page.getByRole('tab', { name: '網站與截圖' }).click();
+  await page.getByRole('tab', { name: '網站截圖' }).click();
   await page.getByRole('tab', { name: 'gamma-tour.example' }).click();
   await page.getByRole('button', { name: /行程詳情（需登入）/ }).click();
   await expect(page.getByText('沒有原始網址')).toBeVisible();
@@ -335,7 +339,7 @@ test('截圖分析：建立（需求＋比較對象）、上傳截圖、每個�
   // 總覽：需求、比較對象；沒有擷取相關分頁與按鈕
   await expect(page.getByText('這兩張是同一個報名功能的兩種流程圖')).toBeVisible();
   await expect(page.getByRole('tab', { name: '截圖' })).toBeVisible();
-  await expect(page.getByRole('tab', { name: '功能流程詳細' })).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: '功能流程' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '分析', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: '更多操作' }).click();
   await expect(page.getByRole('menuitem', { name: '全部重新擷取' })).toHaveCount(0);
@@ -363,4 +367,71 @@ test('截圖分析：建立（需求＋比較對象）、上傳截圖、每個�
   await page.getByRole('tab', { name: '截圖' }).click();
   await expect(page.getByText('手動上傳截圖（步驟 2）')).toBeVisible();
   errors.assertNone();
+});
+
+test.describe('手機版（390px）', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  test('分析結果、報告、總覽都不需要左右滑動；改用卡片呈現', async ({ page }) => {
+    const errors = trackErrors(page);
+    await login(page, 'competitor-cp_demo~results');
+    await expect(page.getByTestId('ca-mobile-diff')).toBeVisible();
+    await expect(page.getByTestId('ca-mobile-sites')).toBeVisible();
+    await expect(page.getByTestId('ca-mobile-findings')).toBeVisible();
+    await expect(page.getByTestId('ca-mobile-actions')).toBeVisible();
+    // 建議：點標題展開
+    await page.getByRole('button', { name: /行動版首屏加入行程搜尋/ }).click();
+    await expect(page.getByText('搜尋使用率、進入行程頁比例')).toBeVisible();
+    const overflow = () => page.evaluate(() => {
+      const vw = document.documentElement.clientWidth;
+      const wide = [...document.querySelectorAll('main *')].filter((e) => e.scrollWidth > e.clientWidth + 4 && ['auto', 'scroll'].includes(getComputedStyle(e).overflowX));
+      return { page: document.documentElement.scrollWidth > vw, scrollers: wide.length };
+    });
+    expect(await overflow()).toEqual({ page: false, scrollers: 0 });
+    for (const tab of ['報告', '總覽', '截圖', '功能流程']) {
+      await page.getByRole('tab', { name: tab, exact: true }).click();
+      await page.waitForTimeout(500);
+      expect(await overflow(), tab).toEqual({ page: false, scrollers: 0 });
+    }
+    await expect(page.getByTestId('ca-mobile-flow')).toHaveCount(0); // 功能流程分頁沒有總覽進度
+    await page.getByRole('tab', { name: '總覽', exact: true }).click();
+    await expect(page.getByTestId('ca-mobile-flow')).toContainText('已完成 5 個步驟');
+    errors.assertNone();
+  });
+});
+
+test('依據已更新：分析後重新擷取使依據頁面不存在時，提示重新分析並標示依據', async ({ page }) => {
+  await login(page, 'competitor');
+  await page.getByRole('button', { name: '示範：旅遊網站比較', exact: true }).click();
+  await page.getByRole('tab', { name: '分析結果', exact: true }).click();
+  await expect(page.getByText('1. 整體分析摘要')).toBeVisible();
+  await expect(page.getByTestId('ca-stale-notice')).toHaveCount(0);
+  // 模擬重新擷取：移除一個被依據引用的頁面
+  const removed = await page.evaluate((key) => {
+    const db = JSON.parse(localStorage.getItem(key));
+    const json = JSON.stringify(db.competitor.results || []);
+    const ids = [...json.matchAll(/"pageId":"([^"]+)"/g)].map((m) => m[1]).filter((id) => db.competitor.pages.some((p) => p.id === id));
+    const id = ids[0];
+    db.competitor.pages = db.competitor.pages.filter((p) => p.id !== id);
+    localStorage.setItem(key, JSON.stringify(db));
+    return id;
+  }, 'meeting-notes-preview-db-v6');
+  expect(removed).toBeTruthy();
+  await page.reload();
+  await page.getByRole('tab', { name: '分析結果', exact: true }).click();
+  await expect(page.getByTestId('ca-stale-notice')).toContainText('請按「重新分析」');
+  await expect(page.getByTestId('ca-stale-notice')).toContainText(/結論引用的 \d+ 個頁面中有 1 個已更新/);
+  await shot(page, 'd-stale');
+  // 全部依據頁面都被取代：提示改為「都已更新」，建議的依據縮圖標示「依據已更新」
+  await page.evaluate((key) => {
+    const db = JSON.parse(localStorage.getItem(key));
+    const used = new Set([...JSON.stringify(db.competitor.results || []).matchAll(/"pageId":"([^"]+)"/g)].map((m) => m[1]));
+    db.competitor.pages = db.competitor.pages.filter((p) => !used.has(p.id));
+    localStorage.setItem(key, JSON.stringify(db));
+  }, 'meeting-notes-preview-db-v6');
+  await page.reload();
+  await page.getByRole('tab', { name: '分析結果', exact: true }).click();
+  await expect(page.getByTestId('ca-stale-notice')).toContainText('結論引用的頁面都已更新');
+  await page.getByText('行動版首屏加入行程搜尋').click();
+  await expect(page.getByText('依據已更新，請重新分析').first()).toBeVisible();
+  await shot(page, 'd-stale-all');
 });

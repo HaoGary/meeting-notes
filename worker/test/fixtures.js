@@ -11,7 +11,7 @@ export function startSite({ blocked = false, refuseAfterHome = false } = {}) {
   const hits = [];
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
-    hits.push(url.pathname + url.search);
+    hits.push((req.method !== 'GET' ? `${req.method} ` : '') + url.pathname + url.search);
     const send = (code, body, type = 'text/html; charset=utf-8') => { res.writeHead(code, { 'Content-Type': type }); res.end(body); };
     if (blocked && url.pathname !== '/robots.txt') return send(403, '<html><title>Just a moment...</title><body>Checking your browser before accessing. Verify you are human.</body></html>');
     if (refuseAfterHome && !['/', '/robots.txt'].includes(url.pathname) && !url.pathname.startsWith('/sitemap')) return send(403, '<html><title>Forbidden</title><body>Forbidden</body></html>');
@@ -37,6 +37,31 @@ export function startSite({ blocked = false, refuseAfterHome = false } = {}) {
       case '/blank': return send(200, '<!doctype html><html><head><title>每日行程</title></head><body><main></main></body></html>');
       // 覆蓋率測試（依希望好茶實際結構簡化）：首頁連到多個新聞列表與新聞內容；加盟表單連結沒有關鍵字網址
       case '/drink': return send(200, layout('飲料首頁', [1, 2, 3, 4, 5].map((i) => `<a href="/load_page/get_news_list/${i}">消息 ${i}</a>`).join('') + [1, 2, 3, 4, 5, 6].map((i) => `<a href="/load_page/get_news_content/1/${i}">新聞 ${i}</a>`).join('') + '<a href="/load_page/get_menu_page">飲品菜單</a><a href="/load_page/get_has_navi_page/2/11">加盟洽詢</a>'));
+      // 方案 1：由程式延遲產生內容、捲動才載入的內容、檔案下載連結
+      case '/lazy': return send(200, '<!doctype html><html><head><title>延遲載入</title></head><body><main id="m"></main><div style="height:3000px"></div><div id="tail">底部</div><a href="/files/report">下載報告</a><a href="/lazy2">下一頁</a>'
+        + '<script>setTimeout(()=>{document.getElementById("m").innerHTML="<h1>行程列表</h1><p>"+"由程式產生的內容。".repeat(20)+"</p>"},1500);'
+        + 'new IntersectionObserver((es)=>{if(es[0].isIntersecting){const p=document.createElement("p");p.textContent="捲動後才載入的推薦行程";document.getElementById("m").appendChild(p)}}).observe(document.getElementById("tail"));</script></body></html>');
+      case '/files/report': res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment; filename="report.bin"' }); return res.end('binary');
+      case '/lazy2': return send(200, '<!doctype html><html><head><title>第二頁</title></head><body><main><p>' + '第二頁內容。'.repeat(20) + '</p></main></body></html>');
+      // 方案 2：安全互動（搜尋表單、POST 表單、聯絡表單、分頁籤、details、載入更多）
+      case '/i': return send(200, layout('互動首頁', `
+        <form action="/i/stores" method="get"><select name="city"><option value="">請選擇縣市</option><option value="tpe">台北</option></select><input name="q" placeholder="關鍵字"><button type="submit">搜尋</button></form>
+        <form action="/i/post-search" method="post"><select name="c"><option value="1">A</option></select><button type="submit">搜尋</button></form>
+        <form action="/i/contact" method="get"><input name="name" placeholder="姓名"><input type="email" name="email"><button type="submit">送出</button></form>
+        <div><button role="tab" aria-selected="false" id="t2" onclick="document.getElementById('p2').hidden=false">優惠方案</button><div id="p2" hidden>分頁籤裡的優惠內容</div></div>
+        <details><summary>常見問題</summary><p>展開後的退費說明</p></details>
+        <div id="list"></div><button type="button" onclick="document.getElementById('list').innerHTML='<a href=/i/more-item>更多商品</a>'">載入更多</button>
+        <button type="button" onclick="location.href='/i/buy'">立即購買</button>`));
+      case '/i/stores': return send(200, layout(`門市搜尋結果 ${url.searchParams.get('city') || ''}`, '<ul>' + [1, 2, 3, 4, 5, 6].map((i) => `<li><div class="item">門市 ${i}</div></li>`).join('') + '</ul>'));
+      case '/i/more-item': return send(200, layout('更多商品', '<p>NT$ 1,200 起</p>'));
+      case '/i/post-search': case '/i/contact': case '/i/buy': return send(200, layout('不應到達', '<p>x</p>'));
+      // 門市頁優先、列表分頁不佔額度（希望好茶實測：最新消息分頁佔滿 10 頁，門市據點與菜單沒擷取到）
+      case '/w': return send(200, layout('飲料首頁', '<a href="/w/load_page/get_news_list">最新消息</a><a href="/index.php/w/load_page/get_news_list/1">最新消息</a><a href="/w/load_page/get_drink_list">飲品</a><a href="/w/load_page/get_address_list/all">門市據點</a><a href="/w/shops-near">找店</a>'));
+      case '/w/load_page/get_news_list': case '/index.php/w/load_page/get_news_list/1':
+        return send(200, layout('最新消息', '<ul>' + [1, 2, 3, 4, 5, 6].map((i) => `<li><a href="/w/load_page/get_news_content/${i}">消息 ${i}</a></li>`).join('') + '</ul>' + [1, 2, 3, 10].map((i) => `<a href="/w/load_page/get_news_list/${i}">${i}</a><a href="/w/load_page/get_news_list/1/${i}">p${i}</a>`).join('')));
+      case '/w/load_page/get_drink_list': return send(200, layout('飲品', '<ul>' + [1, 2, 3, 4, 5, 6].map((i) => `<li><a href="/w/drink/${i}">飲品 ${i}</a></li>`).join('') + '</ul>'));
+      case '/w/load_page/get_address_list/all': return send(200, layout('門市據點', '<ul>' + [1, 2, 3, 4, 5, 6].map((i) => `<li>門市 ${i} 台中市</li>`).join('') + '</ul>'));
+      case '/w/shops-near': return send(200, layout('找店', '<p>附近門市</p>'));
       case '/m': return send(200, layout('菜單首頁', '<a href="/m/menu">菜單</a><a href="/m/report">檢驗報告</a><a href="/m/contact-us">聯絡我們</a>'));
       case '/m/menu': return send(200, layout('菜單', ['north', 'south', 'east', 'west', 'central'].map((x) => `<a href="/m/menu/${x}-menu">${x}</a>`).join('')));
       case '/m/report': return send(200, '<!doctype html><html><head><title>檢驗報告</title></head><body><main><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="400" height="600" alt=""></main></body></html>');
@@ -46,6 +71,8 @@ export function startSite({ blocked = false, refuseAfterHome = false } = {}) {
       case '/outside': return send(200, layout('其他區塊', '<p>不在範圍內</p>'));
       case '/booking': return send(200, layout('線上預約', '<form>' + Array.from({ length: 8 }, (_, i) => `<input name="f${i}" placeholder="欄位${i}" ${i < 5 ? 'required' : ''}>`).join('') + '<button>送出</button></form>'));
       default:
+        if (/^\/w\/load_page\/get_news_list\//.test(url.pathname)) return send(200, layout(`最新消息 ${url.pathname}`, '<ul>' + [1, 2, 3, 4, 5, 6].map((i) => `<li><a href="/w/load_page/get_news_content/${i}">消息 ${i}</a></li>`).join('') + '</ul>'));
+        if (url.pathname.startsWith('/w/load_page/get_news_content/') || url.pathname.startsWith('/w/drink/')) return send(200, layout(`內容 ${url.pathname}`, `<p>${'內容說明。'.repeat(40)}</p>`));
         if (url.pathname.startsWith('/m/menu/')) return send(200, layout(`分區菜單 ${url.pathname}`, '<ul>' + [1, 2, 3, 4, 5, 6, 7].map((i) => `<li><div class="item">飲品 ${i}</div></li>`).join('') + '</ul>'));
         if (url.pathname.startsWith('/load_page/get_news_list/')) return send(200, layout(`消息列表 ${url.pathname.slice(-1)}`, [1, 2, 3].map((i) => `<a href="/load_page/get_news_content/1/${i + 10 * Number(url.pathname.slice(-1))}">新聞</a>`).join('')));
         if (url.pathname.startsWith('/load_page/get_news_content/')) return send(200, layout(`新聞 ${url.pathname}`, `<p>${'最新消息內容。'.repeat(40)}</p>`));

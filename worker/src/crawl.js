@@ -1,7 +1,8 @@
 // 網站探索與擷取（一個 crawl 任務 = 一個網站）
 // 流程：robots.txt → Sitemap → 首頁與內部連結（廣度優先）→ 每頁擷取文字／結構／樣式 → Desktop／Mobile 截圖 → 寫入 ca_pages
 import { randomUUID } from 'node:crypto';
-import { CONVERT_URL, TASK_CATS, bareHost, classify, crawlable, depthOf, diversify, inScope, looksEmpty, normalizeUrl, parseExclude, parseRobots, parseSitemap, pathOf, patternOf, scopePrefixOf, shouldScope, urlPriority } from './discover.js';
+import { CONVERT_URL, STORE_URL, TASK_CATS, bareHost, classify, crawlable, depthOf, diversify, inScope, looksEmpty, normalizeUrl, parseExclude, parseRobots, parseSitemap, pageBaseOf, pathOf, patternOf, scopePrefixOf, shouldScope, urlPriority } from './discover.js';
+import { interactPage } from './interact.js';
 import { extractInPage, looksLikeChallenge } from './extract.js';
 
 export const USER_AGENT_TOKEN = 'BesttourCompetitorBot';
@@ -63,16 +64,36 @@ async function openPage(context, url) {
   try {
     res = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: NAV_TIMEOUT });
     await page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {});
-    // 觸發延遲載入：捲到底再回頂端
-    await page.evaluate(async () => {
-      const h = Math.min(document.documentElement.scrollHeight, 12000);
-      for (let y = 0; y < h; y += 900) { window.scrollTo(0, y); await new Promise((r) => setTimeout(r, 120)); }
-      window.scrollTo(0, 0);
-    }).catch(() => {});
-    await page.waitForTimeout(400);
+    await settle(page);
   } catch (e) { error = e; }
   return { page, res, error };
 }
+
+// 等內容載入完成再擷取（方案 1）：
+// 1. 由程式產生內容的頁面：等主要文字長度穩定（最多 4 秒）
+// 2. 捲動才載入的內容：慢慢捲到底（每次 600px、停 200ms，最多 15,000px），捲完再等網路閒置與圖片載入，最後回到頂端
+export async function settle(page, { maxWaitMs = 4000, maxScroll = 15000 } = {}) {
+  await page.evaluate(async (max) => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const len = () => (document.body?.innerText || '').length;
+    let prev = -1; let same = 0;
+    for (let t = 0; t < max && same < 2; t += 300) { const n = len(); same = n > 0 && n === prev ? same + 1 : 0; prev = n; await sleep(300); }
+  }, maxWaitMs).catch(() => {});
+  await page.evaluate(async (limit) => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    for (let y = 0; y < Math.min(document.documentElement.scrollHeight, limit); y += 600) { window.scrollTo(0, y); await sleep(200); }
+  }, maxScroll).catch(() => {});
+  await page.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => {});
+  await page.evaluate(async () => {
+    const pending = [...document.images].filter((i) => !i.complete && i.loading !== 'lazy');
+    await Promise.race([Promise.all(pending.map((i) => new Promise((r) => { i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }); }))), new Promise((r) => setTimeout(r, 3000))]);
+    window.scrollTo(0, 0);
+  }).catch(() => {});
+  await page.waitForTimeout(300);
+}
+
+// 連結實際是檔案下載（例如 /download/…）：不是網頁，標示略過
+export const isDownload = (e) => /Download is starting|net::ERR_ABORTED.*download/i.test(String(e?.message || e || ''));
 
 async function screenshot(page, device) {
   const height = await page.evaluate(() => document.documentElement.scrollHeight).catch(() => VIEWPORT[device].height);
@@ -153,7 +174,7 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
     if (!url || !crawlable(url, ctx) || !robots.allowed(url)) return;
     if (source !== 'key' && depth > maxDepth) return;
     const k = keyOf(url);
-    if (seen.has(k)) { const q = queue.find((x) => keyOf(x.url) === k); if (q && !q.done) { if (extra.hinted) q.hinted = true; if (extra.convert) q.convert = true; } return; }
+    if (seen.has(k)) { const q = queue.find((x) => keyOf(x.url) === k); if (q && !q.done) { if (extra.hinted) q.hinted = true; if (extra.convert) q.convert = true; if (extra.store) q.store = true; } return; }
     // 同一路徑的查詢參數變化（搜尋、篩選）最多 2 個，避免佔滿頁數
     const u = new URL(url);
     if (source !== 'key' && u.search) { const vk = bareHost(u.hostname) + u.pathname; const n = variants.get(vk) || 0; if (n >= 2) return; variants.set(vk, n + 1); }
@@ -173,7 +194,8 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
   const cap = Math.ceil(budget * 0.4); const catCount = {}; let sitemapCount = 0;
   // 覆蓋率：分析任務需要的頁面類型還沒擷取到時，可能是該類型的頁面優先；同一種網址樣式最多 2 頁（避免新聞、出發日佔滿頁數）
   const tasks = (Array.isArray(s.tasks) && s.tasks.length ? s.tasks : ['find', 'detail', 'convert']).filter((k) => TASK_CATS[k]);
-  const gotCat = {}; const patCount = {}; const childCount = {}; const capturedPaths = new Set();
+  const interactLeft = { forms: 3, clicks: 10 }; // 方案 2：每個網站的互動上限
+  const gotCat = {}; const patCount = {}; const childCount = {}; const capturedPaths = new Set(); let gotStore = false; // 已擷取門市據點頁
   const homePath = startPath.replace(/\/$/, '') || '/';
   const parentOf = (url) => pathOf(url).split('?')[0].replace(/\/[^/]*\/?$/, '') || '/';
   for (const p of existing.values()) if (p.status === 'done' && p.category) gotCat[p.category] = (gotCat[p.category] || 0) + 1;
@@ -190,6 +212,12 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
       const t = classify(q.url);
       if (q.source !== 'key' && q.source !== 'start' && (catCount[t] || 0) >= cap) v -= 100;
       if (need.size && q.source !== 'key' && (need.has(t) || ((need.has('form') || need.has('contact')) && (q.convert || CONVERT_URL.test(pathOf(q.url)))) || (need.has('detail') && ['listing', 'search'].includes(q.parentCat)))) v += 120;
+      if (q.source !== 'key' && /(^|\/)(download|downloads|dl|file|files|attachment|attachments)(\/|$)/i.test(pathOf(q.url))) v -= 200; // 多半是檔案下載
+      // 門市據點頁：還沒擷取到時優先（實體店家的門市資訊常在列表額度用完後才排到）
+      if (!gotStore && q.source !== 'key' && (q.store || STORE_URL.test(pathOf(q.url).split('?')[0]))) v += 110;
+      // 已擷取列表的分頁或重複網址（/news/2、/index.php/news）排到最後，不佔用額度
+      const base = q.source !== 'key' ? pageBaseOf(q.url) : null;
+      if (base && capturedPaths.has(base) && (t === 'listing' || /\/page\/\d+\/?$|[?&](page|p|pg|paged|offset|start)=/i.test(q.url))) v -= 200; // 只限列表；/tours/123 這類詳情頁不受影響
       if (q.source !== 'key' && (patCount[patternOf(q.url)] || 0) >= 2) v -= 150;
       // 同一個已擷取頁面底下的子頁面（例如 /menu 底下的 /menu/A-menu、/menu/B-menu）最多 2 頁
       else if (q.source !== 'key' && (childCount[parentOf(q.url)] || 0) >= 2 && capturedPaths.has(parentOf(q.url)) && parentOf(q.url) !== homePath && parentOf(q.url) !== '/') v -= 250;
@@ -229,7 +257,10 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
           await store.upsertPage({ ...row, status: 'failed', http_status: status, error: blocked, category: 'other', meta: {}, shots: {} });
           break;
         }
-        if (error || !data || (status && status >= 400)) {
+        if (error && isDownload(error)) {
+          await store.upsertPage({ ...row, status: 'skipped', http_status: null, error: '連結是檔案下載，不是網頁，已略過', category: 'other', meta: {}, shots: {} });
+          processed--;
+        } else if (error || !data || (status && status >= 400)) {
           await store.upsertPage({ ...row, status: 'failed', http_status: status, error: errorText(error, status), category: 'other', meta: {}, shots: {} });
           refused = [401, 403, 429].includes(status) ? refused + 1 : 0;
           if (refused >= 3) { blocked = `網站連續拒絕存取（${status}），已停止擷取（不嘗試繞過）`; await store.siteCounts(site.id); break; }
@@ -257,20 +288,20 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
           const html = await page.content().catch(() => null);
           const htmlPath = html && html.length < 3_000_000 ? await store.upload(`${base}.html`, Buffer.from(html, 'utf8'), 'text/html') : null;
           const sameLinks = [...new Set(data.links.map((l) => normalizeUrl(l)).filter((l) => l && crawlable(l, ctx)))];
+          const meta = { description: data.description, lang: data.lang, headings: data.headings, nav: data.nav, forms: data.forms.length, formsDetail: data.forms, ctas: data.ctas,
+            links: data.links.length, internalLinks: sameLinks.length, images: data.images, imagesNoAlt: data.imagesNoAlt, textLength: data.text.length, media: data.media,
+            viewportMeta: data.viewportMeta, scrollHeight: data.scrollHeight, finalUrl: finalUrl !== item.url ? finalUrl : undefined, via: item.via || undefined };
           await store.upsertPage({
             ...row, status: 'done', http_status: status, error: null, title: data.title || null,
             category: classify(item.url, data.features, { startPath }),
-            text_excerpt: data.text,
-            meta: { description: data.description, lang: data.lang, headings: data.headings, nav: data.nav, forms: data.forms.length, formsDetail: data.forms, ctas: data.ctas,
-              links: data.links.length, internalLinks: sameLinks.length, images: data.images, imagesNoAlt: data.imagesNoAlt, textLength: data.text.length,
-              viewportMeta: data.viewportMeta, scrollHeight: data.scrollHeight, finalUrl: finalUrl !== item.url ? finalUrl : undefined },
-            style: data.style, shots, html_path: htmlPath,
+            text_excerpt: data.text, meta, style: data.style, shots, html_path: htmlPath,
           });
           ok++; refused = 0; captured.add(keyOf(item.url)); if (finalUrl) { captured.add(keyOf(finalUrl)); seen.add(keyOf(finalUrl)); }
           const cat = classify(item.url, data.features, { startPath });
           if (cat === 'detail' && data.title && !detailTitles.has(data.title)) detailTitles.set(data.title, item.url);
           if (item.source !== 'key' && item.source !== 'start') catCount[cat] = (catCount[cat] || 0) + 1;
           gotCat[cat] = (gotCat[cat] || 0) + 1; patCount[patternOf(item.url)] = (patCount[patternOf(item.url)] || 0) + 1;
+          if (item.store || STORE_URL.test(pathOf(item.url).split('?')[0])) gotStore = true;
           capturedPaths.add(pathOf(item.url).split('?')[0].replace(/\/$/, '') || '/'); childCount[parentOf(item.url)] = (childCount[parentOf(item.url)] || 0) + 1;
           if (item.source === 'start' && prefix && !scope) {
             scope = shouldScope(prefix, sameLinks) ? prefix : null;
@@ -278,7 +309,19 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
           }
           const hints = new Set((data.linkHints || []).map((l) => normalizeUrl(l)).filter(Boolean));
           const conv = new Set((data.convertHints || []).map((l) => normalizeUrl(l)).filter(Boolean));
-          if (!keyOnly) for (const l of sameLinks) push(l, item.depth + 1, 'link', { hinted: hints.has(l), convert: conv.has(l), parentCat: cat });
+          const stores = new Set((data.storeHints || []).map((l) => normalizeUrl(l)).filter(Boolean));
+          if (!keyOnly) for (const l of sameLinks) push(l, item.depth + 1, 'link', { hinted: hints.has(l), convert: conv.has(l), store: stores.has(l), parentCat: cat });
+          // 方案 2：首頁、列表頁、搜尋頁做安全互動（截圖與 HTML 已存，互動不影響這一頁的截圖）
+          if (!keyOnly && ['home', 'listing', 'search'].includes(cat) && (interactLeft.forms > 0 || interactLeft.clicks > 0)) {
+            const allowed = (u) => { const n = normalizeUrl(u); return !!n && crawlable(n, ctx) && robots.allowed(n) && !seen.has(keyOf(n)); };
+            const r = await interactPage(page, { allow: interactLeft, isAllowedUrl: allowed, log }).catch((e) => { log(`[interact] ${item.url} 失敗：${e.message}`); return null; });
+            if (r) {
+              interactLeft.forms -= r.used.forms; interactLeft.clicks -= r.used.clicks;
+              for (const x of r.urls) push(normalizeUrl(x.url), item.depth + 1, 'link', { hinted: true, parentCat: x.via === 'search' ? 'search' : cat, via: x.via });
+              if (r.text) await store.upsertPage({ ...row, status: 'done', text_excerpt: `${data.text}\n[互動後出現的內容]\n${r.text}`.slice(0, 10_000), meta: { ...meta, interacted: { text: r.text.length, urls: r.urls.length } } });
+              if (r.urls.length || r.text) log(`[interact] ${item.url}：新網址 ${r.urls.length}、新內容 ${r.text.length} 字`);
+            }
+          }
           const found = Math.min(Math.max(maxPages, keyCount), (retry || keyOnly ? doneUrls.size : 0) + queue.filter((q) => !doneUrls.has(keyOf(q.url))).length);
           await store.updateSite(site.id, { pages_found: found });
         }

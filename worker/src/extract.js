@@ -18,6 +18,8 @@ export function extractInPage({ maxText = 8000 } = {}) {
   const PAGER = /^(next|下一頁|下頁|›|»|>|最後一頁)$/i;
   // 轉換類連結（聯絡、加盟、預約、報名…）：覆蓋率缺少「轉換」頁面時優先擷取
   const CONVERT = /(聯絡|聯繫|客服|加盟|合作|洽詢|詢問|諮詢|預約|報名|訂購|填寫|表單|contact|join|franchise|inquiry|enquiry|apply|booking|reserve)/i;
+  const STORE = /(門市|據點|店鋪|分店|找店|門店|store locator|find a store|our stores|locations)/i;
+  const storeHints = [...new Set([...document.querySelectorAll('a[href]')].filter((a) => /^https?:/i.test(a.href) && STORE.test(clean(a.innerText || a.getAttribute('aria-label') || a.title || '').slice(0, 30))).map((a) => a.href))].slice(0, 50);
   const convertHints = [...new Set([...document.querySelectorAll('a[href]')].filter((a) => /^https?:/i.test(a.href) && CONVERT.test(clean(a.innerText || a.getAttribute('aria-label') || a.title || '').slice(0, 30))).map((a) => a.href))].slice(0, 100);
   const navOf = (sel) => [...document.querySelectorAll(sel)].filter(vis).map((a) => clean(a.innerText)).filter((t) => t && t.length <= 20);
   let nav = navOf('header nav a, nav a, [role=navigation] a');
@@ -97,7 +99,7 @@ export function extractInPage({ maxText = 8000 } = {}) {
     title: clean(document.title).slice(0, 200),
     description: clean(document.querySelector('meta[name=description]')?.content).slice(0, 300),
     lang: document.documentElement.lang || null,
-    text, media, headings, links, linkHints, convertHints, nav: [...new Set(nav)].slice(0, 30), forms, ctas, images, imagesNoAlt,
+    text, media, headings, links, linkHints, convertHints, storeHints, nav: [...new Set(nav)].slice(0, 30), forms, ctas, images, imagesNoAlt,
     viewportMeta: document.querySelector('meta[name=viewport]')?.content || null,
     scrollHeight: document.documentElement.scrollHeight,
     features: {

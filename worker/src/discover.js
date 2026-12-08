@@ -115,6 +115,24 @@ export function classify(url, features = {}, { startPath = null } = {}) {
 // 分析任務需要的頁面類型（與前端 constants.js 的 TASKS 一致）
 export const TASK_CATS = { find: ['search', 'listing'], detail: ['detail'], convert: ['form', 'contact'], member: ['auth'] };
 export const CONVERT_URL = /(^|[/_-])(contact|join|franchise|inquiry|enquiry|apply|booking|reserve|order|quote|form|service|support)([/_-]|\.|$)/i;
+// 門市據點頁（實體店家的重要資訊）：網址或連結文字
+export const STORE_URL = /(^|[/_-])(stores?|store-?locator|address|locations?|branch(es)?|門市|据点|據點)([/_.-]|$)/i;
+export const STORE_TEXT = /(門市|據點|店鋪|分店|找店|門店|store locator|find a store|our stores|locations)/i;
+// 列表的分頁或重複網址（/list/2、/list/1/2、/index.php/list、?page=2）→ 對應的列表本頁路徑；不是分頁時回傳 null
+const PAGE_PARAM = /^(page|p|pg|paged|offset|start)$/i;
+export function pageBaseOf(url) {
+  try {
+    const u = new URL(url);
+    let path = u.pathname.replace(/^\/index\.php(?=\/|$)/i, '').replace(/\/$/, '');
+    path = path.replace(/\/page\/\d+$/i, '').replace(/(\/\d+)+$/, '') || '/';
+    const params = [...u.searchParams.keys()];
+    const pageParam = params.some((k) => PAGE_PARAM.test(k));
+    const orig = u.pathname.replace(/\/$/, '') || '/';
+    if (path === orig && !pageParam) return null;
+    return path;
+  } catch { return null; }
+}
+
 // 同一種網址樣式（例如 /news-detail/123、/get_news_content/1/453）：含數字的路徑片段視為同一種
 export const patternOf = (url) => { try { return new URL(url).pathname.split('/').map((s) => (/\d/.test(s) ? ':id' : s)).join('/'); } catch { return url; } };
 

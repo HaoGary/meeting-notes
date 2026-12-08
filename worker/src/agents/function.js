@@ -65,9 +65,14 @@ ${COMMON_RULES}
 - summary 描述觀察到的功能；擷取頁面中未發現的功能寫「未發現」，不要寫「缺少」「沒有」。
 - dataGaps 最多 5 條，每條一句。
 - 流程節點與連線標籤寫實際看到的步驟，不要寫「假定」「若…」「可能」；看不到的步驟 pageId 填 null 並標 unverified。
-- 「來源: 使用者手動上傳的截圖」的頁面沒有原始碼與文字，只能依附上的截圖判斷；依這類頁面得到的判斷，detail 或卡關點文字結尾加註「（依手動截圖）」。`;
+- 「來源: 使用者手動上傳的截圖」的頁面沒有原始碼與文字，只能依附上的截圖判斷；依這類頁面得到的判斷，detail 或卡關點文字結尾加註「（依手動截圖）」。
+- 標示「[頁面截圖]」的是文字很少、內容以圖片呈現的頁面（例如圖片菜單、價目表），請看截圖中的文字與圖片判斷；依這類截圖得到的判斷，detail 結尾加註「（依頁面截圖）」。看不清楚的內容標 unverified，不要猜。`;
 
-export async function buildFunctionSpec({ site, pages, devices, store, model, maxOutputTokens = 8000, maxManualShots = 4 }) {
+// 方案 3：文字很少、以圖片為主的頁面（圖片菜單、價目表）改用截圖判斷
+export const isImagePage = (p) => p.status === 'done' && p.source !== 'manual' && Object.keys(p.shots || {}).length > 0
+  && (p.meta?.media || 0) > 0 && (p.meta?.textLength ?? String(p.text_excerpt || '').length) < 300;
+
+export async function buildFunctionSpec({ site, pages, devices, store, model, maxOutputTokens = 8000, maxManualShots = 4, maxPageShots = 3 }) {
   const sitePages = pages.filter((p) => p.site_id === site.id);
   const pagesById = new Map(sitePages.map((p) => [p.id, p]));
   const base = { agent: 'function', siteId: site.id, model, maxOutputTokens, schema: FunctionSchema, instructions: INSTRUCTIONS,
@@ -95,9 +100,19 @@ export async function buildFunctionSpec({ site, pages, devices, store, model, ma
     content.push({ type: 'input_image', image: t.dataUrl, detail: 'high' });
     est += estimateImageTokens(t); tiles++;
   }
+  const imagePages = new Set();
+  for (const p of done.filter(isImagePage).slice(0, maxPageShots)) {
+    const device = (p.shots.desktop && 'desktop') || Object.keys(p.shots)[0]; if (!store) break;
+    let buf; try { buf = await store.download(p.shots[device]); } catch { gaps.push(`頁面截圖「${p.title || p.path}」無法讀取`); continue; }
+    const [t] = await screenshotTiles(buf, device, { maxTiles: 1 }).catch(() => []);
+    if (!t) continue;
+    content.push({ type: 'input_text', text: `[頁面截圖] pageId=${p.id} ${p.path} 文字很少、內容以圖片呈現` });
+    content.push({ type: 'input_image', image: t.dataUrl, detail: 'high' });
+    est += estimateImageTokens(t); tiles++; imagePages.add(p.id);
+  }
   return {
     ...base, input: [{ role: 'user', content }], estInputTokens: est, gaps,
-    meta: { pages: done.map((p) => p.id), tiles },
+    meta: { pages: done.map((p) => p.id), tiles, imagePages: [...imagePages] },
     postProcess: (out) => {
       const o = cleanDeep(out, pagesById);
       let dropped = 0;
@@ -110,7 +125,8 @@ export async function buildFunctionSpec({ site, pages, devices, store, model, ma
         if (f.value !== 'not_found' && !ev.length) { dropped++; return { name, category, value: 'not_found', detail: `${f.detail}（沒有有效依據，改為未發現）`, evidence: [] }; }
         // 依據含手動上傳的截圖：程式加註「（依手動截圖）」，不依賴模型是否照做
         const manual = ev.some((e) => pagesById.get(e.pageId)?.source === 'manual');
-        const detail = manual && f.value !== 'not_found' && !/依手動截圖/.test(f.detail) ? `${f.detail}（依手動截圖）` : f.detail;
+        let detail = manual && f.value !== 'not_found' && !/依手動截圖/.test(f.detail) ? `${f.detail}（依手動截圖）` : f.detail;
+        if (!manual && f.value !== 'not_found' && ev.some((e) => imagePages.has(e.pageId)) && !/依頁面截圖/.test(detail)) detail = `${detail}（依頁面截圖）`;
         return { name, category, value: f.value, detail, evidence: f.value === 'not_found' ? [] : ev };
       });
       // 流程：步驟的 pageId 必須存在；整條流程至少要有 1 個有效頁面

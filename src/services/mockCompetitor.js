@@ -89,6 +89,7 @@ export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }
           textLength: it.fail ? 0 : 1200 + ((it.path.length * 397) % 4800), links: it.fail ? 0 : 18 + (it.path.length % 30), images: it.fail ? 0 : 4 + (it.path.length % 12),
           forms: it.category === 'form' || it.category === 'contact' || it.category === 'auth' ? 1 : 0,
           shots: it.fail ? null : p.settings.devices, crawledAt: start + SITEMAP_MS + (i + 1) * PAGE_MS, simulated: true,
+          via: it.path === '/products/new' && !it.fail ? 'more' : null, // 示範：由「載入更多」互動取得
         });
         if (!ex) s.pages.push(pg);
         // 403 防爬：第一頁就失敗並停止這個網站
@@ -398,7 +399,7 @@ export function buildCompetitorSeed(now = Date.now()) {
     for (const it of planPages(site, settings)) {
       pages.push({ id: `pg_${site.id}_${it.path.replace(/\W+/g, '_') || 'home'}`, siteId: site.id, projectId: pid, url: it.url, path: it.path, title: it.fail ? null : it.title, category: it.category, depth: it.depth, source: it.source,
         status: it.fail ? 'failed' : 'done', httpStatus: it.fail?.http || 200, error: it.fail?.error || null, textLength: 1800, links: 24, images: 8, forms: ['form', 'contact', 'auth'].includes(it.category) ? 1 : 0,
-        shots: it.fail ? null : ['desktop', 'mobile'], crawledAt: created + 3600e3, simulated: true });
+        shots: it.fail ? null : ['desktop', 'mobile'], crawledAt: created + 3600e3, simulated: true, via: it.path === '/products/new' && !it.fail ? 'more' : null });
     }
     const mine = pages.filter((x) => x.siteId === site.id);
     site.pagesFound = mine.length; site.pagesDone = mine.filter((x) => x.status === 'done').length; site.pagesFailed = mine.filter((x) => x.status === 'failed').length;
