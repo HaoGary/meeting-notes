@@ -6,7 +6,7 @@
 // - 依據、評分理由、完整清單都收在「依據 n」、點開或詳細分頁中，不會刪除
 import { Fragment, useMemo, useState } from 'react';
 import {
-  Alert, Box, Chip, IconButton, Popover, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tooltip, Typography,
+  Alert, Box, Chip, IconButton, Popover, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tooltip, Typography, useMediaQuery,
 } from '@mui/material';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
@@ -113,16 +113,16 @@ const tableSx = (minWidth) => ({ minWidth, borderCollapse: 'collapse', border: `
 
 // 報告列印：網站多時寬表格會被裁切，列印時改成每張表最多 3 個網站（平均分組，第一欄比較面向每張都有）
 const screenOnly = { '@media print': { display: 'none !important' } };
-const printOnly = { display: 'none', '@media print': { display: 'block' } };
-// report＝true 時：畫面上一張寬表，列印時依網站分組成多張表；其他情況只輸出一張
+// report＝true 時：畫面與列印都依網站分組成多張表（每張最多 3 個網站，較窄畫面 2 個），表格填滿內容寬度、不需左右捲動；其他情況只輸出一張
 function SiteTables({ sites, report, render }) {
+  // 平板等較窄的畫面每張表最多 2 個網站，避免欄位過窄
+  const narrow = useMediaQuery((t) => t.breakpoints.down('lg'));
   if (!report) return render(sites);
-  const groups = chunkSites(sites);
+  const groups = chunkSites(sites, narrow ? 2 : 3);
   return (
     <>
-      <Box sx={groups.length > 1 ? screenOnly : undefined}>{render(sites)}</Box>
-      {groups.length > 1 && (
-        <Box sx={printOnly}>
+      {groups.length === 1 ? render(sites) : (
+        <Box>
           {groups.map((g, i) => (
             <Box key={g.map((x) => x.id).join()} className="ca-print-group" sx={{ mt: i ? 2 : 0 }}>
               <Typography className="ca-print-caption" fontSize={12} color="text.secondary" mb={0.5}>網站 {sites.indexOf(g[0]) + 1}–{sites.indexOf(g[g.length - 1]) + 1}／共 {sites.length} 個</Typography>

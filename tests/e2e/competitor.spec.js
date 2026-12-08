@@ -230,6 +230,14 @@ test('報告列印：網站分組、表格不超出頁寬', async ({ page }) => 
   await expect(rep.locator('h2')).toHaveText(['1. 整體分析摘要', '2. 競品關鍵差異比較', '3. 各競品主要優勢與待改善項目', '4. 響應式、功能及流程重點發現', '5. 優先改善建議', '6. 建議功能與流程']);
   await expect(rep.locator('h3')).toHaveText(['規劃摘要', '建議功能', '建議流程']);
   await expect(rep.locator('.MuiPaper-outlined')).toHaveCount(0);
+  // 表格填滿內容寬度、不被裁切（桌機與平板寬度）
+  for (const w of [1440, 900]) {
+    await page.setViewportSize({ width: w, height: 900 });
+    const over = await page.evaluate(() => { const a = document.querySelector('#ca-report'); const right = a.getBoundingClientRect().right - parseFloat(getComputedStyle(a).paddingRight);
+      return [...a.querySelectorAll('table')].filter((t) => t.offsetParent && t.getBoundingClientRect().right > right + 1).length; });
+    expect(over, `寬度 ${w} 有表格超出內容寬度`).toBe(0);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
   await expect(page.getByRole('button', { name: /PDF/ })).toHaveCount(0); // 已移除匯出／下載 PDF
   await page.emulateMedia({ media: 'print' });
   // 列印時只印報告；寬表格填滿頁寬，不會被裁切

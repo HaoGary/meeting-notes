@@ -71,7 +71,12 @@ export default function ReportTab({ api, project: p, results: current, pages }) 
       {/* 文件式排版：單一頁面、單欄連續閱讀；標題層級 H1／H2／H3，章節以留白與細分隔線區分 */}
       <Box component="article" id="ca-report" aria-label={`${p.name} 分析報告`}
         sx={{ bgcolor: 'background.paper', border: 1, borderColor: 'divider', borderRadius: { xs: 0, sm: 1 }, borderLeftWidth: { xs: 0, sm: 1 }, borderRightWidth: { xs: 0, sm: 1 }, mx: { xs: -1.5, sm: 'auto' }, width: { xs: 'auto', sm: '100%' }, maxWidth: 1080, boxSizing: 'border-box',
-          px: { xs: 2, sm: 6, md: 8 }, py: { xs: 3, sm: 6 }, '& p, & li': { lineHeight: 1.8 } }}>
+          // 左右間距隨裝置寬度變化（16–64px）；表格填滿內容寬度並自動換行，不裁切、不需左右捲動
+          px: 'clamp(16px, 5vw, 64px)', py: 'clamp(24px, 5vw, 48px)', '& p, & li': { lineHeight: 1.8 },
+          '& .MuiTableContainer-root': { overflow: 'visible !important' },
+          '& table': { minWidth: '0 !important', width: '100% !important', tableLayout: 'fixed' },
+          '& th, & td': { minWidth: '0 !important', position: 'static !important', overflowWrap: 'anywhere', wordBreak: 'break-word' }
+        }}>
         <Box component="header">
           {p.demo && <Typography fontSize={12} color="text.disabled" mb={0.5}>示範資料</Typography>}
           <Typography component="h1" sx={DOC_TYPE.h1}>{p.name}</Typography>
