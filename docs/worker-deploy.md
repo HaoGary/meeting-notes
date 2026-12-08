@@ -43,7 +43,7 @@ unzip -q meeting-notes.zip && cd meeting-notes/worker
 
 ```bash
 gcloud artifacts repositories create ca --repository-format=docker --location=$REGION --description="競品分析 Worker"
-gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.16.2 .
+gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.16.3 .
 ```
 
 （第一次建置約 5–8 分鐘；之後更新只要重跑 `gcloud builds submit`，版本號改成新的）
@@ -68,7 +68,7 @@ gcloud secrets add-iam-policy-binding ca-supabase-secret \
 
 ```bash
 gcloud run jobs create ca-worker \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.16.2 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.16.3 --region=$REGION \
   --service-account=ca-worker@$PROJECT_ID.iam.gserviceaccount.com \
   --cpu=2 --memory=4Gi --task-timeout=3600 --max-retries=0 --tasks=1 \
   --set-env-vars=SUPABASE_URL=https://lvfpljcpyajhkdpzxcde.supabase.co,CONCURRENCY=2,MAX_RUNTIME_MIN=50 \
@@ -104,7 +104,7 @@ gcloud secrets add-iam-policy-binding ca-trigger-secret \
 
 # 部署喚醒服務
 gcloud run deploy ca-trigger \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.16.2 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.16.3 --region=$REGION \
   --service-account=ca-dispatcher@$PROJECT_ID.iam.gserviceaccount.com \
   --command=node --args=src/trigger.js \
   --cpu=1 --memory=512Mi --min-instances=0 --max-instances=1 --concurrency=10 \
@@ -139,7 +139,7 @@ echo "CA_TRIGGER_URL=$TRIGGER_URL"; echo "CA_TRIGGER_SECRET=$TRIGGER_SECRET"
 
 1. 後台新增一個分析專案（3 個網址、每站 10 頁），勾選「建立後立即開始擷取」。
 2. 約 30–60 秒後 Worker 啟動，網站卡片開始顯示進度。
-3. 完成後到「網站與截圖」確認頁面清單與 Desktop／Mobile 截圖。
+3. 完成後到「網站截圖」確認頁面清單與 Desktop／Mobile 截圖。
 
 ## 更新 Worker
 
@@ -220,6 +220,7 @@ gcloud run jobs execute ca-worker --region=$REGION --wait \
 - 0.16.0：方案 2＋3：首頁／列表／搜尋頁做安全互動（展開分頁籤與 details、點「載入更多」、送出 GET 搜尋表單；每站最多 3 次表單、10 次點擊；攔截所有非 GET 請求；不送出含個資欄位的表單、不點購買／登入／送出類按鈕），互動得到的頁面標示來源；文字很少、以圖片為主的頁面（圖片菜單、價目表）附上頁面截圖給功能分析，依據加註「（依頁面截圖）」。需先執行 SQL 20261214
 - 0.16.1：擷取順序修正：門市據點頁（網址含 store／address／location，或連結文字為門市、據點、找店等）在還沒擷取到時優先；已擷取列表的分頁（/list/2、/list/1/2、/page/3、?page=2）與 /index.php 重複網址排到最後，不佔用頁數。不需執行 SQL
 - 0.16.2：分頁判斷改為「已擷取列表底下、尾端為數字」都算分頁（例如 /get_address_list/all/all/all/2）；網址或連結文字含 news、blog、catalog、消息、活動等的頁面不算門市據點頁（例如 /news_catalogs/store）。不需執行 SQL
+- 0.16.3：連結文字是「門市資訊」但網址是消息分類（/news_catalogs/store）時不算門市頁，避免擋住真正的門市頁（清心福全 /store.php）。不需執行 SQL
 - 0.15.0：截圖分析模式（settings.mode = 'shots'）：強模型一次讀取分析需求與全部截圖（最多 24 張），輸出比較表、各對象優缺點、建議（有我方時依影響與可信度排序）、未驗證項目；引用截圖編號由程式檢查；結果寫成 compare／optimize／master，執行紀錄記為 compare；PDF 沒有第 4 節、封面顯示分析需求（需先執行 SQL 20261213）
 - 0.14.4：同一個已擷取頁面底下的子頁面最多 2 頁（例如 /menu 底下的各區菜單；首頁底下不限）；沒有文字但主要內容有圖片或嵌入內容的頁面不再當成空頁（例如只有檢驗報告圖片的頁面）
 - 0.14.3：擷取依覆蓋率調整順序：分析任務需要的頁面類型還沒擷取到時，可能是該類型的頁面優先（加盟、聯絡、預約、報名等連結文字也算轉換頁）；同一種網址樣式（數字片段視為相同，例如 /news-detail/123）最多 2 頁，避免新聞或出發日佔滿頁數

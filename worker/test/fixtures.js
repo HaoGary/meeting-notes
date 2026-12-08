@@ -56,7 +56,7 @@ export function startSite({ blocked = false, refuseAfterHome = false } = {}) {
       case '/i/more-item': return send(200, layout('更多商品', '<p>NT$ 1,200 起</p>'));
       case '/i/post-search': case '/i/contact': case '/i/buy': return send(200, layout('不應到達', '<p>x</p>'));
       // 門市頁優先、列表分頁不佔額度（希望好茶實測：最新消息分頁佔滿 10 頁，門市據點與菜單沒擷取到）
-      case '/w': return send(200, layout('飲料首頁', '<a href="/w/news_catalogs/store">門市消息</a><a href="/w/load_page/get_news_list">最新消息</a><a href="/index.php/w/load_page/get_news_list/1">最新消息</a><a href="/w/load_page/get_drink_list">飲品</a><a href="/w/load_page/get_address_list/all">門市據點</a><a href="/w/shops-near">找店</a>'));
+      case '/w': return send(200, layout('飲料首頁', '<a href="/w/news_catalogs/store">門市資訊</a><a href="/w/load_page/get_news_list">最新消息</a><a href="/index.php/w/load_page/get_news_list/1">最新消息</a><a href="/w/load_page/get_drink_list">飲品</a><a href="/w/load_page/get_address_list/all">門市據點</a><a href="/w/shops-near">找店</a>'));
       case '/w/load_page/get_news_list': case '/index.php/w/load_page/get_news_list/1':
         return send(200, layout('最新消息', '<ul>' + [1, 2, 3, 4, 5, 6].map((i) => `<li><a href="/w/load_page/get_news_content/${i}">消息 ${i}</a></li>`).join('') + '</ul>' + [1, 2, 3, 10].map((i) => `<a href="/w/load_page/get_news_list/${i}">${i}</a><a href="/w/load_page/get_news_list/1/${i}">p${i}</a>`).join('')));
       case '/w/load_page/get_drink_list': return send(200, layout('飲品', '<ul>' + [1, 2, 3, 4, 5, 6].map((i) => `<li><a href="/w/drink/${i}">飲品 ${i}</a></li>`).join('') + '</ul>'));

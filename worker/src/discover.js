@@ -120,6 +120,8 @@ export const STORE_URL = /(^|[/_-])(stores?|store-?locator|address|locations?|br
 // 「門市消息」「store 新聞分類」這類消息頁不算門市據點頁（清心福全實測：/news_catalogs/store）
 const NOT_STORE = /(news|blog|article|posts?|events?|catalogs?|消息|新聞|活動)/i;
 export const isStorePath = (path) => STORE_URL.test(path) && !NOT_STORE.test(path);
+// 門市據點頁候選：網址像門市頁，或連結文字是門市（但網址是消息分類的不算，例如清心福全「門市資訊」→ /news_catalogs/store）
+export const isStoreCandidate = (path, hinted = false) => !NOT_STORE.test(path) && (hinted || STORE_URL.test(path));
 export const STORE_TEXT = /(門市|據點|店鋪|分店|找店|門店|store locator|find a store|our stores|locations)/i;
 // 列表的分頁或重複網址（/list/2、/list/1/2、/index.php/list、?page=2）→ 對應的列表本頁路徑；不是分頁時回傳 null
 const PAGE_PARAM = /^(page|p|pg|paged|offset|start)$/i;

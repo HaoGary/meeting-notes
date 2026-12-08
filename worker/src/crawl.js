@@ -1,7 +1,7 @@
 // 網站探索與擷取（一個 crawl 任務 = 一個網站）
 // 流程：robots.txt → Sitemap → 首頁與內部連結（廣度優先）→ 每頁擷取文字／結構／樣式 → Desktop／Mobile 截圖 → 寫入 ca_pages
 import { randomUUID } from 'node:crypto';
-import { CONVERT_URL, TASK_CATS, bareHost, classify, crawlable, depthOf, diversify, inScope, isStorePath, looksEmpty, normalizeUrl, parseExclude, parseRobots, parseSitemap, pageBaseOf, pathOf, patternOf, scopePrefixOf, shouldScope, urlPriority } from './discover.js';
+import { CONVERT_URL, TASK_CATS, bareHost, classify, crawlable, depthOf, diversify, inScope, isStoreCandidate, looksEmpty, normalizeUrl, parseExclude, parseRobots, parseSitemap, pageBaseOf, pathOf, patternOf, scopePrefixOf, shouldScope, urlPriority } from './discover.js';
 import { interactPage } from './interact.js';
 import { extractInPage, looksLikeChallenge } from './extract.js';
 
@@ -216,7 +216,7 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
       if (need.size && q.source !== 'key' && (need.has(t) || ((need.has('form') || need.has('contact')) && (q.convert || CONVERT_URL.test(pathOf(q.url)))) || (need.has('detail') && ['listing', 'search'].includes(q.parentCat)))) v += 120;
       if (q.source !== 'key' && /(^|\/)(download|downloads|dl|file|files|attachment|attachments)(\/|$)/i.test(pathOf(q.url))) v -= 200; // 多半是檔案下載
       // 門市據點頁：還沒擷取到時優先（實體店家的門市資訊常在列表額度用完後才排到）
-      if (!gotStore && q.source !== 'key' && (q.store || isStorePath(pathOf(q.url).split('?')[0]))) v += 110;
+      if (!gotStore && q.source !== 'key' && isStoreCandidate(pathOf(q.url).split('?')[0], q.store)) v += 110;
       // 已擷取列表的分頁或重複網址（/news/2、/index.php/news）排到最後，不佔用額度
       const base = q.source !== 'key' ? pageBaseOf(q.url) : null;
       if (base && capturedUnder(base) && (t === 'listing' || /\/page\/\d+\/?$|[?&](page|p|pg|paged|offset|start)=/i.test(q.url))) v -= 200; // 只限列表；/tours/123 這類詳情頁不受影響
@@ -303,7 +303,7 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
           if (cat === 'detail' && data.title && !detailTitles.has(data.title)) detailTitles.set(data.title, item.url);
           if (item.source !== 'key' && item.source !== 'start') catCount[cat] = (catCount[cat] || 0) + 1;
           gotCat[cat] = (gotCat[cat] || 0) + 1; patCount[patternOf(item.url)] = (patCount[patternOf(item.url)] || 0) + 1;
-          if (item.store || isStorePath(pathOf(item.url).split('?')[0])) gotStore = true;
+          if (isStoreCandidate(pathOf(item.url).split('?')[0], item.store)) gotStore = true;
           capturedPaths.add(pathOf(item.url).split('?')[0].replace(/\/$/, '') || '/'); childCount[parentOf(item.url)] = (childCount[parentOf(item.url)] || 0) + 1;
           if (item.source === 'start' && prefix && !scope) {
             scope = shouldScope(prefix, sameLinks) ? prefix : null;

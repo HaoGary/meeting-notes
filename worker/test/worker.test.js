@@ -363,7 +363,7 @@ test('擷取順序：門市據點頁優先；已擷取列表的分頁與 /index.
     assert.ok(!done.includes('/w/shops-near'), '已擷取門市頁後，其他門市連結不再加分');
     assert.ok(!done.some((p) => /get_address_list\/all\/all/.test(p)), `門市列表的分頁不應佔額度：${done.join(',')}`);
     const iNews = done.indexOf('/w/news_catalogs/store');
-    assert.ok(iNews === -1 || iNews > done.indexOf('/w/load_page/get_address_list/all'), `「門市消息」不算門市頁，不應排在門市據點前：${done.join(',')}`);
+    assert.ok(iNews === -1 || iNews > done.indexOf('/w/load_page/get_address_list/all'), `「門市資訊」連到消息分類，不算門市頁，不應排在門市據點前：${done.join(',')}`);
   } finally { await site.close(); }
 });
 
