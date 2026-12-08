@@ -10,9 +10,14 @@ import WarningAmberRounded from '@mui/icons-material/WarningAmberRounded';
 import { useDevice } from '../../hooks/useDevice';
 import { shortPath } from './constants';
 
-const SIZE = { start: [140, 44], end: [140, 44], step: [196, 66], decision: [168, 100] };
-const TYPE_LABEL = { start: '開始', end: '結束', step: '步驟', decision: '條件判斷' };
-const EDGE_COLOR = { next: '#64748b', branch: '#6d28d9', back: '#d97706' };
+// 節點類型：step（各站觀察流程）；action（使用者操作）、system（系統處理）用於建議流程
+const SIZE = { start: [140, 44], end: [140, 44], step: [196, 66], action: [196, 70], system: [196, 70], decision: [168, 100] };
+const TYPE_LABEL = { start: '開始', end: '結束', step: '步驟', action: '使用者操作', system: '系統處理', decision: '條件判斷' };
+// 連線：next 下一步、branch 條件分支、back 返回、alt 替代操作、error 異常處理
+export const EDGE_COLOR = { next: '#64748b', branch: '#6d28d9', back: '#d97706', alt: '#0d9488', error: '#dc2626' };
+const EDGE_DASH = { back: '6 4', alt: '3 3', error: '6 3' };
+const EDGE_LABEL = { back: '返回', alt: '替代', error: '異常' };
+export const EDGE_NAME = { next: '下一步', branch: '條件分支', back: '返回', alt: '替代操作', error: '異常處理' };
 
 // 舊格式（steps／stepPages）轉為節點與連線
 export function toGraph(flow) {
@@ -75,16 +80,21 @@ const ring = (selected) => (selected ? '0 0 0 3px rgba(79,70,229,.35)' : '0 1px 
 
 function StepNode({ data, selected }) {
   const { node, page, dir } = data;
-  const [w, h] = SIZE.step;
+  const [w, h] = SIZE[node.type] || SIZE.step;
+  const ai = node.source === 'ai'; const system = node.type === 'system';
   return (
-    <Box sx={{ width: w, minHeight: h, boxSizing: 'border-box', px: 1.25, py: 0.85, borderRadius: 2, bgcolor: '#fff', cursor: 'pointer', boxShadow: ring(selected),
-      border: '1.5px solid', borderStyle: node.pageId ? 'solid' : 'dashed', borderColor: node.friction ? '#f59e0b' : node.pageId ? '#a5b4fc' : '#cbd5e1', position: 'relative' }}>
+    <Box sx={{ width: w, minHeight: h, boxSizing: 'border-box', px: 1.25, py: 0.85, borderRadius: system ? 1 : 2, bgcolor: ai ? '#faf5ff' : system ? '#f8fafc' : '#fff', cursor: 'pointer', boxShadow: ring(selected),
+      border: '1.5px solid', borderStyle: node.pageId && !ai ? 'solid' : 'dashed', borderColor: node.friction ? '#f59e0b' : ai ? '#a78bfa' : node.pageId ? '#a5b4fc' : '#cbd5e1', position: 'relative' }}>
+      {(ai || system) && (
+        <Typography component="span" fontSize={10} fontWeight={700} sx={{ display: 'inline-block', mb: 0.25, px: 0.5, borderRadius: 0.5, color: ai ? '#6d28d9' : '#475569', bgcolor: ai ? '#ede9fe' : '#e2e8f0' }}>
+          {ai ? 'AI 規劃建議' : '系統處理'}{ai && system ? '・系統' : ''}
+        </Typography>
+      )}
       <Handles dir={dir} />
       {node.friction && <WarningAmberRounded sx={{ position: 'absolute', top: 6, right: 6, fontSize: 15, color: '#d97706' }} aria-label="有卡關點" />}
       <Typography fontSize={13} fontWeight={600} lineHeight={1.35} pr={node.friction ? 2 : 0} sx={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{node.label}</Typography>
-      {node.pageId && (
-        <Typography fontSize={11} color="text.secondary" noWrap mt={0.25} sx={{ fontFamily: 'ui-monospace, monospace' }}>{shortPath(page?.path || '', 26)}</Typography>
-      )}
+      {node.sites?.length > 0 ? <Typography fontSize={11} color="text.secondary" noWrap mt={0.25}>參考：{node.sites.join('、')}</Typography>
+        : node.pageId && <Typography fontSize={11} color="text.secondary" noWrap mt={0.25} sx={{ fontFamily: 'ui-monospace, monospace' }}>{shortPath(page?.path || '', 26)}</Typography>}
     </Box>
   );
 }
@@ -115,7 +125,7 @@ function TerminalNode({ data, selected }) {
     </Box>
   );
 }
-const NODE_TYPES = { step: StepNode, decision: DecisionNode, start: TerminalNode, end: TerminalNode };
+const NODE_TYPES = { step: StepNode, action: StepNode, system: StepNode, decision: DecisionNode, start: TerminalNode, end: TerminalNode };
 
 // ── 畫布 ──
 function Canvas({ graph, dir, pagesById, selected, onSelect, height }) {
@@ -125,18 +135,18 @@ function Canvas({ graph, dir, pagesById, selected, onSelect, height }) {
     const nodes = graph.nodes.map((n) => ({
       id: n.id, type: NODE_TYPES[n.type] ? n.type : 'step', position: { x: pos.get(n.id).x, y: pos.get(n.id).y },
       data: { node: n, page: n.pageId ? pagesById[n.pageId] : null, dir }, selected: n.id === selected,
-      ariaLabel: `${TYPE_LABEL[n.type] || '步驟'}：${n.label}`,
+      ariaLabel: `${TYPE_LABEL[n.type] || '步驟'}${n.source === 'ai' ? '（AI 規劃建議）' : ''}：${n.label}`,
     }));
     const edges = graph.edges.map((e) => {
       const kind = e.kind || 'next'; const color = EDGE_COLOR[kind] || EDGE_COLOR.next;
       const route = routes.get(`${e.source}>${e.target}`);
       const mid = route ? route.points[Math.floor(route.points.length / 2)] : null;
       return {
-        id: e.id || `${e.source}-${e.target}`, source: e.source, target: e.target, label: e.label || (kind === 'back' ? '返回' : undefined),
+        id: e.id || `${e.source}-${e.target}`, source: e.source, target: e.target, label: e.label || EDGE_LABEL[kind],
         ...(kind === 'back' || !route ? { type: 'smoothstep', sourceHandle: kind === 'back' ? 'back-s' : undefined, targetHandle: kind === 'back' ? 'back-t' : undefined }
           : { type: 'routed', data: { points: route.points, lx: route.x ?? mid.x, ly: route.y ?? mid.y } }),
         markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16, color },
-        style: { stroke: color, strokeWidth: 1.6, strokeDasharray: kind === 'back' ? '6 4' : undefined },
+        style: { stroke: color, strokeWidth: 1.6, strokeDasharray: EDGE_DASH[kind] },
         labelStyle: { fontSize: 11.5, fontWeight: 600, fill: color }, labelBgStyle: { fill: '#fff' }, labelBgPadding: [4, 2], labelBgBorderRadius: 4,
         pathOptions: { borderRadius: 10, offset: kind === 'back' ? 28 : 16 },
       };
@@ -169,20 +179,32 @@ function Canvas({ graph, dir, pagesById, selected, onSelect, height }) {
 }
 
 // 節點詳細資訊
-function NodeDetail({ graph, nodeId, pagesById, chips }) {
+function NodeDetail({ graph, nodeId, pagesById, chips, features }) {
   const n = graph.nodes.find((x) => x.id === nodeId);
   if (!n) return null;
   const label = (id) => graph.nodes.find((x) => x.id === id)?.label || id;
   const out = graph.edges.filter((e) => e.source === n.id); const inc = graph.edges.filter((e) => e.target === n.id);
   const page = n.pageId ? pagesById[n.pageId] : null;
-  const edgeText = (e, other) => `${e.kind === 'back' ? '返回' : e.kind === 'branch' ? '分支' : ''}${e.label ? `「${e.label}」` : ''}${e.kind === 'back' || e.kind === 'branch' || e.label ? ' → ' : ''}${other}`;
+  const kindText = { back: '返回', branch: '分支', alt: '替代操作', error: '異常處理' };
+  const edgeText = (e, other) => `${kindText[e.kind] || ''}${e.label ? `「${e.label}」` : ''}${kindText[e.kind] || e.label ? ' → ' : ''}${other}`;
+  const feature = n.feature && features?.get(n.feature);
+  const evidence = n.evidence?.length ? n.evidence : null;
   return (
     <Stack gap={1}>
-      <Stack direction="row" gap={0.75} alignItems="center"><Chip size="small" label={TYPE_LABEL[n.type] || '步驟'} sx={{ height: 20, fontSize: 11 }} /></Stack>
+      <Stack direction="row" gap={0.75} alignItems="center" flexWrap="wrap"><Chip size="small" label={TYPE_LABEL[n.type] || '步驟'} sx={{ height: 20, fontSize: 11 }} />
+        {n.source === 'ai' && <Chip size="small" label="AI 規劃建議" sx={{ height: 20, fontSize: 11, color: '#6d28d9', bgcolor: '#ede9fe' }} />}
+        {n.source === 'observed' && <Chip size="small" label="競品觀察" sx={{ height: 20, fontSize: 11, color: '#047857', bgcolor: '#ecfdf5' }} />}</Stack>
       <Typography fontSize={15} fontWeight={700}>{n.label}</Typography>
       {n.detail && <Typography fontSize={13} color="text.secondary" lineHeight={1.7}>{n.detail}</Typography>}
       {n.friction && <Alert severity="warning" icon={<WarningAmberRounded fontSize="small" />} sx={{ py: 0, fontSize: 12.5 }}>卡關點：{n.friction}</Alert>}
-      {page && (
+      {feature && <Typography fontSize={12.5} color="text.secondary">對應功能：{feature.name}</Typography>}
+      {evidence && (
+        <Box>
+          <Typography fontSize={12} fontWeight={700} color="text.secondary" mb={0.5}>參考畫面{n.sites?.length ? `（${n.sites.join('、')}）` : ''}</Typography>
+          {chips(evidence)}
+        </Box>
+      )}
+      {!evidence && page && (
         <Box>
           <Typography fontSize={12} fontWeight={700} color="text.secondary" mb={0.25}>對應頁面</Typography>
           <Typography fontSize={12.5} mb={0.5}>{page.title || page.path}</Typography>{chips([{ pageId: n.pageId }])}
@@ -203,7 +225,7 @@ function NodeDetail({ graph, nodeId, pagesById, chips }) {
  * 單一流程的流程圖
  * flow：{ name, nodes, edges, frictions } 或舊格式 { name, steps, stepPages }
  */
-export default function FlowDiagram({ flow, pagesById, chips }) {
+export default function FlowDiagram({ flow, pagesById, chips, features, title = true }) {
   const { isMobile } = useDevice();
   const [dir, setDir] = useState(isMobile ? 'TB' : 'LR');
   const [selected, setSelected] = useState(null);
@@ -213,7 +235,7 @@ export default function FlowDiagram({ flow, pagesById, chips }) {
   return (
     <Box>
       <Stack direction="row" alignItems="center" gap={1} mb={1} flexWrap="wrap">
-        <Typography fontWeight={700} fontSize={14} flex={1}>{flow.name}</Typography>
+        <Typography fontWeight={700} fontSize={14} flex={1}>{title ? flow.name : ''}</Typography>
         <ToggleButtonGroup size="small" exclusive value={dir} onChange={(_, v) => v && setDir(v)} aria-label={`${flow.name}排列方向`}>
           <ToggleButton value="LR" sx={{ px: 1.25, py: 0.25, fontSize: 12 }}>橫向</ToggleButton>
           <ToggleButton value="TB" sx={{ px: 1.25, py: 0.25, fontSize: 12 }}>縱向</ToggleButton>
@@ -226,7 +248,7 @@ export default function FlowDiagram({ flow, pagesById, chips }) {
           </Box>
         </ReactFlowProvider>
         <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, p: 1.5, bgcolor: 'background.paper' }}>
-          <NodeDetail graph={graph} nodeId={selected} pagesById={pagesById} chips={chips} />
+          <NodeDetail graph={graph} nodeId={selected} pagesById={pagesById} chips={chips} features={features} />
         </Box>
       </Stack>
     </Box>

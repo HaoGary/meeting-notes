@@ -453,7 +453,7 @@ export default function ResultsTab({ project, results, pages, report = false }) 
       <SitesSection sites={sites} c={c} report={report} title={shots ? '3. 各對象主要優勢與待改善項目' : undefined} />
       {!shots && <FindingsSection results={results} sites={sites} c={c} chips={ev.chips} report={report} />}
       <ActionsSection project={project} o={o} items={items} report={report} thumb={ev.thumb} num={shots ? 4 : 5} market={project.settings?.mode === 'market' || !project.sites.some((s) => s.isOwn)} />
-      {!c && !o && !m && <Alert severity="info" sx={{ fontSize: 13 }}>這次分析沒有產生跨網站比較；各網站的分析可在「功能流程」查看。</Alert>}
+      {!c && !o && !m && <Alert severity="info" sx={{ fontSize: 13 }}>這次分析沒有產生跨網站比較。</Alert>}
       {ev.dialog}
     </Stack>
   );

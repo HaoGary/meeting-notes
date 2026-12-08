@@ -147,8 +147,9 @@ test('未驗證：卡關點分 observed／unverified；無法確認的不進事�
   assert.ok(out.unverified.a.includes('表單驗證未確認'));
 });
 
-test('跨網站 Agent 輸出格式都能轉為 OpenAI 嚴格 JSON Schema', () => {
-  for (const s of [compareSchema(['S1', 'S2']), OptimizeSchema, ownSchema(['find', 'detail']), MasterSchema]) {
+test('跨網站 Agent 輸出格式都能轉為 OpenAI 嚴格 JSON Schema', async () => {
+  const { FlowplanSchema } = await import('../src/agents/flowplan.js');
+  for (const s of [compareSchema(['S1', 'S2']), OptimizeSchema, ownSchema(['find', 'detail']), MasterSchema, FlowplanSchema]) {
     const js = z.toJSONSchema(s);
     const walk = (n) => { if (n?.type === 'object') { assert.deepEqual(Object.keys(n.properties).sort(), [...n.required].sort()); Object.values(n.properties).forEach(walk); } if (n?.items) walk(n.items); (n?.anyOf || []).forEach(walk); };
     walk(js);
@@ -181,6 +182,13 @@ const router = ({ failCompare = false } = {}) => {
       optimize: () => ({ items: [{ area: '功能', title: '補上線上付款', current: '我方擷取頁面中未發現線上付款', competitor: '競品B 提供線上付款', gap: '少了付款', solution: '串接付款', task: 'convert', metric: '線上成交數', impact: '高', cost: '高', ownFacts: ['M1'], compFacts: [] },
         { area: 'UI/UX', title: '首屏', current: '首屏問題', competitor: null, gap: '首屏較弱', solution: 's', task: 'find', metric: '跳出率', impact: '中', cost: '低', ownFacts: ['F1'], compFacts: [] }], dataGaps: [] }),
       master: () => ({ summary: '總結', keyPoints: ['重點一'] }),
+      flowplan: () => ({ summary: '整合規劃', principles: [{ text: '付款前不強制登入', reason: '減少流失' }],
+        features: [{ key: 'F1', group: '下單', name: '線上付款', desc: '結帳頁直接付款', level: '必要', source: 'observed', shots: ['I3'], merged: ['競品B 結帳付款'] },
+          { key: 'F2', group: '下單', name: '訂單追蹤', desc: '付款後可查詢', level: '輔助', source: 'observed', shots: [], merged: [] }],
+        flows: [{ name: '下單', goal: 'g', rationale: ['合併確認頁'], nodes: [{ id: 'n1', type: 'start', label: '進入', detail: null, feature: null, source: 'ai', shots: [] },
+          { id: 'n2', type: 'action', label: '付款', detail: null, feature: 'F1', source: 'observed', shots: [] }, { id: 'n3', type: 'decision', label: '付款成功？', detail: null, feature: null, source: 'ai', shots: [] },
+          { id: 'n4', type: 'system', label: '寄送確認', detail: null, feature: null, source: 'observed', shots: ['I99'] }],
+          edges: [{ from: 'n1', to: 'n2', kind: 'next', label: null }, { from: 'n2', to: 'n3', kind: 'next', label: null }, { from: 'n3', to: 'n4', kind: 'branch', label: '成功' }, { from: 'n3', to: 'n2', kind: 'error', label: '失敗' }, { from: 'n3', to: 'zz', kind: 'next', label: null }] }] }),
     }[args.name]();
     return { output: out, usage: { input: 3000, cached: 0, output: 800 } };
   };
@@ -193,7 +201,7 @@ test('完整分析：依分析重點執行、跨網站分析、寫入報告、�
   const call = router();
   const out = await runAnalysis({ store, project: store.db.project, runNo: 1, budgetUsd: 2, models, callModel: call, log: () => {} });
   // 舊專案設定含 uiux：UI/UX 分析已停用，不執行
-  assert.deepEqual(call.calls.map((c) => c.name), ['research', 'research', 'function', 'function', 'compare', 'optimize', 'master']);
+  assert.deepEqual(call.calls.map((c) => c.name), ['research', 'research', 'function', 'function', 'compare', 'optimize', 'master', 'flowplan']);
   assert.deepEqual(call.calls.filter((c) => ['compare', 'optimize', 'master'].includes(c.name)).map((c) => c.model), ['gpt-5.5', 'gpt-5.5', 'gpt-5.5']);
   const R = (agent, site = null) => store.db.results.find((r) => r.agent === agent && (r.site_id || null) === site)?.data;
   assert.equal(R('design', 'a'), undefined, '不在分析重點的 Agent 不執行');
@@ -211,6 +219,23 @@ test('完整分析：依分析重點執行、跨網站分析、寫入報告、�
   assert.equal(rep.finding_count, 0 + 2);
   assert.equal(rep.cost_usd, Math.round(out.spent * 10000) / 10000);
   assert.ok(out.spent > 0 && out.spent < 2);
+  // 流程規劃：記在 function／project；observed 沒有有效依據改為 AI 規劃建議；功能有依據時節點沿用；無效連線移除；補上終點；判斷至少 2 條分支
+  const plan = R('function');
+  assert.equal(plan.kind, 'flowplan'); assert.deepEqual(plan.groups, ['下單']);
+  const fp = call.calls.find((c) => c.name === 'flowplan');
+  assert.equal(fp.model, 'gpt-5.5');
+  assert.equal(fp.input[0].content.filter((x) => x.type === 'input_image').length, 4, '兩站各 2 張截圖');
+  const f1 = plan.features.find((f) => f.key === 'F1');
+  assert.equal(f1.source, 'observed'); assert.equal(f1.evidence[0].pageId, fp.input[0].content.find((x) => /\[截圖 I3\]/.test(x.text || '')) && 'b1'); assert.deepEqual(f1.sites, ['競品B']);
+  assert.equal(plan.features.find((f) => f.key === 'F2').source, 'ai', '沒有依據的 observed 改為 AI 規劃建議');
+  const fl = plan.flows[0];
+  assert.equal(fl.nodes.find((n) => n.id === 'n2').source, 'observed', '節點沿用功能的依據');
+  assert.equal(fl.nodes.find((n) => n.id === 'n4').source, 'ai', '引用不存在的截圖改為 AI 規劃建議');
+  assert.equal(fl.nodes.find((n) => n.id === 'n1').source, null, '起點不標來源');
+  assert.ok(!fl.edges.some((e) => e.target === 'zz'), '連到不存在節點的連線移除');
+  assert.ok(fl.nodes.some((n) => n.type === 'end'), '補上終點');
+  assert.equal(fl.nodes.find((n) => n.id === 'n3').type, 'decision', '兩條分支（成功／失敗）保留為判斷');
+  assert.deepEqual(fl.edges.find((e) => e.source === 'n3' && e.target === 'n2').kind, 'error');
 });
 
 test('中斷重跑：已完成的 Agent 沿用，不重複呼叫；之前的費用計入預算', async () => {

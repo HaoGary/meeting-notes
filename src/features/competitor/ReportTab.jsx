@@ -1,13 +1,14 @@
 // 報告：完整分析報告預覽、列印、歷史紀錄
 // （「匯出／下載 PDF」按鈕已依需求移除；api.competitor.exportPdf 與 Worker 的 PDF 產生程式保留，未刪除）
 import { useEffect, useState } from 'react';
-import { Alert, Button, Chip, CircularProgress, Divider, GlobalStyles, Paper, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, CircularProgress, Divider, GlobalStyles, Paper, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material';
 import PrintOutlined from '@mui/icons-material/PrintOutlined';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
 import { useToast } from '../../components/common/ui';
 import { hostOf } from './constants';
 import { Section } from './OverviewTab';
 import ResultsTab from './ResultsTab';
+import { FlowPlanView, isFlowplan } from './FlowPlan';
 
 // 報告列印版面：A4 橫式；只印報告本身（其他畫面不佔版面、不產生空白頁）；
 // 解除外框固定高度與捲動區，內容才不會只印出可視範圍；寬表格改為填滿頁寬（網站多時由 ResultsTab 分組成多張表）
@@ -76,6 +77,12 @@ export default function ReportTab({ api, project: p, results: current, pages }) 
         </Stack>
         <Divider sx={{ my: 2.5 }} />
         <ResultsTab project={p} results={results} pages={pages} report />
+        {isFlowplan(results.function?.project) && (
+          <Box mt={2} data-testid="ca-report-flowplan">
+            <Typography fontSize={18} fontWeight={800} mb={1.25}>6. 建議功能與流程</Typography>
+            <FlowPlanView project={p} plan={results.function.project} pages={pages} report />
+          </Box>
+        )}
       </Paper>
 
       <Section title="歷史紀錄">

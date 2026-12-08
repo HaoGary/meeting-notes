@@ -18,7 +18,7 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   await expect(page.getByText('Competitor Comparison Agent')).toBeVisible();
   await shot(page, 'd-overview');
   await expect(page.getByRole('tablist').first().getByRole('tab')).toHaveText(['總覽', '網站截圖', '分析結果', '功能流程', '報告']);
-  for (const [tab, text] of [['網站截圖', '模擬截圖（預覽模式）'], ['分析結果', '1. 整體分析摘要'], ['功能流程', '操作流程'], ['報告', '5. 優先改善建議']]) {
+  for (const [tab, text] of [['網站截圖', '模擬截圖（預覽模式）'], ['分析結果', '1. 整體分析摘要'], ['功能流程', '建議流程'], ['報告', '5. 優先改善建議']]) {
     await page.getByRole('tab', { name: tab, exact: true }).click();
     await expect(page.getByText(text).first()).toBeVisible();
     await shot(page, `d-${tab.replace(/\W+/g, '') || tab}`);
@@ -175,27 +175,43 @@ test('預算權限：沒有「設定 AI 分析預算」的角色看不到預算�
   await expect(dlg.getByLabel('預算上限')).toHaveCount(0);
 });
 
-test('操作流程圖：節點與連線、條件分支、點節點看詳細、橫向／縱向切換', async ({ page }) => {
+test('功能流程：跨競品整合的建議功能（依使用情境分組）與建議流程；標示競品觀察／AI 規劃建議；節點可看參考截圖', async ({ page }) => {
   const errors = trackErrors(page);
   await login(page, 'competitor-cp_demo~function');
-  const fig = page.getByRole('figure', { name: /預約行程流程圖/ });
+  // 不再依網站切換
+  await expect(page.getByRole('tab', { name: '示範旅行社 B' })).toHaveCount(0);
+  await expect(page.getByText('規劃摘要')).toBeVisible();
+  // 功能依使用情境分組，標示等級與來源
+  for (const g of ['找到行程', '了解行程', '預訂與付款', '售後與客服']) await expect(page.getByText(g, { exact: true })).toBeVisible();
+  const f1 = page.getByTestId('ca-flowplan-feature').filter({ hasText: '首屏目的地搜尋' });
+  await expect(f1).toContainText('必要'); await expect(f1).toContainText('競品觀察'); await expect(f1).toContainText('參考：示範旅行社 B、示範旅行社 C');
+  await expect(page.getByTestId('ca-flowplan-feature').filter({ hasText: '訪客結帳' })).toContainText('AI 規劃建議');
+  await f1.getByRole('button', { name: /查看依據/ }).click();
+  await page.getByRole('button', { name: /^查看依據截圖：示範旅行社 B/ }).first().click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+  // 建議流程：起點、使用者操作、系統處理、條件判斷、分支、返回、替代、異常
+  const fig = page.getByRole('figure', { name: /搜尋到完成預訂流程圖/ });
   await expect(fig).toBeVisible();
-  await expect(fig.locator('.react-flow__node')).toHaveCount(7);
-  await expect(fig.locator('.react-flow__edge')).toHaveCount(8);
-  // 功能清單只顯示 有／部分／無；流程圖與卡關點不顯示「未擷取」「未驗證」
-  await expect(page.getByText(/未擷取|未驗證|擷取的頁面中未發現/)).toHaveCount(0);
-  await expect(page.getByLabel('無').first()).toBeVisible();
-  await expect(fig.getByText('未登入')).toBeVisible();
-  await expect(fig.getByText('返回修改')).toBeVisible();
-  await fig.getByText('是否已登入').click();
-  await expect(page.getByText('預約前需登入會員')).toBeVisible();
-  await expect(page.getByText('下一步：分支「已登入」 → 填寫預約表單')).toBeVisible();
+  await expect(fig.locator('.react-flow__node')).toHaveCount(11);
+  await expect(fig.locator('.react-flow__edge')).toHaveCount(13);
+  for (const t of ['想先詢問', '失敗重試', '返回修改', '沒有']) await expect(fig.getByText(t, { exact: true })).toBeVisible();
+  await expect(fig.getByText('AI 規劃建議').first()).toBeVisible();
+  await expect(page.getByTestId('ca-flowplan-legend')).toContainText('異常處理');
+  // 點競品觀察節點：看參考畫面；點 AI 規劃節點：標示 AI 規劃建議
+  await fig.getByText('線上付款', { exact: true }).click();
+  await expect(page.getByText('參考畫面（示範旅行社 B）')).toBeVisible();
+  await expect(page.getByText('下一步：付款成功？')).toBeVisible();
+  await fig.getByText('推薦相近日期').click();
+  await expect(page.getByText('沒有結果時推薦前後一週或相近目的地')).toBeVisible();
   await page.getByRole('button', { name: '縱向' }).first().click();
   await expect(page.getByRole('button', { name: '縱向' }).first()).toHaveAttribute('aria-pressed', 'true');
-  await expect(fig.locator('.react-flow__node')).toHaveCount(7);
-  // 舊格式（只有步驟清單）也能畫成流程圖
-  await page.getByRole('tab', { name: '示範旅行社 B' }).click();
-  await expect(page.getByRole('figure', { name: /預約行程流程圖/ }).locator('.react-flow__node')).toHaveCount(5);
+  await expect(page.getByText(/未擷取|未驗證/)).toHaveCount(0);
+  await shot(page, 'd-flowplan');
+  // 報告也有「建議功能與流程」章節
+  await page.getByRole('tab', { name: '報告', exact: true }).click();
+  await expect(page.getByTestId('ca-report-flowplan')).toContainText('6. 建議功能與流程');
+  await expect(page.getByTestId('ca-report-flowplan')).toContainText('首屏目的地搜尋');
   errors.assertNone();
 });
 

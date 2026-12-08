@@ -414,7 +414,7 @@ export function buildCompetitorSeed(now = Date.now()) {
     for (const siteId of targets) {
       const tin = a.scope === 'site' ? 9000 + (k * 1300) % 7000 : 22000; const tout = a.scope === 'site' ? 1800 : 5200;
       const strong = a.scope === 'project';
-      agentRuns.push({ id: `ar${k++}`, projectId: pid, runNo: 1, agent: a.key, siteId, status: 'done', model: strong ? 'gpt-5.5' : 'gpt-5-mini',
+      agentRuns.push({ id: `ar${k++}`, projectId: pid, runNo: 1, agent: a.runAgent || a.key, siteId, status: 'done', model: strong ? 'gpt-5.5' : 'gpt-5-mini',
         tokensIn: tin, tokensOut: tout, costUsd: +(strong ? tin / 1e6 * 2.5 + tout / 1e6 * 15 : tin / 1e6 * 0.25 + tout / 1e6 * 2).toFixed(4),
         startedAt: runAt + k * 20e3, finishedAt: runAt + k * 20e3 + 45e3, error: null });
     }
@@ -512,6 +512,43 @@ export function buildCompetitorSeed(now = Date.now()) {
     rec({ id: 'o4', priority: 'P1', area: '信任', title: '行程頁加入旅客評價', current: '行程頁沒有評價或保障說明。', competitor: 'C 行程頁顯示評價摘要與保障條款。', gap: '缺少購買前的信任資訊。', solution: '行程頁加入評價摘要。', task: 'detail', taskLabel: '查看詳情', metric: '行程頁停留時間、預約點擊率', impact: '中', cost: '中', confidence: '高', ownShots: 1, compShots: 1, ownEvidence: [{ siteId: 'cs_a', pageId: pg('cs_a', '/products/featured') }], compEvidence: [{ siteId: 'cs_c', pageId: pg('cs_c', '/products/featured') }] }),
     rec({ id: 'o5', priority: 'P2', area: 'UI/UX', title: '統一內文顏色與對比', current: '內文灰色對比不足 4.5:1。', competitor: null, gap: '長文閱讀吃力。', solution: '定義文字色階並套用。', task: 'detail', taskLabel: '查看詳情', metric: '文章頁閱讀完成率', impact: '低', cost: '低', confidence: '中', ownShots: 1, compShots: 0, ownEvidence: [{ siteId: 'cs_a', pageId: pg('cs_a', '/blog/guide') }], compEvidence: [] }),
   ] }));
+  // 流程規劃（跨競品整合的建議流程）：記在 function／project
+  const E = (sid, path, device = 'desktop') => ({ siteId: sid, pageId: pg(sid, path), device });
+  const N = (id, type, label, extra = {}) => ({ id, type, label, detail: null, feature: null, source: type === 'start' || type === 'end' ? null : 'ai', evidence: [], sites: [], pageId: null, ...extra });
+  const O = (ev, sitesN) => ({ source: 'observed', evidence: ev, sites: sitesN, pageId: ev[0].pageId });
+  results.push(R('function', null, { kind: 'flowplan', model: 'gpt-5.5', dataGaps: [],
+    summary: '整合 B 的首屏搜尋與線上付款、C 的評價與保障資訊，並把 A 的 14 欄預約表單拆成分步填寫；付款前不強制登入，改為訪客結帳後再引導加入會員。',
+    principles: [{ text: '搜尋入口固定在首屏', reason: 'B 首屏即可搜尋，A 行動版搜尋落在第二屏' }, { text: '付款前不強制登入', reason: 'B 付款前強制登入是主要卡關點，改為訪客結帳' }, { text: '表單分步並即時驗證', reason: 'A 的 14 欄一次填寫，錯誤送出後才出現' }],
+    groups: ['找到行程', '了解行程', '預訂與付款', '售後與客服'],
+    features: [
+      { key: 'F1', group: '找到行程', name: '首屏目的地搜尋', desc: '首屏放目的地與日期搜尋，行動版同樣置頂。', level: '必要', ...O([E('cs_b', '/', 'mobile'), E('cs_c', '/')], ['示範旅行社 B', '示範旅行社 C']), merged: ['B 首屏搜尋＋熱門目的地', 'C 首屏搜尋欄'] },
+      { key: 'F2', group: '找到行程', name: '熱門目的地快捷', desc: '搜尋框下方列出熱門目的地，一鍵帶入條件。', level: '輔助', ...O([E('cs_b', '/', 'mobile')], ['示範旅行社 B']), merged: ['B 熱門目的地入口'] },
+      { key: 'F3', group: '找到行程', name: '查無結果建議', desc: '沒有符合的行程時推薦相近日期或目的地。', level: '輔助', source: 'ai', evidence: [], sites: [], merged: [] },
+      { key: 'F4', group: '了解行程', name: '價格與出發日摘要', desc: '行程頁標題區顯示起價與可出發日期。', level: '必要', ...O([E('cs_a', '/products/featured')], ['示範旅行社 A（我方）']), merged: ['A 行程卡片資訊'] },
+      { key: 'F5', group: '了解行程', name: '旅客評價與保障', desc: '行程頁顯示評價摘要與保障條款。', level: '輔助', ...O([E('cs_c', '/products/featured')], ['示範旅行社 C']), merged: ['C 評價與保障說明'] },
+      { key: 'F6', group: '預訂與付款', name: '分步預訂表單', desc: '行程、聯絡人、備註三步，欄位即時驗證。', level: '必要', ...O([E('cs_a', '/booking')], ['示範旅行社 A（我方）']), merged: ['A 線上預約表單（改為分步）'] },
+      { key: 'F7', group: '預訂與付款', name: '線上付款', desc: '預訂後直接線上付款。', level: '必要', ...O([E('cs_b', '/booking')], ['示範旅行社 B']), merged: ['B 預約後直接付款'] },
+      { key: 'F8', group: '預訂與付款', name: '訪客結帳', desc: '不需先登入，付款後再引導建立帳號。', level: '輔助', source: 'ai', evidence: [], sites: [], merged: [] },
+      { key: 'F9', group: '售後與客服', name: '行程詢問表單', desc: '無法直接預訂的行程提供詢問與預估回覆時間。', level: '選用', ...O([E('cs_c', '/contact')], ['示範旅行社 C']), merged: ['C 行程詢問'] },
+    ],
+    flows: [{ name: '搜尋到完成預訂', goal: '旅客從首頁找到行程並完成付款',
+      rationale: ['合併 B 的首屏搜尋與 A 的行程資訊，少一次頁面切換', '付款前不強制登入，移除 B 的主要卡關點', '補上查無結果與付款失敗的處理'],
+      nodes: [N('n1', 'start', '進入首頁'), N('n2', 'action', '輸入目的地與日期', { feature: 'F1', ...O([E('cs_b', '/', 'mobile')], ['示範旅行社 B']) }),
+        N('n3', 'decision', '有符合的行程？'), N('n4', 'system', '推薦相近日期', { feature: 'F3', detail: '沒有結果時推薦前後一週或相近目的地' }),
+        N('n5', 'action', '查看行程頁', { feature: 'F4', ...O([E('cs_a', '/products/featured')], ['示範旅行社 A（我方）']) }),
+        N('n6', 'action', '分步填寫預訂', { feature: 'F6', detail: '行程 → 聯絡人 → 備註，欄位即時驗證', ...O([E('cs_a', '/booking')], ['示範旅行社 A（我方）']) }),
+        N('n7', 'action', '線上付款', { feature: 'F7', ...O([E('cs_b', '/booking')], ['示範旅行社 B']) }),
+        N('n8', 'decision', '付款成功？'), N('n9', 'system', '寄送確認信', { detail: '付款完成後寄送訂單確認與行前通知' }),
+        N('n10', 'action', '改用詢問表單', { feature: 'F9', ...O([E('cs_c', '/contact')], ['示範旅行社 C']) }), N('n11', 'end', '完成預訂')],
+      edges: [
+        { id: 'e1', source: 'n1', target: 'n2', kind: 'next', label: null }, { id: 'e2', source: 'n2', target: 'n3', kind: 'next', label: null },
+        { id: 'e3', source: 'n3', target: 'n5', kind: 'branch', label: '有' }, { id: 'e4', source: 'n3', target: 'n4', kind: 'branch', label: '沒有' },
+        { id: 'e5', source: 'n4', target: 'n5', kind: 'next', label: null }, { id: 'e6', source: 'n5', target: 'n6', kind: 'next', label: null },
+        { id: 'e7', source: 'n5', target: 'n10', kind: 'alt', label: '想先詢問' }, { id: 'e8', source: 'n6', target: 'n7', kind: 'next', label: null },
+        { id: 'e9', source: 'n7', target: 'n8', kind: 'next', label: null }, { id: 'e10', source: 'n8', target: 'n9', kind: 'branch', label: '成功' },
+        { id: 'e11', source: 'n8', target: 'n7', kind: 'error', label: '失敗重試' }, { id: 'e12', source: 'n9', target: 'n11', kind: 'next', label: null },
+        { id: 'e13', source: 'n6', target: 'n5', kind: 'back', label: '返回修改' }] }],
+  }));
   results.push(R('master', null, { summary: '本次比較 3 個網站、36 頁。建議優先處理行動版首屏搜尋與預約表單（P0），再評估線上付款與評價機制（P1）。', keyPoints: ['B 的轉換流程最完整', 'C 的信任資訊最完整'], limitations: ['C 的無障礙項目資料不足，未評分'] }));
   const costUsd = agentRuns.reduce((n, r) => n + r.costUsd, 0);
   const reports = [{ id: 'rp_demo_1', projectId: pid, runNo: 1, createdAt: runAt + 10 * 60e3, costUsd, siteCount: 3, findingCount: 5 + 5, pdfPath: null }];

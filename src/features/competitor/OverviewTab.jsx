@@ -31,7 +31,8 @@ export default function OverviewTab({ project: p, config, hasReport, pages, onAd
   const runs = p.runNo ? (p.agentRuns || []) : []; // 第 0 次是 Worker 測試模式，不顯示
   const siteName = (id) => p.sites.find((s) => s.id === id)?.name;
   const agentRows = AGENTS.filter((a) => !a.focus || p.settings.focus.includes(a.focus)).map((a) => {
-    const rs = runs.filter((r) => r.agent === a.key);
+    // 流程規劃的執行紀錄是 agent = function、沒有網站；單站功能分析只算有網站的紀錄
+    const rs = runs.filter((r) => (a.runAgent ? r.agent === a.runAgent && !r.siteId : r.agent === a.key && !(a.key === 'function' && !r.siteId)));
     const status = rs.length ? (rs.some((r) => r.status === 'failed') ? 'failed' : rs.some((r) => r.status === 'running') ? 'running' : rs.every((r) => ['done', 'skipped'].includes(r.status)) ? 'done' : 'pending')
       : (p.demo || aiOn ? 'pending' : 'disabled');
     return { ...a, rs, status, cost: rs.reduce((n, r) => n + (r.costUsd || 0), 0), tokens: rs.reduce((n, r) => n + (r.tokensIn || 0) + (r.tokensOut || 0), 0), done: rs.filter((r) => r.status === 'done').length };

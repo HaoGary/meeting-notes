@@ -16,6 +16,7 @@ import { buildCompareSpec } from './agents/compare.js';
 import { buildOptimizeSpec } from './agents/optimize.js';
 import { buildMasterSpec } from './agents/master.js';
 import { buildShotsSpec } from './agents/shots.js';
+import { buildFlowplanSpec } from './agents/flowplan.js';
 
 export const SITE_AGENTS = {
   research: { build: buildResearchSpec, normalize: null, model: 'fast' },
@@ -25,10 +26,10 @@ export const SITE_AGENTS = {
   rwd: { build: buildRwdSpec, model: 'fast', focus: 'rwd' },
 };
 export const PROJECT_AGENTS = ['compare', 'optimize', 'master'];
-const LABEL = { research: '網站架構', uiux: 'UI/UX', function: '功能', rwd: '響應式', compare: '競品比較', optimize: '優化建議', master: '結論摘要' };
+const LABEL = { research: '網站架構', uiux: 'UI/UX', function: '功能', rwd: '響應式', compare: '競品比較', optimize: '優化建議', master: '結論摘要', flowplan: '流程規劃' };
 
 // 跨網站分析的保守預估（輸入 tokens、輸出上限），用來保留預算
-const PROJECT_EST = { compare: { input: 16000, maxOutput: 8000 }, optimize: { input: 14000, maxOutput: 10000 }, master: { input: 4000, maxOutput: 3000 } };
+const PROJECT_EST = { compare: { input: 16000, maxOutput: 8000 }, optimize: { input: 14000, maxOutput: 10000 }, master: { input: 4000, maxOutput: 3000 }, flowplan: { input: 40000, maxOutput: 16000 } };
 export function projectReserve(pricing, models, agents = PROJECT_AGENTS) {
   return agents.reduce((n, a) => n + maxCostOf(pricing, models.strong, PROJECT_EST[a]), 0);
 }
@@ -71,7 +72,9 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
   const record = (agent, site, r, meta) => report.push({ agent, site: site?.name || null, status: r.status, costUsd: r.costUsd || 0, note: r.note || r.error || null, meta: meta || null });
 
   // 1. 單站分析（保留跨網站分析的預算）
-  const reserve = Math.min(projectReserve(pricing, models, PROJECT_AGENTS.filter((a) => want.has(a))), budgetUsd * 0.5);
+  // 流程規劃（跨競品整合的建議流程）：分析重點含「功能流程」時執行；結果記在 function／project
+  const planOn = enabled.includes('function') && (agents == null || want.has('flowplan')); // 測試模式可用 CA_TEST_AGENTS=flowplan 單獨執行
+  const reserve = Math.min(projectReserve(pricing, models, [...PROJECT_AGENTS.filter((a) => want.has(a)), ...(planOn ? ['flowplan'] : [])]), budgetUsd * 0.5);
   const capUsd = budgetUsd - reserve;
   for (const key of Object.keys(SITE_AGENTS).filter((k) => enabled.includes(k))) {
     const def = SITE_AGENTS[key];
@@ -114,6 +117,17 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
   const compare = await runProject('compare', buildCompareSpec({ project, sites, facts, pagesById, model: models.strong, statuses }));
   const optimize = await runProject('optimize', buildOptimizeSpec({ project, sites, facts, compare, pagesById, model: models.strong }));
   const master = await runProject('master', buildMasterSpec({ project, sites, pages, compare, optimize, limitations: [...new Set(limitations)], pagesById, model: models.strong }));
+
+  // 流程規劃：同一次分析已完成時沿用，不重複付費
+  if (planOn && !(reuse && agents == null && has('function'))) { // 只依單站功能分析，不受比較等步驟重跑影響
+    const fnResults = Object.fromEntries(Object.entries(results.function || {}).filter(([k, d]) => k !== 'project' && usable(d)));
+    const spec = await buildFlowplanSpec({ sites, pages, fnResults, store, model: models.strong });
+    const market = !sites.some((x) => x.is_own);
+    const r = await rt.runAgent(market ? { ...spec, postProcess: (o) => marketClean('flowplan', spec.postProcess(o)) } : spec);
+    record('flowplan', null, r, spec.meta);
+    if (r.data) (results.function ||= {}).project = r.data;
+    else limitations.push(`${LABEL.flowplan}${spec.insufficient ? `資料不足（${spec.insufficient}）` : `未完成（${r.note || r.error || r.status}）`}`);
+  }
 
   // 3. 報告
   const st = rt.state();

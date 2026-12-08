@@ -21,7 +21,7 @@ import { Empty, PreviewNotice, ProjectStatusChip } from '../../features/competit
 import { SettingsFields } from '../../features/competitor/dialogs';
 import OverviewTab from '../../features/competitor/OverviewTab';
 import SitesTab from '../../features/competitor/SitesTab';
-import { FunctionTab } from '../../features/competitor/ResultTabs';
+import FlowPlanTab from '../../features/competitor/FlowPlan';
 import ResultsTab from '../../features/competitor/ResultsTab';
 import ReportTab from '../../features/competitor/ReportTab';
 import ManualUploadDialog from '../../features/competitor/ManualUploadDialog';
@@ -145,7 +145,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
     if (!results) return <CircularProgress size={24} />;
     if (!hasResult) return resultEmpty();
     const props = { project: p, results: agents, pages };
-    if (tab === 'function') return <FunctionTab {...props} />;
+    if (tab === 'function') return <FlowPlanTab {...props} />; // 跨競品整合的建議功能與流程（不再依網站呈現）
     if (tab === 'results') return <ResultsTab {...props} />;
     return <ReportTab api={api} project={p} pages={pages} results={{ ...agents, report: results.report }} />;
   };

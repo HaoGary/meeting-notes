@@ -117,7 +117,7 @@ export function createRuntime({ store, projectId, runNo, budgetUsd, pricing, cal
     let lastErr = null; let parseRetried = false; let maxOut = spec.maxOutputTokens;
     for (let attempt = 0; attempt <= RETRY_DELAYS.length; attempt++) {
       try {
-        const res = await callModel({ name: spec.agent, model: spec.model, modelImpl: spec.modelImpl, instructions: spec.instructions, input: spec.input, schema: spec.schema, maxOutputTokens: maxOut, reasoningEffort: spec.reasoningEffort });
+        const res = await callModel({ name: spec.callName || spec.agent, model: spec.model, modelImpl: spec.modelImpl, instructions: spec.instructions, input: spec.input, schema: spec.schema, maxOutputTokens: maxOut, reasoningEffort: spec.reasoningEffort });
         const c = costOf(pricing, spec.model, res.usage);
         cost += c; spent += c;
         tokens.input += res.usage.input; tokens.cached += res.usage.cached; tokens.output += res.usage.output;

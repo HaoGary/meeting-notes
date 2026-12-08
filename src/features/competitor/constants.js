@@ -123,6 +123,8 @@ export const AGENTS = [
   { key: 'rwd', label: 'RWD Agent', desc: 'Desktop／Mobile 響應式差異', scope: 'site', focus: 'rwd' },
   { key: 'compare', label: 'Competitor Comparison Agent', desc: '多網站比較矩陣', scope: 'project' },
   { key: 'optimize', label: 'Optimization Agent', desc: '改善建議與優先級', scope: 'project' },
+  // 流程規劃：Worker 記在 agent = function、site_id = null（資料表的 agent 欄位有固定清單）
+  { key: 'flowplan', label: 'Flow Planning Agent', desc: '跨競品功能整合與建議流程', scope: 'project', focus: 'function', runAgent: 'function' },
 ];
 export const AGENT = Object.fromEntries(AGENTS.map((a) => [a.key, a]));
 
