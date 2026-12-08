@@ -160,7 +160,6 @@ function DiffSection({ results, sites, c, report, title = '2. 競品關鍵差異
                 <TableRow key={`r${i}`}>
                   <TableCell sx={labelCell}>
                     <Typography fontSize={14.5} fontWeight={700}>{r.topic}</Typography>
-                    {r.takeaway && <Typography fontSize={12} color="text.secondary" mt={0.5} lineHeight={1.5}>{r.takeaway}</Typography>}
                   </TableCell>
                   {sites.flatMap((s) => {
                     const cell = r.cells?.[s.id] || { verdict: 'unknown' };

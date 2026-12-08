@@ -230,6 +230,9 @@ test('報告列印：網站分組、表格不超出頁寬', async ({ page }) => 
   await expect(rep.locator('h2')).toHaveText(['1. 整體分析摘要', '2. 競品關鍵差異比較', '3. 各競品主要優勢與待改善項目', '4. 響應式、功能及流程重點發現', '5. 優先改善建議', '6. 建議功能與流程']);
   await expect(rep.locator('h3')).toHaveText(['規劃摘要', '建議功能', '建議流程']);
   await expect(rep.locator('.MuiPaper-outlined')).toHaveCount(0);
+  // 比較面向只顯示名稱，不顯示副標（結論句）
+  await expect(rep.getByText('首屏搜尋入口', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('B 首屏即可搜尋；我方行動版搜尋落在第二屏。')).toHaveCount(0);
   // 表格填滿內容寬度、不被裁切（桌機與平板寬度）
   for (const w of [1440, 900]) {
     await page.setViewportSize({ width: w, height: 900 });

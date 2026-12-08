@@ -60,7 +60,6 @@ export function MobileDiff({ c, sites, results, features, hidden, allFeatures, o
         <Box key={i} sx={card}>
           <Box sx={{ px: 1.5, py: 1.25, bgcolor: '#fcefee' }}>
             <Typography fontSize={15} fontWeight={700}>{r.topic}</Typography>
-            {r.takeaway && <Typography fontSize={13} color="text.secondary" mt={0.25} lineHeight={1.6}>{r.takeaway}</Typography>}
           </Box>
           <Stack divider={<Box sx={{ borderTop: 1, borderColor: '#f0f1f3' }} />}>
             {sites.map((s) => {
