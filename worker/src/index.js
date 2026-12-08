@@ -13,7 +13,7 @@ import { runCleanup } from './cleanup.js';
 import { processAnalyzeJob, runTestMode } from './analyze.js';
 import { processPdfJob } from './report.js';
 
-export const VERSION = '0.16.3';
+export const VERSION = '0.16.4';
 const AGENTS_READY = true; // Phase 5.4 測試通過（2026-12-02）：有 OPENAI_API_KEY 就回報 AI 可用
 
 const env = process.env;
@@ -40,6 +40,11 @@ export async function runWorker({ store, browser, guard, models, concurrency = 2
       let r;
       try { r = await processJob(job, { store, browser, guard, models, log: logger }); } catch (e) { r = { status: 'failed', error: String(e?.message || e).slice(0, 500) }; logger(`[job] 錯誤`, e); }
       await store.finish(job.id, r.status === 'cancelled' ? 'cancelled' : r.status, r.error || null);
+      // 擷取中途發生錯誤而中止：網站狀態不顯示「完成」（資料庫依已擷取頁數判斷，已有頁面時會算成完成）
+      if (job.kind === 'crawl' && job.site_id && r.status === 'failed') {
+        const site = await store.getSite(job.site_id).catch(() => null);
+        if (site && site.status !== 'failed') await store.updateSite(job.site_id, { status: 'partial', error: `擷取中途中止：${String(r.error || '').slice(0, 300)}` }).catch((e) => logger('[job] 更新網站狀態失敗', e.message));
+      }
       logger(`[job] ${job.kind} ${job.id} ${r.status}${r.error ? `：${r.error}` : ''}`);
       handled++;
     }

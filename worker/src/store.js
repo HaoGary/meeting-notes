@@ -4,6 +4,16 @@ import { createClient } from '@supabase/supabase-js';
 
 export const BUCKET = 'competitor-assets';
 
+// 暫時性錯誤重試（Storage 偶發 5xx，例如 Cloudflare 520）：4xx 不重試；間隔 1 秒、3 秒
+export async function withRetry(fn, { waits = [1000, 3000], sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  for (let i = 0; ; i++) {
+    const res = await fn().catch((error) => ({ error }));
+    const code = Number(res?.error?.statusCode || res?.error?.status || 0);
+    if (!res?.error || (code >= 400 && code < 500) || i >= waits.length) return res;
+    await sleep(waits[i]);
+  }
+}
+
 export function createSupabaseStore({ url, key }) {
   const sb = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
   const ok = (res, what) => { if (res.error) throw new Error(`${what}：${res.error.message}`); return res.data; };
@@ -27,7 +37,8 @@ export function createSupabaseStore({ url, key }) {
     async listPages(siteId) { return ok(await sb.from('ca_pages').select('id, url, status, category').eq('site_id', siteId).neq('source', 'manual'), 'pages'); }, // 手動上傳的截圖不參與擷取
     async upsertPage(row) { ok(await sb.from('ca_pages').upsert(row, { onConflict: 'id' }), 'page upsert'); }, // id 以網址鍵（去 www）對應既有頁面
     async upload(path, body, contentType) {
-      ok(await sb.storage.from(BUCKET).upload(path, body, { contentType, upsert: true, cacheControl: '3600' }), `upload ${path}`);
+      const res = await withRetry(() => sb.storage.from(BUCKET).upload(path, body, { contentType, upsert: true, cacheControl: '3600' }));
+      if (res.error) throw new Error(`upload ${path}：${res.error.message || res.error.statusCode || '暫時性錯誤'}`);
       return path;
     },
 

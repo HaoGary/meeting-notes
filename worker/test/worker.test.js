@@ -367,3 +367,39 @@ test('擷取順序：門市據點頁優先；已擷取列表的分頁與 /index.
   } finally { await site.close(); }
 });
 
+
+test('Storage 暫時性錯誤：上傳重試；仍失敗只影響該頁截圖；擷取中止時網站狀態不顯示完成', { timeout: 120_000 }, async () => {
+  const { withRetry } = await import('../src/store.js');
+  // 1. 重試：5xx（或沒有狀態碼）重試 2 次；4xx 不重試
+  const seq = (codes) => { let i = 0; return { calls: () => i, fn: async () => { const c = codes[Math.min(i++, codes.length - 1)]; return c ? { error: { statusCode: c, message: '' } } : { data: {} }; } }; };
+  const noWait = { sleep: async () => {} };
+  let s = seq([520, 520, 0]); assert.ok(!(await withRetry(s.fn, noWait)).error); assert.equal(s.calls(), 3);
+  s = seq([404]); assert.ok((await withRetry(s.fn, noWait)).error); assert.equal(s.calls(), 1);
+  s = seq([520]); assert.equal((await withRetry(s.fn, noWait)).error.statusCode, 520); assert.equal(s.calls(), 3);
+  s = { n: 0 }; const thrown = await withRetry(async () => { s.n++; throw new Error('fetch failed'); }, noWait); assert.ok(thrown.error); assert.equal(s.n, 3);
+
+  const site = await startSite();
+  try {
+    // 2. 第 2 頁的截圖上傳一直失敗：該頁仍完成（沒有截圖），其他頁照常擷取
+    const mk = () => memoryStore({ project: { id: 'p1', status: 'crawling', settings: { maxPages: 4, maxDepth: 2, devices: ['desktop'], exclude: '', focus: ['function'], budgetUsd: 2 } },
+      sites: [{ id: 's1', project_id: 'p1', url: `${site.origin}/`, origin: site.origin, name: 'A', key_pages: [] }] });
+    let store = mk();
+    store.db.jobs = [{ id: 'j1', project_id: 'p1', site_id: 's1', kind: 'crawl', status: 'queued', payload: {} }];
+    let n = 0; const up = store.upload;
+    store.upload = async (path, ...a) => { if (path.endsWith('.jpg') && ++n === 2) throw new Error(`upload ${path}：<none>`); return up(path, ...a); };
+    await run(store, { concurrency: 1 });
+    assert.equal(store.db.finished[0].status, 'done');
+    const noShot = store.db.pages.find((p) => p.meta?.shotError);
+    assert.ok(noShot && noShot.status === 'done' && !Object.keys(noShot.shots).length, '截圖失敗的頁面仍算完成、沒有截圖');
+    assert.ok(store.db.pages.filter((p) => p.status === 'done').length >= 3, '其他頁照常擷取');
+    // 3. 擷取中途發生其他錯誤而中止：網站狀態為 partial 並記錄原因
+    store = mk();
+    store.db.jobs = [{ id: 'j2', project_id: 'p1', site_id: 's1', kind: 'crawl', status: 'queued', payload: {} }];
+    store.db.sites.s1.status = 'done'; let m = 0; const ups = store.upsertPage;
+    store.upsertPage = async (row) => { if (++m === 2) throw new Error('page upsert：連線中斷'); return ups(row); };
+    await run(store, { concurrency: 1 });
+    assert.equal(store.db.finished[0].status, 'failed');
+    assert.equal(store.db.sites.s1.status, 'partial');
+    assert.match(store.db.sites.s1.error, /擷取中途中止：.*連線中斷/);
+  } finally { await site.close(); }
+});

@@ -282,17 +282,19 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
           // 截圖：主要裝置用同一個頁面；其他裝置另開
           const shots = {};
           const base = `${project.id}/pages/${site.id}/${pageId}`;
-          shots[primary] = await store.upload(`${base}-${primary}.jpg`, await screenshot(page, primary), 'image/jpeg');
+          // 截圖上傳失敗（重試後仍失敗）只影響這一頁的截圖，不中止整站擷取
+          let shotError = null;
+          try { shots[primary] = await store.upload(`${base}-${primary}.jpg`, await screenshot(page, primary), 'image/jpeg'); } catch (e) { shotError = e.message; log(`[crawl] 截圖失敗 ${item.url}: ${e.message}`); }
           for (const d of devices.filter((x) => x !== primary)) {
             const o = await openPage(contexts[d], item.url);
             try { if (!o.error) shots[d] = await store.upload(`${base}-${d}.jpg`, await screenshot(o.page, d), 'image/jpeg'); } catch (e) { log(`[crawl] ${d} 截圖失敗 ${item.url}: ${e.message}`); } finally { await o.page.close().catch(() => {}); }
           }
           const html = await page.content().catch(() => null);
-          const htmlPath = html && html.length < 3_000_000 ? await store.upload(`${base}.html`, Buffer.from(html, 'utf8'), 'text/html') : null;
+          const htmlPath = html && html.length < 3_000_000 ? await store.upload(`${base}.html`, Buffer.from(html, 'utf8'), 'text/html').catch((e) => { log(`[crawl] HTML 上傳失敗 ${item.url}: ${e.message}`); return null; }) : null;
           const sameLinks = [...new Set(data.links.map((l) => normalizeUrl(l)).filter((l) => l && crawlable(l, ctx)))];
           const meta = { description: data.description, lang: data.lang, headings: data.headings, nav: data.nav, forms: data.forms.length, formsDetail: data.forms, ctas: data.ctas,
             links: data.links.length, internalLinks: sameLinks.length, images: data.images, imagesNoAlt: data.imagesNoAlt, textLength: data.text.length, media: data.media,
-            viewportMeta: data.viewportMeta, scrollHeight: data.scrollHeight, finalUrl: finalUrl !== item.url ? finalUrl : undefined, via: item.via || undefined };
+            viewportMeta: data.viewportMeta, scrollHeight: data.scrollHeight, finalUrl: finalUrl !== item.url ? finalUrl : undefined, via: item.via || undefined, shotError: shotError ? '截圖上傳失敗' : undefined };
           await store.upsertPage({
             ...row, status: 'done', http_status: status, error: null, title: data.title || null,
             category: classify(item.url, data.features, { startPath }),
