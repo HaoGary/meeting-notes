@@ -10,7 +10,7 @@ import {
 } from '@mui/material';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
-import { CORE_FEATURES, PRIORITY, UNVERIFIED_RE, chunkSites, cleanUnverified, featureValue } from './constants';
+import { CORE_FEATURES, PRIORITY, chunkSites, featureValue } from './constants';
 import { Section } from './OverviewTab';
 import { DOC_TABLE_SX, useDoc } from './doc';
 import { Sev, VAL, ValIcon, scoreDetailOf, scoreTip, staleEvidence, useEvidence } from './ResultTabs';
@@ -24,16 +24,12 @@ const NoData = ({ children = '資料不足' }) => <Typography fontSize={13} colo
 // 我方放第一個
 const orderSites = (sites) => [...sites].sort((a, b) => Number(!!b.isOwn) - Number(!!a.isOwn));
 
-// 單站發現清單（第 4 節用）：src 與 Worker 事實清單的來源編號一致，用來排除已引用的項目
+// 單站發現清單（競品比較表的「響應式」列；「功能與流程」列依需求移除）：src 與 Worker 事實清單的來源編號一致，用來排除已引用的項目
 function findingsOf(results, siteId) {
-  const rwd = results.rwd?.[siteId]; const fn = results.function?.[siteId];
+  const rwd = results.rwd?.[siteId];
   const area = (d, build) => (!d ? { state: 'none', items: [] } : d.insufficient ? { state: 'insufficient', reason: d.reason, items: [] } : { state: 'ok', items: build(d) });
   return [
     ['響應式', 'uiux', area(rwd, (d) => (d.issues || []).map((x, i) => ({ src: `rwd:issue:${i}`, title: x.title, severity: x.severity, detail: x.detail, recommendation: x.recommendation, evidence: x.evidence })))],
-    ['功能與流程', 'function', area(fn, (d) => [
-      ...(d.flows || []).flatMap((fl, a) => (fl.frictions || []).map((fr, b) => ({ src: `function:friction:${a}:${b}`, title: fr, context: `流程「${fl.name}」`, severity: 'medium', evidence: (fl.evidence || []).map((id) => ({ pageId: id })) }))),
-      ...(d.forms || []).flatMap((f, a) => (f.issues || []).map((i, b) => ({ src: `function:form:${a}:${b}`, title: i, context: `表單「${f.name}」`, severity: 'low', evidence: [{ pageId: f.pageId }] }))),
-    ].filter((x) => !UNVERIFIED_RE.test(x.title)).map((x) => ({ ...x, title: cleanUnverified(x.title, 500) })))], // 舊的分析結果：看不到的內容改列未驗證項目；去掉 (observed) 標記
   ];
 }
 
@@ -135,7 +131,7 @@ function SiteTables({ sites, report, render }) {
 }
 
 // ── 2. 競品比較（原 2 關鍵差異、3 優勢與待改善、4 重點發現整合為一張對照表） ──
-// 每個網站一組欄位，下分「優點」「缺點」；列：關鍵差異面向 → 整體評估 → 重點發現（響應式、功能與流程）→ 體驗分數 → 功能差異
+// 每個網站一組欄位，下分「優點」「缺點」；列：關鍵差異面向 → 整體評估 → 響應式→ 體驗分數 → 功能差異
 function CompareSection({ results, sites, c, chips, report, findings = true }) {
   const { isMobile } = useDevice();
   const cited = useMemo(() => new Set(c?.cited || []), [c]);

@@ -35,6 +35,9 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   await expect(page.getByText('功能差異（核心 5 項）')).toBeVisible();
   await expect(page.getByRole('cell', { name: '即時客服／聊天', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /顯示全部/ })).toHaveCount(0);
+  // 比較表不再有「功能與流程」列
+  await expect(page.getByRole('cell', { name: '功能與流程', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('cell', { name: '響應式', exact: true }).first()).toBeVisible();
   await expect(page.getByText('輪播縮小，搜尋框置於首屏')).toHaveCount(0);
   await page.getByText('行動版首屏加入行程搜尋').click();
   await expect(page.getByText('輪播縮小，搜尋框置於首屏')).toBeVisible();
