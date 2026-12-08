@@ -247,9 +247,12 @@ export default function FlowDiagram({ flow, pagesById, chips, features, title = 
             <Canvas graph={graph} dir={dir} pagesById={pagesById} selected={selected} onSelect={setSelected} height={height} />
           </Box>
         </ReactFlowProvider>
-        <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, p: 1.5, bgcolor: 'background.paper' }}>
-          <NodeDetail graph={graph} nodeId={selected} pagesById={pagesById} chips={chips} features={features} />
-        </Box>
+        {/* 節點詳細：選取節點後才顯示，沒有資訊時不顯示空白區塊 */}
+        {selected && graph.nodes.some((n) => n.id === selected) && (
+          <Box data-testid="ca-flow-detail" sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, p: 1.5, bgcolor: 'background.paper' }}>
+            <NodeDetail graph={graph} nodeId={selected} pagesById={pagesById} chips={chips} features={features} />
+          </Box>
+        )}
       </Stack>
     </Box>
   );

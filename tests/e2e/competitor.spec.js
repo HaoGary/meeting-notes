@@ -198,6 +198,8 @@ test('功能流程：跨競品整合的建議功能（依使用情境分組）�
   for (const t of ['想先詢問', '失敗重試', '返回修改', '沒有']) await expect(fig.getByText(t, { exact: true })).toBeVisible();
   await expect(fig.getByText('AI 規劃建議').first()).toBeVisible();
   await expect(page.getByTestId('ca-flowplan-legend')).toContainText('異常處理');
+  // 尚未選取節點時不顯示空白的詳細區塊
+  await expect(page.getByTestId('ca-flow-detail')).toHaveCount(0);
   // 點競品觀察節點：看參考畫面；點 AI 規劃節點：標示 AI 規劃建議
   await fig.getByText('線上付款', { exact: true }).click();
   await expect(page.getByText('參考畫面（示範旅行社 B）')).toBeVisible();
