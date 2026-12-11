@@ -14,7 +14,8 @@ import { SEVERITY, UNVERIFIED_RE, cleanUnverified, shortPath } from './constants
 import { SitePicker } from './SitesTab';
 import { Section } from './OverviewTab';
 import FlowDiagram from './FlowDiagram';
-import { ShotDialog } from './Screenshot';
+import { SHOT_UNAVAILABLE, ShotDialog } from './Screenshot';
+import { IS_SUPABASE } from '../../services/config';
 import { useDoc } from './doc';
 
 
@@ -42,6 +43,7 @@ export function useEvidence(pages, sites) {
   const siteName = (id) => sites?.find((x) => x.id === id)?.name;
   const byId = useMemo(() => Object.fromEntries((pages || []).map((x) => [x.id, x])), [pages]);
   const [open, setOpen] = useState(null);
+  const [broken, setBroken] = useState({}); // 縮圖載入失敗的網址（例如網址過期）
   const chips = (list = []) => (
     <Stack direction="row" gap={0.5} flexWrap="wrap">
       {list.map((ev, i) => {
@@ -72,8 +74,8 @@ export function useEvidence(pages, sites) {
       <Box component="figure" sx={{ m: 0, minWidth: 0, ...(doc ? { flex: '1 1 0', maxWidth: 440 } : { width: { xs: 'auto', sm: 220 }, flex: { xs: '1 1 0', sm: 'none' }, maxWidth: 220 }) }}>
         <Box component={pg ? 'button' : 'div'} type={pg ? 'button' : undefined} onClick={pg ? () => setOpen({ page: pg, device }) : undefined} aria-label={pg ? `放大截圖：${label}・${pg.title || pg.path}` : undefined}
           sx={{ all: 'unset', boxSizing: 'border-box', display: 'block', width: '100%', aspectRatio: '16 / 10', border: 1, borderColor: 'divider', borderRadius: 1, overflow: 'hidden', bgcolor: '#f3f4f6', cursor: pg ? 'zoom-in' : 'default', '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' } }}>
-          {url ? <Box component="img" src={url} alt="" loading="lazy" sx={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'top', display: 'block' }} />
-            : <Stack alignItems="center" justifyContent="center" sx={{ height: '100%', color: 'text.disabled', fontSize: 12, px: 1, textAlign: 'center' }}>{pg ? '模擬截圖（預覽模式）' : ev && pages ? '依據已更新，請重新分析' : '沒有截圖'}</Stack>}
+          {url && broken[url] !== true ? <Box component="img" src={url} alt="" loading="lazy" onError={() => setBroken((b) => ({ ...b, [url]: true }))} sx={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'top', display: 'block' }} />
+            : <Stack alignItems="center" justifyContent="center" sx={{ height: '100%', color: 'text.disabled', fontSize: 12, px: 1, textAlign: 'center' }}>{pg ? (IS_SUPABASE ? SHOT_UNAVAILABLE : '模擬截圖（預覽模式）') : ev && pages ? '依據已更新，請重新分析' : '沒有截圖'}</Stack>}
         </Box>
         <Typography component="figcaption" fontSize={11.5} color="text.secondary" mt={0.4} noWrap title={pg?.url}>{label}{pg ? `・${siteName(pg.siteId) || ''} ${shortPath(pg.path)}` : ''}</Typography>
       </Box>

@@ -73,14 +73,15 @@ export const missingCoverage = (project) => (project?.sites || [])
 // 關鍵頁面：每行一個網址，必須與網站同網域、最多 5 個
 export function parseKeyPages(text, siteUrl) {
   const host = hostOf(normalizeUrl(siteUrl) || siteUrl);
-  const list = [...new Set(String(text || '').split('\n').map((x) => x.trim()).filter(Boolean))];
-  for (const raw of list) {
+  const urls = [];
+  for (const raw of String(text || '').split('\n').map((x) => x.trim()).filter(Boolean)) {
     const u = normalizeUrl(raw);
     if (!u) return { error: `網址格式不正確：${raw.slice(0, 60)}` };
     if (hostOf(u) !== host) return { error: `必須是同一個網站（${host}）：${raw.slice(0, 60)}` };
+    if (!urls.includes(u)) urls.push(u); // 先標準化再去重複（/a 與 /a/ 視為同一頁）
   }
-  if (list.length > MAX_KEY_PAGES) return { error: `關鍵頁面最多 ${MAX_KEY_PAGES} 個` };
-  return { urls: list.map((x) => normalizeUrl(x)) };
+  if (urls.length > MAX_KEY_PAGES) return { error: `關鍵頁面最多 ${MAX_KEY_PAGES} 個` };
+  return { urls };
 }
 
 // Design System、UI/UX 分析已移除；舊專案設定中的 'design'、'uiux' 會在編輯時自動去掉
@@ -251,3 +252,6 @@ export function chunkSites(sites, max = 3) {
 
 // 功能差異預設只顯示 10 項核心功能（UX 角度：找得到 → 看得懂 → 做得到 → 有人幫 → 信得過），依此順序排列；其餘可按「顯示全部」查看
 export const CORE_FEATURES = ['站內搜尋', '篩選與排序', '商品／服務詳情', '價格資訊', '線上購買／預訂', '線上付款', '會員登入／註冊', '客服電話／門市資訊', '詢問／聯絡表單', '評價／口碑'];
+
+// 標題結尾的標點（句號、逗號等）去掉，避免畫面出現「。：」（Worker 的 flowplan.js 有同樣規則，兩邊分開部署）
+export const noEndPunct = (t) => String(t || '').replace(/[。．.，,、；;：:！!？?\s]+$/u, '');

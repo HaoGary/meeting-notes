@@ -13,6 +13,7 @@ import { tableHeadCellSx } from '../../components/common/tableStyles';
 import { CORE_FEATURES, PRIORITY, chunkSites, featureValue } from './constants';
 import { Section } from './OverviewTab';
 import { DOC_TABLE_SX, useDoc } from './doc';
+import { SITE_COLORS } from './MobileResults';
 import { Sev, VAL, ValIcon, scoreDetailOf, scoreTip, staleEvidence, useEvidence } from './ResultTabs';
 import { MobileDiff, MobileFindings, MobileSites } from './MobileResults';
 import { useDevice } from '../../hooks/useDevice';
@@ -71,17 +72,14 @@ function SummarySection({ c, m }) {
   );
 }
 
-// 對照表共用：每個網站一組欄位，下分兩欄；第一欄為比較面向。表格外觀由 DOC_TABLE_SX（doc.js）統一
-const GRID = '#d9dce1';
-const SITE_COLORS = ['#8b3f86', '#3a8fd4', '#2458b5', '#0f766e', '#b45309'];
-const gridCell = { border: `1px solid ${GRID}`, verticalAlign: 'top', px: 1.5, py: 1.25, fontSize: 13.5, lineHeight: 1.7 };
+// 對照表共用：每個網站一組欄位，下分兩欄；第一欄為比較面向。
+// 表格外觀（格線、底色、字級、對齊、間距）統一由 DOC_TABLE_SX（doc.js）設定，這裡只保留欄寬與固定欄
 // 第一欄固定在左側，網站多時左右捲動仍看得到比較面向
-const labelCell = { ...gridCell, bgcolor: '#fcefee', textAlign: 'center', verticalAlign: 'middle', width: { xs: 110, sm: 150 }, minWidth: { xs: 110, sm: 140 }, position: 'sticky', left: 0, zIndex: 1 };
+const labelCell = { width: { xs: 110, sm: 150 }, minWidth: { xs: 110, sm: 140 }, position: 'sticky', left: 0, zIndex: 1 };
 const Points = ({ items }) => (items?.length
   ? <Box component="ol" sx={{ m: 0, pl: 2.25, '& li': { mb: 0.25 } }}>{items.map((t, i) => <li key={i}>{t}</li>)}</Box>
   : <Typography fontSize={13.5} color="text.disabled">—</Typography>);
 
-const headGray = { ...gridCell, bgcolor: '#e5e7eb', textAlign: 'center', verticalAlign: 'middle', fontWeight: 700, fontSize: 14.5 };
 const siteColor = (i) => SITE_COLORS[i % SITE_COLORS.length];
 const siteName = (s) => `${s.name}${s.isOwn && !s.name.includes('我方') ? '（我方）' : ''}`;
 // 網站色標頭（sub：每站下分兩欄，例如 優點／缺點）
@@ -91,21 +89,21 @@ function SiteHead({ sites, first, sub, all = sites }) {
   return (
     <TableHead>
       <TableRow>
-        <TableCell rowSpan={sub ? 2 : 1} sx={{ ...headGray, position: 'sticky', left: 0, zIndex: 2, width: { xs: 110, sm: 150 }, minWidth: { xs: 110, sm: 140 } }}>{first}</TableCell>
-        {sites.map((s) => <TableCell key={s.id} colSpan={sub ? 2 : 1} sx={{ ...gridCell, bgcolor: siteColor(all.indexOf(s)), color: '#fff', textAlign: 'center', fontWeight: 600, fontSize: 15, py: 1.1, minWidth: sub ? undefined : 150 }}>{label(s)}</TableCell>)}
+        <TableCell rowSpan={sub ? 2 : 1} sx={{ ...labelCell, zIndex: 2 }}>{first}</TableCell>
+        {sites.map((s) => <TableCell key={s.id} colSpan={sub ? 2 : 1} sx={{ minWidth: sub ? undefined : 150 }}>{label(s)}</TableCell>)}
       </TableRow>
       {sub && (
         <TableRow>
           {sites.flatMap((s) => [
-            <TableCell key={`${s.id}a`} sx={{ ...gridCell, bgcolor: '#5aa96b', color: '#fff', textAlign: 'center', fontWeight: 700, py: 0.6, minWidth: 120 }}>{sub[0]}</TableCell>,
-            <TableCell key={`${s.id}b`} sx={{ ...gridCell, bgcolor: '#eceef1', color: 'text.primary', textAlign: 'center', fontWeight: 700, py: 0.6, minWidth: 120 }}>{sub[1]}</TableCell>,
+            <TableCell key={`${s.id}a`} sx={{ minWidth: 120 }}>{sub[0]}</TableCell>,
+            <TableCell key={`${s.id}b`} sx={{ minWidth: 120 }}>{sub[1]}</TableCell>,
           ])}
         </TableRow>
       )}
     </TableHead>
   );
 }
-const tableSx = (minWidth) => ({ minWidth, borderCollapse: 'collapse', border: `1px solid ${GRID}` });
+const tableSx = (minWidth) => ({ minWidth });
 
 // 報告列印：網站多時寬表格會被裁切，列印時改成每張表最多 3 個網站（平均分組，第一欄比較面向每張都有）
 const screenOnly = { '@media print': { display: 'none !important' } };
@@ -143,11 +141,10 @@ function CompareSection({ results, sites, c, chips, report, findings = true }) {
   // 功能差異：只列 10 項核心功能（依 CORE_FEATURES 順序），其餘不顯示
   const features = CORE_FEATURES.map((f) => (c?.matrix || []).find((m) => m.feature === f)).filter(Boolean);
   const Group = ({ title: t, extra, cols }) => (
-    <TableRow className="ca-keep-next"><TableCell colSpan={cols} sx={{ ...gridCell, bgcolor: '#f3f4f6', py: 0.9, fontSize: 13, fontWeight: 700, color: 'text.secondary' }}>
+    <TableRow className="ca-keep-next"><TableCell colSpan={cols}>
       <Stack direction="row" alignItems="center" gap={1.5} flexWrap="wrap">{t}{extra}</Stack>
     </TableCell></TableRow>
   );
-  const center = { ...gridCell, textAlign: 'center', verticalAlign: 'middle', py: 1 };
   const label = (t, sx) => <TableCell sx={{ ...labelCell, ...sx }}><Typography fontSize={14.5} fontWeight={700}>{t}</Typography></TableCell>;
   const txt = (arr) => (arr || []).slice(0, 3).map((x) => (typeof x === 'string' ? x : x.text));
   const sorted = (items) => items.slice().sort((x, y) => (SEV_ORDER[x.severity] ?? 2) - (SEV_ORDER[y.severity] ?? 2));
@@ -164,22 +161,22 @@ function CompareSection({ results, sites, c, chips, report, findings = true }) {
                 {label(r.topic)}
                 {subset.flatMap((s) => {
                   const cell = r.cells?.[s.id] || { verdict: 'unknown' };
-                  if (cell.verdict === 'unknown') return [<TableCell key={s.id} colSpan={2} sx={{ ...center, color: 'text.disabled' }}>資料不足</TableCell>];
-                  if (!cell.pros && !cell.cons) return [<TableCell key={s.id} colSpan={2} sx={gridCell}>{cell.text}</TableCell>];
-                  return [<TableCell key={`${s.id}p`} sx={gridCell}><Points items={cell.pros} /></TableCell>, <TableCell key={`${s.id}c`} sx={gridCell}><Points items={cell.cons} /></TableCell>];
+                  if (cell.verdict === 'unknown') return [<TableCell key={s.id} colSpan={2} sx={{ color: 'text.disabled' }}>資料不足</TableCell>];
+                  if (!cell.pros && !cell.cons) return [<TableCell key={s.id} colSpan={2}>{cell.text}</TableCell>];
+                  return [<TableCell key={`${s.id}p`}><Points items={cell.pros} /></TableCell>, <TableCell key={`${s.id}c`}><Points items={cell.cons} /></TableCell>];
                 })}
               </TableRow>
             ))}
             {c && !c.rows && c.highlights?.length > 0 && c.highlights.map((h, i) => (
-              <TableRow key={`h${i}`}>{label(h.title)}<TableCell colSpan={subset.length * 2} sx={gridCell}>{h.detail}</TableCell></TableRow>
+              <TableRow key={`h${i}`}>{label(h.title)}<TableCell colSpan={subset.length * 2}>{h.detail}</TableCell></TableRow>
             ))}
             {c?.perSite && (
               <TableRow>
                 {label('整體評估')}
                 {subset.flatMap((s) => {
                   const ps = c.perSite[s.id];
-                  if (!ps) return [<TableCell key={s.id} colSpan={2} sx={{ ...center, color: 'text.disabled' }}>資料不足</TableCell>];
-                  return [<TableCell key={`${s.id}a`} sx={gridCell}><Points items={txt(ps.strengths)} /></TableCell>, <TableCell key={`${s.id}b`} sx={gridCell}><Points items={txt(ps.weaknesses)} /></TableCell>];
+                  if (!ps) return [<TableCell key={s.id} colSpan={2} sx={{ color: 'text.disabled' }}>資料不足</TableCell>];
+                  return [<TableCell key={`${s.id}a`}><Points items={txt(ps.strengths)} /></TableCell>, <TableCell key={`${s.id}b`}><Points items={txt(ps.weaknesses)} /></TableCell>];
                 })}
               </TableRow>
             )}
@@ -192,7 +189,7 @@ function CompareSection({ results, sites, c, chips, report, findings = true }) {
                   const fresh = items.filter((x) => !cited.has(`${s.id}|${x.src}`));
                   const muted = (t) => <Typography fontSize={13.5} color="text.disabled">{t}</Typography>;
                   return (
-                    <TableCell key={s.id} colSpan={2} sx={gridCell}>
+                    <TableCell key={s.id} colSpan={2}>
                       {a.state === 'none' ? muted('未分析') : a.state === 'insufficient' ? muted('資料不足') : !items.length ? muted('沒有明顯問題') : !fresh.length ? muted('重點已列於上方') : renderFresh(fresh)}
                     </TableCell>
                   );
@@ -211,7 +208,7 @@ function CompareSection({ results, sites, c, chips, report, findings = true }) {
                         const n = dm.scores[s.id] ?? null;
                         const tip = scoreTip(n, scoreDetailOf(results, s.id, dm.key));
                         return (
-                          <TableCell key={s.id} colSpan={2} sx={center}>
+                          <TableCell key={s.id} colSpan={2}>
                             <Tooltip title={tip ? <span style={{ whiteSpace: 'pre-line' }}>{tip}</span> : ''}>
                               <Typography component="span" fontSize={15} fontWeight={n != null && n === top ? 800 : 400} color={n == null ? 'text.disabled' : 'text.primary'} sx={{ fontVariantNumeric: 'tabular-nums' }}>{n ?? '—'}</Typography>
                             </Tooltip>
@@ -230,11 +227,11 @@ function CompareSection({ results, sites, c, chips, report, findings = true }) {
                   <TableRow key={m.feature}>
                     <TableCell sx={{ ...labelCell, py: 1, fontSize: 13.5 }}>{m.feature}</TableCell>
                     {subset.map((s) => { const v = featureValue(m.feature, m.values[s.id], s); const x = VAL[v] || VAL.none; return (
-                      <TableCell key={s.id} colSpan={2} sx={center}><Stack direction="row" alignItems="center" gap={0.75}><ValIcon v={v} /><Typography fontSize={13.5} color={['yes', 'partial'].includes(v) ? 'text.primary' : 'text.disabled'}>{x.label}</Typography></Stack></TableCell>
+                      <TableCell key={s.id} colSpan={2}><Stack direction="row" alignItems="center" gap={0.75}><ValIcon v={v} /><Typography fontSize={13.5} color={['yes', 'partial'].includes(v) ? 'text.primary' : 'text.disabled'}>{x.label}</Typography></Stack></TableCell>
                     ); })}
                   </TableRow>
                 ))}
-                {!features.length && <TableRow><TableCell colSpan={cols} sx={{ ...center, color: 'text.disabled' }}>沒有核心功能的檢核結果</TableCell></TableRow>}
+                {!features.length && <TableRow><TableCell colSpan={cols} sx={{ color: 'text.disabled' }}>沒有核心功能的檢核結果</TableCell></TableRow>}
               </>
             )}
           </TableBody>
@@ -261,11 +258,11 @@ function CompareSection({ results, sites, c, chips, report, findings = true }) {
 const PRI_CHIP = { P0: ['#dc2626', '#fee2e2'], P1: ['#b45309', '#fef3c7'], P2: ['#4b5563', '#f3f4f6'] };
 
 // market：市場研究模式（沒有我方網站）→ 標題改為「值得參考的做法」、不分 P0–P2，依採用網站數排序
-function ActionsSection({ o, items: all, report, market, thumb, num = 3 }) {
+function ActionsSection({ o, items: all, report, market, thumb }) {
   const [filter, setFilter] = useState('all');
   const [open, setOpen] = useState({});
   const { isMobile } = useDevice();
-  const title = market ? `${num}. 值得參考的做法` : `${num}. 優先改善建議`;
+  const title = market ? '3. 值得參考的做法' : '3. 優先改善建議';
   if (!o) return <Section title={title}><Box p={2}><NoData>資料不足：AI 沒有產生{market ? '可參考的做法' : '改善建議'}</NoData></Box></Section>;
   const items = market ? all.slice().sort((a, b) => (b.sites?.length || 0) - (a.sites?.length || 0)) : all;
   const list = market || filter === 'all' ? items : items.filter((x) => x.priority === filter);
@@ -318,7 +315,7 @@ function ActionsSection({ o, items: all, report, market, thumb, num = 3 }) {
       ); })}
     </Stack>
   );
-  const th = (label, w, left) => <TableCell sx={{ ...headGray, width: w, ...(left && { textAlign: 'left' }) }}>{label}</TableCell>;
+  const th = (label, w) => <TableCell sx={{ width: w }}>{label}</TableCell>;
   return (
     <Section title={title} extra={!isMobile && filters}>
       <Box sx={{ p: { xs: 1.5, sm: 2 } }}>
@@ -331,7 +328,7 @@ function ActionsSection({ o, items: all, report, market, thumb, num = 3 }) {
         {!items.length ? <NoData>沒有產生有足夠依據的改善建議</NoData> : isMobile && !report ? mobileList : (
           <TableContainer>
             <Table size="small" sx={tableSx(600)}>
-              <TableHead><TableRow>{market ? th('採用網站', 150) : th('優先級', 90)}{th(market ? '做法' : '建議', undefined, true)}{th('面向', 110)}{th('成本', 80)}{!report && th('', 48)}</TableRow></TableHead>
+              <TableHead><TableRow>{market ? th('採用網站', 150) : th('優先級', 90)}{th(market ? '做法' : '建議')}{th('面向', 110)}{th('成本', 80)}{!report && th('', 48)}</TableRow></TableHead>
               <TableBody>
                 {list.map((it) => {
                   const pr = PRIORITY[it.priority]; const expanded = report || !!open[it.id];
@@ -339,16 +336,16 @@ function ActionsSection({ o, items: all, report, market, thumb, num = 3 }) {
                   return (
                     <Fragment key={it.id}>
                       <TableRow className={expanded ? 'ca-keep-next' : undefined} hover={!report} onClick={report ? undefined : toggle} sx={{ cursor: report ? 'default' : 'pointer' }}>
-                        {market ? <TableCell sx={{ ...gridCell, verticalAlign: 'middle', fontSize: 13, color: 'text.secondary' }}>{(it.sites || []).join('、') || '—'}</TableCell>
-                        : <TableCell sx={{ ...gridCell, textAlign: 'center', verticalAlign: 'middle' }}><Chip size="small" label={it.priority} sx={{ height: 22, fontWeight: 600, fontSize: 12, borderRadius: 1, color: PRI_CHIP[it.priority]?.[0] || pr.color, bgcolor: PRI_CHIP[it.priority]?.[1] || pr.bg }} /></TableCell>}
-                        <TableCell sx={{ ...gridCell, verticalAlign: 'middle' }}><Typography fontSize={14} fontWeight={500}>{it.title}</Typography></TableCell>
-                        <TableCell sx={{ ...gridCell, textAlign: 'center', verticalAlign: 'middle', color: 'text.secondary' }}>{it.area}</TableCell>
-                        <TableCell sx={{ ...gridCell, textAlign: 'center', verticalAlign: 'middle', color: 'text.secondary' }}>{it.cost}</TableCell>
-                        {!report && <TableCell sx={{ ...gridCell, textAlign: 'center', verticalAlign: 'middle', px: 0.5 }}><IconButton size="small" aria-label={expanded ? '收合' : '展開'} aria-expanded={expanded} onClick={(e) => { e.stopPropagation(); toggle(); }}><ExpandMore sx={{ fontSize: 18, transform: expanded ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }} /></IconButton></TableCell>}
+                        {market ? <TableCell sx={{ color: 'text.secondary' }}>{(it.sites || []).join('、') || '—'}</TableCell>
+                        : <TableCell><Chip size="small" label={it.priority} sx={{ height: 22, fontWeight: 600, fontSize: 12, borderRadius: 1, color: PRI_CHIP[it.priority]?.[0] || pr.color, bgcolor: PRI_CHIP[it.priority]?.[1] || pr.bg }} /></TableCell>}
+                        <TableCell><Typography fontSize={14} fontWeight={500}>{it.title}</Typography></TableCell>
+                        <TableCell sx={{ color: 'text.secondary' }}>{it.area}</TableCell>
+                        <TableCell sx={{ color: 'text.secondary' }}>{it.cost}</TableCell>
+                        {!report && <TableCell><IconButton size="small" aria-label={expanded ? '收合' : '展開'} aria-expanded={expanded} onClick={(e) => { e.stopPropagation(); toggle(); }}><ExpandMore sx={{ fontSize: 18, transform: expanded ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }} /></IconButton></TableCell>}
                       </TableRow>
                       {expanded && (
                         <TableRow>
-                          <TableCell colSpan={report ? 4 : 5} sx={{ ...gridCell, bgcolor: '#f9fafb', py: 1.25 }}>
+                          <TableCell colSpan={report ? 4 : 5} >
                             {detailOf(it)}
                           </TableCell>
                         </TableRow>

@@ -7,6 +7,7 @@ import FlowDiagram, { EDGE_COLOR, EDGE_NAME } from './FlowDiagram';
 import { Section } from './OverviewTab';
 import { useEvidence } from './ResultTabs';
 import { DOC_TABLE_SX, DOC_TYPE, useDoc } from './doc';
+import { noEndPunct } from './constants';
 
 const LEVEL = { 必要: { color: '#b91c1c', bg: '#fef2f2' }, 輔助: { color: '#b45309', bg: '#fffbeb' }, 選用: { color: '#475569', bg: '#f1f5f9' } };
 export const isFlowplan = (d) => d?.kind === 'flowplan';
@@ -75,9 +76,8 @@ function Features({ plan }) {
 
 /**
  * plan：流程規劃結果（results.function.project）
- * report：報告模式（流程圖仍可點節點查看）
  */
-export function FlowPlanView({ project, plan, pages, report = false }) {
+export function FlowPlanView({ project, plan, pages }) {
   const doc = useDoc();
   const ev = useEvidence(pages, project.sites);
   const pagesById = useMemo(() => Object.fromEntries((pages || []).map((x) => [x.id, x])), [pages]);
@@ -90,7 +90,7 @@ export function FlowPlanView({ project, plan, pages, report = false }) {
             <Typography fontSize={14.5} lineHeight={1.8}>{plan.summary}</Typography>
             {plan.principles?.length > 0 && (
               <Box component="ul" sx={{ m: 0, mt: 1, pl: 2.25, '& li': { fontSize: 13.5, lineHeight: 1.8 } }}>
-                {plan.principles.map((p, i) => <li key={i}><b>{p.text.replace(/[。．.，,、；;：:！!？?\s]+$/u, '')}</b>{p.reason && <Typography component="span" fontSize={13} color="text.secondary">：{p.reason}</Typography>}</li>)}
+                {plan.principles.map((p, i) => <li key={i}><b>{noEndPunct(p.text)}</b>{p.reason && <Typography component="span" fontSize={13} color="text.secondary">：{p.reason}</Typography>}</li>)}
               </Box>
             )}
           </Box>

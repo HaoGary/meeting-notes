@@ -1,7 +1,9 @@
 // 網站截圖檢視：Desktop／Mobile 切換
 // - 正式版：page.shotUrls[device]（signed URL）
 // - 預覽模式：沒有真的截圖，以線框示意並明確標示「模擬截圖」
+// - 正式版取不到或載入失敗（網址過期、儲存空間暫時無法連線）：顯示「截圖暫時無法載入」，不會誤標為模擬截圖
 import { useState } from 'react';
+import { IS_SUPABASE } from '../../services/config';
 import { Box, Chip, Dialog, DialogContent, DialogTitle, IconButton, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import ImageNotSupportedOutlined from '@mui/icons-material/ImageNotSupportedOutlined';
@@ -27,9 +29,19 @@ function Wireframe({ page, device }) {
 // 手動上傳的截圖沒有實際網址（manual://）：顯示原始網址或「手動上傳截圖」
 export const displayUrl = (page) => (page?.source === 'manual' ? page.forUrl || '手動上傳截圖' : page?.url);
 
+export const SHOT_UNAVAILABLE = '截圖暫時無法載入，請重新整理頁面';
+function Unavailable({ height = 240 }) {
+  return (
+    <Stack alignItems="center" justifyContent="center" gap={1} sx={{ height, color: 'text.disabled', px: 2, textAlign: 'center' }}>
+      <ImageNotSupportedOutlined /><Typography fontSize={13}>{SHOT_UNAVAILABLE}</Typography>
+    </Stack>
+  );
+}
+
 export function ShotFrame({ page, device, maxHeight = 560 }) {
   const m = device === 'mobile';
   const url = page?.shotUrls?.[device];
+  const [broken, setBroken] = useState(null); // 載入失敗的網址
   const has = page?.shots?.includes(device);
   return (
     <Box sx={{ mx: 'auto', width: m ? 300 : '100%', maxWidth: '100%', border: 1, borderColor: 'divider', borderRadius: m ? 4 : 2, overflow: 'hidden', bgcolor: '#f9fafb' }}>
@@ -42,9 +54,9 @@ export function ShotFrame({ page, device, maxHeight = 560 }) {
           <Stack alignItems="center" justifyContent="center" gap={1} sx={{ height: 240, color: 'text.disabled' }}>
             <ImageNotSupportedOutlined /><Typography fontSize={13}>{page?.status === 'failed' ? '頁面擷取失敗，沒有截圖' : '沒有這個裝置的截圖'}</Typography>
           </Stack>
-        ) : url ? (
-          <Box component="img" src={url} alt={`${page.title || page.path}（${m ? 'Mobile' : 'Desktop'} 截圖）`} sx={{ width: '100%', display: 'block' }} loading="lazy" />
-        ) : (
+        ) : url && broken !== url ? (
+          <Box component="img" src={url} alt={`${page.title || page.path}（${m ? 'Mobile' : 'Desktop'} 截圖）`} sx={{ width: '100%', display: 'block' }} loading="lazy" onError={() => setBroken(url)} />
+        ) : IS_SUPABASE ? <Unavailable /> : (
           <Box sx={{ position: 'relative' }}>
             <Wireframe page={page} device={device} />
             <Chip size="small" label="模擬截圖（預覽模式）" sx={{ position: 'absolute', top: 8, right: 8, height: 20, fontSize: 11, bgcolor: 'rgba(17,24,39,.75)', color: '#fff' }} />

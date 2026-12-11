@@ -1,6 +1,6 @@
 // 報告：完整分析報告預覽、列印、歷史紀錄
 // （「匯出／下載 PDF」按鈕已依需求移除；api.competitor.exportPdf 與 Worker 的 PDF 產生程式保留，未刪除）
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, Chip, CircularProgress, GlobalStyles, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material';
 import PrintOutlined from '@mui/icons-material/PrintOutlined';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
@@ -53,10 +53,16 @@ export default function ReportTab({ api, project: p, results: current, pages }) 
   const [loadingRun, setLoadingRun] = useState(null);
   const loadHistory = () => api.competitor.history(p.id).then((h) => { setHistory(h); return h; }).catch(() => { setHistory([]); return []; });
   useEffect(() => { loadHistory(); setView(null); }, [api, p.id, p.runNo]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 快速切換歷史紀錄時，只套用最後一次點選的結果（較晚回來的舊請求不覆蓋畫面）
+  const pick = useRef(null);
   const openRun = async (runNo) => {
-    if (runNo === current.report?.runNo) { setView(null); return; }
+    pick.current = runNo;
+    if (runNo === current.report?.runNo) { setView(null); setLoadingRun(null); return; }
     setLoadingRun(runNo);
-    try { const res = await api.competitor.results(p.id, { runNo }); setView({ ...res.agents, report: res.report }); } catch (e) { toast(e.message, 'error'); } finally { setLoadingRun(null); }
+    try {
+      const res = await api.competitor.results(p.id, { runNo });
+      if (pick.current === runNo) setView({ ...res.agents, report: res.report });
+    } catch (e) { if (pick.current === runNo) toast(e.message, 'error'); } finally { if (pick.current === runNo) setLoadingRun(null); }
   };
   const results = view || current;
   const r = results.report;
@@ -94,7 +100,7 @@ export default function ReportTab({ api, project: p, results: current, pages }) 
             <ResultsTab project={p} results={results} pages={pages} report />
             {isFlowplan(results.function?.project) && (
               <Box data-testid="ca-report-flowplan">
-                <Section title="4. 建議功能與流程"><FlowPlanView project={p} plan={results.function.project} pages={pages} report /></Section>
+                <Section title="4. 建議功能與流程"><FlowPlanView project={p} plan={results.function.project} pages={pages} /></Section>
               </Box>
             )}
           </Box>

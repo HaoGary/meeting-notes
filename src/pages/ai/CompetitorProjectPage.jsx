@@ -38,6 +38,8 @@ const TABS = [
 // 舊網址相容：原「競品比較」「優化建議」「UI/UX 詳細」併入「分析結果」
 const TAB_ALIAS = { compare: 'results', optimize: 'results', uiux: 'results' };
 const POLL_MS = 2000;
+const PAGES_THROTTLE_MS = 15_000;
+const SHOT_URL_REFRESH_MS = 50 * 60_000;
 
 export default function CompetitorProjectPage({ api, projectId, tab: tabKey, canManage, onTab, onBack }) {
   const toast = useToast();
@@ -61,38 +63,62 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
   // 截圖分析：沒有功能流程分頁，「網站截圖」改為「截圖」
   const tabs = p && isShotsProject(p) ? TABS.filter((t) => t.key !== 'function').map((t) => (t.key === 'sites' ? { ...t, label: '截圖' } : t)) : TABS;
   const tab = tabs.find((t) => t.key === (TAB_ALIAS[tabKey] || tabKey)) ? (TAB_ALIAS[tabKey] || tabKey) : 'overview';
-  const lastStatus = useRef(null);
+  const lastStatus = useRef(null); // 狀態＋分析次數：改變時重抓頁面與分析結果
+  const lastProgress = useRef(null); // 擷取進度：改變時重抓頁面（節流）
+  const pagesAt = useRef(0);
+  const seq = useRef({ pages: 0, results: 0 }); // 只套用最新一次請求的回應，避免較舊的回應蓋掉較新的畫面
 
+  const fetchPages = useCallback(() => {
+    const n = ++seq.current.pages;
+    pagesAt.current = Date.now();
+    return api.competitor.pages(projectId).then((x) => { if (n === seq.current.pages) setPages(x); }).catch(() => {});
+  }, [api, projectId]);
   const load = useCallback(async () => {
     const proj = await api.competitor.get(projectId);
     setP(proj);
-    // 狀態改變或第一次載入時，更新頁面清單與分析結果
-    const changed = lastStatus.current !== `${proj.status}-${proj.runNo}-${proj.progress.done}-${proj.progress.failed}`;
-    lastStatus.current = `${proj.status}-${proj.runNo}-${proj.progress.done}-${proj.progress.failed}`;
-    if (changed) {
-      api.competitor.pages(projectId).then(setPages).catch(() => {});
-      if (proj.runNo) api.competitor.results(projectId).then(setResults).catch(() => {}); else setResults({ agents: {}, report: null });
+    const stateKey = `${proj.status}-${proj.runNo}`;
+    const progKey = `${proj.progress.done}-${proj.progress.failed}`;
+    const stateChanged = lastStatus.current !== stateKey;
+    // 擷取中進度幾乎每次輪詢都在變：頁面清單（含截圖網址）最多每 PAGES_THROTTLE_MS 重抓一次；狀態改變時立即重抓
+    if (stateChanged || (lastProgress.current !== progKey && Date.now() - pagesAt.current >= PAGES_THROTTLE_MS)) {
+      lastProgress.current = progKey;
+      fetchPages();
+    }
+    if (stateChanged) {
+      lastStatus.current = stateKey;
+      const n = ++seq.current.results;
+      if (proj.runNo) api.competitor.results(projectId).then((r) => { if (n === seq.current.results) setResults(r); }).catch(() => {});
+      else setResults({ agents: {}, report: null });
     }
     return proj;
-  }, [api, projectId]);
+  }, [api, projectId, fetchPages]);
   useEffect(() => {
     Promise.all([load(), api.competitor.config().then(setConfig)])
       .catch((e) => setError(loadErrorMessage(e, { forbidden: '沒有「檢視競品分析」權限', notFound: '找不到這個分析專案，可能已被刪除。' })));
   }, [load, api]);
   const busy = p && isBusy(p.status);
+  // 輪詢：上一次完成後才排下一次，網路慢時請求不會重疊
   useEffect(() => {
     if (!busy) return undefined;
-    const t = setInterval(() => { load().catch(() => {}); }, POLL_MS);
-    return () => clearInterval(t);
+    let stop = false; let t;
+    const tick = async () => { await load().catch(() => {}); if (!stop) t = setTimeout(tick, POLL_MS); };
+    t = setTimeout(tick, POLL_MS);
+    return () => { stop = true; clearTimeout(t); };
   }, [busy, load]);
+  // 截圖網址（signed URL）1 小時後失效：頁面長時間開著時，每 50 分鐘重新取得
+  useEffect(() => {
+    const t = setInterval(fetchPages, SHOT_URL_REFRESH_MS);
+    return () => clearInterval(t);
+  }, [fetchPages]);
 
   const crumbs = [{ label: 'AI工具' }, { label: '競品分析', onClick: onBack }, { label: p?.name || '…' }];
   if (error) return <PageError crumbs={crumbs.slice(0, 2)} title="競品分析" message={error} action={<Button color="inherit" onClick={onBack}>回專案列表</Button>} />;
   if (!p) return <Stack flex={1} alignItems="center" justifyContent="center"><CircularProgress size={28} /></Stack>;
 
+  // 回傳是否成功：失敗時呼叫端不要關閉對話框，保留使用者輸入
   const run = async (fn, msg) => {
     setActing(true);
-    try { await fn(); if (msg) toast(msg); await load(); } catch (e) { toast(e.message, e.data?.code === 'AI_DISABLED' ? 'warning' : 'error'); } finally { setActing(false); }
+    try { await fn(); if (msg) toast(msg); await load(); return true; } catch (e) { toast(e.message, e.data?.code === 'AI_DISABLED' ? 'warning' : 'error'); return false; } finally { setActing(false); }
   };
   const aiOn = !!config?.ai.enabled;
   const canCrawl = canManage && !p.demo && !busy;
@@ -157,8 +183,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
     if (r.error) { setKeyErr(r.error); return; }
     if (!r.urls.length) { setKeyErr('請輸入至少一個網址'); return; }
     if (new Set([...(keySite.keyPages || []), ...r.urls]).size > MAX_KEY_PAGES) { setKeyErr(`關鍵頁面最多 ${MAX_KEY_PAGES} 個（已設定 ${keySite.keyPages?.length || 0} 個）`); return; }
-    setDialog(null);
-    await run(() => api.competitor.addKeyPages(keySite.id, r.urls), `已開始擷取「${keySite.name}」的關鍵頁面`);
+    if (await run(() => api.competitor.addKeyPages(keySite.id, r.urls), `已開始擷取「${keySite.name}」的關鍵頁面`)) setDialog(null);
   };
   const missing = missingCoverage(p);
   // 手動上傳截圖：預設頁面類型取第一個未擷取任務需要的類型
@@ -166,7 +191,6 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
     const miss = isShotsProject(p) ? null : missingCoverage(p).find((x) => x.site.id === site.id)?.missing[0];
     setManual({ site, defaults: { category: miss ? TASK[miss.key].cats[0] : 'other', ...defaults } });
   };
-  const refreshPages = () => api.competitor.pages(p.id).then(setPages).catch(() => {});
   const saveManual = async (items) => {
     const site = manual.site;
     setActing(true);
@@ -174,13 +198,13 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
       const r = await api.competitor.addManualPages(p.id, site.id, items);
       toast(`已上傳 ${r.added} 張截圖到「${site.name}」${p.runNo ? `，重新${isShotsProject(p) ? '' : ' AI '}分析後納入` : ''}`);
       setManual(null);
-      await Promise.all([load(), refreshPages()]);
+      await Promise.all([load(), fetchPages()]);
     } catch (e) { toast(e.message, 'error'); } finally { setActing(false); }
   };
   const removeManual = async () => {
     const pg = delPage; setDelPage(null);
     setActing(true);
-    try { await api.competitor.removeManualPage(pg.id); toast('已刪除手動截圖'); await Promise.all([load(), refreshPages()]); } catch (e) { toast(e.message, 'error'); } finally { setActing(false); }
+    try { await api.competitor.removeManualPage(pg.id); toast('已刪除手動截圖'); await Promise.all([load(), fetchPages()]); } catch (e) { toast(e.message, 'error'); } finally { setActing(false); }
   };
   const manualCount = (siteId) => (pages || []).filter((x) => x.siteId === siteId && x.source === 'manual').length;
 
@@ -188,8 +212,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
     const errs = validateSettings(scope);
     setScopeErr(errs);
     if (Object.keys(errs).length) return;
-    await run(() => api.competitor.update(p.id, { settings: scope, description: scopeDesc }), '已更新分析範圍');
-    setDialog(null);
+    if (await run(() => api.competitor.update(p.id, { settings: scope, description: scopeDesc }), '已更新分析範圍')) setDialog(null);
   };
 
   return (
@@ -256,8 +279,12 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
         onConfirm={() => { setDialog(null); run(() => api.competitor.startCrawl(p.id), '已開始重新擷取'); }}>
         <Typography fontSize={14}>目前擷取的頁面與截圖會被取代（手動上傳的截圖保留）。已產生的分析報告會保留在歷史紀錄。</Typography>
       </ConfirmDialog>
-      <ConfirmDialog open={dialog === 'delete'} title="刪除分析專案" onClose={() => setDialog(null)}
-        onConfirm={async () => { try { await api.competitor.remove(p.id); toast(`已刪除「${p.name}」`); onBack(); } catch (e) { toast(e.message, 'error'); } }}>
+      <ConfirmDialog open={dialog === 'delete'} title="刪除分析專案" onClose={() => setDialog(null)} busy={acting}
+        onConfirm={async () => {
+          if (acting) return; // 防止連點重複刪除
+          setActing(true);
+          try { await api.competitor.remove(p.id); toast(`已刪除「${p.name}」`); onBack(); } catch (e) { toast(e.message, 'error'); setActing(false); }
+        }}>
         <Typography fontSize={14}>確定要刪除「{p.name}」？擷取的頁面、截圖、分析結果與報告都會刪除，無法復原；已產生的 AI 費用紀錄會保留在「平台費用管理」。</Typography>
       </ConfirmDialog>
     </Box>

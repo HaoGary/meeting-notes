@@ -52,10 +52,11 @@ export function AppDialog({ open, title, children, onClose, actions, maxWidth = 
 }
 
 // 需要確認的危險操作（刪除、停用、捨棄…）：取消＋紅色確認按鈕
-export function ConfirmDialog({ open, title, children, onClose, onCancel, onConfirm, confirmText = '刪除', cancelText = '取消', maxWidth }) {
+// busy：確認中停用確認鈕，避免連點重複送出（選填，預設不停用）
+export function ConfirmDialog({ open, title, children, onClose, onCancel, onConfirm, confirmText = '刪除', cancelText = '取消', maxWidth, busy = false }) {
   return (
     <AppDialog open={open} title={title} onClose={onClose} maxWidth={maxWidth}
-      actions={<><Button color="inherit" onClick={onCancel || onClose}>{cancelText}</Button><Button variant="contained" color="error" onClick={onConfirm}>{confirmText}</Button></>}>
+      actions={<><Button color="inherit" onClick={onCancel || onClose}>{cancelText}</Button><Button variant="contained" color="error" onClick={onConfirm} disabled={busy}>{confirmText}</Button></>}>
       {children}
     </AppDialog>
   );
