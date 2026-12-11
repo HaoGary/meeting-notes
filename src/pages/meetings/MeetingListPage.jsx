@@ -18,7 +18,7 @@ import { MEETING_TYPES } from '../../services/seed';
 import PageHeader from '../../components/common/PageHeader';
 import FilterBar from '../../components/common/FilterBar';
 import { useDevice } from '../../hooks/useDevice';
-import TablePager, { usePaged } from '../../components/common/TablePager';
+import TablePager, { DEFAULT_PAGE_SIZE, usePaged } from '../../components/common/TablePager';
 import { AppDialog, StatusChip, UserAvatar, fmtDate, fmtRel, hostOf } from '../../components/common/ui';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
 
@@ -78,7 +78,7 @@ export default function MeetingListPage({ api, onOpenShare, meetings, loading, u
   const [host, setHost] = useState('');
   const [sort, setSort] = useState({ key: 'date', dir: 'desc' });
   const [page, setPage] = useState(0);
-  const [rpp, setRpp] = useState(10);
+  const [rpp, setRpp] = useState(DEFAULT_PAGE_SIZE);
   const [rowMenu, setRowMenu] = useState(null); // { el, m }
   const [del, setDel] = useState(null);
   const [shareM, setShareM] = useState(null);

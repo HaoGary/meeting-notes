@@ -166,7 +166,7 @@ export default function CompetitorProjectsPage({ api, canManage, onOpen }) {
               </Table>
             </TableContainer>
           )}
-          {filtered.length > 0 && <TablePager count={filtered.length} page={curPage} size={size} onPage={setPage} onSize={(n) => { setSize(n); setPage(0); }} unit="個專案" />}
+          {filtered.length > 0 && <TablePager count={filtered.length} page={curPage} size={size} onPage={setPage} onSize={(n) => { setSize(n); setPage(0); }} />}
         </Paper>
       </Stack>
 

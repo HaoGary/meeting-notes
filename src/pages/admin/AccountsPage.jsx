@@ -15,7 +15,7 @@ import LogoutOutlined from '@mui/icons-material/LogoutOutlined';
 import ForwardToInboxOutlined from '@mui/icons-material/ForwardToInboxOutlined';
 import ContentCopy from '@mui/icons-material/ContentCopy';
 import PageHeader from '../../components/common/PageHeader';
-import TablePager, { usePaged } from '../../components/common/TablePager';
+import TablePager, { DEFAULT_PAGE_SIZE, usePaged } from '../../components/common/TablePager';
 import { AppDialog, ConfirmDialog, StatusSwitch, UserAvatar, fmtRel, useToast } from '../../components/common/ui';
 import { useForm } from '../../hooks/useForm';
 import { adminUserSchema } from '../../utils/validators';
@@ -119,7 +119,7 @@ export default function AccountsPage({ api, currentUser, canSetRole }) {
   const [temp, setTemp] = useState(null);
   const [busy, setBusy] = useState(false);
   const [page, setPage] = useState(0);
-  const [size, setSize] = useState(10);
+  const [size, setSize] = useState(DEFAULT_PAGE_SIZE);
 
   const load = () => Promise.all([api.admin.listAccounts(), canSetRole ? api.admin.listRoles() : Promise.resolve(null)])
     .then(([u, r]) => { setUsers(u); setRoles(r || [...new Map(u.map((x) => [x.roleId, { id: x.roleId, name: x.roleName }])).values()]); })

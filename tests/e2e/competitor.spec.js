@@ -446,6 +446,9 @@ test.describe('手機版（390px）', () => {
     await expect(page.getByTestId('ca-mobile-sites')).toBeVisible();
     await expect(page.getByTestId('ca-mobile-findings')).toBeVisible();
     await expect(page.getByTestId('ca-mobile-actions')).toBeVisible();
+    // 體驗分數、功能差異：精簡矩陣（一列一個面向、每個網站一欄）
+    await expect(page.getByTestId('ca-mobile-scores').getByRole('row')).toHaveCount(8);
+    await expect(page.getByTestId('ca-mobile-features').getByRole('rowheader', { name: '站內搜尋' })).toBeVisible();
     // 建議：點標題展開
     await page.getByRole('button', { name: /行動版首屏加入行程搜尋/ }).click();
     await expect(page.getByText('搜尋使用率、進入行程頁比例')).toBeVisible();
@@ -465,6 +468,10 @@ test.describe('手機版（390px）', () => {
     await expect(page.getByTestId('ca-mobile-flow')).toHaveCount(0); // 功能流程分頁沒有總覽進度
     await page.getByRole('tab', { name: '總覽', exact: true }).click();
     await expect(page.getByTestId('ca-mobile-flow')).toContainText('已完成 5 個步驟');
+    // 分析範圍：手機預設收合
+    await expect(page.getByText('頁數上限')).toHaveCount(0);
+    await page.getByRole('button', { name: '展開' }).click();
+    await expect(page.getByText('頁數上限')).toBeVisible();
     errors.assertNone();
   });
 });

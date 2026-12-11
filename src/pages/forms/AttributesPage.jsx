@@ -158,7 +158,7 @@ export default function AttributesPage({ api }) {
               </Table>
             </TableContainer>
           )}
-          {list && <TablePager count={filtered.length} page={curPage} size={size} onPage={setPage} onSize={setSize} sizes={[20, 50, 100]} />}
+          {list && <TablePager count={filtered.length} page={curPage} size={size} onPage={setPage} onSize={setSize} />}
         </Paper>
       </Box>
 

@@ -12,17 +12,6 @@ import { featureValue } from './constants';
 export const SITE_COLORS = ['#8b3f86', '#3a8fd4', '#2458b5', '#0f766e', '#b45309'];
 const colorOf = (sites, s) => SITE_COLORS[sites.indexOf(s) % SITE_COLORS.length];
 const card = { border: 1, borderColor: '#e5e7eb', borderRadius: 2, bgcolor: '#fff', overflow: 'hidden' };
-// 分數、功能差異：每個網站一列（名稱｜值），值靠右對齊方便比較
-const rowsGrid = { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', columnGap: 1.5, rowGap: 0.5, alignItems: 'center' };
-function SiteDot({ site, sites }) {
-  return (
-    <Stack direction="row" alignItems="center" gap={0.75} minWidth={0}>
-      <Box aria-hidden sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: colorOf(sites, site), flex: 'none' }} />
-      <Typography fontSize={13} color="text.secondary" noWrap>{site.name}</Typography>
-    </Stack>
-  );
-}
-
 export function SiteTag({ site, sites, right }) {
   return (
     <Stack direction="row" alignItems="center" gap={1} sx={{ minHeight: 28 }}>
@@ -47,6 +36,40 @@ function Marked({ items, kind }) {
           <Typography fontSize={13.5} lineHeight={1.6}><Box component="span" sx={{ position: 'absolute', left: 0, top: 0, width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>{ok ? '優點：' : '缺點：'}</Box>{t}</Typography>
         </Box>
       ))}
+    </Box>
+  );
+}
+
+// 手機對照矩陣（體驗分數、功能差異）：一列一個面向、每個網站一欄（以色點對照下方圖例）
+// 欄寬固定 44px，5 個網站在 360px 寬仍放得下，不需左右滑動，也比「每個網站一列」少很多高度
+function Matrix({ title, note, legend, sites, rows, empty, testid }) {
+  const cols = `minmax(0, 1fr) repeat(${sites.length}, 44px)`;
+  return (
+    <Box sx={card} data-testid={testid}>
+      <Box sx={{ px: 1.5, py: 1, bgcolor: '#f3f4f6' }}>
+        <Typography fontSize={13} fontWeight={700} color="text.secondary">{title}{note && <Box component="span" sx={{ fontWeight: 400, ml: 0.75 }}>・{note}</Box>}</Typography>
+        <Stack direction="row" columnGap={1.25} rowGap={0.25} flexWrap="wrap" mt={0.5}>
+          {sites.map((s, i) => <Stack key={s.id} direction="row" alignItems="center" gap={0.5} minWidth={0}><Box aria-hidden sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: colorOf(sites, s), flex: 'none' }} /><Typography fontSize={12} color="text.secondary">{i + 1}. {s.name}</Typography></Stack>)}
+        </Stack>
+        {legend && <Box mt={0.5}>{legend}</Box>}
+      </Box>
+      <Box role="table" aria-label={title}>
+        <Box role="row" sx={{ display: 'grid', gridTemplateColumns: cols, alignItems: 'center', px: 1.5, py: 0.6, borderBottom: 1, borderColor: '#f0f1f3' }}>
+          <Box role="columnheader" />
+          {sites.map((s, i) => (
+            <Stack key={s.id} role="columnheader" aria-label={s.name} direction="row" alignItems="center" justifyContent="center" gap={0.4}>
+              <Box aria-hidden sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: colorOf(sites, s) }} /><Typography aria-hidden fontSize={12} color="text.secondary">{i + 1}</Typography>
+            </Stack>
+          ))}
+        </Box>
+        {rows.map((r) => (
+          <Box key={r.key} role="row" sx={{ display: 'grid', gridTemplateColumns: cols, alignItems: 'center', minHeight: 40, px: 1.5, py: 0.5, borderBottom: 1, borderColor: '#f0f1f3', '&:last-child': { borderBottom: 0 } }}>
+            <Typography role="rowheader" fontSize={13.5} fontWeight={600} lineHeight={1.4} pr={1}>{r.label}</Typography>
+            {r.cells.map((c, i) => <Stack key={i} role="cell" alignItems="center" justifyContent="center">{c}</Stack>)}
+          </Box>
+        ))}
+        {!rows.length && empty && <Typography fontSize={13} color="text.disabled" sx={{ px: 1.5, py: 1.25 }}>{empty}</Typography>}
+      </Box>
     </Box>
   );
 }
@@ -77,43 +100,17 @@ export function MobileDiff({ c, sites, results, features, scoreDetailOf }) {
         </Box>
       ))}
       {c.dimensions?.length > 0 && (
-        <Box sx={card}>
-          <Typography fontSize={13} fontWeight={700} color="text.secondary" sx={{ px: 1.5, py: 1, bgcolor: '#f3f4f6' }}>體驗分數（0–100）・最高分粗體</Typography>
-          <Stack divider={<Box sx={{ borderTop: 1, borderColor: '#f0f1f3' }} />}>
-            {c.dimensions.map((dm) => { const top = best(dm.scores); return (
-              <Box key={dm.key} sx={{ px: 1.5, py: 1 }}>
-                <Typography fontSize={13.5} fontWeight={600} mb={0.5}>{dm.label}</Typography>
-                <Box sx={rowsGrid}>
-                  {sites.flatMap((s) => { const n = dm.scores[s.id] ?? null; return [
-                    <SiteDot key={`${s.id}n`} site={s} sites={sites} />,
-                    <Typography key={`${s.id}v`} fontSize={14} textAlign="right" fontWeight={n != null && n === top ? 800 : 500} color={n == null ? 'text.disabled' : 'text.primary'} sx={{ fontVariantNumeric: 'tabular-nums' }} title={scoreDetailOf ? scoreDetailOf(results, s.id, dm.key)?.reason : undefined}>{n ?? '—'}</Typography>,
-                  ]; })}
-                </Box>
-              </Box>
-            ); })}
-          </Stack>
-        </Box>
+        <Matrix title="體驗分數（0–100）" note="最高分粗體" sites={sites} testid="ca-mobile-scores"
+          rows={c.dimensions.map((dm) => { const top = best(dm.scores); return { key: dm.key, label: dm.label, cells: sites.map((s) => { const n = dm.scores[s.id] ?? null; return (
+            <Typography key={s.id} fontSize={14} fontWeight={n != null && n === top ? 800 : 400} color={n == null ? 'text.disabled' : 'text.primary'} sx={{ fontVariantNumeric: 'tabular-nums' }}
+              title={scoreDetailOf ? scoreDetailOf(results, s.id, dm.key)?.reason : undefined} aria-label={`${s.name} ${n ?? '無分數'}`}>{n ?? '—'}</Typography>
+          ); }) }; })} />
       )}
       {c.matrix?.length > 0 && (
-        <Box sx={card}>
-          <Stack direction="row" alignItems="center" gap={1} sx={{ px: 1.5, py: 1, bgcolor: '#f3f4f6' }}>
-            <Typography fontSize={13} fontWeight={700} color="text.secondary" flex={1}>功能差異（核心 {features.length} 項）</Typography>
-          </Stack>
-          <Stack divider={<Box sx={{ borderTop: 1, borderColor: '#f0f1f3' }} />}>
-            {features.map((m) => (
-              <Box key={m.feature} sx={{ px: 1.5, py: 1 }}>
-                <Typography fontSize={13.5} fontWeight={600} mb={0.5}>{m.feature}</Typography>
-                <Box sx={rowsGrid}>
-                  {sites.flatMap((s) => { const v = featureValue(m.feature, m.values[s.id], s); const x = VAL[v] || VAL.none; return [
-                    <SiteDot key={`${s.id}n`} site={s} sites={sites} />,
-                    <Stack key={`${s.id}v`} direction="row" alignItems="center" justifyContent="flex-end" gap={0.5}><ValIcon v={v} /><Typography fontSize={13} color={['yes', 'partial'].includes(v) ? 'text.primary' : 'text.disabled'} sx={{ minWidth: 40 }}>{x.label}</Typography></Stack>,
-                  ]; })}
-                </Box>
-              </Box>
-            ))}
-            {!features.length && <Typography fontSize={13} color="text.disabled" sx={{ px: 1.5, py: 1.25 }}>沒有核心功能的檢核結果</Typography>}
-          </Stack>
-        </Box>
+        <Matrix title={`功能差異（核心 ${features.length} 項）`} sites={sites} testid="ca-mobile-features"
+          legend={<Stack direction="row" gap={1.25} flexWrap="wrap">{['yes', 'partial', 'not_found'].map((v) => <Stack key={v} direction="row" alignItems="center" gap={0.4}><ValIcon v={v} /><Typography fontSize={12} color="text.secondary">{VAL[v].label}</Typography></Stack>)}</Stack>}
+          empty="沒有核心功能的檢核結果"
+          rows={features.map((m) => ({ key: m.feature, label: m.feature, cells: sites.map((s) => { const v = featureValue(m.feature, m.values[s.id], s); return <ValIcon key={s.id} v={v} title={`${s.name}：${(VAL[v] || VAL.none).label}`} />; }) }))} />
       )}
     </Stack>
   );

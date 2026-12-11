@@ -181,7 +181,7 @@ export default function RecordListPage({ api, formId, onOpenRecord, onNew, onHom
               {!query && !validFilters.length && ctx?.canEdit && !inactive && <Button startIcon={<Add />} onClick={onNew} sx={{ mt: 1 }}>新增第一筆資料</Button>}
             </Box>
           )}
-          {data && data.total > 0 && <TablePager count={data.total} page={page} size={size} onPage={setPage} onSize={(n) => { setSize(n); setPage(0); }} sizes={[20, 50, 100]} />}
+          {data && data.total > 0 && <TablePager count={data.total} page={page} size={size} onPage={setPage} onSize={(n) => { setSize(n); setPage(0); }}/>}
         </Paper>
       </Stack>
 

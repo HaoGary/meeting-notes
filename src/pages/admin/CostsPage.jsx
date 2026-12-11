@@ -17,7 +17,7 @@ import DeleteOutline from '@mui/icons-material/DeleteOutline';
 import LockOutlined from '@mui/icons-material/LockOutlined';
 import InfoOutlined from '@mui/icons-material/InfoOutlined';
 import PageHeader from '../../components/common/PageHeader';
-import TablePager, { usePaged } from '../../components/common/TablePager';
+import TablePager, { DEFAULT_PAGE_SIZE, usePaged } from '../../components/common/TablePager';
 import { ConfirmDialog, loadErrorMessage, useToast } from '../../components/common/ui';
 import { DateInput } from '../../components/common/pickers';
 import { useDevice } from '../../hooks/useDevice';
@@ -91,7 +91,7 @@ export default function CostsPage({ api }) {
   const [model, setModel] = useState('');
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(0);
-  const [rpp, setRpp] = useState(20);
+  const [rpp, setRpp] = useState(DEFAULT_PAGE_SIZE);
   const [dialog, setDialog] = useState(null); // { type, record }
   const [menu, setMenu] = useState(null);
   const [rowMenu, setRowMenu] = useState(null);
@@ -323,7 +323,7 @@ export default function CostsPage({ api }) {
               </Table>
             </TableContainer>
           )}
-          {rows && inRange.length > 0 && <TablePager count={inRange.length} page={curPage} size={rpp} onPage={setPage} onSize={setRpp} sizes={[20, 50, 100]} />}
+          {rows && inRange.length > 0 && <TablePager count={inRange.length} page={curPage} size={rpp} onPage={setPage} onSize={setRpp} />}
         </Paper>
       </Stack>
 
