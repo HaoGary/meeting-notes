@@ -3,10 +3,11 @@ import { useState } from 'react';
 import { Alert, Box, Button, Chip, Paper, Stack, Step, StepLabel, Stepper, Table, TableBody, TableCell, TableHead, TableRow, Tooltip, Typography } from '@mui/material';
 import CheckCircleRounded from '@mui/icons-material/CheckCircleRounded';
 import CancelOutlined from '@mui/icons-material/CancelOutlined';
+import ExpandMore from '@mui/icons-material/ExpandMore';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
 import { useDevice } from '../../hooks/useDevice';
 import { AGENTS, FOCUS, TASK, coverageOf, fmtUsd, shortPath } from './constants';
-import { AgentStatus, Progress, SiteLabel, SiteStatus } from './common';
+import { AgentStatus, Progress, SiteLabel, SiteStatus, shortHost } from './common';
 import { DOC_TYPE, DocContext, useDoc } from './doc';
 
 // 10 步驟對應：設定（1-3）→ 擷取（4-5）→ AI 分析（6-7）→ 比較（8）→ 報告（9-10）
@@ -19,7 +20,8 @@ function flowStep(p, hasReport) {
   return 1;
 }
 
-export const Section = ({ title, extra, children, sx }) => {
+// open／onToggle（選填）：標題列變成可收合按鈕（右側箭頭），收合時不顯示內容；目前只有手機版總覽使用
+export const Section = ({ title, extra, children, sx, open, onToggle }) => {
   const doc = useDoc();
   // 報告（文件式排版）：標題＋內容直接排在文件中，不加外框、章節間不加分隔線（減少頁面高度）；內容區塊不再額外內縮，與標題左右對齊
   if (doc) {
@@ -34,15 +36,24 @@ export const Section = ({ title, extra, children, sx }) => {
   }
   return (
     <Paper variant="outlined" className="ca-section" sx={{ borderRadius: 1.5, overflow: 'hidden', ...sx }}>
-      {title && <Stack className="ca-section-head" direction="row" alignItems="center" gap={1} flexWrap="wrap" sx={{ px: 2, py: 1.5, borderBottom: children ? 1 : 0, borderColor: 'divider' }}><Typography fontWeight={700} fontSize={15} flex={1} minWidth={0}>{title}</Typography>{extra}</Stack>}
-      {children}
+      {title && onToggle && (
+        <Stack component="button" type="button" className="ca-section-head" onClick={onToggle} aria-expanded={!!open} direction="row" alignItems="center" gap={1}
+          sx={{ all: 'unset', boxSizing: 'border-box', width: '100%', cursor: 'pointer', px: 2, py: 1.5, minHeight: 52, display: 'flex', borderBottom: open && children ? 1 : 0, borderColor: 'divider', '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 } }}>
+          <Typography fontWeight={700} fontSize={15} flex={1} minWidth={0}>{title}</Typography>{extra}
+          <ExpandMore sx={{ color: 'text.secondary', transition: 'transform .2s', transform: open ? 'rotate(180deg)' : 'none' }} />
+        </Stack>
+      )}
+      {title && !onToggle && <Stack className="ca-section-head" direction="row" alignItems="center" gap={1} flexWrap="wrap" sx={{ px: 2, py: 1.5, borderBottom: children ? 1 : 0, borderColor: 'divider' }}><Typography fontWeight={700} fontSize={15} flex={1} minWidth={0}>{title}</Typography>{extra}</Stack>}
+      {(!onToggle || open) && children}
     </Paper>
   );
 };
 
 export default function OverviewTab({ project: p, config, hasReport, pages, onAddKeyPages, onManual }) {
   const { isMobile } = useDevice();
-  const [scopeOpen, setScopeOpen] = useState(false);
+  // 手機：各區塊可收合（設計稿 M38）；分析範圍預設收合，其餘預設展開。桌機不收合
+  const [open, setOpen] = useState({ sites: true, coverage: true, agents: true, scope: false });
+  const fold = (k) => (isMobile ? { open: open[k], onToggle: () => setOpen((o) => ({ ...o, [k]: !o[k] })) } : {});
   const step = flowStep(p, hasReport);
   const aiOn = !!config?.ai.enabled;
   const runs = p.runNo ? (p.agentRuns || []) : []; // 第 0 次是 Worker 測試模式，不顯示
@@ -92,10 +103,13 @@ export default function OverviewTab({ project: p, config, hasReport, pages, onAd
         </Box>
       </Section>
 
-      <Section title="網站擷取" extra={<Typography fontSize={12.5} color="text.secondary">每個網站最多 {p.settings.maxPages} 頁・深度 {p.settings.maxDepth} 層</Typography>}>
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', lg: `repeat(${Math.min(p.sites.length, 3)}, 1fr)` }, gap: { xs: 1, sm: 1.5 }, p: 1.5 }}>
+      <Section title="網站擷取" {...fold('sites')}>
+        {/* 手機：網站之間以分隔線區隔（不再各自加外框） */}
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', lg: `repeat(${Math.min(p.sites.length, 3)}, 1fr)` }, gap: { xs: 0, sm: 1.5 }, p: 1.5 }}>
           {p.sites.map((s) => (
-            <Paper key={s.id} variant="outlined" sx={{ p: { xs: 1.25, sm: 1.75 }, borderRadius: 1.5, borderColor: s.status === 'failed' ? '#fecaca' : 'divider' }}>
+            <Paper key={s.id} variant="outlined" sx={isMobile
+              ? { p: 0, py: 1.5, border: 0, borderRadius: 0, borderBottom: 1, borderColor: 'divider', '&:first-of-type': { pt: 0 }, '&:last-of-type': { borderBottom: 0, pb: 0 } }
+              : { p: 1.75, borderRadius: 1.5, borderColor: s.status === 'failed' ? '#fecaca' : 'divider' }}>
               <Stack direction="row" alignItems="flex-start" gap={1}><Box flex={1} minWidth={0}><SiteLabel site={s} /></Box><SiteStatus status={s.status} /></Stack>
               <Box mt={{ xs: 0.75, sm: 1.5 }}>
                 {s.status === 'crawling' || s.status === 'queued' ? <Progress done={s.pagesDone} found={s.pagesFound} failed={s.pagesFailed} />
@@ -120,28 +134,39 @@ export default function OverviewTab({ project: p, config, hasReport, pages, onAd
 
       {/* 覆蓋率檢查：依分析任務確認各網站是否擷取到需要的頁面類型；缺少時可補上關鍵頁面（只擷取這幾頁） */}
       {p.sites.some((s) => (s.pagesDone || 0) > 0 && !['queued', 'crawling'].includes(s.status)) && (
-        <Section title="頁面覆蓋率">
-          <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+        <Section title="頁面覆蓋率" {...fold('coverage')}>
+          <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, px: { xs: 1.5, sm: 0 } }}>
             {p.sites.filter((s) => (s.pagesDone || 0) > 0 && !['queued', 'crawling'].includes(s.status)).map((s) => {
               const cov = coverageOf(s, p.settings.tasks);
               const missing = cov.filter((c) => !c.ok);
               // 手動上傳的張數（依任務需要的頁面類型）
               const manualOf = (key) => (pages || []).filter((x) => x.siteId === s.id && x.source === 'manual' && TASK[key].cats.includes(x.category)).length;
               return (
-                <Box component="li" key={s.id} data-testid={`coverage-${s.id}`} sx={{ px: 2, py: 1.5, borderBottom: 1, borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}>
+                <Box component="li" key={s.id} data-testid={`coverage-${s.id}`} sx={{ px: { xs: 0, sm: 2 }, py: 1.5, borderBottom: 1, borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}>
                   <Stack direction={{ xs: 'column', md: 'row' }} gap={{ xs: 1, md: 2 }} alignItems={{ md: 'center' }}>
-                    <Box sx={{ width: { md: 200 }, flex: 'none', minWidth: 0 }}><SiteLabel site={s} /></Box>
-                    <Stack direction="row" gap={0.75} flexWrap="wrap" flex={1}>
+                    <Box sx={{ width: { md: 200 }, flex: 'none', minWidth: 0 }}>
+                      {/* 手機：只顯示名稱與網域（不加圖示），減少寬度 */}
+                      {isMobile ? (
+                        <Box minWidth={0}>
+                          <Stack direction="row" alignItems="center" gap={0.75}><Typography fontSize={14} fontWeight={600} noWrap>{s.name}</Typography>{s.isOwn && <Chip size="small" label="我方" color="primary" sx={{ height: 18, fontSize: 11, fontWeight: 600 }} />}</Stack>
+                          {shortHost(s) !== s.name && <Typography fontSize={12} color="text.secondary" noWrap>{shortHost(s)}</Typography>}
+                        </Box>
+                      ) : <SiteLabel site={s} />}
+                    </Box>
+                    <Stack direction="row" gap={{ xs: 0.75, md: 0.75 }} rowGap={{ xs: 0.75 }} flexWrap="wrap" flex={1}>
                       {cov.map((c) => (
                         <Chip key={c.key} size="small" variant="outlined" icon={c.ok ? <CheckCircleRounded sx={{ fontSize: '16px !important', color: '#059669 !important' }} /> : <CancelOutlined sx={{ fontSize: '16px !important', color: '#b45309 !important' }} />}
                           label={c.ok ? `${c.label}（${[c.count - manualOf(c.key) > 0 && `${c.count - manualOf(c.key)} 頁`, manualOf(c.key) > 0 && `手動 ${manualOf(c.key)} 張`].filter(Boolean).join('・')}）` : `${c.label}：缺少${c.need}`}
-                          sx={{ height: 26, fontSize: 12.5, borderColor: c.ok ? '#a7f3d0' : '#fde68a', bgcolor: c.ok ? '#fff' : '#fffbeb', color: c.ok ? 'text.primary' : '#92400e' }} />
+                          sx={isMobile
+                            // 手機：實心淺色標籤（與設計稿一致），較矮
+                            ? { height: 22, fontSize: 12, border: 0, bgcolor: c.ok ? '#d1fae5' : '#fef3c7', color: c.ok ? '#065f46' : '#92400e', '& .MuiChip-label': { px: 0.75 }, '& .MuiChip-icon': { ml: 0.5, mr: -0.25 } }
+                            : { height: 26, fontSize: 12.5, borderColor: c.ok ? '#a7f3d0' : '#fde68a', bgcolor: c.ok ? '#fff' : '#fffbeb', color: c.ok ? 'text.primary' : '#92400e' }} />
                       ))}
                     </Stack>
-                    <Stack direction="row" gap={0.5} flex="none" alignSelf={{ xs: 'flex-start', md: 'center' }}>
+                    {(onAddKeyPages || (onManual && missing.length > 0)) && <Stack direction="row" gap={0.5} flex="none" alignSelf={{ xs: 'flex-start', md: 'center' }}>
                       {onAddKeyPages && <Button size="small" variant={missing.length ? 'outlined' : 'text'} onClick={() => onAddKeyPages(s)}>關鍵頁面</Button>}
                       {onManual && missing.length > 0 && <Button size="small" variant="text" onClick={() => onManual(s)}>手動上傳</Button>}
-                    </Stack>
+                    </Stack>}
                   </Stack>
                   {s.keyPages?.length > 0 && (
                     <Typography fontSize={12} color="text.secondary" mt={0.75} sx={{ overflowWrap: 'anywhere' }}>關鍵頁面：{s.keyPages.map((u) => { try { return shortPath(new URL(u).pathname + new URL(u).search, 40); } catch { return u; } }).join('、')}</Typography>
@@ -154,16 +179,16 @@ export default function OverviewTab({ project: p, config, hasReport, pages, onAd
       )}
 
       {/* 費用不在此頁顯示（統一在「平台費用管理」查看） */}
-      <Section title="AI Agent 執行狀態">
+      <Section title="AI Agent 執行狀態" {...fold('agents')}>
         {!aiOn && !p.demo && (
           <Box sx={{ px: 2, py: 1.25, bgcolor: '#fffbeb', borderBottom: 1, borderColor: '#fde68a' }}>
             <Typography fontSize={13} color="warning.dark">AI 分析尚未啟用：{config?.ai.reason || '尚未設定 OpenAI API Key。'}不會產生任何分析結果。</Typography>
           </Box>
         )}
         {isMobile ? (
-          <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+          <Box component="ul" sx={{ listStyle: 'none', m: 0, px: 1.5, py: 0 }}>
             {agentRows.map((a) => (
-              <Box component="li" key={a.key} sx={{ px: 2, py: 1, borderBottom: 1, borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}>
+              <Box component="li" key={a.key} sx={{ py: 1.25, borderBottom: 1, borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}>
                 {/* 手機：不顯示 Agent 說明，只留名稱、狀態與完成數（減少高度） */}
                 <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}><Typography fontSize={14} fontWeight={600} noWrap>{a.label}</Typography><AgentStatus status={a.status} /></Stack>
                 {a.rs.find((r) => r.error || (r.status === 'skipped' && r.note)) && <Typography fontSize={12} color={a.rs.some((r) => r.error) ? 'error.main' : 'warning.dark'} mt={0.25}>{(a.rs.find((r) => r.error) || a.rs.find((r) => r.note)).error || a.rs.find((r) => r.note).note}</Typography>}
@@ -196,9 +221,9 @@ export default function OverviewTab({ project: p, config, hasReport, pages, onAd
         )}
       </Section>
 
-      {/* 手機：分析範圍預設收合（設定值不常需要看），點「展開」才顯示 */}
-      <Section title="分析範圍" extra={isMobile && <Button size="small" onClick={() => setScopeOpen(!scopeOpen)} aria-expanded={scopeOpen} sx={{ minHeight: 36 }}>{scopeOpen ? '收合' : '展開'}</Button>}>
-        {(!isMobile || scopeOpen) && <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '96px 1fr', sm: '120px 1fr' }, rowGap: 1.25, columnGap: 2, p: 2 }}>
+      {/* 手機：分析範圍預設收合（設定值不常需要看），點標題列才展開 */}
+      <Section title="分析範圍" {...fold('scope')}>
+        {<Box sx={{ display: 'grid', gridTemplateColumns: { xs: '96px 1fr', sm: '120px 1fr' }, rowGap: 1.25, columnGap: 2, p: 2 }}>
           {[
             ['分析模式', p.settings.mode === 'market' ? '市場研究（不比較我方）' : '比較我方與競品'],
             ['分析任務', (p.settings.tasks || []).map((k) => TASK[k]?.label).filter(Boolean).join('、') || '—'],

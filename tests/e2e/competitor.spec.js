@@ -470,8 +470,17 @@ test.describe('手機版（390px）', () => {
     await expect(page.getByTestId('ca-mobile-flow')).toContainText('已完成 5 個步驟');
     // 分析範圍：手機預設收合
     await expect(page.getByText('頁數上限')).toHaveCount(0);
-    await page.getByRole('button', { name: '展開' }).click();
+    const scope = page.getByRole('button', { name: '分析範圍' });
+    await expect(scope).toHaveAttribute('aria-expanded', 'false');
+    await scope.click();
+    await expect(scope).toHaveAttribute('aria-expanded', 'true');
     await expect(page.getByText('頁數上限')).toBeVisible();
+    // 其他區塊預設展開，點標題列可收合
+    const agents = page.getByRole('button', { name: 'AI Agent 執行狀態' });
+    await expect(page.getByText('Master Agent')).toBeVisible();
+    await agents.click();
+    await expect(page.getByText('Master Agent')).toHaveCount(0);
+    await shot(page, 'm-overview-fold');
     errors.assertNone();
   });
 });
