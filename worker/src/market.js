@@ -133,7 +133,7 @@ export async function syncConsumption({ db, deps, runId, concurrency = 3 }) {
   await db.setHasConsumption([...new Set(rows.map((r) => r.industry_code))]);
   const warnings = [];
   if (empty.length) warnings.push(`沒有資料的縣市：${empty.join('、')}`);
-  if (Object.keys(unmapped).length) warnings.push(`無法對應的行業名稱：${Object.keys(unmapped).join('、')}`);
+  if (Object.keys(unmapped).length) warnings.push(`無法對應的行業名稱：${Object.entries(unmapped).map(([n, c]) => `${n || '（空白）'} ${c} 筆`).join('、')}`);
   return { rows: rows.length, latest: months.at(-1) || null, warning: warnings.join('；') || null, detail };
 }
 
