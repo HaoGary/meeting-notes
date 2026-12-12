@@ -1,7 +1,8 @@
 // 功能流程：跨競品整合的建議功能與流程（Worker 流程規劃 Agent，結果在 function／project）
 // - 功能依使用情境分組（不依網站），標示等級（必要／輔助／選用）與來源（競品觀察／AI 規劃建議）
 // - 建議功能以表格呈現（不列參考、整合、依據）；流程節點仍可查看原始截圖；AI 補充、推論或優化的內容一律標示「AI 規劃建議」
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import { useDevice } from '../../hooks/useDevice';
 import { Alert, Box, Chip, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
 import FlowDiagram, { EDGE_COLOR, EDGE_NAME } from './FlowDiagram';
 import { Section } from './OverviewTab';
@@ -82,10 +83,14 @@ export function FlowPlanView({ project, plan, pages }) {
   const ev = useEvidence(pages, project.sites);
   const pagesById = useMemo(() => Object.fromEntries((pages || []).map((x) => [x.id, x])), [pages]);
   const features = useMemo(() => new Map((plan.features || []).map((f) => [f.key, f])), [plan]);
+  // 手機（設計稿 M40）：各區塊標題列可收合，預設展開；報告與桌機不收合
+  const { isMobile } = useDevice();
+  const [open, setOpen] = useState({ summary: true, features: true, flows: true });
+  const fold = (k) => (isMobile && !doc ? { open: open[k], onToggle: () => setOpen((o) => ({ ...o, [k]: !o[k] })) } : {});
   return (
     <Stack gap={doc ? 0 : 1.5}>
       {plan.summary && (
-        <Section title="規劃摘要">
+        <Section title="規劃摘要" {...fold('summary')}>
           <Box p={2}>
             <Typography fontSize={14.5} lineHeight={1.8}>{plan.summary}</Typography>
             {plan.principles?.length > 0 && (
@@ -96,10 +101,10 @@ export function FlowPlanView({ project, plan, pages }) {
           </Box>
         </Section>
       )}
-      <Section title="建議功能">
+      <Section title="建議功能" {...fold('features')}>
         <Box p={{ xs: 1.5, sm: 2 }}><Features plan={plan} /></Box>
       </Section>
-      <Section title="建議流程">
+      <Section title="建議流程" {...fold('flows')}>
         <Box sx={{ px: 2, pt: 1.5 }} className="ca-legend"><Legend /></Box>
         {!plan.flows.length && <Typography fontSize={13} color="text.disabled" p={2}>這次沒有產生建議流程。</Typography>}
         {plan.flows.map((fl, i) => (

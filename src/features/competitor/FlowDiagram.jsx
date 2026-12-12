@@ -256,20 +256,23 @@ export default function FlowDiagram({ flow, pagesById, chips, features, title = 
   const [selected, setSelected] = useState(null);
   const depth = graph.nodes.length;
   // 報告：固定高度（約 A4 橫式一頁內），列印時整張圖縮放到畫布內
-  const height = doc ? { xs: 420, sm: 620 } : dir === 'LR' ? { xs: 320, md: 340 } : { xs: Math.min(620, 120 + depth * 70), md: Math.min(660, 140 + depth * 76) };
+  // 手機縱向（設計稿 M40）：畫布加高並整張圖放入畫布，從開始到結束一次看完（仍可縮放、拖曳）
+  const mobileFull = isMobile && !doc && dir === 'TB';
+  const height = doc ? { xs: 420, sm: 620 } : dir === 'LR' ? { xs: 320, md: 340 } : mobileFull ? { xs: Math.min(960, 120 + depth * 76) } : { xs: Math.min(620, 120 + depth * 70), md: Math.min(660, 140 + depth * 76) };
   return (
     <Box>
-      <Stack direction="row" alignItems="center" gap={1} mb={1} flexWrap="wrap">
+      {/* 手機（設計稿 M40）：固定縱向、不顯示橫向／縱向切換 */}
+      {(title || !isMobile || doc) && <Stack direction="row" alignItems="center" gap={1} mb={1} flexWrap="wrap">
         <Typography fontWeight={700} fontSize={14} flex={1}>{title ? flow.name : ''}</Typography>
-        <ToggleButtonGroup className="ca-flow-dir" sx={{ '@media print': { display: 'none' } }} size="small" exclusive value={dir} onChange={(_, v) => v && setDir(v)} aria-label={`${flow.name}排列方向`}>
+        {(!isMobile || doc) && <ToggleButtonGroup className="ca-flow-dir" sx={{ '@media print': { display: 'none' } }} size="small" exclusive value={dir} onChange={(_, v) => v && setDir(v)} aria-label={`${flow.name}排列方向`}>
           <ToggleButton value="LR" sx={{ px: 1.25, py: 0.25, fontSize: 12 }}>橫向</ToggleButton>
           <ToggleButton value="TB" sx={{ px: 1.25, py: 0.25, fontSize: 12 }}>縱向</ToggleButton>
-        </ToggleButtonGroup>
-      </Stack>
+        </ToggleButtonGroup>}
+      </Stack>}
       <Stack gap={1.25}>
         <ReactFlowProvider>
           <Box role="figure" aria-label={`${flow.name}流程圖：${graph.nodes.map((n) => n.label).join('、')}`}>
-            <Canvas graph={graph} dir={dir} pagesById={pagesById} selected={selected} onSelect={setSelected} height={height} fitAll={!!doc} />
+            <Canvas graph={graph} dir={dir} pagesById={pagesById} selected={selected} onSelect={setSelected} height={height} fitAll={!!doc || mobileFull} />
           </Box>
         </ReactFlowProvider>
         {/* 節點詳細：選取節點後才顯示，沒有資訊時不顯示空白區塊 */}
