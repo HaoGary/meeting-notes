@@ -256,9 +256,13 @@ test('報告列印：網站分組、表格不超出頁寬', async ({ page }) => 
     });
     expect(r.page, `寬度 ${w} 頁面被撐寬`).toBeLessThanOrEqual(0);
     expect(r.outside, `寬度 ${w} 表格區超出內容寬度`).toBe(0);
-    expect(r.tables, `寬度 ${w} 也用表格呈現`).toBeGreaterThanOrEqual(2);
+    if (w === 390) {
+      // 手機：與分析結果相同的窄表格（灰表頭、格線），不需要左右滑動
+      await expect(rep.getByTestId('ca-mobile-diff')).toBeVisible();
+      await expect(rep.getByTestId('ca-mobile-actions')).toBeVisible();
+      expect(r.scrolls, '手機不需要左右滑動').toBe(0);
+    } else expect(r.tables, `寬度 ${w} 也用表格呈現`).toBeGreaterThanOrEqual(2);
     if (w === 1440) expect(r.scrolls, '桌機不需要左右滑動').toBe(0);
-    if (w === 390) expect(r.scrolls, '手機寬度由表格區左右滑動').toBeGreaterThan(0);
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(page.getByRole('button', { name: /PDF/ })).toHaveCount(0); // 已移除匯出／下載 PDF

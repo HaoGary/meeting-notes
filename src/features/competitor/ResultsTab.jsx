@@ -242,7 +242,8 @@ function CompareSection({ results, sites, c, chips, report, findings = true }) {
   return (
     <Section title={title}>
       <Box sx={{ p: { xs: 1.5, sm: 2 } }}>
-        {isMobile && !report ? (
+        {/* 手機（分析結果與報告相同）：窄表格，不需左右滑動 */}
+        {isMobile ? (
           <Stack gap={1.5}>
             {c && <MobileDiff c={c} sites={sites} results={results} features={features} scoreDetailOf={scoreDetailOf} />}
             {c?.perSite && <MobileSites c={c} sites={sites} />}
@@ -296,24 +297,25 @@ function ActionsSection({ o, items: all, report, market, thumb }) {
       ))}
     </Stack>
   );
-  // 手機：每項建議一張卡，點標題展開
+  // 手機：窄表格（與桌機相同的格線、灰表頭），每項建議一列，點標題展開（報告一律展開）
   const mobileList = (
-    <Stack gap={1.25} data-testid="ca-mobile-actions">
+    <Box data-testid="ca-mobile-actions" sx={{ border: '1px solid #e2e0dc', bgcolor: '#fff' }}>
+      <Typography fontSize={14} fontWeight={700} sx={{ px: 1.5, py: 1, bgcolor: '#f4f3f1', borderBottom: '1px solid #e2e0dc' }}>{market ? '做法' : '優先級・建議'}</Typography>
       {list.map((it) => { const expanded = report || !!open[it.id]; const toggle = () => setOpen({ ...open, [it.id]: !open[it.id] }); return (
-        <Box key={it.id} sx={{ border: 1, borderColor: '#e5e7eb', borderRadius: 2, bgcolor: '#fff', overflow: 'hidden' }}>
+        <Box key={it.id} sx={{ borderBottom: '1px solid #e2e0dc', '&:last-child': { borderBottom: 0 } }}>
           <Box component={report ? 'div' : 'button'} type={report ? undefined : 'button'} onClick={report ? undefined : toggle} aria-expanded={report ? undefined : expanded}
             sx={{ all: 'unset', boxSizing: 'border-box', width: '100%', display: 'flex', gap: 1, alignItems: 'flex-start', px: 1.5, py: 1.25, minHeight: 44, cursor: report ? 'default' : 'pointer', '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 } }}>
             {!market && <Box sx={{ flex: 'none', pt: 0.1 }}>{priChip(it)}</Box>}
             <Box flex={1} minWidth={0}>
-              <Typography fontSize={14.5} fontWeight={600} lineHeight={1.5}>{it.title}</Typography>
+              <Typography fontSize={14} fontWeight={600} lineHeight={1.5}>{it.title}</Typography>
               <Typography fontSize={12.5} color="text.secondary" mt={0.25}>{market ? `${(it.sites || []).join('、') || '—'}・` : ''}{it.area}・成本{it.cost}</Typography>
             </Box>
             {!report && <ExpandMore aria-hidden sx={{ flex: 'none', mt: 0.25, fontSize: 20, color: 'text.secondary', transform: expanded ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }} />}
           </Box>
-          {expanded && <Box sx={{ px: 1.5, pb: 1.5, pt: 1.25, bgcolor: '#f9fafb', borderTop: 1, borderColor: '#f0f1f3' }}>{detailOf(it)}</Box>}
+          {expanded && <Box sx={{ px: 1.5, pb: 1.5, pt: 1.25, borderTop: '1px solid #e2e0dc' }}>{detailOf(it)}</Box>}
         </Box>
       ); })}
-    </Stack>
+    </Box>
   );
   const th = (label, w) => <TableCell sx={{ width: w }}>{label}</TableCell>;
   return (
@@ -325,7 +327,7 @@ function ActionsSection({ o, items: all, report, market, thumb }) {
             優先順序由系統依影響程度與依據計算：影響高且可信度不是低 → P0（最多 3 項）；影響中，或影響高但可信度低 → P1；其他 → P2。{o.rejected > 0 && ` 已剔除 ${o.rejected} 項依據不足或語氣為假設的建議。`}
           </Typography>
         )}
-        {!items.length ? <NoData>沒有產生有足夠依據的改善建議</NoData> : isMobile && !report ? mobileList : (
+        {!items.length ? <NoData>沒有產生有足夠依據的改善建議</NoData> : isMobile ? mobileList : (
           <TableContainer>
             <Table size="small" sx={tableSx(600)}>
               <TableHead><TableRow>{market ? th('採用網站', 150) : th('優先級', 90)}{th(market ? '做法' : '建議')}{th('面向', 110)}{th('成本', 80)}{!report && th('', 48)}</TableRow></TableHead>
