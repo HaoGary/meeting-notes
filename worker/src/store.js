@@ -104,5 +104,32 @@ export function createSupabaseStore({ url, key }) {
     },
     async clearShots(ids) { ok(await sb.from('ca_pages').update({ shots: {}, html_path: null }).in('id', ids), 'clear shots'); },
     async removeFiles(paths) { if (paths.length) ok(await sb.storage.from(BUCKET).remove(paths), 'remove files'); },
+
+    // ── 市場數據同步（mk_*，見 src/market.js） ──
+    market: {
+      enqueueDue: () => rpc('mk_worker_enqueue_due', {}),
+      claim: (worker) => rpc('mk_worker_claim_sync', { p_worker: worker }),
+      touch: (id) => rpc('mk_worker_touch_sync', { p_id: id }),
+      finish: (id, status, { rows = null, latest = null, warning = null, error = null, detail = null } = {}) =>
+        rpc('mk_worker_finish_sync', { p_id: id, p_status: status, p_rows: rows, p_latest: latest, p_warning: warning, p_error: error, p_detail: detail }),
+      async upsert(table, rows, onConflict) { if (rows.length) ok(await withRetry(() => sb.from(table).upsert(rows, { onConflict })), `${table} upsert`); },
+      async industries() { return ok(await sb.from('mk_industries').select('code, name, level, parent_code').in('level', ['mid', 'group']), 'mk_industries'); },
+      async count(table) { const r = await sb.from(table).select('*', { count: 'exact', head: true }); ok(r, `${table} count`); return r.count || 0; },
+      async setHasConsumption(codes) {
+        ok(await sb.from('mk_industries').update({ has_consumption: true }).in('code', codes), 'has_consumption on');
+        ok(await sb.from('mk_industries').update({ has_consumption: false }).in('level', ['mid', 'group']).not('code', 'in', `(${codes.map((c) => `"${c}"`).join(',')})`), 'has_consumption off');
+      },
+      // 上一次快照的營業中家數合計（用於檢查資料是否異常縮水）
+      async latestBusinessTotal() {
+        const last = ok(await sb.from('mk_business_counts').select('stat_date').order('stat_date', { ascending: false }).limit(1), 'latest snapshot');
+        if (!last.length) return 0;
+        let total = 0;
+        for (let from = 0; ; from += 1000) {
+          const rows = ok(await sb.from('mk_business_counts').select('businesses').eq('stat_date', last[0].stat_date).range(from, from + 999), 'snapshot rows');
+          total += rows.reduce((s, r) => s + r.businesses, 0);
+          if (rows.length < 1000) return total;
+        }
+      },
+    },
   };
 }

@@ -4,6 +4,7 @@
 //   SUPABASE_URL、SUPABASE_SECRET_KEY（必填，service role，只放在 Worker）
 //   OPENAI_API_KEY（選填；AI 分析在 Phase 5 啟用）
 //   CONCURRENCY（同時處理的網站數，預設 2）、MAX_RUNTIME_MIN（預設 50）
+//   MK_SYNC（市場數據同步，預設開啟；設 0 關閉）
 import os from 'node:os';
 import { chromium } from 'playwright';
 import { createSupabaseStore } from './store.js';
@@ -12,8 +13,9 @@ import { crawlSite } from './crawl.js';
 import { runCleanup } from './cleanup.js';
 import { processAnalyzeJob, runTestMode } from './analyze.js';
 import { processPdfJob } from './report.js';
+import { runMarketSync } from './market.js';
 
-export const VERSION = '0.18.2';
+export const VERSION = '0.19.0';
 const AGENTS_READY = true; // Phase 5.4 測試通過（2026-12-02）：有 OPENAI_API_KEY 就回報 AI 可用
 
 const env = process.env;
@@ -72,8 +74,13 @@ async function main() {
   try { await runCleanup({ store, log }); } catch (e) { log('[cleanup] 失敗', e.message); }
   const browser = await chromium.launch({ args: ['--disable-dev-shm-usage', '--no-sandbox'] });
   try {
-    const n = await runWorker({ store, browser, guard: createNetGuard(), models: info.models, concurrency: Number(env.CONCURRENCY) || 2, deadline: Date.now() + (Number(env.MAX_RUNTIME_MIN) || 50) * 60_000, workerId });
-    log(`[worker] 完成 ${n} 個任務，結束`);
+    const deadline = Date.now() + (Number(env.MAX_RUNTIME_MIN) || 50) * 60_000;
+    // 市場數據同步與競品任務並行（同步只用網路與資料庫，不用瀏覽器）；同步失敗不影響競品任務
+    const [n, m] = await Promise.all([
+      runWorker({ store, browser, guard: createNetGuard(), models: info.models, concurrency: Number(env.CONCURRENCY) || 2, deadline, workerId }),
+      env.MK_SYNC === '0' ? 0 : runMarketSync({ db: store.market, deadline, workerId, log }).catch((e) => { log('[market] 錯誤', e.message); return 0; }),
+    ]);
+    log(`[worker] 完成 ${n} 個任務、${m} 個市場資料同步，結束`);
   } finally {
     clearInterval(beat);
     await browser.close().catch(() => {});
