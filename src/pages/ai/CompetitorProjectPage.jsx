@@ -225,7 +225,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
         {p.description && <Typography fontSize={13} color="text.secondary" mt={0.5}>{p.description}</Typography>}
       </PageHeader>
       <Box sx={{ px: { xs: 1.5, sm: 2, md: 3 }, pb: 12 }}>
-        {isMobile && canManage && !p.demo && <Stack direction="row" gap={1} mb={1.5} sx={{ '& > span, & > button:first-of-type': { flex: 1 }, '& .MuiButton-root': { width: '100%' } }}>{actions}</Stack>}
+        {isMobile && canManage && !p.demo && <Stack direction="row" gap={1} mb={1.5} sx={{ '& > :first-child': { flex: 1 }, '& .MuiButton-root': { width: '100%', minHeight: 40 }, '& > .MuiIconButton-root': { flex: 'none', width: 40, height: 40 } }}>{actions}</Stack>}
         {(p.demo || !IS_SUPABASE) && <Box mb={1.5}><PreviewNotice demo={p.demo} preview={!IS_SUPABASE} /></Box>}
         {/* 手機：分頁用短名稱並平均分配寬度，不需左右滑動 */}
         <Tabs value={tab} onChange={(_, v) => onTab(v)} variant={isMobile ? 'fullWidth' : 'scrollable'} scrollButtons={isMobile ? false : 'auto'}

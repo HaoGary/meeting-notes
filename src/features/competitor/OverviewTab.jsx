@@ -4,6 +4,7 @@ import { Alert, Box, Button, Chip, Paper, Stack, Step, StepLabel, Stepper, Table
 import CheckCircleRounded from '@mui/icons-material/CheckCircleRounded';
 import CancelOutlined from '@mui/icons-material/CancelOutlined';
 import ExpandMore from '@mui/icons-material/ExpandMore';
+import CheckRounded from '@mui/icons-material/CheckRounded';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
 import { useDevice } from '../../hooks/useDevice';
 import { AGENTS, FOCUS, TASK, coverageOf, fmtUsd, shortPath } from './constants';
@@ -155,7 +156,7 @@ export default function OverviewTab({ project: p, config, hasReport, pages, onAd
                     </Box>
                     <Stack direction="row" gap={{ xs: 0.75, md: 0.75 }} rowGap={{ xs: 0.75 }} flexWrap="wrap" flex={1}>
                       {cov.map((c) => (
-                        <Chip key={c.key} size="small" variant="outlined" icon={c.ok ? <CheckCircleRounded sx={{ fontSize: '16px !important', color: '#059669 !important' }} /> : <CancelOutlined sx={{ fontSize: '16px !important', color: '#b45309 !important' }} />}
+                        <Chip key={c.key} size="small" variant="outlined" icon={c.ok && isMobile ? <CheckRounded sx={{ fontSize: '14px !important', color: '#065f46 !important' }} /> : c.ok ? <CheckCircleRounded sx={{ fontSize: '16px !important', color: '#059669 !important' }} /> : <CancelOutlined sx={{ fontSize: '16px !important', color: '#b45309 !important' }} />}
                           label={c.ok ? `${c.label}（${[c.count - manualOf(c.key) > 0 && `${c.count - manualOf(c.key)} 頁`, manualOf(c.key) > 0 && `手動 ${manualOf(c.key)} 張`].filter(Boolean).join('・')}）` : `${c.label}：缺少${c.need}`}
                           sx={isMobile
                             // 手機：實心淺色標籤（與設計稿一致），較矮
@@ -163,10 +164,18 @@ export default function OverviewTab({ project: p, config, hasReport, pages, onAd
                             : { height: 26, fontSize: 12.5, borderColor: c.ok ? '#a7f3d0' : '#fde68a', bgcolor: c.ok ? '#fff' : '#fffbeb', color: c.ok ? 'text.primary' : '#92400e' }} />
                       ))}
                     </Stack>
-                    {(onAddKeyPages || (onManual && missing.length > 0)) && <Stack direction="row" gap={0.5} flex="none" alignSelf={{ xs: 'flex-start', md: 'center' }}>
-                      {onAddKeyPages && <Button size="small" variant={missing.length ? 'outlined' : 'text'} onClick={() => onAddKeyPages(s)}>關鍵頁面</Button>}
-                      {onManual && missing.length > 0 && <Button size="small" variant="text" onClick={() => onManual(s)}>手動上傳</Button>}
-                    </Stack>}
+                    {(onAddKeyPages || (onManual && missing.length > 0)) && (isMobile ? (
+                      // 手機（設計稿 M38）：按鈕兩欄等寬，「關鍵頁面」實心、「手動上傳」外框；觸控高度 40px
+                      <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1 }}>
+                        {onAddKeyPages && <Button variant="contained" disableElevation onClick={() => onAddKeyPages(s)} sx={{ minHeight: 40 }}>關鍵頁面</Button>}
+                        {onManual && missing.length > 0 && <Button variant="outlined" onClick={() => onManual(s)} sx={{ minHeight: 40 }}>手動上傳</Button>}
+                      </Box>
+                    ) : (
+                      <Stack direction="row" gap={0.5} flex="none" alignSelf={{ xs: 'flex-start', md: 'center' }}>
+                        {onAddKeyPages && <Button size="small" variant={missing.length ? 'outlined' : 'text'} onClick={() => onAddKeyPages(s)}>關鍵頁面</Button>}
+                        {onManual && missing.length > 0 && <Button size="small" variant="text" onClick={() => onManual(s)}>手動上傳</Button>}
+                      </Stack>
+                    ))}
                   </Stack>
                   {s.keyPages?.length > 0 && (
                     <Typography fontSize={12} color="text.secondary" mt={0.75} sx={{ overflowWrap: 'anywhere' }}>關鍵頁面：{s.keyPages.map((u) => { try { return shortPath(new URL(u).pathname + new URL(u).search, 40); } catch { return u; } }).join('、')}</Typography>
