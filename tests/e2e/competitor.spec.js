@@ -550,3 +550,29 @@ test('報告列印 A4：列印時版面不重新排列（避免最後幾頁被�
   const pdf = await page.pdf({ preferCSSPageSize: true });
   expect(pdf.length).toBeGreaterThan(10000);
 });
+
+test('產業（市場數據）：顯示稅籍登記辨識結果、確認產業後保存', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, 'competitor-cp_demo');
+  const field = page.getByTestId('ca-industry');
+  await expect(field).toContainText('旅行及相關服務業');
+  await expect(field).toContainText('稅籍登記');
+  await expect(field).toContainText('尚未確認');
+  await field.getByRole('button', { name: '確認產業' }).click();
+  const dlg = page.getByRole('dialog', { name: '確認產業' });
+  await expect(dlg.getByRole('checkbox', { name: /旅行及相關服務業/ })).toBeChecked();
+  await expect(dlg.getByText('已選 1／5')).toBeVisible();
+  await shot(page, 'd-industry-dialog');
+  // 搜尋並加選住宿業
+  await dlg.getByLabel('搜尋產業').fill('住宿');
+  await dlg.getByRole('checkbox', { name: /住宿業/ }).check();
+  await dlg.getByRole('button', { name: '確認', exact: true }).click();
+  await expect(dlg).toBeHidden();
+  await expect(field).toContainText('旅行及相關服務業、住宿業');
+  await expect(field).not.toContainText('尚未確認');
+  await expect(field.getByRole('button', { name: '修改' })).toBeVisible();
+  // 重新整理後仍保留
+  await page.reload();
+  await expect(page.getByTestId('ca-industry')).toContainText('旅行及相關服務業、住宿業');
+  errors.assertNone();
+});

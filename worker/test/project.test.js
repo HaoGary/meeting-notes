@@ -414,3 +414,33 @@ test('截圖分析：一次看全部截圖、引用檢查、我方建議排序�
   assert.ok(!html.includes('響應式、功能及流程重點發現')); assert.match(html, /4\. 優先改善建議（方案 A）/);
   assert.match(html, /分析需求：比較兩種報名流程哪個比較順/); assert.ok(!html.includes('shots://'));
 });
+
+test('產業辨識：我方沒有統編 → Master 從候選清單推薦；有統編 → 稅籍登記；結果寫在 master.industries', async () => {
+  const cands = [{ code: '79', name: '旅行及相關服務業' }, { code: '56', name: '餐飲業' }];
+  // 1. 沒有統編：Master 輸入附候選清單，推薦經程式驗證
+  const store = await mkProjectStore();
+  store.industryCandidates = async () => cands;
+  store.htmlPagesOf = async () => [];
+  const call = router();
+  const base = call;
+  const withPick = async (args) => { const r = await base(args); if (args.name === 'master') r.output = { ...r.output, industries: [{ code: '79', reason: '販售旅遊行程' }, { code: 'xx', reason: '自創' }] }; return r; };
+  await runAnalysis({ store, project: store.db.project, runNo: 1, budgetUsd: 2, models, callModel: withPick, log: () => {} });
+  assert.ok(call.calls.find((c) => c.name === 'master').input[0].content[0].text.includes('產業候選清單'));
+  const m = store.db.results.find((r) => r.agent === 'master').data;
+  assert.equal(m.summary, '總結');
+  assert.equal(m.industryPicks, undefined);
+  assert.deepEqual(m.industries.suggested, [{ code: '79', name: '旅行及相關服務業', source: 'ai', reason: '販售旅遊行程' }]);
+
+  // 2. 我方有統編且稅籍查得到：Master 不附清單，建議為登記行業
+  const s2 = await mkProjectStore();
+  s2.industryCandidates = async () => cands;
+  s2.db.blobs.h = Buffer.from('<footer>統一編號：22099131</footer>');
+  s2.htmlPagesOf = async () => [{ id: 'a1', site_id: 'a', path: '/', depth: 0, status: 'done', html_path: 'h' }];
+  const c2 = router();
+  const csv = ['營業地址,統一編號,總機構統一編號,營業人名稱,資本額,設立日期,組織別名稱,使用統一發票,行業代號,名稱', '臺北市,22099131,,甲,1,1,公司,Y,561111,餐館'];
+  await runAnalysis({ store: s2, project: s2.db.project, runNo: 1, budgetUsd: 2, models, callModel: c2, log: () => {}, industryLines: () => (async function* () { yield* csv; })() });
+  assert.ok(!c2.calls.find((c) => c.name === 'master').input[0].content[0].text.includes('產業候選清單'));
+  const m2 = s2.db.results.find((r) => r.agent === 'master').data;
+  assert.deepEqual(m2.industries.suggested, [{ code: '56', name: '餐飲業', source: 'registry' }]);
+  assert.deepEqual(m2.industries.sites.find((x) => x.siteId === 'a'), { siteId: 'a', ban: '22099131', codes: [{ code: '561111', name: '餐館' }] });
+});

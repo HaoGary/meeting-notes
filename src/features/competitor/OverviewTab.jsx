@@ -9,6 +9,7 @@ import { useDevice } from '../../hooks/useDevice';
 import { AGENTS, FOCUS, TASK, coverageOf, fmtUsd, shortPath } from './constants';
 import { AgentStatus, Progress, SiteLabel, SiteStatus, shortHost } from './common';
 import { DOC_TYPE, DocContext, useDoc } from './doc';
+import IndustryField from './IndustryField';
 
 // 10 步驟對應：設定（1-3）→ 擷取（4-5）→ AI 分析（6-7）→ 比較（8）→ 報告（9-10）
 const FLOW = ['建立專案', '網站探索', 'AI Agent 分析', '競品比較', '產生報告'];
@@ -49,7 +50,7 @@ export const Section = ({ title, extra, children, sx, open, onToggle }) => {
   );
 };
 
-export default function OverviewTab({ project: p, config, hasReport, pages, onAddKeyPages, onManual }) {
+export default function OverviewTab({ project: p, config, hasReport, pages, onAddKeyPages, onManual, api }) {
   const { isMobile } = useDevice();
   // 手機：各區塊可收合（設計稿 M38）；分析範圍預設收合，其餘預設展開。桌機不收合
   const [open, setOpen] = useState({ sites: true, coverage: true, agents: true, scope: false });
@@ -226,6 +227,8 @@ export default function OverviewTab({ project: p, config, hasReport, pages, onAd
       <Section title="分析範圍" {...fold('scope')}>
         {<Box sx={{ display: 'grid', gridTemplateColumns: { xs: '96px 1fr', sm: '120px 1fr' }, rowGap: 1.25, columnGap: 2, p: 2 }}>
           {[
+            // 產業（市場數據）：網站統編查到的登記行業或 AI 推薦，使用者確認後才用於市場數據
+            ...(api?.industries ? [['產業', <IndustryField key="ind" api={api} project={p} busy={['crawling', 'analyzing'].includes(p.status)} />]] : []),
             ['分析模式', p.settings.mode === 'market' ? '市場研究（不比較我方）' : '比較我方與競品'],
             ['分析任務', (p.settings.tasks || []).map((k) => TASK[k]?.label).filter(Boolean).join('、') || '—'],
             ['頁數上限', `每個網站 ${p.settings.maxPages} 頁`],
@@ -234,7 +237,7 @@ export default function OverviewTab({ project: p, config, hasReport, pages, onAd
             ['分析重點', FOCUS.filter((f) => p.settings.focus.includes(f.key)).map((f) => f.label).join('、')],
             ['排除路徑', p.settings.exclude?.trim() ? p.settings.exclude.split('\n').filter(Boolean).join('、') : '無'],
             ...(config?.canBudget ? [['預算上限', fmtUsd(p.settings.budgetUsd)]] : []),
-          ].map(([k, v]) => [<Typography key={k} fontSize={13} color="text.disabled">{k}</Typography>, <Typography key={`${k}v`} fontSize={13.5}>{v}</Typography>])}
+          ].map(([k, v]) => [<Typography key={k} fontSize={13} color="text.disabled" sx={typeof v === 'string' ? undefined : { pt: 0.5 }}>{k}</Typography>, typeof v === 'string' ? <Typography key={`${k}v`} fontSize={13.5}>{v}</Typography> : <Box key={`${k}v`} minWidth={0}>{v}</Box>])}
         </Box>}
       </Section>
     </Stack>

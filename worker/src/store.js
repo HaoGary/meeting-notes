@@ -47,6 +47,9 @@ export function createSupabaseStore({ url, key }) {
     async pagesForAnalysis(projectId) {
       return ok(await sb.from('ca_pages').select('id, site_id, url, path, title, category, depth, source, status, meta, style, shots, text_excerpt').eq('project_id', projectId), 'pages for analysis');
     },
+    // 產業辨識：有完整 HTML 的頁面、有消費資料的產業（中類與合併類）
+    async htmlPagesOf(projectId) { return ok(await sb.from('ca_pages').select('id, site_id, path, depth, status, html_path').eq('project_id', projectId).not('html_path', 'is', null), 'html pages'); },
+    async industryCandidates() { return ok(await sb.from('mk_industries').select('code, name').eq('has_consumption', true).in('level', ['mid', 'group']).order('sort'), 'industry candidates'); },
     async sitesOf(projectId) { return ok(await sb.from('ca_sites').select('*').eq('project_id', projectId).order('sort'), 'sites'); },
     async download(path) {
       const { data, error } = await sb.storage.from(BUCKET).download(path);

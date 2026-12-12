@@ -432,6 +432,10 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
         remove: (id) => rpc('ca_delete', { p_id: id }),
         startCrawl: async (id, { retryFailed = false } = {}) => dispatch(await rpc('ca_start_crawl', { p_id: id, p_retry_failed: retryFailed })),
         cancel: (id) => rpc('ca_cancel', { p_id: id }),
+        // 產業（市場數據）：已確認的產業＋最新分析的辨識結果；確認產業；可選產業清單
+        industries: (id) => rpc('ca_industries', { p_id: id }),
+        setIndustries: (id, codes) => rpc('ca_set_industries', { p_id: id, p_codes: codes }),
+        industryOptions: () => rpc('mk_industry_list'),
         addKeyPages: async (siteId, urls) => dispatch(await rpc('ca_add_key_pages', { p_site: siteId, p_urls: urls })),
         // 手動上傳截圖：先上傳到 <專案>/manual/<網站>/<uuid>.<副檔名>（Storage 權限限制路徑），再登記；登記失敗時刪除剛上傳的檔案
         async addManualPages(projectId, siteId, items) {

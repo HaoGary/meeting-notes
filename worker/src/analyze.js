@@ -15,6 +15,7 @@ import { buildFacts, usable } from './agents/facts.js';
 import { buildCompareSpec } from './agents/compare.js';
 import { buildOptimizeSpec } from './agents/optimize.js';
 import { buildMasterSpec } from './agents/master.js';
+import { recognizeRegistry, suggestIndustries } from './industry.js';
 import { buildShotsSpec } from './agents/shots.js';
 import { buildFlowplanSpec } from './agents/flowplan.js';
 
@@ -45,7 +46,7 @@ async function pool(items, size, fn) {
  * opts.agents：要執行的 Agent（預設依分析重點全部執行）；opts.reuse：沿用同 run_no 已有的結果（中斷重跑、測試模式）
  * opts.writeReport：是否寫入 ca_reports；opts.countPrevSpent：沿用結果時是否把之前的費用計入預算（測試模式不計）
  */
-export async function runAnalysis({ store, project, runNo, budgetUsd, models, callModel, log = console.log, isCancelled, agents, reuse = true, writeReport = true, countPrevSpent = true, concurrency = 3, allowRetired = false }) {
+export async function runAnalysis({ store, project, runNo, budgetUsd, models, callModel, log = console.log, isCancelled, agents, reuse = true, writeReport = true, countPrevSpent = true, concurrency = 3, allowRetired = false, industryLines }) {
   const pricing = loadPricing();
   const focus = project.settings?.focus || ['function', 'rwd']; // 舊專案設定中的 'design'、'uiux' 不再執行
   const devices = project.settings?.devices || ['desktop'];
@@ -116,7 +117,23 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
   const statuses = limitations.slice();
   const compare = await runProject('compare', buildCompareSpec({ project, sites, facts, pagesById, model: models.strong, statuses }));
   const optimize = await runProject('optimize', buildOptimizeSpec({ project, sites, facts, compare, pagesById, model: models.strong }));
-  const master = await runProject('master', buildMasterSpec({ project, sites, pages, compare, optimize, limitations: [...new Set(limitations)], pagesById, model: models.strong }));
+  // 產業辨識（市場數據）：統一編號 → 稅籍登記行業；查不到時由 Master 從有消費資料的產業推薦。失敗不影響分析
+  let registry = []; let candidates = [];
+  if (want.has('master') && store.industryCandidates) {
+    try {
+      candidates = await store.industryCandidates();
+      registry = await recognizeRegistry({ store, sites, pages: await store.htmlPagesOf(project.id), log, ...(industryLines ? { lines: industryLines } : {}) });
+    } catch (e) { log('[industry] 產業辨識失敗', e.message); }
+  }
+  const needAi = candidates.length > 0 && !suggestIndustries({ sites, registry, candidates }).length;
+  const master = await runProject('master', buildMasterSpec({ project, sites, pages, compare, optimize, limitations: [...new Set(limitations)], pagesById, model: models.strong, industryCandidates: needAi ? candidates : [] }));
+  if (master && candidates.length) {
+    const { industryPicks, ...rest } = master;
+    const aiPicks = industryPicks || (master.industries?.suggested || []).filter((x) => x.source === 'ai');
+    const data = { ...rest, industries: { sites: registry, suggested: suggestIndustries({ sites, registry, candidates, aiPicks }) } };
+    results.master = { project: data };
+    await store.saveResult({ project_id: project.id, run_no: runNo, agent: 'master', site_id: null, data });
+  }
 
   // 流程規劃：同一次分析已完成時沿用，不重複付費
   if (planOn && !(reuse && agents == null && has('function'))) { // 只依單站功能分析，不受比較等步驟重跑影響

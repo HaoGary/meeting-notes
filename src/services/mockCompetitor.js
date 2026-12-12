@@ -46,6 +46,10 @@ function planPages(site, settings) {
   })).filter((x) => !(site.keyPages || []).includes(x.url))];
 }
 
+// 預覽模式的產業清單（財政部稅務行業中類名稱；消費資料以合併代碼表示批發業與零售業）
+const MOCK_INDUSTRIES = [['45-46', '批發業'], ['47-48', '零售業'], ['55', '住宿業'], ['56', '餐飲業'], ['59', '影片及電視節目業；聲音錄製及音樂發行業'], ['63', '資訊服務業'],
+  ['68', '不動產經營及相關服務業'], ['77', '租賃業'], ['79', '旅行及相關服務業'], ['85', '教育業'], ['86', '醫療保健業'], ['93', '運動、娛樂及休閒服務業'], ['96', '未分類其他服務業']];
+
 export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }) {
   const store = () => {
     const db = getDb();
@@ -375,6 +379,37 @@ export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }
       const s = store(); find(s, id);
       return structuredClone(s.reports.filter((x) => x.projectId === id).sort((a, b) => b.runNo - a.runNo)
         .map((r) => ({ runNo: r.runNo, createdAt: r.createdAt, costUsd: r.costUsd, sites: r.siteCount, findings: r.findingCount, pdf: !!r.pdfPath })));
+    },
+    // ── 產業（市場數據）：預覽模式以示範資料呈現，不連政府資料 ──
+    async industryOptions() {
+      await guard(); await delay(60);
+      return MOCK_INDUSTRIES.map(([code, name]) => ({ code, name, level: code.includes('-') ? 'group' : 'mid', parent: null, hasConsumption: true, from: '2023-01', to: '2026-10' }));
+    },
+    async industries(id) {
+      const u = await guard(); await delay(80);
+      const s = store(); const p = find(s, id);
+      const nameOf = (c) => MOCK_INDUSTRIES.find((x) => x[0] === c)?.[1] || null;
+      // 示範專案：網站上找到統一編號、稅籍登記為旅行業；其他專案在預覽模式沒有辨識結果
+      const recognized = p.demo ? {
+        runNo: p.runNo,
+        sites: sitesOf(s, id).map((x, i) => (i === 0 ? { siteId: x.id, ban: '示範', codes: [{ code: '791111', name: '旅行社' }] } : { siteId: x.id, ban: null, codes: [] })),
+        suggested: [{ code: '79', name: nameOf('79'), source: 'registry' }],
+      } : null;
+      return structuredClone({
+        confirmed: p.industries ? { items: p.industries.codes.map((c) => ({ code: c, name: nameOf(c), hasConsumption: true })), confirmedAt: new Date(p.industries.confirmedAt).toISOString(), confirmedBy: userName(p.industries.confirmedBy) } : null,
+        recognized, canEdit: can(u, 'ai.competitor_manage'),
+      });
+    },
+    async setIndustries(id, codes) {
+      const u = await guard('ai.competitor_manage'); await delay(120);
+      const s = store(); const p = find(s, id);
+      const norm = [...new Set((codes || []).map((c) => String(c).trim()).filter(Boolean).map((c) => (/^4[78]/.test(c) ? '47-48' : /^4[56]/.test(c) ? '45-46' : c.length > 2 && !c.includes('-') ? c.slice(0, 2) : c)))];
+      if (!norm.length) throw new ApiError(422, '請至少選擇一個產業', { errors: { industries: '請至少選擇一個產業' } });
+      if (norm.length > 5) throw new ApiError(422, '最多選擇 5 個產業', { errors: { industries: '最多選擇 5 個產業' } });
+      if (norm.some((c) => !MOCK_INDUSTRIES.some((x) => x[0] === c))) throw new ApiError(422, '所選產業沒有電子發票消費資料', { errors: { industries: '所選產業沒有電子發票消費資料' } });
+      p.industries = { codes: norm, confirmedBy: u.id, confirmedAt: Date.now() };
+      persist();
+      return this.industries(id);
     },
     async exportPdf(id) {
       await guard(); await delay(100);
