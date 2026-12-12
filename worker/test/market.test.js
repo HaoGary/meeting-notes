@@ -143,3 +143,11 @@ test('資料異常縮水：消費資料不覆蓋、標記警示', async () => {
   // 稅籍下載失敗 → 同步失敗（由資料庫決定是否重試）
   assert.equal(db.runs.find((r) => r.dataset === 'business_counts').status, 'failed');
 });
+
+test('消費資料先於行業對照執行：自動先同步行業對照', async () => {
+  const db = memoryDb();
+  db.runs.push({ id: 'r-c', dataset: 'consumption', status: 'queued', attempts: 0 }, { id: 'r-i', dataset: 'industries', status: 'queued', attempts: 0 }, { id: 'r-b', dataset: 'business_counts', status: 'done', attempts: 1 });
+  await runMarketSync({ db, deadline: Date.now() + 60_000, workerId: 'w', log: () => {}, fetchImpl: fakeApi(), sleep: async () => {} });
+  assert.equal(db.runs.find((r) => r.id === 'r-c').status, 'done');
+  assert.ok(db.t.mk_consumption_monthly.size > 0);
+});

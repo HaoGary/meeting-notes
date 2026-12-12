@@ -7,7 +7,8 @@ export const BUCKET = 'competitor-assets';
 // 暫時性錯誤重試（Storage 偶發 5xx，例如 Cloudflare 520）：4xx 不重試；間隔 1 秒、3 秒
 export async function withRetry(fn, { waits = [1000, 3000], sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   for (let i = 0; ; i++) {
-    const res = await fn().catch((error) => ({ error }));
+    // Supabase 查詢物件只有 then、沒有 catch：先包成真正的 Promise
+    const res = await Promise.resolve().then(fn).catch((error) => ({ error }));
     const code = Number(res?.error?.statusCode || res?.error?.status || 0);
     if (!res?.error || (code >= 400 && code < 500) || i >= waits.length) return res;
     await sleep(waits[i]);

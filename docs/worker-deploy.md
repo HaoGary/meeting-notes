@@ -43,7 +43,7 @@ unzip -q meeting-notes.zip && cd meeting-notes/worker
 
 ```bash
 gcloud artifacts repositories create ca --repository-format=docker --location=$REGION --description="競品分析 Worker"
-gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.19.0 .
+gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.19.1 .
 ```
 
 （第一次建置約 5–8 分鐘；之後更新只要重跑 `gcloud builds submit`，版本號改成新的）
@@ -68,7 +68,7 @@ gcloud secrets add-iam-policy-binding ca-supabase-secret \
 
 ```bash
 gcloud run jobs create ca-worker \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.19.0 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.19.1 --region=$REGION \
   --service-account=ca-worker@$PROJECT_ID.iam.gserviceaccount.com \
   --cpu=2 --memory=4Gi --task-timeout=3600 --max-retries=0 --tasks=1 \
   --set-env-vars=SUPABASE_URL=https://lvfpljcpyajhkdpzxcde.supabase.co,CONCURRENCY=2,MAX_RUNTIME_MIN=50 \
@@ -104,7 +104,7 @@ gcloud secrets add-iam-policy-binding ca-trigger-secret \
 
 # 部署喚醒服務
 gcloud run deploy ca-trigger \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.19.0 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.19.1 --region=$REGION \
   --service-account=ca-dispatcher@$PROJECT_ID.iam.gserviceaccount.com \
   --command=node --args=src/trigger.js \
   --cpu=1 --memory=512Mi --min-instances=0 --max-instances=1 --concurrency=10 \
@@ -241,6 +241,7 @@ unset TRIGGER_SECRET
 - 0.17.0：功能判定改由 AI 依頁面文字與截圖判定：除圖片為主的頁面外，其他擷取頁面也附截圖（每種頁面類型先取 1 張，每站最多 8 張；功能分析每站約多 US$0.003–0.01）；看完仍找不到的功能標為「無」。報告不再顯示「未擷取」「未驗證」。不需執行 SQL；需重新分析才會套用
 - 0.18.0：新增流程規劃（跨競品功能整合與建議流程）：單站功能分析後，以強模型看各站截圖（Desktop 優先、有 Mobile 一併附上，合計最多 24 張）與功能分析摘要，依使用情境整合功能並規劃建議流程；競品觀察的功能與節點附原始截圖，AI 補充的標示「AI 規劃建議」。結果與執行紀錄記在 function／site_id = null（不改資料表）。每次分析約多 US$0.10–0.35。不需執行 SQL；需重新分析
 - 0.18.1：建立專案時填寫的「說明」交給競品比較、改善建議、結論摘要與流程規劃，作為分析重點（只依擷取資料判斷，不推測看不到的內容）；不影響擷取哪些頁面。不需執行 SQL；需重新分析
+- 0.19.1：修正市場數據寫入資料庫失敗（重試工具不支援 Supabase 查詢物件：fn(...).catch is not a function）；消費資料同步時若行業對照尚未完成，先自動同步行業對照。不需執行 SQL
 - 0.19.0：市場數據同步（第一階段資料層）：Worker 啟動時檢查 mk_worker_enqueue_due，超過 10 天未同步的資料集自動排入；與競品任務並行處理 mk_sync_runs：行業對照（DonateScaleByBusiCd）→ 消費資料（ConsumpInvoiceStatic，22 縣市分頁全量，約 17 萬筆 upsert）→ 營業家數（稅籍登記 CSV 串流彙總，只存家數）。筆數比現有少 30% 以上不覆蓋並標記警示；失敗由資料庫依次數延後重試（最多 3 次）。環境變數 MK_SYNC=0 可關閉。需先執行 SQL 20261216；Cloud Run 需能連到 dataset.einvoice.nat.gov.tw、eip.fia.gov.tw（預設可連外）
 - 0.18.2：流程規劃字數縮短（規劃摘要 50 字內；整合原則標題 10 字內、理由 20 字內），原則標題結尾不加標點（前端也同步去掉，避免「。：」）。不需執行 SQL；需重新分析
 - 0.15.0：截圖分析模式（settings.mode = 'shots'）：強模型一次讀取分析需求與全部截圖（最多 24 張），輸出比較表、各對象優缺點、建議（有我方時依影響與可信度排序）、未驗證項目；引用截圖編號由程式檢查；結果寫成 compare／optimize／master，執行紀錄記為 compare；PDF 沒有第 4 節、封面顯示分析需求（需先執行 SQL 20261213）

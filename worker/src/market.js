@@ -104,8 +104,9 @@ export function cleanConsumption(rows, byName) {
 }
 
 export async function syncConsumption({ db, deps, runId, concurrency = 3 }) {
-  const industries = await db.industries();
-  if (!industries.some((i) => i.level === 'mid')) throw new Error('尚未同步行業對照，請先執行 industries');
+  let industries = await db.industries();
+  // 行業對照還沒同步（例如第一次執行、或行業同步排在後面重試）：先同步行業對照再繼續
+  if (!industries.some((i) => i.level === 'mid')) { await syncIndustries({ db, deps }); industries = await db.industries(); }
   const byName = nameMap(industries);
   const raw = []; const perCity = {};
   let next = 0;

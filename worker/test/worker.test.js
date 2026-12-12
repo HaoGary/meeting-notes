@@ -377,6 +377,9 @@ test('Storage 暫時性錯誤：上傳重試；仍失敗只影響該頁截圖；
   s = seq([404]); assert.ok((await withRetry(s.fn, noWait)).error); assert.equal(s.calls(), 1);
   s = seq([520]); assert.equal((await withRetry(s.fn, noWait)).error.statusCode, 520); assert.equal(s.calls(), 3);
   s = { n: 0 }; const thrown = await withRetry(async () => { s.n++; throw new Error('fetch failed'); }, noWait); assert.ok(thrown.error); assert.equal(s.n, 3);
+  // Supabase 查詢物件只有 then、沒有 catch（市場數據 upsert 直接傳入查詢）
+  const thenable = { then: (ok) => ok({ data: [1] }) };
+  assert.deepEqual((await withRetry(() => thenable, noWait)).data, [1]);
 
   const site = await startSite();
   try {
