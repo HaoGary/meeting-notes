@@ -126,10 +126,13 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
     } catch (e) { log('[industry] 產業辨識失敗', e.message); }
   }
   const needAi = candidates.length > 0 && !suggestIndustries({ sites, registry, candidates }).length;
-  const master = await runProject('master', buildMasterSpec({ project, sites, pages, compare, optimize, limitations: [...new Set(limitations)], pagesById, model: models.strong, industryCandidates: needAi ? candidates : [] }));
-  if (master && candidates.length) {
-    const { industryPicks, ...rest } = master;
-    const aiPicks = industryPicks || (master.industries?.suggested || []).filter((x) => x.source === 'ai');
+  const masterSpec = buildMasterSpec({ project, sites, pages, compare, optimize, limitations: [...new Set(limitations)], pagesById, model: models.strong, industryCandidates: needAi ? candidates : [] });
+  const master = await runProject('master', masterSpec);
+  // Master 資料不足而略過時，仍保留稅籍登記的辨識結果（寫在 master 的「資料不足」結果中）
+  const masterRow = master || (masterSpec.insufficient && want.has('master') ? { insufficient: true, reason: masterSpec.insufficient } : null);
+  if (masterRow && candidates.length) {
+    const { industryPicks, ...rest } = masterRow;
+    const aiPicks = industryPicks || (masterRow.industries?.suggested || []).filter((x) => x.source === 'ai');
     const data = { ...rest, industries: { sites: registry, suggested: suggestIndustries({ sites, registry, candidates, aiPicks }) } };
     results.master = { project: data };
     await store.saveResult({ project_id: project.id, run_no: runNo, agent: 'master', site_id: null, data });

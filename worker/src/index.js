@@ -15,7 +15,7 @@ import { processAnalyzeJob, runTestMode } from './analyze.js';
 import { processPdfJob } from './report.js';
 import { runMarketSync } from './market.js';
 
-export const VERSION = '0.20.0';
+export const VERSION = '0.20.1';
 const AGENTS_READY = true; // Phase 5.4 測試通過（2026-12-02）：有 OPENAI_API_KEY 就回報 AI 可用
 
 const env = process.env;
@@ -59,7 +59,7 @@ async function main() {
   if (!env.SUPABASE_URL || !env.SUPABASE_SECRET_KEY) { console.error('缺少 SUPABASE_URL 或 SUPABASE_SECRET_KEY'); process.exit(1); }
   const store = createSupabaseStore({ url: env.SUPABASE_URL, key: env.SUPABASE_SECRET_KEY });
   const workerId = env.WORKER_ID || `${env.CLOUD_RUN_EXECUTION || os.hostname()}`;
-  const info = { version: VERSION, hasOpenAI: AGENTS_READY && !!env.OPENAI_API_KEY, models: { fast: env.OPENAI_MODEL_FAST || 'gpt-5-mini', strong: env.OPENAI_MODEL_STRONG || 'gpt-5.5' } };
+  const info = { version: VERSION, hasOpenAI: AGENTS_READY && !!env.OPENAI_API_KEY, models: { fast: env.OPENAI_MODEL_FAST || 'gpt-6.1-terra', strong: env.OPENAI_MODEL_STRONG || 'gpt-5.5' } };
   await store.heartbeat(info);
 
   // 測試模式：只對指定專案執行指定 Agent，結果寫在 run_no = 0（後台不顯示），不處理任務佇列

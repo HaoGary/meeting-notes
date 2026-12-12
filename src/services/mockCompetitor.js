@@ -142,7 +142,7 @@ export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }
         ...config(),
         // 預覽模式沒有 Worker 與 OpenAI Key：如實回報「尚未啟用」
         worker: { online: false, lastSeen: null, version: null, mode: 'preview' },
-        ai: { enabled: false, reason: '預覽模式沒有 Worker 與 OpenAI API Key，AI 分析不會執行。', models: { fast: 'gpt-5-mini', strong: 'gpt-5.5' } },
+        ai: { enabled: false, reason: '預覽模式沒有 Worker 與 OpenAI API Key，AI 分析不會執行。', models: { fast: 'gpt-6.1-terra', strong: 'gpt-5.5' } },
         canConfigure: can(u, 'system.permissions'),
         canManage: can(u, 'ai.competitor_manage'),
         canBudget: can(u, 'ai.competitor_budget'),

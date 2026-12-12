@@ -1,8 +1,10 @@
-// 模型單價（US$ / 1M tokens）。來源：OpenAI 官方價格頁（2026-11 查詢）。
+// 模型單價（US$ / 1M tokens）。來源：OpenAI 官方價格頁（2026-11 查詢；gpt-6.1-terra 於 2026-12-13 查詢）。
+// gpt-5-mini 已於 2026-12-11 停用（官方建議改用 gpt-6.1-terra），單價保留供舊紀錄計算
 // 可用環境變數 CA_PRICING 覆寫或新增，例如：{"gpt-5-mini":{"input":0.25,"cached":0.025,"output":2}}
 export const DEFAULT_PRICING = {
   'gpt-5-mini': { input: 0.25, cached: 0.025, output: 2 },
   'gpt-5.5': { input: 2.5, cached: 0.25, output: 15 },
+  'gpt-6.1-terra': { input: 1, cached: 0.05, output: 5 },
 };
 
 export function loadPricing(env = process.env) {

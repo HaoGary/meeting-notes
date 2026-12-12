@@ -444,3 +444,20 @@ test('產業辨識：我方沒有統編 → Master 從候選清單推薦；有�
   assert.deepEqual(m2.industries.suggested, [{ code: '56', name: '餐飲業', source: 'registry' }]);
   assert.deepEqual(m2.industries.sites.find((x) => x.siteId === 'a'), { siteId: 'a', ban: '22099131', codes: [{ code: '561111', name: '餐館' }] });
 });
+
+test('產業辨識：Master 資料不足略過時，仍保存稅籍登記結果', async () => {
+  const store = await mkProjectStore();
+  store.industryCandidates = async () => [{ code: '56', name: '餐飲業' }];
+  store.db.blobs.h = Buffer.from('<p>統編：22099131</p>');
+  store.htmlPagesOf = async () => [{ id: 'a1', site_id: 'a', path: '/', depth: 0, status: 'done', html_path: 'h' }];
+  const csv = ['營業地址,統一編號,總機構統一編號,營業人名稱,資本額,設立日期,組織別名稱,使用統一發票,行業代號,名稱', '臺北市,22099131,,甲,1,1,公司,Y,561111,餐館'];
+  await runAnalysis({ store, project: store.db.project, runNo: 1, budgetUsd: 2, models, callModel: async (args) => { if (['compare', 'optimize'].includes(args.name)) throw Object.assign(new Error('boom'), { status: 400 }); return router()(args); }, log: () => {}, industryLines: () => (async function* () { yield* csv; })() });
+  const m = store.db.results.find((r) => r.agent === 'master').data;
+  assert.equal(m.insufficient, true);
+  assert.deepEqual(m.industries.suggested, [{ code: '56', name: '餐飲業', source: 'registry' }]);
+});
+
+test('模型單價：gpt-5-mini 停用後的預設快速模型有單價', async () => {
+  const { DEFAULT_PRICING } = await import('../src/agents/pricing.js');
+  assert.deepEqual(DEFAULT_PRICING['gpt-6.1-terra'], { input: 1, cached: 0.05, output: 5 });
+});
