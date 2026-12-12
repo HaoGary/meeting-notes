@@ -15,7 +15,7 @@ import { Section } from './OverviewTab';
 import { DOC_TABLE_SX, useDoc } from './doc';
 import { SITE_COLORS } from './MobileResults';
 import { Sev, VAL, ValIcon, scoreDetailOf, scoreTip, staleEvidence, useEvidence } from './ResultTabs';
-import { MobileDiff, MobileFindings, MobileSites } from './MobileResults';
+import { MobileDiff, MobileFindings, MobileLegend, MobileSites } from './MobileResults';
 import { useDevice } from '../../hooks/useDevice';
 
 const ok = (d) => (d && !d.insufficient ? d : null);
@@ -245,6 +245,8 @@ function CompareSection({ results, sites, c, chips, report, findings = true }) {
         {/* 手機（分析結果與報告相同）：窄表格，不需左右滑動 */}
         {isMobile ? (
           <Stack gap={1.5}>
+            {/* 網站名稱只在圖例出現一次，下方表格以色點＋編號對照 */}
+            <MobileLegend sites={sites} icons={c?.matrix?.length > 0} />
             {c && <MobileDiff c={c} sites={sites} results={results} features={features} scoreDetailOf={scoreDetailOf} />}
             {c?.perSite && <MobileSites c={c} sites={sites} />}
             {areas.length > 0 && <MobileFindings sites={sites} cited={cited} data={data.map(({ s, areas: a }) => ({ s, areas: a.map(([lb, k, x]) => [lb, k, { ...x, items: sorted(x.items) }]) }))} renderItem={renderFresh} />}

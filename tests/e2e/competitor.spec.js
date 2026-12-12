@@ -450,6 +450,10 @@ test.describe('手機版（390px）', () => {
     await expect(page.getByTestId('ca-mobile-sites')).toBeVisible();
     await expect(page.getByTestId('ca-mobile-findings')).toBeVisible();
     await expect(page.getByTestId('ca-mobile-actions')).toBeVisible();
+    // 網站名稱只在最上方圖例出現一次，表格內以色點＋編號標示（螢幕閱讀器仍可讀到完整名稱）
+    await expect(page.getByTestId('ca-mobile-legend')).toContainText('示範旅行社 B');
+    await expect(page.locator('main').getByText('示範旅行社 B', { exact: true })).toHaveCount(0);
+    await expect(page.getByTestId('ca-mobile-diff').getByLabel('示範旅行社 B').first()).toBeVisible();
     // 體驗分數、功能差異：精簡矩陣（一列一個面向、每個網站一欄）
     await expect(page.getByTestId('ca-mobile-scores').getByRole('row')).toHaveCount(8);
     await expect(page.getByTestId('ca-mobile-features').getByRole('rowheader', { name: '站內搜尋' })).toBeVisible();
