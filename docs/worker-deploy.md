@@ -43,7 +43,7 @@ unzip -q meeting-notes.zip && cd meeting-notes/worker
 
 ```bash
 gcloud artifacts repositories create ca --repository-format=docker --location=$REGION --description="競品分析 Worker"
-gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.21.2 .
+gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.22.0 .
 ```
 
 （第一次建置約 5–8 分鐘；之後更新只要重跑 `gcloud builds submit`，版本號改成新的）
@@ -68,7 +68,7 @@ gcloud secrets add-iam-policy-binding ca-supabase-secret \
 
 ```bash
 gcloud run jobs create ca-worker \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.21.2 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.22.0 --region=$REGION \
   --service-account=ca-worker@$PROJECT_ID.iam.gserviceaccount.com \
   --cpu=2 --memory=4Gi --task-timeout=3600 --max-retries=0 --tasks=1 \
   --set-env-vars=SUPABASE_URL=https://lvfpljcpyajhkdpzxcde.supabase.co,CONCURRENCY=2,MAX_RUNTIME_MIN=50 \
@@ -104,7 +104,7 @@ gcloud secrets add-iam-policy-binding ca-trigger-secret \
 
 # 部署喚醒服務
 gcloud run deploy ca-trigger \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.21.2 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.22.0 --region=$REGION \
   --service-account=ca-dispatcher@$PROJECT_ID.iam.gserviceaccount.com \
   --command=node --args=src/trigger.js \
   --cpu=1 --memory=512Mi --min-instances=0 --max-instances=1 --concurrency=10 \
@@ -241,6 +241,7 @@ unset TRIGGER_SECRET
 - 0.17.0：功能判定改由 AI 依頁面文字與截圖判定：除圖片為主的頁面外，其他擷取頁面也附截圖（每種頁面類型先取 1 張，每站最多 8 張；功能分析每站約多 US$0.003–0.01）；看完仍找不到的功能標為「無」。報告不再顯示「未擷取」「未驗證」。不需執行 SQL；需重新分析才會套用
 - 0.18.0：新增流程規劃（跨競品功能整合與建議流程）：單站功能分析後，以強模型看各站截圖（Desktop 優先、有 Mobile 一併附上，合計最多 24 張）與功能分析摘要，依使用情境整合功能並規劃建議流程；競品觀察的功能與節點附原始截圖，AI 補充的標示「AI 規劃建議」。結果與執行紀錄記在 function／site_id = null（不改資料表）。每次分析約多 US$0.10–0.35。不需執行 SQL；需重新分析
 - 0.18.1：建立專案時填寫的「說明」交給競品比較、改善建議、結論摘要與流程規劃，作為分析重點（只依擷取資料判斷，不推測看不到的內容）；不影響擷取哪些頁面。不需執行 SQL；需重新分析
+- 0.22.0：單站分析快取（RAG 第 1 階段）：網站架構、功能分析在同網域、送給 AI 的文字內容＋指令＋輸出格式＋模型都相同且 30 天內時，沿用 ca_site_cache 的結果（pageId 依網址路徑換成新專案頁面），執行紀錄記費用 0、note「沿用快取（來源…）」；響應式、手動截圖網站、截圖分析、跨網站分析不快取；ca_jobs payload.noCache = true 時不使用快取；測試模式不使用快取；清理程序刪除過期快取。需先執行 SQL 20261219090000_site_cache.sql
 - 0.21.2：市場洞察依據強度加嚴：建議新增類型（門市／地區、季節活動、線上交易、加盟／招募、商品資訊、其他），採用的競品少於 2 個、引用的指標與類型無關、季節活動但季節差異小，任一不符降一級並記錄原因；季節指數最高與最低相差小於 0.2 時旺季／淡季指標標示「季節差異小」，季節活動建議不可為 P0。不需執行 SQL
 - 0.21.1：市場洞察文字中「D4 與 D5 顯示…」移除編號後殘留「與」的問題修正。不需執行 SQL
 - 0.21.0：新增「市場洞察」Agent（市場數據 × 競品功能交叉分析）：市場指標由 Worker 以 service role 讀取 mk_overview／mk_by_city／mk_seasonality 計算（D 編號），模型只能引用編號、不能自寫數字；沒有市場指標依據的建議剔除、文字含指標以外的數字剔除；依據強度、我方現況由程式判定。已確認產業的專案在完整分析時自動執行；也可在「市場數據」頁單獨產生（ca_jobs payload.agents = ['market']，沿用同一次分析的其他結果，報告費用累計）。PDF 新增「市場數據與產品機會」章節。需先執行 SQL 20261218090000_market_insight.sql

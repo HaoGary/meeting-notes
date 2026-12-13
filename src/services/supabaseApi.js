@@ -464,7 +464,8 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
           }
         },
         removeManualPage: (pageId) => rpc('ca_remove_manual_page', { p_page: pageId }),
-        startAnalysis: async (id) => dispatch(await rpc('ca_start_analysis', { p_id: id })),
+        // noCache：不使用單站分析快取（只在勾選時傳，未更新資料庫時一般分析仍可用）
+        startAnalysis: async (id, { noCache = false } = {}) => dispatch(await rpc('ca_start_analysis', noCache ? { p_id: id, p_no_cache: true } : { p_id: id })),
         startMarketInsight: async (id) => dispatch(await rpc('ca_start_market_insight', { p_id: id })),
         async pages(id, { siteId } = {}) {
           const list = await rpc('ca_pages', { p_id: id, p_site: siteId || null });

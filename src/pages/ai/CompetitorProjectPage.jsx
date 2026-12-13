@@ -1,6 +1,6 @@
 // AI工具 › 競品分析 › 專案頁：總覽、網站截圖、分析結果、功能流程、報告
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Box, Button, CircularProgress, IconButton, ListItemIcon, Menu, MenuItem, Stack, Tab, Tabs, TextField, Tooltip, Typography } from '@mui/material';
+import { Box, Button, Checkbox, CircularProgress, FormControlLabel, IconButton, ListItemIcon, Menu, MenuItem, Stack, Tab, Tabs, TextField, Tooltip, Typography } from '@mui/material';
 import PlayArrowRounded from '@mui/icons-material/PlayArrowRounded';
 import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import StopCircleOutlined from '@mui/icons-material/StopCircleOutlined';
@@ -52,7 +52,8 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
   const [results, setResults] = useState(null);
   const [error, setError] = useState(null);
   const [menu, setMenu] = useState(null);
-  const [dialog, setDialog] = useState(null); // 'scope' | 'delete' | 'recrawl'
+  const [dialog, setDialog] = useState(null); // 'scope' | 'delete' | 'recrawl' | 'coverage' | 'reanalyze'
+  const [noCache, setNoCache] = useState(false); // 重新分析：不使用單站分析快取
   const [scope, setScope] = useState(null);
   const [scopeErr, setScopeErr] = useState({});
   const [scopeDesc, setScopeDesc] = useState(''); // 專案說明（分析範圍中可修改）
@@ -141,7 +142,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
     else if (crawled) {
       primary = (
         <Tooltip title={aiOn ? '' : 'AI 分析尚未啟用：需要部署 Worker 並設定 OpenAI API Key'}>
-          <span><Button variant="contained" startIcon={<AutoAwesomeOutlined />} disabled={acting || !aiOn} onClick={() => (missingCoverage(p).length ? setDialog('coverage') : run(() => api.competitor.startAnalysis(p.id), '已開始 AI 分析'))}>{p.runNo ? '重新 AI 分析' : '啟動 AI 分析'}</Button></span>
+          <span><Button variant="contained" startIcon={<AutoAwesomeOutlined />} disabled={acting || !aiOn} onClick={() => (p.runNo ? (setNoCache(false), setDialog('reanalyze')) : missingCoverage(p).length ? setDialog('coverage') : run(() => api.competitor.startAnalysis(p.id), '已開始 AI 分析'))}>{p.runNo ? '重新 AI 分析' : '啟動 AI 分析'}</Button></span>
         </Tooltip>
       );
     } else primary = <Button variant="contained" startIcon={<PlayArrowRounded />} disabled={acting} onClick={() => run(() => api.competitor.startCrawl(p.id), '已開始擷取網站')}>{p.status === 'draft' ? '啟動擷取' : '重新擷取'}</Button>;
@@ -280,6 +281,19 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
           {missing.map(({ site, missing: m }) => <li key={site.id}><b>{site.name}</b>：{m.map((c) => c.label).join('、')}</li>)}
         </Box>
         <Typography fontSize={13} color="text.secondary">仍要分析時，AI 會依已擷取頁面的文字與截圖判定；找不到的功能顯示為「無」。</Typography>
+      </AppDialog>
+      {/* 重新 AI 分析：同網站內容未變時沿用單站分析結果；可勾選全部重新分析 */}
+      <AppDialog open={dialog === 'reanalyze'} title="重新 AI 分析" onClose={() => setDialog(null)} maxWidth="sm"
+        actions={<><Button color="inherit" onClick={() => setDialog(null)}>取消</Button>
+          <Button variant="contained" disabled={acting} onClick={() => { setDialog(null); run(() => api.competitor.startAnalysis(p.id, { noCache }), '已開始 AI 分析'); }}>開始分析</Button></>}>
+        {missing.length > 0 && (<>
+          <Typography fontSize={14} mb={1}>以下項目缺少需要的頁面：</Typography>
+          <Box component="ul" sx={{ m: 0, pl: 2.5, mb: 1.5, '& li': { fontSize: 14, lineHeight: 1.8 } }}>
+            {missing.map(({ site, missing: m }) => <li key={site.id}><b>{site.name}</b>：{m.map((c) => c.label).join('、')}</li>)}
+          </Box>
+        </>)}
+        <Typography fontSize={14}>網站內容沒有變動時，網站架構與功能分析會沿用之前的結果，不重複計費。</Typography>
+        <FormControlLabel sx={{ mt: 1 }} control={<Checkbox checked={noCache} onChange={(e) => setNoCache(e.target.checked)} />} label={<Typography fontSize={14}>不使用快取，全部重新分析</Typography>} />
       </AppDialog>
       <ManualUploadDialog open={!!manual} site={manual?.site} defaults={manual?.defaults} existing={manual ? manualCount(manual.site.id) : 0} shots={shotsMode} max={shotsMode ? MAX_SHOTS_PER_TARGET : MAX_MANUAL_SHOTS} busy={acting} onClose={() => setManual(null)} onSubmit={saveManual} />
       <ConfirmDialog open={!!delPage} title="刪除手動截圖" confirmText="刪除" onClose={() => setDelPage(null)} onConfirm={removeManual}>

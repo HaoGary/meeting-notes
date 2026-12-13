@@ -465,6 +465,8 @@ export function buildCompetitorSeed(now = Date.now()) {
         startedAt: runAt + k * 20e3, finishedAt: runAt + k * 20e3 + 45e3, error: null });
     }
   }
+  // 示範：競品 B 的網站架構沿用單站分析快取（費用 0）
+  Object.assign(agentRuns.find((r) => r.agent === 'research' && r.siteId === sites[1].id) || {}, { costUsd: 0, tokensIn: 0, tokensOut: 0, note: '沿用快取（來源：示範專案第 1 次分析）' });
   const R = (agent, siteId, data) => ({ projectId: pid, runNo: 1, agent, siteId, data });
   const results = [];
   const ux = {

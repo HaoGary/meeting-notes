@@ -581,3 +581,80 @@ test('市場洞察：完整分析時已確認產業才執行；只執行市場�
   assert.match(html, /6\. 市場數據與產品機會/); assert.match(html, /近 12 個月年增率 \+14\.8%/); assert.match(html, /補上線上付款/);
   assert.ok(!buildReportHtml({ project: store.db.project, sites: Object.values(store.db.sites), report: { created_at: new Date().toISOString() }, agents: { ...ag, market: undefined }, pages: new Map() }).includes('市場數據與產品機會'));
 });
+
+// ── 單站分析快取（RAG 第 1 階段） ──
+const memCache = () => {
+  const rows = [];
+  return { rows, get: async (o, a, m, f) => rows.find((r) => r.origin === o && r.agent === a && r.model === m && r.fingerprint === f && Date.parse(r.expires_at) > Date.now()) || null,
+    hit: async (id, hits) => { const r = rows.find((x) => x.id === id); r.hits = hits + 1; }, put: async (row) => { const i = rows.findIndex((r) => r.origin === row.origin && r.agent === row.agent && r.model === row.model && r.fingerprint === row.fingerprint); const v = { id: `c${rows.length + 1}`, ...row }; if (i >= 0) rows[i] = v; else rows.push(v); },
+    cleanup: async () => {} };
+};
+const uid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const cacheStore = async ({ pid, base, cache, text = '內容' }) => {
+  const store = memoryStore({ project: { id: pid, name: `專案${pid}`, description: `說明 ${pid}`, settings: { devices: ['desktop'], focus: ['function'], budgetUsd: 2 } },
+    sites: [{ id: `${pid}-a`, name: '我方', is_own: true, origin: 'https://www.a.example', pages_done: 2, status: 'done' }, { id: `${pid}-b`, name: '競品B', is_own: false, origin: 'https://b.example', pages_done: 2, status: 'done' }] });
+  const img = await sharp({ create: { width: 800, height: 600, channels: 3, background: '#fff' } }).jpeg().toBuffer();
+  store.db.blobs = { d: img };
+  store.db.pages = [['a', '/', 0], ['a', '/tours', 1], ['b', '/', 0], ['b', '/tours', 1]].map(([s, path, depth], i) => ({ id: uid(base + i), site_id: `${pid}-${s}`, url: `https://${s}.example${path}`, path, title: `${s}${path} ${text}`, depth, category: depth ? 'listing' : 'home', status: 'done', shots: { desktop: 'd' }, meta: {}, text_excerpt: `${s} ${text}` }));
+  store.siteCache = cache; store.projectName = async (id) => `專案${id}`;
+  return store;
+};
+const cacheModel = () => {
+  const calls = [];
+  const fn = async (args) => {
+    calls.push(args);
+    const ids = [...(args.input?.[0]?.content || []).map((c) => c.text || '').join('\n').matchAll(/pageId[:=] ?([0-9a-f-]{36})/g)].map((m) => m[1]);
+    const out = {
+      research: () => ({ summary: 's', audience: null, sections: [], findings: [{ title: '導覽清楚', detail: 'd', evidence: [{ pageId: ids[0] }, { pageId: ids[1] }] }], dataGaps: [] }),
+      function: () => ({ summary: 's', features: [{ name: '線上付款', value: 'yes', detail: 'd', evidence: [{ pageId: ids[0] }] }], flows: [], formIssues: [], dataGaps: [] }),
+      compare: () => ({ summary: '比較', rows: [], perSite: [], dataGaps: [] }), optimize: () => ({ items: [], dataGaps: [] }), master: () => ({ summary: '總結', keyPoints: [] }),
+      flowplan: () => ({ summary: 's', principles: [], features: [], flows: [] }),
+    }[args.name]();
+    return { output: out, usage: { input: 1000, cached: 0, output: 200 } };
+  };
+  fn.calls = calls; return fn;
+};
+
+test('單站分析快取：同網站內容未變時跨專案沿用、pageId 換成新專案頁面、費用 0；內容變更或不使用快取時重新分析', async () => {
+  const { remapPages, originKey } = await import('../src/cache.js');
+  assert.equal(originKey({ origin: 'https://WWW.A.example/x' }), 'a.example');
+  // remap：依據物件的頁面不存在 → 移除；流程步驟保留、pageId 改 null；字串陣列移除
+  const r = remapPages({ ev: [{ pageId: 'o1', device: 'desktop' }, { pageId: 'o2' }], steps: [{ label: 's', pageId: 'o2' }], ids: ['o1', 'o2'], keep: 'x' }, { o1: '/', o2: '/gone' }, [{ id: 'n1', path: '/', status: 'done' }]);
+  assert.deepEqual(r.data, { ev: [{ pageId: 'n1', device: 'desktop' }], steps: [{ label: 's', pageId: null }], ids: ['n1'], keep: 'x' }); assert.equal(r.dropped, 2);
+
+  const cache = memCache();
+  const s1 = await cacheStore({ pid: 'p1', base: 1, cache });
+  const c1 = cacheModel();
+  await processAnalyzeJob({ id: 'j1', project_id: 'p1', run_no: 1, payload: { budgetUsd: 2 } }, { store: s1, models, callModel: c1, log: () => {}, touchMs: 10_000 });
+  assert.equal(c1.calls.filter((c) => ['research', 'function'].includes(c.name)).length, 4);
+  assert.equal(cache.rows.length, 4); assert.deepEqual([...new Set(cache.rows.map((x) => x.origin))].sort(), ['a.example', 'b.example']);
+  assert.deepEqual(Object.values(cache.rows.find((x) => x.agent === 'research' && x.origin === 'a.example').page_paths).sort(), ['/', '/tours']);
+
+  // 另一個專案、同網站、同內容（頁面 id 不同）→ 沿用，不呼叫模型
+  const s2 = await cacheStore({ pid: 'p2', base: 11, cache });
+  const c2 = cacheModel();
+  await processAnalyzeJob({ id: 'j2', project_id: 'p2', run_no: 1, payload: { budgetUsd: 2 } }, { store: s2, models, callModel: c2, log: () => {}, touchMs: 10_000 });
+  assert.deepEqual(c2.calls.map((c) => c.name).filter((n) => ['research', 'function'].includes(n)), []);
+  const res = s2.db.results.find((x) => x.agent === 'research' && x.site_id === 'p2-a').data;
+  assert.deepEqual(res.findings[0].evidence.map((e) => e.pageId), [uid(11), uid(12)], 'pageId 換成新專案');
+  const run = s2.db.agentRuns.find((x) => x.agent === 'research' && x.site_id === 'p2-a');
+  assert.equal(run.status, 'done'); assert.equal(run.cost_usd, 0); assert.match(run.note, /^沿用快取（來源：專案p1第 1 次分析）$/);
+  assert.equal(cache.rows.find((x) => x.agent === 'research' && x.origin === 'a.example').hits, 1);
+  assert.ok(c2.calls.some((c) => c.name === 'compare'), '跨網站分析照常執行');
+
+  // 內容變更 → 重新分析
+  const s3 = await cacheStore({ pid: 'p3', base: 21, cache, text: '改版後內容' });
+  const c3 = cacheModel();
+  await processAnalyzeJob({ id: 'j3', project_id: 'p3', run_no: 1, payload: { budgetUsd: 2 } }, { store: s3, models, callModel: c3, log: () => {}, touchMs: 10_000 });
+  assert.equal(c3.calls.filter((c) => ['research', 'function'].includes(c.name)).length, 4);
+  // 不使用快取 → 重新分析
+  const s4 = await cacheStore({ pid: 'p4', base: 31, cache });
+  const c4 = cacheModel();
+  await processAnalyzeJob({ id: 'j4', project_id: 'p4', run_no: 1, payload: { budgetUsd: 2, noCache: true } }, { store: s4, models, callModel: c4, log: () => {}, touchMs: 10_000 });
+  assert.equal(c4.calls.filter((c) => ['research', 'function'].includes(c.name)).length, 4);
+  // 測試模式不使用快取
+  const s5 = await cacheStore({ pid: 'p5', base: 41, cache });
+  const c5 = cacheModel();
+  await runTestMode({ store: s5, projectId: 'p5', agents: ['research'], budgetUsd: 2, models, callModel: c5, log: () => {} });
+  assert.equal(c5.calls.filter((c) => c.name === 'research').length, 2);
+});

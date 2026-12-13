@@ -22,6 +22,13 @@ function flowStep(p, hasReport) {
 }
 
 // open／onToggle（選填）：標題列變成可收合按鈕（右側箭頭），收合時不顯示內容；目前只有手機版總覽使用
+// 沿用單站分析快取的執行紀錄（Worker 記在 note）：標「沿用」，滑過顯示來源
+const CachedChip = ({ rs }) => {
+  const list = (rs || []).filter((r) => /^沿用快取/.test(r.note || ''));
+  if (!list.length) return null;
+  return <Tooltip title={list.map((r) => r.note).join('\n')}><Chip size="small" label={list.length > 1 ? `沿用 ${list.length}` : '沿用'} data-testid="ca-agent-cached" sx={{ height: 22, fontSize: 12, fontWeight: 600, color: '#4338ca', bgcolor: '#eef2ff', '& .MuiChip-label': { px: 1 } }} /></Tooltip>;
+};
+
 export const Section = ({ title, extra, children, sx, open, onToggle }) => {
   const doc = useDoc();
   // 報告（文件式排版）：標題＋內容直接排在文件中，不加外框、章節間不加分隔線（減少頁面高度）；內容區塊不再額外內縮，與標題左右對齊
@@ -193,7 +200,7 @@ export default function OverviewTab({ project: p, config, hasReport, pages, onAd
             {agentRows.map((a) => (
               <Box component="li" key={a.key} sx={{ py: 1.25, borderBottom: 1, borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}>
                 {/* 手機：不顯示 Agent 說明，只留名稱、狀態與完成數（減少高度） */}
-                <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}><Typography fontSize={14} fontWeight={600} noWrap>{a.label}</Typography><AgentStatus status={a.status} /></Stack>
+                <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}><Typography fontSize={14} fontWeight={600} noWrap>{a.label}</Typography><Stack direction="row" gap={0.5}><CachedChip rs={a.rs} /><AgentStatus status={a.status} /></Stack></Stack>
                 {a.rs.find((r) => r.error || (r.status === 'skipped' && r.note)) && <Typography fontSize={12} color={a.rs.some((r) => r.error) ? 'error.main' : 'warning.dark'} mt={0.25}>{(a.rs.find((r) => r.error) || a.rs.find((r) => r.note)).error || a.rs.find((r) => r.note).note}</Typography>}
                 {a.rs.length > 0 && <Typography fontSize={12} color="text.disabled">{a.done}/{a.rs.length} 完成・{a.tokens.toLocaleString()} tokens</Typography>}
               </Box>
@@ -206,7 +213,7 @@ export default function OverviewTab({ project: p, config, hasReport, pages, onAd
               {agentRows.map((a) => (
                 <TableRow key={a.key} sx={{ '&:last-child td': { borderBottom: 0 } }}>
                   <TableCell><Typography fontSize={14} fontWeight={600}>{a.label}</Typography><Typography fontSize={12} color="text.secondary">{a.desc}</Typography></TableCell>
-                  <TableCell><AgentStatus status={a.status} />{a.rs.find((r) => r.error) && <Typography fontSize={12} color="error.main">{a.rs.find((r) => r.error).error}</Typography>}
+                  <TableCell><Stack direction="row" gap={0.5} alignItems="center" flexWrap="wrap"><AgentStatus status={a.status} /><CachedChip rs={a.rs} /></Stack>{a.rs.find((r) => r.error) && <Typography fontSize={12} color="error.main">{a.rs.find((r) => r.error).error}</Typography>}
                     {!a.rs.some((r) => r.error) && a.rs.find((r) => r.status === 'skipped' && r.note) && <Tooltip title={a.rs.filter((r) => r.status === 'skipped' && r.note).map((r) => `${r.siteId ? `${siteName(r.siteId)}：` : ''}${r.note}`).join('\n')}><Typography fontSize={12} color="warning.dark" sx={{ cursor: 'help' }}>{a.rs.filter((r) => r.status === 'skipped').length} 項略過</Typography></Tooltip>}</TableCell>
                   <TableCell>
                     {a.scope === 'site'

@@ -19,6 +19,7 @@ import { recognizeRegistry, suggestIndustries } from './industry.js';
 import { buildShotsSpec } from './agents/shots.js';
 import { buildFlowplanSpec } from './agents/flowplan.js';
 import { buildMarketSpec, buildMarketMetrics } from './agents/market.js';
+import { CACHE_AGENTS, CACHE_DAYS, fingerprintOf, originKey, pagePathsOf, remapPages } from './cache.js';
 
 export const SITE_AGENTS = {
   research: { build: buildResearchSpec, normalize: null, model: 'fast' },
@@ -47,7 +48,7 @@ async function pool(items, size, fn) {
  * opts.agents：要執行的 Agent（預設依分析重點全部執行）；opts.reuse：沿用同 run_no 已有的結果（中斷重跑、測試模式）
  * opts.writeReport：是否寫入 ca_reports；opts.countPrevSpent：沿用結果時是否把之前的費用計入預算（測試模式不計）
  */
-export async function runAnalysis({ store, project, runNo, budgetUsd, models, callModel, log = console.log, isCancelled, agents, reuse = true, writeReport = true, countPrevSpent = true, concurrency = 3, allowRetired = false, industryLines }) {
+export async function runAnalysis({ store, project, runNo, budgetUsd, models, callModel, log = console.log, isCancelled, agents, reuse = true, writeReport = true, countPrevSpent = true, concurrency = 3, allowRetired = false, industryLines, useCache = false }) {
   const pricing = loadPricing();
   const focus = project.settings?.focus || ['function', 'rwd']; // 舊專案設定中的 'design'、'uiux' 不再執行
   const devices = project.settings?.devices || ['desktop'];
@@ -86,7 +87,20 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
     const todo = sites.filter((s) => want.has(key) ? !(reuse && agents == null && has(key, s.id)) : false);
     const done = await pool(todo, concurrency, async (site) => {
       const spec = await def.build({ site, pages, devices, store, model: models[def.model] });
+      // 單站分析快取：內容未變就沿用（只用於正式分析；手動截圖網站不快取）
+      const cacheOn = useCache && store.siteCache && CACHE_AGENTS.includes(key) && !spec.insufficient && !pages.some((p) => p.site_id === site.id && p.source === 'manual');
+      const origin = cacheOn ? originKey(site) : null;
+      const fp = origin ? fingerprintOf(spec, pagesById) : null;
+      if (fp) {
+        const hit = await reuseCached({ store, project, runNo, key, site, spec, origin, fp, pages, pagesById, log }).catch((e) => { log(`[cache] 讀取失敗 ${site.name} ${key}：${e.message}`); return null; });
+        if (hit) { (results[key] ||= {})[site.id] = hit.data; return { site, r: hit.r, meta: spec.meta }; }
+      }
       const r = await rt.runAgent({ ...spec, postProcess: spec.postProcess || def.normalize, capUsd });
+      if (fp && r.status === 'done' && r.data && !r.data.insufficient) {
+        await store.siteCache.put({ origin, agent: key, model: spec.model, fingerprint: fp, data: r.data, page_paths: pagePathsOf(r.data, pagesById),
+          source_project: project.id, source_run: runNo, cost_usd: Math.round((r.costUsd || 0) * 10000) / 10000, hits: 0, last_hit_at: null,
+          created_at: new Date().toISOString(), expires_at: new Date(Date.now() + CACHE_DAYS * 864e5).toISOString() }).catch((e) => log(`[cache] 寫入失敗 ${site.name} ${key}：${e.message}`));
+      }
       if (r.data) (results[key] ||= {})[site.id] = r.data;
       else if (r.status === 'skipped' && spec.insufficient) (results[key] ||= {})[site.id] = { insufficient: true, reason: spec.insufficient };
       return { site, r, meta: spec.meta };
@@ -182,6 +196,22 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
   return { results: report, reportRow, anyDone, cancelled, limitations: [...new Set(limitations)], facts: facts.facts.length, market: marketDone, ...st };
 }
 
+// 沿用單站分析快取：pageId 換成這個專案的頁面，記錄一筆費用 0 的執行紀錄
+async function reuseCached({ store, project, runNo, key, site, spec, origin, fp, pages, pagesById, log }) {
+  const row = await store.siteCache.get(origin, key, spec.model, fp);
+  if (!row) return null;
+  const { data, dropped } = remapPages(row.data, row.page_paths || {}, pages.filter((p) => p.site_id === site.id));
+  const from = row.source_project === project.id ? '本專案' : (row.source_project && store.projectName ? await store.projectName(row.source_project).catch(() => null) : null) || '其他專案';
+  const note = `沿用快取（來源：${from}${row.source_run ? `第 ${row.source_run} 次分析` : ''}）${dropped ? `；${dropped} 個引用的頁面這次未擷取，已移除` : ''}`;
+  const now = new Date().toISOString();
+  const runId = await store.createAgentRun({ project_id: project.id, run_no: runNo, agent: key, site_id: site.id, status: 'pending', model: spec.model });
+  await store.saveResult({ project_id: project.id, run_no: runNo, agent: key, site_id: site.id, data });
+  await store.updateAgentRun(runId, { status: 'done', started_at: now, finished_at: now, cost_usd: 0, tokens_in: 0, tokens_out: 0, note });
+  await store.siteCache.hit(row.id, row.hits || 0).catch(() => {});
+  log(`[cache] ${site.name} ${key} ${note}`);
+  return { data, r: { status: 'done', costUsd: 0, note, data } };
+}
+
 // 只執行指定的單站 Agent（測試用；不沿用、不寫報告）
 export async function runSiteAgents({ store, project, runNo, agents, budgetUsd, models, callModel, log = console.log, isCancelled }) {
   return runAnalysis({ store, project, runNo, budgetUsd, models, callModel, log, isCancelled, agents, reuse: false, writeReport: false, countPrevSpent: false, allowRetired: true });
@@ -230,7 +260,10 @@ export async function processAnalyzeJob(job, { store, models, callModel, log = c
     // payload.agents：只執行指定的 Agent（例如市場洞察），其他結果沿用同一次分析
     const agents = Array.isArray(job.payload?.agents) && job.payload.agents.length ? job.payload.agents : undefined;
     if (agents) log(`[analyze] 只執行：${agents.join(', ')}`);
-    const out = await runAnalysis({ store, project, runNo, budgetUsd, models, callModel, log, concurrency, agents, isCancelled: async () => { await touch(); return cancelled; } });
+    // payload.noCache：「不使用快取，全部重新分析」
+    const useCache = !job.payload?.noCache;
+    if (!useCache) log('[analyze] 不使用快取');
+    const out = await runAnalysis({ store, project, runNo, budgetUsd, models, callModel, log, concurrency, agents, useCache, isCancelled: async () => { await touch(); return cancelled; } });
     log(`[analyze] 完成：US$${out.spent.toFixed(4)}｜${out.results.length} 個 Agent 執行｜限制 ${out.limitations.length} 項`);
     if (out.cancelled || cancelled) return { status: 'cancelled' };
     if (agents?.includes('market') && !out.market) return { status: 'failed', error: out.results.find((r) => r.agent === 'market')?.note || out.stopped || '市場洞察沒有產生結果' };

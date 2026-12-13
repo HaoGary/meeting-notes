@@ -120,6 +120,18 @@ export function createSupabaseStore({ url, key }) {
     async clearShots(ids) { ok(await sb.from('ca_pages').update({ shots: {}, html_path: null }).in('id', ids), 'clear shots'); },
     async removeFiles(paths) { if (paths.length) ok(await sb.storage.from(BUCKET).remove(paths), 'remove files'); },
 
+    // ── 單站分析快取（ca_site_cache，見 src/cache.js） ──
+    siteCache: {
+      async get(origin, agent, model, fingerprint) {
+        const rows = ok(await sb.from('ca_site_cache').select('id, data, page_paths, source_project, source_run, hits').eq('origin', origin).eq('agent', agent).eq('model', model).eq('fingerprint', fingerprint).gt('expires_at', new Date().toISOString()).limit(1), 'site cache get');
+        return rows[0] || null;
+      },
+      async hit(id, hits) { ok(await sb.from('ca_site_cache').update({ hits: hits + 1, last_hit_at: new Date().toISOString() }).eq('id', id), 'site cache hit'); },
+      async put(row) { ok(await sb.from('ca_site_cache').upsert(row, { onConflict: 'origin,agent,model,fingerprint' }), 'site cache put'); },
+      async cleanup() { ok(await sb.from('ca_site_cache').delete().lt('expires_at', new Date().toISOString()), 'site cache cleanup'); },
+    },
+    async projectName(id) { const r = await sb.from('ca_projects').select('name').eq('id', id).maybeSingle(); return r.data?.name || null; },
+
     // ── 市場數據同步（mk_*，見 src/market.js） ──
     market: {
       enqueueDue: () => rpc('mk_worker_enqueue_due', {}),

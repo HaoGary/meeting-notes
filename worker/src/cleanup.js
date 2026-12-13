@@ -12,6 +12,8 @@ export async function runCleanup({ store, log = console.log }) {
     await store.doneCleanup(prefix);
     log(`[cleanup] ${prefix} 刪除 ${n} 個檔案`);
   }
+  // 過期的單站分析快取
+  if (store.siteCache) { try { await store.siteCache.cleanup(); } catch (e) { log(`[cleanup] 快取清理失敗：${e.message}`); } }
   const cfg = await store.getConfig();
   const days = Number(cfg.retentionDays) || 90;
   for (let round = 0; round < 10; round++) {

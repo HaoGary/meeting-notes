@@ -558,6 +558,15 @@ test('報告列印 A4：列印時版面不重新排列（避免最後幾頁被�
   expect(pdf.length).toBeGreaterThan(10000);
 });
 
+test('單站分析快取：AI Agent 執行狀態標示沿用（示範資料）', async ({ page }) => {
+  await login(page, 'competitor-cp_demo~overview');
+  const chip = page.getByTestId('ca-agent-cached');
+  await expect(chip).toHaveCount(1);
+  await expect(chip).toHaveText('沿用');
+  await chip.hover();
+  await expect(page.getByRole('tooltip')).toContainText('沿用快取（來源：示範專案第 1 次分析）');
+});
+
 test('產業（市場數據）：顯示稅籍登記辨識結果、確認產業後保存', async ({ page }) => {
   const errors = trackErrors(page);
   await login(page, 'competitor-cp_demo');
