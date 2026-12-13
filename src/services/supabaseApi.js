@@ -411,6 +411,14 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
     // ── AI工具 › 競品分析（RPC：ca_*；截圖在私有 bucket competitor-assets，以 signed URL 讀取）──
     // 啟動任務後呼叫 Edge Function competitor-dispatch 喚醒 Worker（Cloud Run Job）；
     // 尚未部署時任務保留在佇列中，畫面顯示「等待 Worker」，不影響資料。
+    // ── 市場數據（RPC：mk_*；數值由資料庫計算，前端只顯示） ──
+    market: {
+      overview: (industries, { from, to } = {}) => rpc('mk_overview', { p_industries: industries, p_from: from || null, p_to: to || null }),
+      trend: (industries, { from, to } = {}) => rpc('mk_trend', { p_industries: industries, p_from: from || null, p_to: to || null }),
+      byCity: (industries, { from, to } = {}) => rpc('mk_by_city', { p_industries: industries, p_from: from || null, p_to: to || null }),
+      seasonality: (industries) => rpc('mk_seasonality', { p_industries: industries }),
+      status: () => rpc('mk_sync_status'),
+    },
     competitor: (() => {
       const ASSETS = 'competitor-assets';
       let lastWake = 0;

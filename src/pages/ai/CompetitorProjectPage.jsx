@@ -26,13 +26,15 @@ import ResultsTab from '../../features/competitor/ResultsTab';
 import ReportTab from '../../features/competitor/ReportTab';
 import ManualUploadDialog from '../../features/competitor/ManualUploadDialog';
 import ShotsOverview from '../../features/competitor/ShotsOverview';
+import MarketTab from '../../features/competitor/MarketTab';
 
 // 順序：總覽 → 網站截圖 → 分析結果（摘要 → 競品比較 → 建議）→ 功能流程 → 報告
 const TABS = [
   { key: 'overview', label: '總覽' },
   { key: 'sites', label: '網站截圖', short: '截圖' },
-  { key: 'results', label: '分析結果', results: true },
-  { key: 'function', label: '功能流程', agent: 'function' },
+  { key: 'results', label: '分析結果', short: '結果', results: true },
+  { key: 'market', label: '市場數據', short: '市場', market: true }, // 不需分析結果；依確認的產業讀取共用市場資料
+  { key: 'function', label: '功能流程', short: '流程', agent: 'function' },
   { key: 'report', label: '報告', report: true },
 ];
 // 舊網址相容：原「競品比較」「優化建議」「UI/UX 詳細」併入「分析結果」
@@ -61,7 +63,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
   const [manual, setManual] = useState(null); // 手動上傳截圖：{ site, defaults }
   const [delPage, setDelPage] = useState(null); // 刪除手動截圖
   // 截圖分析：沒有功能流程分頁，「網站截圖」改為「截圖」
-  const tabs = p && isShotsProject(p) ? TABS.filter((t) => t.key !== 'function').map((t) => (t.key === 'sites' ? { ...t, label: '截圖' } : t)) : TABS;
+  const tabs = p && isShotsProject(p) ? TABS.filter((t) => !['function', 'market'].includes(t.key)).map((t) => (t.key === 'sites' ? { ...t, label: '截圖' } : t)) : TABS;
   const tab = tabs.find((t) => t.key === (TAB_ALIAS[tabKey] || tabKey)) ? (TAB_ALIAS[tabKey] || tabKey) : 'overview';
   const lastStatus = useRef(null); // 狀態＋分析次數：改變時重抓頁面與分析結果
   const lastProgress = useRef(null); // 擷取進度：改變時重抓頁面（節流）
@@ -169,6 +171,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
     if (tab === 'overview' && shotsMode) return <ShotsOverview project={p} config={config} pages={pages} onManual={canCrawl ? openManual : null} />;
     if (tab === 'overview') return <OverviewTab project={p} config={config} hasReport={!!results?.report} pages={pages} onAddKeyPages={canCrawl ? openKey : null} onManual={canCrawl ? openManual : null} api={api.competitor} />;
     if (tab === 'sites') return pages ? <SitesTab project={p} pages={pages} onManual={canCrawl ? openManual : null} onRemoveManual={canCrawl ? setDelPage : null} /> : <CircularProgress size={24} />;
+    if (tab === 'market') return <MarketTab api={api} project={p} onGoOverview={() => onTab('overview')} />;
     if (!results) return <CircularProgress size={24} />;
     if (!hasResult) return resultEmpty();
     const props = { project: p, results: agents, pages };

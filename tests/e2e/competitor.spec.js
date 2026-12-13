@@ -17,7 +17,7 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   await expect(page.getByText('示範資料').first()).toBeVisible();
   await expect(page.getByText('Competitor Comparison Agent')).toBeVisible();
   await shot(page, 'd-overview');
-  await expect(page.getByRole('tablist').first().getByRole('tab')).toHaveText(['總覽', '網站截圖', '分析結果', '功能流程', '報告']);
+  await expect(page.getByRole('tablist').first().getByRole('tab')).toHaveText(['總覽', '網站截圖', '分析結果', '市場數據', '功能流程', '報告']);
   for (const [tab, text] of [['網站截圖', '模擬截圖（預覽模式）'], ['分析結果', '1. 整體分析摘要'], ['功能流程', '建議流程'], ['報告', '3. 優先改善建議']]) {
     await page.getByRole('tab', { name: tab, exact: true }).click();
     await expect(page.getByText(text).first()).toBeVisible();
@@ -466,7 +466,7 @@ test.describe('手機版（390px）', () => {
       return { page: document.documentElement.scrollWidth > vw, scrollers: wide.length };
     });
     expect(await overflow()).toEqual({ page: false, scrollers: 0 });
-    for (const tab of ['報告', '總覽', '截圖', '功能流程']) {
+    for (const tab of ['報告', '總覽', '截圖', '流程', '市場']) {
       await page.getByRole('tab', { name: tab, exact: true }).click();
       await page.waitForTimeout(500);
       // 報告：表格參考 Claude 的呈現，只有表格區可左右滑動，頁面本身不被撐寬
@@ -574,5 +574,31 @@ test('產業（市場數據）：顯示稅籍登記辨識結果、確認產業�
   // 重新整理後仍保留
   await page.reload();
   await expect(page.getByTestId('ca-industry')).toContainText('旅行及相關服務業、住宿業');
+  errors.assertNone();
+});
+
+test('市場數據：未確認產業時引導確認；確認後顯示概況、趨勢、淡旺季、縣市與來源（示範資料）', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, 'competitor-cp_demo~market');
+  await expect(page.getByText('尚未確認產業')).toBeVisible();
+  await expect(page.getByText(/系統建議：旅行及相關服務業（稅籍登記）/)).toBeVisible();
+  await page.getByRole('button', { name: '前往確認產業' }).click();
+  await page.getByTestId('ca-industry').getByRole('button', { name: '確認產業' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '確認', exact: true }).click();
+  await page.getByRole('tab', { name: '市場數據', exact: true }).click();
+  const m = page.getByTestId('ca-market');
+  await expect(m.getByText('市場概況')).toBeVisible();
+  await expect(m.getByText(/旅行業多以代收轉付收據收款/)).toBeVisible();
+  await expect(m.getByText('2025/11–2026/10・電子發票口徑・示範資料')).toBeVisible();
+  await expect(m.getByText('預覽模式：以下數字為示範資料，非真實統計。')).toBeVisible();
+  await expect(m.getByRole('img', { name: '每月電子發票金額與去年同月比較' })).toBeVisible();
+  await expect(m.getByRole('table', { name: '各月份電子發票金額' }).getByRole('row')).toHaveCount(1 + 4 + 1); // 表頭＋4 年＋季節指數
+  await expect(m.getByText(/旺季：3 月、12 月/)).toBeVisible();
+  await expect(m.getByRole('table', { name: '各縣市電子發票金額' }).getByRole('row')).toHaveCount(7);
+  // 期間：全部（從資料最早月份開始）
+  await m.getByRole('button', { name: '全部' }).click();
+  await expect(m.getByText(/^2023\/01–2026\/10・電子發票口徑/)).toBeVisible();
+  await m.getByRole('button', { name: '近 36 個月' }).click();
+  await expect(m.getByText(/^2023\/11–2026\/10・電子發票口徑/)).toBeVisible();
   errors.assertNone();
 });

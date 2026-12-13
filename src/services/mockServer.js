@@ -14,6 +14,7 @@ import { devFlags } from './devFlags';
 import { createFormsApi } from './mockForms';
 import { createCostsApi } from './mockCosts';
 import { createCompetitorApi } from './mockCompetitor';
+import { createMarketApi } from './mockMarket';
 import { createNotionSyncApi } from './mockNotionSync';
 export { devFlags };
 
@@ -502,6 +503,8 @@ export function createApi(getToken, { onUnauthorized } = {}) {
     forms: createFormsApi({ getDb: () => db, persist, me: () => me(), can: (u, key) => permsOf(u).has(key), delay, ApiError }),
     costs: createCostsApi({ getDb: () => db, persist, me: () => me(), delay, ApiError }),
     competitor: createCompetitorApi({ getDb: () => db, persist, me: () => me(), can: (u, key) => permsOf(u).has(key), delay, ApiError }),
+    // 市場數據（預覽模式：示範資料，非真實統計）
+    market: createMarketApi({ guard: async () => requirePerm(await me(), 'ai.competitor_view'), delay }),
     notionSync: createNotionSyncApi({ getDb: () => db, persist, me: () => me(), can: (u, key) => permsOf(u).has(key), delay, ApiError }),
 
     vectorizeAi: {

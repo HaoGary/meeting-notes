@@ -1,0 +1,286 @@
+// 市場數據（競品分析 › 市場數據 第三階段）
+// 數值全部來自資料庫 RPC（mk_*）計算，前端只格式化與呈現；資料庫沒有的期間或產業一律顯示「資料不足」，不推估。
+// 口徑：電子發票開立金額與張數（不等於產業營業額）；縣市為商家所在地。
+import { useEffect, useMemo, useState } from 'react';
+import { Alert, Box, Button, CircularProgress, Link, MenuItem, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography } from '@mui/material';
+import InsightsOutlined from '@mui/icons-material/InsightsOutlined';
+import { useDevice } from '../../hooks/useDevice';
+import { Section } from './OverviewTab';
+import { Empty } from './common';
+import { SourceChip } from './IndustryField';
+import { DOC_TABLE_SX } from './doc';
+
+// 代收轉付比例高、電子發票金額明顯低於實際營業額的產業（實測：旅行業 2026-10 全國僅約 9,900 萬元）
+export const UNDERCOUNT = { '79': '旅行業多以代收轉付收據收款，電子發票金額明顯低於實際營業額，請以趨勢、淡旺季與縣市占比為主要參考，不要直接當成市場規模。' };
+const PERIODS = [['12', '近 12 個月'], ['36', '近 36 個月'], ['all', '全部']];
+const INK = '#4f46e5'; // 本期（品牌主色）
+const REF = '#6b7280'; // 去年同月（參考線，虛線＋直接標示）
+
+export const fmtMoney = (n) => {
+  if (n == null) return '—';
+  const a = Math.abs(n);
+  if (a >= 1e8) return `${(n / 1e8).toLocaleString('zh-TW', { maximumFractionDigits: a >= 1e10 ? 0 : 1 })} 億`;
+  if (a >= 1e4) return `${(n / 1e4).toLocaleString('zh-TW', { maximumFractionDigits: a >= 1e6 ? 0 : 1 })} 萬`;
+  return Math.round(n).toLocaleString('zh-TW');
+};
+const fmtCount = (n) => (n == null ? '—' : n >= 1e8 ? `${(n / 1e8).toFixed(1)} 億` : n >= 1e4 ? `${Math.round(n / 1e4).toLocaleString('zh-TW')} 萬` : n.toLocaleString('zh-TW'));
+export const fmtPct = (x, sign = true) => (x == null ? '—' : `${sign && x > 0 ? '+' : ''}${(x * 100).toFixed(1)}%`);
+const ymLabel = (s) => (s ? `${s.slice(0, 4)}/${s.slice(5, 7)}` : '—');
+const addMonths = (s, n) => { const [y, m] = s.split('-').map(Number); const t = y * 12 + (m - 1) + n; return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}`; };
+const Pct = ({ x }) => <Box component="span" sx={{ color: x == null ? 'text.disabled' : x >= 0 ? '#047857' : '#b91c1c', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{fmtPct(x)}</Box>;
+
+// ── 指標 ──
+function Kpi({ label, value, sub }) {
+  return (
+    <Box sx={{ p: { xs: 1.5, sm: 2 }, border: '1px solid #e2e0dc', minWidth: 0 }}>
+      <Typography fontSize={12.5} color="text.secondary">{label}</Typography>
+      <Typography fontSize={{ xs: 20, sm: 24 }} fontWeight={700} lineHeight={1.3} sx={{ fontVariantNumeric: 'tabular-nums' }}>{value}</Typography>
+      {sub && <Typography fontSize={12} color="text.secondary" mt={0.25}>{sub}</Typography>}
+    </Box>
+  );
+}
+
+// ── 每月趨勢：本期實線、去年同月虛線（同一軸，金額）；滑過顯示數值；可切換表格 ──
+function TrendChart({ rows, compact }) {
+  const [hover, setHover] = useState(null);
+  // 手機用較窄的座標系，文字縮放後仍可讀
+  const W = compact ? 360 : 720, H = compact ? 220 : 260, L = compact ? 48 : 56, R = compact ? 52 : 64, T = 16, B = 28;
+  const max = Math.max(1, ...rows.flatMap((r) => [r.amount, r.amountLastYear || 0]));
+  const step = 10 ** Math.floor(Math.log10(max)); const top = Math.ceil(max / step) * step;
+  const ticks = Array.from({ length: 5 }, (_, i) => (top / 4) * i);
+  // 座標軸統一單位（億或萬），避免「5,000 萬」這類長字被裁切
+  const unit = top >= 1e8 ? [1e8, '億'] : top >= 1e4 ? [1e4, '萬'] : [1, ''];
+  const axis = (v) => (v === 0 ? '0' : `${Number((v / unit[0]).toFixed(2)).toLocaleString('zh-TW')}${unit[1] ? ` ${unit[1]}` : ''}`);
+  const x = (i) => L + (rows.length <= 1 ? 0 : (i * (W - L - R)) / (rows.length - 1));
+  const y = (v) => T + (H - T - B) * (1 - v / top);
+  const path = (k) => rows.map((r, i) => (r[k] == null ? null : `${x(i)},${y(r[k])}`)).reduce((acc, p) => {
+    if (!p) return { d: acc.d, pen: false };
+    return { d: `${acc.d}${acc.pen ? 'L' : 'M'}${p}`, pen: true };
+  }, { d: '', pen: false }).d;
+  const every = rows.length > 24 ? (compact ? 12 : 6) : compact ? 6 : 3;
+  const last = rows.length - 1;
+  const lastLy = [...rows].reverse().findIndex((r) => r.amountLastYear != null);
+  const h = hover != null ? rows[hover] : null;
+  return (
+    <Box sx={{ position: 'relative' }}>
+      <Box component="svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="每月電子發票金額與去年同月比較" sx={{ width: '100%', height: 'auto', display: 'block' }}
+        onMouseLeave={() => setHover(null)}
+        onMouseMove={(e) => { const b = e.currentTarget.getBoundingClientRect(); const px = ((e.clientX - b.left) / b.width) * W; const i = Math.round(((px - L) / (W - L - R)) * last); setHover(i >= 0 && i <= last ? i : null); }}>
+        {ticks.map((t) => <g key={t}><line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke="#eceae6" /><text x={L - 8} y={y(t) + 4} textAnchor="end" fontSize="11" fill="#6b7280">{axis(t)}</text></g>)}
+        {rows.map((r, i) => (i % every === 0 || i === last) && <text key={r.month} x={x(i)} y={H - 8} textAnchor="middle" fontSize="11" fill="#6b7280">{ymLabel(r.month)}</text>)}
+        <path d={path('amountLastYear')} fill="none" stroke={REF} strokeWidth="2" strokeDasharray="5 4" />
+        <path d={path('amount')} fill="none" stroke={INK} strokeWidth="2" />
+        {/* 線尾直接標示（取代圖例） */}
+        {(() => {
+          // 兩條線尾端太近時上下錯開，避免文字重疊
+          const a = y(rows[last].amount); const b = lastLy >= 0 ? y(rows[last - lastLy].amountLastYear) : null;
+          let ya = a + 4; let yb = b != null ? b + 4 : null;
+          if (yb != null && Math.abs(ya - yb) < 14) { if (a <= b) { ya = (a + b) / 2 - 4; yb = (a + b) / 2 + 12; } else { ya = (a + b) / 2 + 12; yb = (a + b) / 2 - 4; } }
+          return <>
+            <text x={x(last) + 6} y={ya} fontSize="11.5" fontWeight="600" fill="#111827">本期</text>
+            {yb != null && <text x={x(last - lastLy) + 6} y={yb} fontSize="11.5" fill="#4b5563">{compact ? '去年' : '去年同月'}</text>}
+          </>;
+        })()}
+        {h && <g pointerEvents="none"><line x1={x(hover)} x2={x(hover)} y1={T} y2={H - B} stroke="#9ca3af" />
+          <circle cx={x(hover)} cy={y(h.amount)} r="4.5" fill={INK} stroke="#fff" strokeWidth="2" />
+          {h.amountLastYear != null && <circle cx={x(hover)} cy={y(h.amountLastYear)} r="4" fill={REF} stroke="#fff" strokeWidth="2" />}</g>}
+      </Box>
+      {h && (
+        <Box role="status" sx={{ position: 'absolute', top: 8, left: `${Math.min(70, Math.max(8, (x(hover) / W) * 100 - 10))}%`, bgcolor: '#fff', border: '1px solid #e2e0dc', borderRadius: 1, px: 1.25, py: 0.75, boxShadow: 1, pointerEvents: 'none', minWidth: 150 }}>
+          <Typography fontSize={12.5} fontWeight={700}>{ymLabel(h.month)}</Typography>
+          <Typography fontSize={12.5}>金額 {fmtMoney(h.amount)} 元</Typography>
+          <Typography fontSize={12.5} color="text.secondary">去年同月 {fmtMoney(h.amountLastYear)}{h.amountLastYear != null && <>（<Pct x={h.yoy} />）</>}</Typography>
+          <Typography fontSize={12.5} color="text.secondary">張數 {fmtCount(h.invoices)}・平均 {fmtMoney(h.avgPerInvoice)} 元</Typography>
+        </Box>
+      )}
+    </Box>
+  );
+}
+
+// ── 淡旺季：年 × 月熱力表（單一色相，深淺 = 金額），最後一列為季節指數（只用完整年度） ──
+function Seasonality({ data, compact }) {
+  const years = [...new Set(data.cells.map((c) => c.year))].sort();
+  const max = Math.max(1, ...data.cells.map((c) => c.amount));
+  const cell = (y, m) => data.cells.find((c) => c.year === y && c.month === m);
+  const shade = (v) => `rgba(79, 70, 229, ${0.08 + 0.72 * (v / max)})`;
+  const idx = data.index || [];
+  const peak = idx.length ? [...idx].sort((a, b) => b.index - a.index).slice(0, 2).map((x) => x.month) : [];
+  const low = idx.length ? [...idx].sort((a, b) => a.index - b.index).slice(0, 2).map((x) => x.month) : [];
+  return (
+    <Box>
+      <Box sx={{ overflowX: 'auto' }}>
+        <Table size="small" sx={{ minWidth: compact ? 0 : 640, tableLayout: 'fixed', '& td, & th': { px: compact ? 0.25 : 0.75, py: 0.75, textAlign: 'center', fontSize: compact ? 10.5 : 12.5, border: '1px solid #fff', fontVariantNumeric: 'tabular-nums' } }} aria-label="各月份電子發票金額">
+          <TableHead><TableRow><TableCell sx={{ width: compact ? 36 : 64, bgcolor: '#f4f3f1' }} /> {Array.from({ length: 12 }, (_, i) => <TableCell key={i} sx={{ bgcolor: '#f4f3f1', fontWeight: 700 }}>{i + 1}{compact ? '' : ' 月'}</TableCell>)}</TableRow></TableHead>
+          <TableBody>
+            {years.map((y) => (
+              <TableRow key={y}>
+                <TableCell sx={{ fontWeight: 600, bgcolor: '#f4f3f1' }}>{compact ? String(y).slice(2) : y}</TableCell>
+                {Array.from({ length: 12 }, (_, i) => { const c = cell(y, i + 1); return (
+                  <Tooltip key={i} title={c ? `${y}/${String(i + 1).padStart(2, '0')}：${fmtMoney(c.amount)} 元・${fmtCount(c.invoices)} 張` : '沒有資料'}>
+                    <TableCell sx={{ bgcolor: c ? shade(c.amount) : '#fafafa', color: c && c.amount / max > 0.55 ? '#fff' : 'text.primary' }}>{c ? (compact ? '' : fmtMoney(c.amount)) : ''}</TableCell>
+                  </Tooltip>
+                ); })}
+              </TableRow>
+            ))}
+            {idx.length > 0 && (
+              <TableRow>
+                <TableCell sx={{ fontWeight: 700, bgcolor: '#f4f3f1' }}>{compact ? '指數' : '季節指數'}</TableCell>
+                {idx.map((x) => <TableCell key={x.month} sx={{ fontWeight: 700, bgcolor: '#fff', borderTop: '2px solid #e2e0dc !important', color: peak.includes(x.month) ? '#047857' : low.includes(x.month) ? '#b91c1c' : 'text.primary' }}>{x.index.toFixed(2)}</TableCell>)}
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
+      </Box>
+      <Typography fontSize={12.5} color="text.secondary" mt={1}>
+        {idx.length
+          ? <>季節指數 = 該月平均 ÷ 全年月平均（以完整年度 {data.completeYears.join('、')} 計算）。旺季：{peak.map((m) => `${m} 月`).join('、')}；淡季：{low.map((m) => `${m} 月`).join('、')}。</>
+          : '完整年度不足，暫不計算季節指數。'}
+      </Typography>
+    </Box>
+  );
+}
+
+// ── 縣市（商家所在地） ──
+function Cities({ data, compact }) {
+  const [all, setAll] = useState(false);
+  const list = all ? data.rows : data.rows.slice(0, 10);
+  const maxShare = Math.max(...data.rows.map((r) => r.share || 0), 0.0001);
+  return (
+    <Box sx={DOC_TABLE_SX}>
+      <Table size="small" aria-label="各縣市電子發票金額">
+        <TableHead><TableRow><TableCell sx={{ width: compact ? 32 : 40 }}>#</TableCell><TableCell sx={{ width: compact ? 72 : 120 }}>縣市</TableCell><TableCell>金額（元）</TableCell><TableCell sx={{ width: compact ? 64 : 76 }}>YoY</TableCell>{!compact && <TableCell sx={{ width: 120 }}>平均每張（元）</TableCell>}</TableRow></TableHead>
+        <TableBody>
+          {list.map((r) => (
+            <TableRow key={r.cityCode}>
+              <TableCell sx={{ fontVariantNumeric: 'tabular-nums' }}>{r.rank}</TableCell>
+              <TableCell sx={{ whiteSpace: 'nowrap' }}>{r.city}</TableCell>
+              <TableCell>
+                <Stack direction="row" alignItems="center" gap={1}>
+                  <Box sx={{ flex: 'none', width: { xs: 32, sm: 120 }, height: 8, bgcolor: '#eceae6', borderRadius: 4, overflow: 'hidden' }} aria-hidden><Box sx={{ width: `${(r.share / maxShare) * 100}%`, height: '100%', bgcolor: INK, borderRadius: 4 }} /></Box>
+                  <Typography fontSize={13.5} sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{fmtMoney(r.amount)}<Box component="span" color="text.secondary" sx={{ fontSize: 12.5 }}>（{fmtPct(r.share, false)}）</Box></Typography>
+                </Stack>
+              </TableCell>
+              <TableCell><Pct x={r.yoy} /></TableCell>
+              {!compact && <TableCell sx={{ fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(r.avgPerInvoice)}</TableCell>}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      {data.rows.length > 10 && <Button size="small" onClick={() => setAll(!all)} sx={{ mt: 1 }}>{all ? '只顯示前 10 名' : `顯示全部 ${data.rows.length} 個縣市`}</Button>}
+    </Box>
+  );
+}
+
+function Sources({ list, latest, demo }) {
+  return (
+    <Stack gap={1.25}>
+      {demo && <Typography fontSize={13} color="warning.dark">預覽模式：以下數字為示範資料，非真實統計。</Typography>}
+      {list.map((s) => (
+        <Box key={s.key}>
+          <Typography fontSize={14} fontWeight={600}><Link href={s.url} target="_blank" rel="noopener noreferrer">{s.name}</Link><Box component="span" sx={{ fontWeight: 400, color: 'text.secondary', ml: 1, fontSize: 12.5 }}>{s.agency}・{s.updateFreq}{s.lastSyncedAt ? `・系統更新 ${new Date(s.lastSyncedAt).toLocaleDateString('zh-TW')}` : ''}</Box></Typography>
+          <Typography fontSize={13} color="text.secondary">{s.definition}{s.notes ? ` ${s.notes}` : ''}</Typography>
+        </Box>
+      ))}
+      {latest && <Typography fontSize={12.5} color="text.secondary">消費資料最新月份：{ymLabel(latest)}（政府資料約落後 2–3 個月）</Typography>}
+    </Stack>
+  );
+}
+
+export default function MarketTab({ api, project, onGoOverview }) {
+  const { isMobile } = useDevice();
+  const [ind, setInd] = useState(undefined); // undefined = 載入中；null = 讀取失敗
+  const [pick, setPick] = useState('all'); // 'all' = 所選產業合計，或單一產業代碼
+  const [period, setPeriod] = useState('12');
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState('');
+  const confirmed = ind?.confirmed?.items || [];
+  const codes = useMemo(() => (pick === 'all' ? confirmed.map((x) => x.code) : [pick]), [pick, confirmed.map((x) => x.code).join()]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => { api.competitor.industries(project.id).then(setInd).catch(() => setInd(null)); }, [api, project.id]);
+  useEffect(() => {
+    if (!codes.length) return undefined;
+    let live = true;
+    setData(null); setErr('');
+    (async () => {
+      // 先取最新月份，再依期間計算起始月份（期間以資料最新月份往前推）
+      const [base, season] = await Promise.all([api.market.overview(codes), api.market.seasonality(codes)]);
+      const latest = base.latestMonth;
+      // 「全部」：從資料最早的月份開始
+      const first = season.cells.length ? season.cells.reduce((m, c) => Math.min(m, c.year * 12 + c.month - 1), Infinity) : null;
+      const firstYm = first == null ? null : `${Math.floor(first / 12)}-${String((first % 12) + 1).padStart(2, '0')}`;
+      const from = !latest ? null : period === 'all' ? firstYm : addMonths(latest, -(Number(period) - 1));
+      const range = latest && from ? { from: `${from}-01`, to: `${latest}-01` } : {};
+      const [overview, trend, city] = await Promise.all([
+        period === '12' ? base : api.market.overview(codes, range), api.market.trend(codes, range), api.market.byCity(codes, range),
+      ]);
+      if (live) setData({ overview, trend, city, season });
+    })().catch((e) => live && setErr(e.message || '讀取失敗'));
+    return () => { live = false; };
+  }, [api, codes, period]);
+
+  if (ind === undefined) return <CircularProgress size={24} />;
+  if (ind === null) return <Alert severity="error">產業資料讀取失敗，請重新整理頁面。</Alert>;
+  if (!confirmed.length) {
+    const s = ind.recognized?.suggested || [];
+    return (
+      <Empty icon={InsightsOutlined} title="尚未確認產業">
+        市場數據依確認的產業顯示。{s.length ? <>系統建議：{s.map((x) => x.name).join('、')}（{s[0].source === 'registry' ? '稅籍登記' : 'AI 推薦'}）。</> : ''}
+        {onGoOverview && <Box mt={1.5}><Button variant="outlined" onClick={onGoOverview}>前往確認產業</Button></Box>}
+      </Empty>
+    );
+  }
+  const o = data?.overview;
+  const shownPeriod = o?.period ? `${ymLabel(o.period.from)}–${ymLabel(o.period.to)}` : '';
+  const warn = codes.filter((c) => UNDERCOUNT[c]);
+  return (
+    <Stack gap={1.5} data-testid="ca-market">
+      <Stack direction={{ xs: 'column', sm: 'row' }} gap={1.5} alignItems={{ sm: 'center' }} justifyContent="space-between">
+        <Stack direction="row" gap={1} alignItems="center" flexWrap="wrap" minWidth={0}>
+          {confirmed.length > 1 ? (
+            <TextField select size="small" value={pick} onChange={(e) => setPick(e.target.value)} sx={{ minWidth: 200 }} inputProps={{ 'aria-label': '產業' }}>
+              <MenuItem value="all">{confirmed.map((x) => x.name).join('＋')}（合計）</MenuItem>
+              {confirmed.map((x) => <MenuItem key={x.code} value={x.code}>{x.name}</MenuItem>)}
+            </TextField>
+          ) : <Typography fontSize={15} fontWeight={700}>{confirmed[0].name}</Typography>}
+          {ind.recognized?.suggested?.[0] && confirmed.some((c) => c.code === ind.recognized.suggested[0].code) && <SourceChip source={ind.recognized.suggested[0].source} />}
+        </Stack>
+        <ToggleButtonGroup size="small" exclusive value={period} onChange={(_, v) => v && setPeriod(v)} aria-label="期間">
+          {PERIODS.map(([k, l]) => <ToggleButton key={k} value={k} sx={{ px: 1.5, fontSize: 13 }}>{l}</ToggleButton>)}
+        </ToggleButtonGroup>
+      </Stack>
+      {warn.map((c) => <Alert key={c} severity="warning" sx={{ fontSize: 13 }}>{UNDERCOUNT[c]}</Alert>)}
+      {err && <Alert severity="error">{err}</Alert>}
+      {!data && !err && <CircularProgress size={24} />}
+      {data && !o.hasData && <Alert severity="info">所選產業在這段期間沒有電子發票資料。</Alert>}
+      {data && o.hasData && (<>
+        <Section title="市場概況" extra={<Typography fontSize={12.5} color="text.secondary">{shownPeriod}・電子發票口徑{o.demo ? '・示範資料' : ''}</Typography>}>
+          <Box sx={{ p: { xs: 1.5, sm: 2 } }}>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: 0, '& > *': { ml: '-1px', mt: '-1px' }, pl: '1px', pt: '1px' }}>
+              <Kpi label="發票金額（元）" value={fmtMoney(o.amount)} sub={o.yoyPeriod != null ? <>比去年同期 <Pct x={o.yoyPeriod} /></> : '去年同期資料不足'} />
+              <Kpi label="發票張數" value={fmtCount(o.invoices)} sub={`${o.period.monthsWithData} 個月`} />
+              <Kpi label="平均每張（元）" value={fmtMoney(o.avgPerInvoice)} sub={o.carrierShare != null ? `載具金額占 ${fmtPct(o.carrierShare, false)}` : null} />
+              <Kpi label="營業家數" value={o.businesses ? o.businesses.count.toLocaleString('zh-TW') : '—'} sub={o.businesses ? `稅籍登記・${o.businesses.statDate}` : '沒有對應的登記資料'} />
+            </Box>
+            <Stack component="ul" sx={{ m: 0, mt: 1.5, pl: 2.25, '& li': { fontSize: 13.5, lineHeight: 1.8 } }}>
+              {o.peakMonth && <li>最高月份 {ymLabel(o.peakMonth.month)}（{fmtMoney(o.peakMonth.amount)} 元）；最低月份 {ymLabel(o.lowMonth.month)}（{fmtMoney(o.lowMonth.amount)} 元）</li>}
+              {o.topCity && <li>金額最高縣市（商家所在地）：{o.topCity.city}，占 {fmtPct(o.topCity.share, false)}</li>}
+              <li>最新月份 {ymLabel(o.period.to)}：比上月 <Pct x={o.mom} />、比去年同月 <Pct x={o.yoyMonth} /></li>
+            </Stack>
+          </Box>
+        </Section>
+        <Section title="消費趨勢" extra={<Typography fontSize={12.5} color="text.secondary">每月發票金額</Typography>}>
+          <Box sx={{ p: { xs: 1, sm: 2 } }}>{data.trend.rows.length ? <TrendChart rows={data.trend.rows} compact={isMobile} /> : <Typography fontSize={13} color="text.disabled">沒有資料</Typography>}</Box>
+        </Section>
+        <Section title="淡旺季" extra={<Typography fontSize={12.5} color="text.secondary">全部期間・每月發票金額</Typography>}>
+          <Box sx={{ p: { xs: 1.5, sm: 2 } }}><Seasonality data={data.season} compact={isMobile} /></Box>
+        </Section>
+        <Section title="縣市分布" extra={<Typography fontSize={12.5} color="text.secondary">商家所在地・{shownPeriod}</Typography>}>
+          <Box sx={{ p: { xs: 1.5, sm: 2 } }}><Cities data={data.city} compact={isMobile} /></Box>
+        </Section>
+        <Section title="資料來源">
+          <Box sx={{ p: { xs: 1.5, sm: 2 } }}><Sources list={o.sources || []} latest={o.latestMonth} demo={!!o.demo} /></Box>
+        </Section>
+      </>)}
+    </Stack>
+  );
+}
