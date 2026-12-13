@@ -495,8 +495,10 @@ test('市場洞察：市場指標由程式計算；沒有指標依據、自行�
       sug({ feature: '自己寫數字', marketFinding: '年增 30%' }),
       sug({ feature: '引用指標的數字可以', marketFinding: '年增 14.8%', priority: 'P0' }),
       sug({ feature: '第三條 P0', ownStatus: '已有', priority: 'P0' }),
+      sug({ feature: '編號連接詞', marketFinding: `${D('peak')} 與 ${D('low')} 顯示季節差異。`, metrics: [D('peak'), D('low')], priority: 'P2' }),
     ], toVerify: ['確認外送平台占比'] });
-  assert.deepEqual(out.suggestions.map((s) => s.feature), ['加入線上付款', '引用指標的數字可以', '第三條 P0']);
+  assert.deepEqual(out.suggestions.map((s) => s.feature), ['加入線上付款', '引用指標的數字可以', '第三條 P0', '編號連接詞']);
+  assert.equal(out.suggestions[3].marketFinding, '顯示季節差異。', '移除編號與連接詞');
   assert.equal(out._dropped, 2); assert.equal(out.rejected, 1);
   const [s1, s2, s3] = out.suggestions;
   assert.equal(s1.strength, '強'); assert.deepEqual(s1.competitorRef.sites, ['競品B']); assert.equal(s1.ownStatus, '未發現');

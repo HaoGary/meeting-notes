@@ -123,7 +123,10 @@ export function buildMarketSpec({ project, sites, facts: F, industries, metrics,
     useful.length ? `競品事實（功能、優點、問題、功能差距）：\n${factsText(useful, sites)}` : '競品事實：無',
   ].filter(Boolean).join('\n\n');
   const metricById = new Map(metrics.map((m) => [m.id, m]));
-  const clean = (t) => stripFactIds(cleanText(t, pagesById)).replace(/(?<![A-Za-z0-9])D\d{1,3}(?![A-Za-z0-9])/g, '').replace(/[（(]\s*[)）]/g, '').replace(/\s{2,}/g, ' ').trim();
+  // 移除指標編號（含「D4 與 D5」這類連接詞），避免留下「與 顯示…」
+  const clean = (t) => stripFactIds(cleanText(t, pagesById))
+    .replace(/(?<![A-Za-z0-9])D\d{1,3}(?:\s*(?:[、,，/／]|及|和|與|跟)\s*D\d{1,3})*(?![A-Za-z0-9])/g, '')
+    .replace(/[（(]\s*[)）]/g, '').replace(/^\s*(?:[、,，]|及|和|與|跟)\s*/, '').replace(/\s{2,}/g, ' ').trim();
   const pickMetrics = (ids) => [...new Set((ids || []).map((x) => String(x).trim().toUpperCase()))].filter((id) => metricById.has(id));
   const name = (id) => sites.find((s) => s.id === id)?.name;
   // 文字中的數字都要出現在引用指標的數值中
