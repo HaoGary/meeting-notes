@@ -180,9 +180,9 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
       const [, color] = PRIORITY[x.priority] || PRIORITY.P2;
       return `<tr><td class="lab"><span style="color:${color};border:1px solid ${color};background:#fff;font-weight:700;padding:0 6px;border-radius:10px">${x.priority}</span></td><td class="l"><b>${esc(x.feature)}</b></td>
         <td class="l"><div><b>市場</b> ${esc(x.marketFinding)}</div><div class="small">${x.metrics.map((m) => `${esc(m.label)} ${esc(m.text)}`).join('；')}</div><div><b>理由</b> ${esc(x.reason)}</div><div><b>價值</b> ${esc(x.value)}</div><div><b>驗證</b> ${esc(x.validation)}</div></td>
-        <td class="l">${x.competitorRef ? `${esc(x.competitorRef.sites.join('、'))}${ev(x.competitorRef.evidence)}` : '<span class="muted">沒有競品依據</span>'}</td>${mk.target ? `<td>${esc(x.ownStatus || '無法判斷')}</td>` : ''}<td>${esc(x.strength)}</td></tr>`;
+        <td class="l">${x.competitorRef ? `${esc(x.competitorRef.sites.join('、'))}${ev(x.competitorRef.evidence)}` : '<span class="muted">沒有競品依據</span>'}</td>${mk.target ? `<td>${esc(x.ownStatus || '無法判斷')}</td>` : ''}<td>${esc(x.strength)}${x.strengthReasons?.length ? `<div class="small">${esc(x.strengthReasons.join('、'))}</div>` : ''}</td></tr>`;
     }).join('')}</tbody></table>`);
-    out.push('<div class="note">市場指標由系統依政府資料計算；建議與機會為 AI 推論；依據強度由系統依引用的市場指標數與競品頁面依據計算。</div>');
+    out.push('<div class="note">市場指標由系統依政府資料計算；建議與機會為 AI 推論；依據強度由系統依引用的市場指標數、競品頁面依據、採用的競品數、指標與建議類型的關聯計算，不符合時降一級。</div>');
     if (mk.opportunities?.length) out.push(`<h3>市場機會</h3><ul>${mk.opportunities.map((x) => `<li><b>${esc(x.title)}</b>：${esc(x.detail)}<span class="small">（${x.metrics.map((m) => `${esc(m.label)} ${esc(m.text)}`).join('；')}）</span></li>`).join('')}</ul>`);
     const tv = [...(mk.hypotheses || []).map((h) => `${h.text}${h.validation ? `；驗證：${h.validation}` : ''}`), ...(mk.toVerify || [])];
     if (tv.length) out.push(`<h3>待驗證</h3><ul>${tv.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`);

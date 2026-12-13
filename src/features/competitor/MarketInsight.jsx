@@ -33,7 +33,7 @@ const sameCodes = (a = [], b = []) => [...a].sort().join() === [...b].sort().joi
 function Suggestions({ list, market, report }) {
   const { isMobile } = useDevice();
   const [open, setOpen] = useState({});
-  const strength = (s) => <Tag c={STRENGTH[s.strength]} label={s.strength} title="依據強度由系統計算：引用的市場指標數量與是否有競品頁面依據" />;
+  const strength = (s) => <Tag c={STRENGTH[s.strength]} label={s.strength} title={`依據強度由系統計算：市場指標數、競品頁面依據、採用的競品數、指標與建議類型的關聯${s.strengthReasons?.length ? `（降級原因：${s.strengthReasons.join('、')}）` : ''}`} />;
   const finding = (s) => <><Typography fontSize={13.5} lineHeight={1.65}><KindTag kind="fact" /> {s.marketFinding}</Typography><Box mt={0.5}>{s.metrics.map((m) => <MetricChip key={m.id} m={m} />)}</Box></>;
   const detail = (s) => (
     <Stack gap={0.5}>
@@ -42,6 +42,7 @@ function Suggestions({ list, market, report }) {
       <Row k="建議理由"><KindTag kind="inference" /> {s.reason}</Row>
       <Row k="預期價值">{s.value}</Row>
       <Row k="驗證方式">{s.validation}</Row>
+      {!!s.strengthReasons?.length && <Row k="依據說明"><Box component="span" color="text.secondary">依據強度降一級：{s.strengthReasons.join('、')}</Box></Row>}
     </Stack>
   );
   if (!list.length) return <Typography fontSize={13} color="text.disabled">沒有通過依據檢查的建議</Typography>;

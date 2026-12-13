@@ -607,9 +607,9 @@ export function buildCompetitorSeed(now = Date.now()) {
     hypotheses: [{ text: '北部以外的旅客需求仍有成長空間', validation: '比對各縣市來源訂單占比', metrics: [M('D10', '消費金額前 3 名縣市（商家所在地）', '臺北市 30.2%、新北市 21.9%、臺中市 15.9%')], kind: 'hypothesis' }],
     suggestions: [
       { feature: '補上線上付款', marketFinding: '旅遊消費持續成長，且使用載具比例高，線上交易習慣成熟。', metrics: [M('D4', '近 12 個月年增率', '+4.8%'), M('D6', '使用載具的金額占比', '42.0%')],
-        competitorRef: { sites: ['示範旅行社 B'], evidence: [{ pageId: pg('cs_b', '/booking'), device: 'desktop' }] }, ownStatus: '未發現', ownEvidence: [], strength: '強', priority: 'P0', reason: '競品已能線上付款，我方只能填詢問表單。', value: '縮短成交流程，減少旺季客服負擔', validation: '線上成交訂單數', kind: 'inference' },
+        competitorRef: { sites: ['示範旅行社 B'], evidence: [{ pageId: pg('cs_b', '/booking'), device: 'desktop' }] }, type: '線上交易', ownStatus: '未發現', ownEvidence: [], strength: '中', strengthReasons: ['只有 1 個競品採用'], priority: 'P0', reason: '競品已能線上付款，我方只能填詢問表單。', value: '縮短成交流程，減少旺季客服負擔', validation: '線上成交訂單數', kind: 'inference' },
       { feature: '首屏加入旺季主題行程', marketFinding: '旺季月份集中，首屏可依季節切換主打行程。', metrics: [M('D8', '旺季月份（季節指數最高）', '3 月（指數 1.68）、12 月（指數 1.63）')],
-        competitorRef: null, ownStatus: '部分', ownEvidence: [{ pageId: pg('cs_a', '/'), device: 'desktop' }], strength: '弱', priority: 'P1', reason: '目前首屏為固定輪播，未依季節調整。', value: '提高旺季主題行程的曝光', validation: '首屏點擊率', kind: 'inference' },
+        competitorRef: null, type: '季節活動', ownStatus: '部分', ownEvidence: [{ pageId: pg('cs_a', '/'), device: 'desktop' }], strength: '弱', strengthReasons: ['沒有競品頁面依據'], priority: 'P1', reason: '目前首屏為固定輪播，未依季節調整。', value: '提高旺季主題行程的曝光', validation: '首屏點擊率', kind: 'inference' },
     ],
     toVerify: ['電子發票未涵蓋代收轉付收據，市場規模需搭配觀光署統計確認'], rejected: 1, generatedAt: new Date(runAt + 12 * 60e3).toISOString(), model: 'gpt-5.5',
   }));

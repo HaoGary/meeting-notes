@@ -10,6 +10,19 @@ import { factsText, resolveFacts, stripFactIds } from './facts.js';
 // 電子發票口徑低估的產業（前端 MarketTab 的 UNDERCOUNT 同步）
 export const UNDERCOUNT = { '79': '旅行業多數交易以代收轉付收據開立，不使用統一發票，電子發票金額會明顯低估實際市場規模；請看趨勢與淡旺季，不要當成市場規模。' };
 
+// 建議類型 → 相關的市場指標（程式依此檢查引用的指標與建議是否相關）
+export const SUGGESTION_TYPES = ['門市／地區', '季節活動', '線上交易', '加盟／招募', '商品資訊', '其他'];
+export const RELEVANT_METRICS = {
+  '門市／地區': ['topCities', 'fastestCity', 'businesses'],
+  '季節活動': ['peak', 'low'],
+  '線上交易': ['carrierShare', 'invoices', 'avgPerInvoice'],
+  '加盟／招募': ['businesses', 'yoyPeriod', 'yoyMonth', 'fastestCity'],
+  '商品資訊': ['avgPerInvoice'],
+  '其他': [],
+};
+// 季節指數最高與最低相差小於此值：視為季節差異小
+export const WEAK_SEASON = 0.2;
+
 export const MarketSchema = z.object({
   summary: z.string().describe('2–3 句、150 字以內：市場現況與最值得投入的方向；不寫數字'),
   opportunities: z.array(z.object({
@@ -25,6 +38,7 @@ export const MarketSchema = z.object({
   })).describe('0–4 個資料無法直接證明、需要驗證的假設'),
   suggestions: z.array(z.object({
     feature: z.string().describe('建議的功能或產品方向，動詞開頭，18 字內'),
+    type: z.enum(SUGGESTION_TYPES).describe('建議類型，用來檢查引用的市場指標是否相關'),
     marketFinding: z.string().describe('市場發現：依據哪個市場指標得出什麼結論，40 字以內；不寫數字，數字由系統帶入'),
     metrics: z.array(z.string()).describe('市場指標編號（D 開頭），至少 1 個'),
     competitorFacts: z.array(z.string()).describe('競品現況的事實編號（F／M 開頭）；沒有相關競品事實填空陣列'),
@@ -49,6 +63,8 @@ const INSTRUCTIONS = `你是產品策略顧問，要把政府公開的市場數�
 - 市場發現（marketFinding）是依指標的直接解讀；建議、機會是推論，假設（hypotheses）寫資料不能直接證明的推測。
 - 電子發票只涵蓋開立統一發票的交易；輸入中標示「低估」的產業，不可用金額判斷市場大小，只看趨勢、淡旺季與地區分布。
 - 有我方網站時，以我方角度撰寫並判斷我方現況；沒有標示我方網站（市場研究）時，不可出現「我方」，ownStatus 填「無法判斷」。
+- type 選擇建議類型，並引用與類型相關的指標（門市／地區→縣市分布、營業家數；季節活動→旺季／淡季；線上交易→載具占比、張數、平均每張；加盟／招募→營業家數、年增率、成長最快縣市；商品資訊→平均每張）。
+- 旺季／淡季指標標示「季節差異小」時，不可寫成淡旺季明顯，季節活動建議的優先級不可為 P0。
 - 優先級：P0＝市場訊號明確且競品已有、我方缺少；P1＝市場訊號明確但競品做法不一；P2＝長期規劃。P0 最多 2 條。
 - 文字中直接寫網站名稱，不要寫編號。一律使用繁體中文。`;
 
@@ -88,8 +104,12 @@ export function buildMarketMetrics(industries) {
       const peak = sorted.slice(0, 2); const low = sorted.slice(-2).reverse();
       const years = ind.seasonality.completeYears || [];
       const yp = years.length ? `${years[0]}～${years[years.length - 1]} 完整年度` : null;
-      add(ind, 'peak', '旺季月份（季節指數最高）', peak.map((x) => x.month), peak.map((x) => `${x.month} 月（指數 ${x.index.toFixed(2)}）`).join('、'), yp);
-      add(ind, 'low', '淡季月份（季節指數最低）', low.map((x) => x.month), low.map((x) => `${x.month} 月（指數 ${x.index.toFixed(2)}）`).join('、'), yp);
+      // 最高與最低指數相差小於 0.2：標示季節差異小（避免把小幅波動解讀成明顯淡旺季）
+      const spread = sorted[0].index - sorted[sorted.length - 1].index;
+      const weak = spread < WEAK_SEASON ? `・季節差異小（最高與最低相差 ${spread.toFixed(2)}）` : '';
+      add(ind, 'peak', '旺季月份（季節指數最高）', peak.map((x) => x.month), peak.map((x) => `${x.month} 月（指數 ${x.index.toFixed(2)}）`).join('、') + weak, yp);
+      add(ind, 'low', '淡季月份（季節指數最低）', low.map((x) => x.month), low.map((x) => `${x.month} 月（指數 ${x.index.toFixed(2)}）`).join('、') + weak, yp);
+      if (weak) out[out.length - 1].weak = out[out.length - 2].weak = true;
     }
     // 地區：前 3 名占比、成長最快的縣市（前 10 名中）
     const rows = ind.byCity?.rows || [];
@@ -152,11 +172,20 @@ export function buildMarketSpec({ project, sites, facts: F, industries, metrics,
         const comp = facts(s.competitorFacts); const compIds = comp.valid.filter((id) => !own || F.factById.get(id).siteId !== own.id);
         const ownIds = own ? facts([...(s.ownFacts || []), ...(s.competitorFacts || [])]).valid.filter((id) => F.factById.get(id).siteId === own.id) : [];
         const compEvidence = facts(compIds).evidence;
-        // 依據強度（程式計算）：市場指標數 + 是否有競品頁面依據
-        const strength = ids.length >= 2 && compEvidence.length ? '強' : (compEvidence.length || ids.length >= 2) ? '中' : '弱';
+        // 依據強度（程式計算）：先依市場指標數與競品頁面依據，再檢查採用的競品數、指標與建議類型的關聯、季節差異，任一不符降一級
+        const base = ids.length >= 2 && compEvidence.length ? 2 : (compEvidence.length || ids.length >= 2) ? 1 : 0;
+        const compSites = new Set(compIds.map((id) => F.factById.get(id).siteId)).size;
+        const type = SUGGESTION_TYPES.includes(s.type) ? s.type : '其他';
+        const cited = ids.map((id) => metricById.get(id));
+        const reasons = [];
+        if (compSites < 2) reasons.push(compSites ? '只有 1 個競品採用' : '沒有競品頁面依據');
+        if (!cited.some((m) => RELEVANT_METRICS[type].includes(m.key))) reasons.push(`引用的市場指標與「${type}」關聯低`);
+        if (type === '季節活動' && cited.some((m) => m.weak)) reasons.push('季節差異小');
+        const strength = ['弱', '中', '強'][Math.max(0, base - (reasons.length ? 1 : 0))];
         // 我方現況：沒有我方網站時不判斷；有我方但沒有我方依據時，「已有／部分」改為「無法判斷」
         const ownStatus = !own ? null : (['已有', '部分'].includes(s.ownStatus) && !ownIds.length) ? '無法判斷' : s.ownStatus;
-        suggestions.push({ ...t, priority: s.priority, metrics: metricRefs(ids),
+        if (type === '季節活動' && reasons.includes('季節差異小') && s.priority === 'P0') s.priority = 'P1';
+        suggestions.push({ ...t, type, priority: s.priority, strengthReasons: reasons, metrics: metricRefs(ids),
           competitorRef: compIds.length ? { sites: [...new Set(compIds.map((id) => name(F.factById.get(id).siteId)))], evidence: compEvidence } : null,
           ownStatus, ownEvidence: ownIds.length ? facts(ownIds).evidence : [], strength, kind: 'inference' });
       }

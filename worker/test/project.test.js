@@ -501,9 +501,11 @@ test('市場洞察：市場指標由程式計算；沒有指標依據、自行�
   assert.equal(out.suggestions[3].marketFinding, '顯示季節差異。', '移除編號與連接詞');
   assert.equal(out._dropped, 2); assert.equal(out.rejected, 1);
   const [s1, s2, s3] = out.suggestions;
-  assert.equal(s1.strength, '強'); assert.deepEqual(s1.competitorRef.sites, ['競品B']); assert.equal(s1.ownStatus, '未發現');
+  // 只有 1 個競品、類型「其他」與指標無關 → 由強降為中
+  assert.equal(s1.strength, '中'); assert.deepEqual(s1.strengthReasons, ['只有 1 個競品採用', '引用的市場指標與「其他」關聯低']);
+  assert.deepEqual(s1.competitorRef.sites, ['競品B']); assert.equal(s1.ownStatus, '未發現');
   assert.deepEqual(s1.metrics.map((m) => m.text), ['+14.8%', 'NT$5012 億'], '數字由資料庫帶入');
-  assert.equal(s2.strength, '弱'); assert.equal(s2.priority, 'P0');
+  assert.equal(s2.strength, '弱'); assert.equal(s2.priority, 'P0'); // 本來就是弱，不再往下降
   assert.equal(s3.priority, 'P1', 'P0 最多 2 條'); assert.equal(s3.ownStatus, '無法判斷', '已有但沒有我方依據');
   assert.deepEqual(out.opportunities.map((o) => o.title), ['載具普及']); assert.deepEqual(out.opportunities[0].sites, ['競品B']);
   assert.equal(out.hypotheses[0].kind, 'hypothesis'); assert.equal(out.metrics[0].kind, 'fact');
@@ -511,6 +513,21 @@ test('市場洞察：市場指標由程式計算；沒有指標依據、自行�
   // 沒有我方網站：ownStatus 不判斷
   const mspec = buildMarketSpec({ project: { name: 'p' }, sites: sites.map((x) => ({ ...x, is_own: false })), facts: buildFacts({ sites: sites.map((x) => ({ ...x, is_own: false })), results: siteResults, pagesById }), industries, metrics, pagesById, model: 'm' });
   assert.equal(mspec.postProcess({ summary: 's', opportunities: [], hypotheses: [], suggestions: [sug({})], toVerify: [] }).suggestions[0].ownStatus, null);
+  // 2 個競品採用＋引用與類型相關的指標 → 強（沒有降級原因）
+  const mF = buildFacts({ sites: sites.map((x) => ({ ...x, is_own: false })), results: siteResults, pagesById });
+  const twoComp = mF.facts.filter((f) => f.kind === 'feature' && f.feature === '站內搜尋').map((f) => f.id);
+  assert.equal(twoComp.length, 2);
+  const strong = mspec.postProcess({ summary: 's', opportunities: [], hypotheses: [], suggestions: [sug({ type: '線上交易', metrics: [D('carrierShare'), D('yoyPeriod')], competitorFacts: twoComp })], toVerify: [] }).suggestions[0];
+  assert.equal(strong.strength, '強'); assert.deepEqual(strong.strengthReasons, []); assert.equal(strong.type, '線上交易');
+  // 季節差異小：指標標示；季節活動建議降一級、P0 改 P1
+  const flat = mkInd('56', '餐飲業', { seasonality: { completeYears: [2024, 2025], index: Array.from({ length: 12 }, (_, i) => ({ month: i + 1, index: [1.09, 0.92, 0.93, 1, 1, 1, 1, 1.09, 1, 1, 1, 1][i] })) } });
+  const fm = buildMarketMetrics([flat]);
+  const peak = fm.find((m) => m.key === 'peak');
+  assert.match(peak.text, /・季節差異小（最高與最低相差 0\.17）$/); assert.ok(peak.weak && fm.find((m) => m.key === 'low').weak);
+  const fspec = buildMarketSpec({ project: { name: 'p' }, sites: sites.map((x) => ({ ...x, is_own: false })), facts: mF, industries: [flat], metrics: fm, pagesById, model: 'm' });
+  assert.match(fspec.input[0].content[0].text, /季節差異小/);
+  const season = fspec.postProcess({ summary: 's', opportunities: [], hypotheses: [], suggestions: [sug({ type: '季節活動', metrics: [peak.id, fm.find((m) => m.key === 'low').id], competitorFacts: twoComp, priority: 'P0' })], toVerify: [] }).suggestions[0];
+  assert.equal(season.strength, '中'); assert.deepEqual(season.strengthReasons, ['季節差異小']); assert.equal(season.priority, 'P1');
   // 資料不足
   assert.equal(buildMarketSpec({ project: {}, sites, facts: F, industries: [], metrics: [], pagesById, model: 'm' }).insufficient, '尚未確認產業');
   assert.match(buildMarketSpec({ project: {}, sites, facts: F, industries: [industries[1]], metrics: [], pagesById, model: 'm' }).insufficient, /沒有電子發票/);

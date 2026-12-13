@@ -612,7 +612,9 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   await expect(page.getByText('AI 市場洞察與功能建議')).toBeVisible();
   await expect(ins.getByTestId('ca-insight-item')).toHaveCount(2);
   await expect(ins.getByTestId('ca-insight-item').first()).toContainText('補上線上付款');
-  await expect(ins.getByTestId('ca-insight-item').first()).toContainText('強');
+  await expect(ins.getByTestId('ca-insight-item').first()).toContainText('中');
+  await ins.getByTestId('ca-insight-item').first().click();
+  await expect(ins.getByText('依據強度降一級：只有 1 個競品採用')).toBeVisible();
   await expect(ins.getByTestId('ca-insight-opps')).toContainText('旺季前導購');
   await expect(ins.getByTestId('ca-insight-verify')).toContainText('比對各縣市來源訂單占比');
   await expect(ins.getByTestId('ca-insight-item').first()).toContainText('近 12 個月年增率+4.8%');
