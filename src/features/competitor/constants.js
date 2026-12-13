@@ -130,12 +130,12 @@ export const AGENTS = [
 export const AGENT = Object.fromEntries(AGENTS.map((a) => [a.key, a]));
 
 export const AGENT_STATUS = {
-  pending: { label: '等待中', color: '#6b7280' },
-  running: { label: '執行中', color: '#0369a1' },
-  done: { label: '完成', color: '#047857' },
-  failed: { label: '失敗', color: '#b91c1c' },
-  skipped: { label: '已略過', color: '#9ca3af' },
-  disabled: { label: '尚未啟用', color: '#b45309' },
+  pending: { label: '等待中', color: '#6b7280', bg: '#f3f4f6' },
+  running: { label: '執行中', color: '#0369a1', bg: '#e0f2fe' },
+  done: { label: '完成', color: '#047857', bg: '#ecfdf5' },
+  failed: { label: '失敗', color: '#b91c1c', bg: '#fef2f2' },
+  skipped: { label: '已略過', color: '#6b7280', bg: '#f3f4f6' },
+  disabled: { label: '尚未啟用', color: '#b45309', bg: '#fffbeb' },
 };
 
 export const PRIORITY = {

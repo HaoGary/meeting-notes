@@ -20,7 +20,9 @@ export function SiteStatus({ status }) {
 
 export function AgentStatus({ status }) {
   const s = AGENT_STATUS[status] || AGENT_STATUS.pending;
-  return <Stack direction="row" alignItems="center" gap={0.75}><Dot color={s.color} pulse={status === 'running'} /><Typography fontSize={13} color={s.color} fontWeight={500} noWrap>{s.label}</Typography></Stack>;
+  // 標籤樣式（與專案狀態一致）；執行中加上閃爍圓點
+  return <Chip size="small" label={s.label} icon={status === 'running' ? <Box component="span" sx={{ display: 'inline-flex', ml: '8px !important' }}><Dot color={s.color} pulse /></Box> : undefined}
+    sx={{ height: 22, fontSize: 12, fontWeight: 600, color: s.color, bgcolor: s.bg, flex: 'none', '& .MuiChip-label': { px: 1 }, '& .MuiChip-icon': { mr: -0.5 } }} />;
 }
 
 // 網站名稱＋網域（我方網站加標記）

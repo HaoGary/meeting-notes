@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, Chip, CircularProgress, GlobalStyles, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material';
 import PrintOutlined from '@mui/icons-material/PrintOutlined';
+import HistoryOutlined from '@mui/icons-material/HistoryOutlined';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
-import { useToast } from '../../components/common/ui';
+import { AppDialog, useToast } from '../../components/common/ui';
 import { hostOf } from './constants';
 import { Section } from './OverviewTab';
 import ResultsTab from './ResultsTab';
@@ -65,6 +66,8 @@ export default function ReportTab({ api, project: p, results: current, pages }) 
       if (pick.current === runNo) setView({ ...res.agents, report: res.report });
     } catch (e) { if (pick.current === runNo) toast(e.message, 'error'); } finally { if (pick.current === runNo) setLoadingRun(null); }
   };
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const choose = async (runNo) => { await openRun(runNo); setHistoryOpen(false); };
   const results = view || current;
   const r = results.report;
   return (
@@ -77,6 +80,7 @@ export default function ReportTab({ api, project: p, results: current, pages }) 
         </Alert>
       )}
       <Stack direction="row" gap={1} justifyContent="flex-end" flexWrap="wrap" sx={{ maxWidth: 1080, width: '100%', mx: 'auto' }}>
+        <Button variant="outlined" startIcon={<HistoryOutlined />} onClick={() => { setHistoryOpen(true); loadHistory(); }}>歷史紀錄</Button>
         <Button variant="outlined" startIcon={<PrintOutlined />} onClick={() => window.print()}>列印</Button>
       </Stack>
       {/* 文件式排版：單一頁面、單欄連續閱讀；標題層級 H1／H2／H3，章節以留白區分（不加分隔線） */}
@@ -106,29 +110,29 @@ export default function ReportTab({ api, project: p, results: current, pages }) 
             )}
             {results.market?.project && !results.market.project.insufficient && p.settings?.mode !== 'shots' && (
               <Box data-testid="ca-report-market">
-                <MarketInsight insight={results.market.project} codes={results.market.project.industryCodes} title={`${isFlowplan(results.function?.project) ? 5 : 4}. 市場數據與產品機會`} />
+                <MarketInsight insight={results.market.project} codes={results.market.project.industryCodes} title={`${isFlowplan(results.function?.project) ? 5 : 4}. 市場數據與產品機會`} report />
               </Box>
             )}
           </Box>
         </DocContext.Provider>
       </Box>
 
-      {/* 歷史紀錄：報告以外的操作，放在文件下方 */}
-      <Box component="section" sx={{ maxWidth: 1080, width: '100%', mx: 'auto', mt: 1 }}>
-        <Typography component="h2" sx={{ ...DOC_TYPE.h4, mb: 1 }}>歷史紀錄</Typography>
-        <Table size="small" sx={{ '& th': tableHeadCellSx, bgcolor: 'background.paper', border: 1, borderColor: 'divider' }}>
+      {/* 歷史紀錄：點選後開啟對應的報告並關閉彈窗 */}
+      <AppDialog open={historyOpen} title="歷史紀錄" onClose={() => setHistoryOpen(false)} maxWidth="sm">
+        <Table size="small" sx={{ '& th': tableHeadCellSx, bgcolor: 'background.paper', border: 1, borderColor: 'divider' }} data-testid="ca-history">
           <TableHead><TableRow><TableCell>分析</TableCell><TableCell>產出時間</TableCell><TableCell align="right">網站</TableCell><TableCell align="right">發現</TableCell></TableRow></TableHead>
           <TableBody>
             {(history || []).map((h) => (
-              <TableRow key={h.runNo} hover selected={h.runNo === r.runNo} onClick={() => openRun(h.runNo)} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') openRun(h.runNo); }} sx={{ cursor: 'pointer', '&:last-child td': { borderBottom: 0 } }}>
-                <TableCell>{loadingRun === h.runNo && <CircularProgress size={12} sx={{ mr: 1 }} />}第 {h.runNo} 次{h.runNo === p.runNo && <Chip size="small" label="最新" color="primary" sx={{ ml: 1, height: 18, fontSize: 11 }} />}</TableCell>
-                <TableCell>{fmt(h.createdAt)}</TableCell><TableCell align="right">{h.sites}</TableCell><TableCell align="right">{h.findings}</TableCell>
+              <TableRow key={h.runNo} hover selected={h.runNo === r.runNo} onClick={() => choose(h.runNo)} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') choose(h.runNo); }} sx={{ cursor: 'pointer', '&:last-child td': { borderBottom: 0 } }}>
+                <TableCell sx={{ whiteSpace: 'nowrap' }}>{loadingRun === h.runNo && <CircularProgress size={12} sx={{ mr: 1 }} />}第 {h.runNo} 次{h.runNo === p.runNo && <Chip size="small" label="最新" color="primary" sx={{ ml: 1, height: 18, fontSize: 11 }} />}</TableCell>
+                <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmt(h.createdAt)}</TableCell><TableCell align="right">{h.sites}</TableCell><TableCell align="right">{h.findings}</TableCell>
               </TableRow>
             ))}
+            {!history && <TableRow><TableCell colSpan={4} sx={{ textAlign: 'center', py: 3 }}><CircularProgress size={18} /></TableCell></TableRow>}
             {history && !history.length && <TableRow><TableCell colSpan={4} sx={{ textAlign: 'center', color: 'text.disabled', py: 3 }}>還沒有報告</TableCell></TableRow>}
           </TableBody>
         </Table>
-      </Box>
+      </AppDialog>
     </Stack>
   );
 }

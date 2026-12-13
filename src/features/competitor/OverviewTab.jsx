@@ -1,12 +1,12 @@
 // 專案總覽：流程進度、網站擷取卡片、Agent 執行狀態、分析範圍
 import { useState } from 'react';
 import { Alert, Box, Button, Chip, Paper, Stack, Step, StepLabel, Stepper, Table, TableBody, TableCell, TableHead, TableRow, Tooltip, Typography } from '@mui/material';
-import CancelOutlined from '@mui/icons-material/CancelOutlined';
 import ExpandMore from '@mui/icons-material/ExpandMore';
-import CheckRounded from '@mui/icons-material/CheckRounded';
+import CheckCircleRounded from '@mui/icons-material/CheckCircleRounded';
+import CancelRounded from '@mui/icons-material/CancelRounded';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
 import { useDevice } from '../../hooks/useDevice';
-import { AGENTS, FOCUS, TASK, coverageOf, fmtUsd, shortPath } from './constants';
+import { AGENTS, AGENT_STATUS, FOCUS, TASK, coverageOf, fmtUsd, shortPath } from './constants';
 import { AgentStatus, Progress, SiteLabel, SiteStatus, shortHost } from './common';
 import { DOC_TYPE, DocContext, useDoc } from './doc';
 import IndustryField from './IndustryField';
@@ -156,10 +156,12 @@ export default function OverviewTab({ project: p, config, hasReport, pages, onAd
                     </Box>
                     <Stack direction="row" gap={{ xs: 0.75, md: 0.75 }} rowGap={{ xs: 0.75 }} flexWrap="wrap" flex={1}>
                       {cov.map((c) => (
-                        <Chip key={c.key} size="small" variant="outlined" icon={c.ok ? <CheckRounded sx={{ fontSize: '14px !important', color: '#065f46 !important' }} /> : <CancelOutlined sx={{ fontSize: '15px !important', color: '#b45309 !important' }} />}
+                        <Chip key={c.key} size="small" variant="outlined" icon={c.ok ? <CheckCircleRounded sx={{ color: '#059669 !important' }} /> : <CancelRounded sx={{ color: '#d97706 !important' }} />}
                           label={c.ok ? `${c.label}（${[c.count - manualOf(c.key) > 0 && `${c.count - manualOf(c.key)} 頁`, manualOf(c.key) > 0 && `手動 ${manualOf(c.key)} 張`].filter(Boolean).join('・')}）` : `${c.label}：缺少${c.need}`}
                           // 桌機、手機統一：實心淺色標籤（已涵蓋淺綠、缺少淺黃）
-                          sx={{ height: { xs: 22, sm: 24 }, fontSize: { xs: 12, sm: 12.5 }, border: 0, bgcolor: c.ok ? '#d1fae5' : '#fef3c7', color: c.ok ? '#065f46' : '#92400e', '& .MuiChip-label': { px: 0.75 }, '& .MuiChip-icon': { ml: 0.5, mr: -0.25 } }} />
+                          // 同一組實心圓形圖示（已涵蓋 ✓、缺少 ✕），大小一致；淺色底＋同色系文字
+                          sx={{ height: 26, borderRadius: 13, fontSize: { xs: 12, sm: 12.5 }, fontWeight: 500, border: '1px solid', borderColor: c.ok ? '#a7f3d0' : '#fde68a', bgcolor: c.ok ? '#ecfdf5' : '#fffbeb', color: c.ok ? '#065f46' : '#92400e',
+                            '& .MuiChip-label': { pl: 0.5, pr: 1 }, '& .MuiChip-icon': { fontSize: '16px !important', ml: 0.625, mr: 0 } }} />
                       ))}
                     </Stack>
                     {(onAddKeyPages || (onManual && missing.length > 0)) && (
@@ -210,7 +212,7 @@ export default function OverviewTab({ project: p, config, hasReport, pages, onAd
                   <TableCell>
                     {a.scope === 'site'
                       ? <Stack direction="row" gap={0.5} flexWrap="wrap">{(a.rs.length ? a.rs : p.sites.map((s) => ({ siteId: s.id, status: a.status }))).map((r) => (
-                        <Tooltip key={r.siteId} title={`${siteName(r.siteId)}：${r.status === 'done' ? '完成' : r.status}`}><Chip size="small" label={siteName(r.siteId)} variant="outlined"
+                        <Tooltip key={r.siteId} title={`${siteName(r.siteId)}：${AGENT_STATUS[r.status]?.label || r.status}`}><Chip size="small" label={siteName(r.siteId)} variant="outlined"
                           sx={{ height: 20, fontSize: 11, maxWidth: 100, borderColor: r.status === 'done' ? '#a7f3d0' : r.status === 'failed' ? '#fecaca' : 'divider', color: r.status === 'done' ? '#047857' : 'text.secondary' }} /></Tooltip>))}</Stack>
                       : <Typography fontSize={13} color="text.secondary">全部網站</Typography>}
                   </TableCell>

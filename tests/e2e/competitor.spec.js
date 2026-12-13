@@ -266,6 +266,13 @@ test('報告列印：網站分組、表格不超出頁寬', async ({ page }) => 
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(page.getByRole('button', { name: /PDF/ })).toHaveCount(0); // 已移除匯出／下載 PDF
+  // 歷史紀錄：列印旁的按鈕開啟彈窗，頁面下方不再顯示；點選後關閉彈窗
+  await expect(page.getByTestId('ca-history')).toHaveCount(0);
+  await page.getByRole('button', { name: '歷史紀錄' }).click();
+  const hd = page.getByRole('dialog', { name: '歷史紀錄' });
+  await expect(hd.getByRole('row', { name: /第 1 次/ })).toBeVisible();
+  await hd.getByRole('row', { name: /第 1 次/ }).click();
+  await expect(hd).toBeHidden();
   await page.emulateMedia({ media: 'print' });
   // 列印時只印報告；寬表格填滿頁寬，不會被裁切
   await expect(page.getByRole('button', { name: '列印' })).toBeHidden();
@@ -605,7 +612,9 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   await expect(page.getByText('AI 市場洞察與功能建議')).toBeVisible();
   await expect(ins.getByTestId('ca-insight-item')).toHaveCount(2);
   await expect(ins.getByTestId('ca-insight-item').first()).toContainText('補上線上付款');
-  await expect(ins.getByTestId('ca-insight-item').first()).toContainText('依據強');
+  await expect(ins.getByTestId('ca-insight-item').first()).toContainText('強');
+  await expect(ins.getByTestId('ca-insight-opps')).toContainText('旺季前導購');
+  await expect(ins.getByTestId('ca-insight-verify')).toContainText('比對各縣市來源訂單占比');
   await expect(ins.getByTestId('ca-insight-item').first()).toContainText('近 12 個月年增率+4.8%');
   await expect(ins.getByText('市場事實').first()).toBeVisible();
   await expect(ins.getByText(/已剔除 1 條含未經資料庫驗證數字的內容/)).toBeVisible();
