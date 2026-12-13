@@ -59,7 +59,6 @@ export default function IndustryField({ api, project, busy = false }) {
         </>) : <Typography fontSize={13.5} color="text.disabled">尚未辨識</Typography>}
         {data.canEdit && <Button size="small" onClick={openDialog} disabled={busy} sx={{ minHeight: 32, px: 1 }}>{confirmed ? '修改' : '確認產業'}</Button>}
       </Stack>
-      {confirmed && data.confirmed.confirmedBy && <Typography fontSize={12} color="text.disabled">{data.confirmed.confirmedBy} 確認</Typography>}
 
       <AppDialog open={open} title="確認產業" onClose={() => !saving && setOpen(false)} maxWidth="sm"
         actions={<><Button color="inherit" onClick={() => setOpen(false)} disabled={saving}>取消</Button><Button variant="contained" onClick={save} disabled={saving || !picked.length}>確認</Button></>}>

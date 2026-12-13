@@ -26,7 +26,7 @@ export function AgentStatus({ status }) {
 }
 
 // 網站名稱＋網域（我方網站加標記）
-export function SiteLabel({ site, size = 'md', noWrap = true }) {
+export function SiteLabel({ site, size = 'md', noWrap = true, hideHost = false }) {
   const sm = size === 'sm';
   return (
     <Stack direction="row" alignItems="center" gap={1} minWidth={0}>
@@ -38,7 +38,7 @@ export function SiteLabel({ site, size = 'md', noWrap = true }) {
           <Typography fontSize={sm ? 13 : 14} fontWeight={600} noWrap={noWrap}>{site.name}</Typography>
           {site.isOwn && <Chip size="small" label="我方" color="primary" sx={{ height: 18, fontSize: 11, fontWeight: 600 }} />}
         </Stack>
-        {!sm && !isShotsTarget(site) && <Typography fontSize={12} color="text.disabled" noWrap>{hostOf(site.origin || site.url)}</Typography>}
+        {!sm && !hideHost && !isShotsTarget(site) && <Typography fontSize={12} color="text.disabled" noWrap>{hostOf(site.origin || site.url)}</Typography>}
       </Box>
     </Stack>
   );

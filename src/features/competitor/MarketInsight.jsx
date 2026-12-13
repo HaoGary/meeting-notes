@@ -125,17 +125,19 @@ export default function MarketInsight({ insight, codes, ctl = {}, title = 'AI �
     </Button>
   );
   const market = has && !insight.target;
+  // 報告（文件排版）：與其他章節對齊，不加左右內距
+  const padX = report ? 0 : { xs: 1.5, sm: 2 };
   return (
     <Section title={title} extra={action}>
       <Box data-testid="ca-insight">
         {!insight && (
-          <Box sx={{ p: { xs: 1.5, sm: 2 } }}>
+          <Box sx={{ px: padX, py: { xs: 1.5, sm: 2 } }}>
             <Typography fontSize={13.5} color="text.secondary">{ctl.running ? '市場洞察產生中，完成後會顯示在這裡。' : ctl.disabledReason || '結合市場數據與競品分析結果，產生產品機會與功能建議。'}</Typography>
           </Box>
         )}
-        {insight?.insufficient && <Box sx={{ p: { xs: 1.5, sm: 2 } }}><Alert severity="info">資料不足：{insight.reason}</Alert></Box>}
+        {insight?.insufficient && <Box sx={{ px: padX, py: { xs: 1.5, sm: 2 } }}><Alert severity="info">資料不足：{insight.reason}</Alert></Box>}
         {has && (<>
-          <Box sx={{ p: { xs: 1.5, sm: 2 }, pb: { xs: 1, sm: 1.5 } }}>
+          <Box sx={{ px: padX, pt: { xs: 1.5, sm: 2 }, pb: { xs: 1, sm: 1.5 } }}>
             {changed && <Alert severity="warning" sx={{ mb: 1.5, fontSize: 13 }}>確認的產業已變更（洞察依據：{insight.industries.map((x) => x.name).join('、')}），請重新產生。</Alert>}
             {insight.warnings?.map((w) => <Alert key={w} severity="warning" sx={{ mb: 1.5, fontSize: 13 }}>{w}</Alert>)}
             {insight.summary && <Typography fontSize={14} lineHeight={1.8} mb={1}><KindTag kind="inference" /> {insight.summary}</Typography>}
@@ -144,7 +146,7 @@ export default function MarketInsight({ insight, codes, ctl = {}, title = 'AI �
               <Typography fontSize={12} color="text.secondary">依據：{insight.industries.map((x) => x.name).join('、')}{insight.period ? `・${insight.period.from}～${insight.period.to}` : ''}</Typography>
             </Stack>
           </Box>
-          <Stack gap={2} sx={{ px: { xs: 1.5, sm: 2 }, pb: { xs: 1.5, sm: 2 }, ...DOC_TABLE_SX }}>
+          <Stack gap={2} sx={{ px: padX, pb: { xs: 1.5, sm: 2 }, ...DOC_TABLE_SX }}>
             <Box>
               <Typography fontSize={14} fontWeight={700} mb={1}>功能建議（{insight.suggestions.length}）</Typography>
               <Suggestions list={insight.suggestions} market={market} report={report} />
@@ -163,9 +165,7 @@ export default function MarketInsight({ insight, codes, ctl = {}, title = 'AI �
               </Box>
             )}
           </Stack>
-          <Typography fontSize={12} color="text.secondary" sx={{ px: { xs: 1.5, sm: 2 }, py: 1, borderTop: '1px solid #eceae6' }}>
-            {insight.generatedAt ? `產生於 ${new Date(insight.generatedAt).toLocaleString('zh-TW', { hour12: false })}・` : ''}{insight.model || ''}{insight.rejected ? `・已剔除 ${insight.rejected} 條含未經資料庫驗證數字的內容` : ''}
-          </Typography>
+          {!!insight.rejected && <Typography fontSize={12} color="text.secondary" sx={{ px: padX, py: 1, borderTop: '1px solid #eceae6' }}>已剔除 {insight.rejected} 條含未經資料庫驗證數字的內容</Typography>}
         </>)}
       </Box>
     </Section>

@@ -7,7 +7,7 @@ import CancelRounded from '@mui/icons-material/CancelRounded';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
 import { useDevice } from '../../hooks/useDevice';
 import { AGENTS, AGENT_STATUS, FOCUS, TASK, coverageOf, fmtUsd, shortPath } from './constants';
-import { AgentStatus, Progress, SiteLabel, SiteStatus, shortHost } from './common';
+import { AgentStatus, Progress, SiteLabel, SiteStatus } from './common';
 import { DOC_TYPE, DocContext, useDoc } from './doc';
 import IndustryField from './IndustryField';
 
@@ -146,13 +146,12 @@ export default function OverviewTab({ project: p, config, hasReport, pages, onAd
                 <Box component="li" key={s.id} data-testid={`coverage-${s.id}`} sx={{ px: { xs: 0, sm: 2 }, py: 1.5, borderBottom: 1, borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}>
                   <Stack direction={{ xs: 'column', md: 'row' }} gap={{ xs: 1, md: 2 }} alignItems={{ md: 'center' }}>
                     <Box sx={{ width: { md: 200 }, flex: 'none', minWidth: 0 }}>
-                      {/* 手機：只顯示名稱與網域（不加圖示），減少寬度 */}
+                      {/* 覆蓋率不顯示網域；手機只顯示名稱（不加圖示），減少寬度 */}
                       {isMobile ? (
                         <Box minWidth={0}>
                           <Stack direction="row" alignItems="center" gap={0.75}><Typography fontSize={14} fontWeight={600} noWrap>{s.name}</Typography>{s.isOwn && <Chip size="small" label="我方" color="primary" sx={{ height: 18, fontSize: 11, fontWeight: 600 }} />}</Stack>
-                          {shortHost(s) !== s.name && <Typography fontSize={12} color="text.secondary" noWrap>{shortHost(s)}</Typography>}
                         </Box>
-                      ) : <SiteLabel site={s} />}
+                      ) : <SiteLabel site={s} hideHost />}
                     </Box>
                     <Stack direction="row" gap={{ xs: 0.75, md: 0.75 }} rowGap={{ xs: 0.75 }} flexWrap="wrap" flex={1}>
                       {cov.map((c) => (
