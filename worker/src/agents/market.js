@@ -1,0 +1,189 @@
+// Market Insight Agent：市場數據 × 競品功能交叉分析
+// - 市場指標（D 編號）由程式從資料庫（mk_overview／mk_by_city／mk_seasonality）計算，模型只能引用編號，不能自己寫數字
+// - 競品觀察沿用事實清單（F／M 編號，附頁面依據）
+// - 程式驗證：沒有市場指標依據的建議剔除；文字中出現指標以外的數字剔除；依據強度、我方現況、敘述類型由程式標示
+import { z } from 'zod';
+import { briefText, cleanText, dedupeGaps } from './common.js';
+import { estimateTextTokens } from './context.js';
+import { factsText, resolveFacts, stripFactIds } from './facts.js';
+
+// 電子發票口徑低估的產業（前端 MarketTab 的 UNDERCOUNT 同步）
+export const UNDERCOUNT = { '79': '旅行業多數交易以代收轉付收據開立，不使用統一發票，電子發票金額會明顯低估實際市場規模；請看趨勢與淡旺季，不要當成市場規模。' };
+
+export const MarketSchema = z.object({
+  summary: z.string().describe('2–3 句、150 字以內：市場現況與最值得投入的方向；不寫數字'),
+  opportunities: z.array(z.object({
+    title: z.string().describe('機會標題，18 字內'),
+    detail: z.string().describe('一句話、50 字以內說明為什麼是機會；不寫數字'),
+    metrics: z.array(z.string()).describe('支持此機會的市場指標編號（D 開頭），至少 1 個'),
+    facts: z.array(z.string()).describe('相關的競品事實編號（F／M 開頭），沒有填空陣列'),
+  })).describe('1–4 個市場機會'),
+  hypotheses: z.array(z.object({
+    text: z.string().describe('待驗證的假設，一句話、40 字以內'),
+    metrics: z.array(z.string()).describe('引發此假設的市場指標編號'),
+    validation: z.string().describe('如何驗證，30 字以內'),
+  })).describe('0–4 個資料無法直接證明、需要驗證的假設'),
+  suggestions: z.array(z.object({
+    feature: z.string().describe('建議的功能或產品方向，動詞開頭，18 字內'),
+    marketFinding: z.string().describe('市場發現：依據哪個市場指標得出什麼結論，40 字以內；不寫數字，數字由系統帶入'),
+    metrics: z.array(z.string()).describe('市場指標編號（D 開頭），至少 1 個'),
+    competitorFacts: z.array(z.string()).describe('競品現況的事實編號（F／M 開頭）；沒有相關競品事實填空陣列'),
+    ownFacts: z.array(z.string()).describe('我方現況的事實編號；沒有我方網站或沒有相關事實填空陣列'),
+    ownStatus: z.enum(['已有', '部分', '未發現', '無法判斷']).describe('我方是否已有此功能；沒有我方網站填「無法判斷」'),
+    reason: z.string().describe('為什麼建議，40 字以內'),
+    value: z.string().describe('預期價值，30 字以內，定性描述，不可寫百分比或金額'),
+    priority: z.enum(['P0', 'P1', 'P2']),
+    validation: z.string().describe('上線後如何驗證（看什麼指標），30 字以內，不寫數字預測'),
+  })).describe('2–6 條功能建議，依優先級排序'),
+  toVerify: z.array(z.string()).describe('需要再確認的資料或問題，最多 5 條'),
+});
+
+const INSTRUCTIONS = `你是產品策略顧問，要把政府公開的市場數據與競品網站分析結果交叉比對，提出產品機會與功能建議。
+資料說明：
+- 市場指標（D 編號）來自財政部電子發票開放資料（依商家所在地、產業中類統計）與稅籍登記，是系統計算好的數字。
+- 競品事實（F／M 編號）來自實際擷取的網站頁面。
+規則（必須遵守）：
+- 數字只能透過引用 D 編號呈現；文字中不可自己寫任何數字、百分比、金額、月份數字或排名，系統會帶入正確數值。
+- 不可加入輸入以外的市場資料、產業報告、對品牌的既有印象；不可把整體產業數據說成某個競品的營收或市占。
+- 每條建議至少引用 1 個 D 編號；有相關競品做法時引用 F／M 編號；沒有依據的建議不要寫。
+- 市場發現（marketFinding）是依指標的直接解讀；建議、機會是推論，假設（hypotheses）寫資料不能直接證明的推測。
+- 電子發票只涵蓋開立統一發票的交易；輸入中標示「低估」的產業，不可用金額判斷市場大小，只看趨勢、淡旺季與地區分布。
+- 有我方網站時，以我方角度撰寫並判斷我方現況；沒有標示我方網站（市場研究）時，不可出現「我方」，ownStatus 填「無法判斷」。
+- 優先級：P0＝市場訊號明確且競品已有、我方缺少；P1＝市場訊號明確但競品做法不一；P2＝長期規劃。P0 最多 2 條。
+- 文字中直接寫網站名稱，不要寫編號。一律使用繁體中文。`;
+
+// ── 金額、比例格式（與前端 fmtMoney／fmtPct 相同規則） ──
+export const fmtMoney = (n) => {
+  if (n == null || !Number.isFinite(Number(n))) return '—';
+  const v = Number(n);
+  if (Math.abs(v) >= 1e8) return `NT$${(v / 1e8).toFixed(v >= 1e10 ? 0 : 1)} 億`;
+  if (Math.abs(v) >= 1e4) return `NT$${Math.round(v / 1e4).toLocaleString('en-US')} 萬`;
+  return `NT$${Math.round(v).toLocaleString('en-US')}`;
+};
+export const fmtPct = (n, sign = true) => (n == null || !Number.isFinite(Number(n)) ? '—' : `${sign && n > 0 ? '+' : ''}${(Number(n) * 100).toFixed(1)}%`);
+
+/**
+ * 市場指標清單（程式計算，不經 AI）
+ * industries: [{ code, name, overview, byCity, seasonality }]
+ * 回傳 [{ id, code, industry, key, label, value, text, period }]
+ */
+export function buildMarketMetrics(industries) {
+  const out = [];
+  const add = (ind, key, label, value, text, period) => { if (value == null || text == null) return; out.push({ id: `D${out.length + 1}`, code: ind.code, industry: ind.name, key, label, value, text, period: period || null }); };
+  for (const ind of industries) {
+    const o = ind.overview || {};
+    if (!o.hasData) continue;
+    const p = o.period ? `${o.period.from}～${o.period.to}` : null;
+    add(ind, 'amount', '消費金額（近 12 個月）', o.amount, fmtMoney(o.amount), p);
+    add(ind, 'invoices', '發票張數（近 12 個月）', o.invoices, o.invoices != null ? `${Number(o.invoices).toLocaleString('en-US')} 張` : null, p);
+    add(ind, 'avgPerInvoice', '平均每張發票金額', o.avgPerInvoice, o.avgPerInvoice != null ? `NT$${Math.round(o.avgPerInvoice).toLocaleString('en-US')}` : null, p);
+    add(ind, 'yoyPeriod', '近 12 個月年增率', o.yoyPeriod, fmtPct(o.yoyPeriod), p);
+    add(ind, 'yoyMonth', `最新月（${o.latestMonth}）年增率`, o.yoyMonth, fmtPct(o.yoyMonth), o.latestMonth);
+    add(ind, 'carrierShare', '使用載具的金額占比', o.carrierShare, fmtPct(o.carrierShare, false), p);
+    if (o.businesses) add(ind, 'businesses', '營業中家數（稅籍登記）', o.businesses.count, `${Number(o.businesses.count).toLocaleString('en-US')} 家`, o.businesses.statDate);
+    // 淡旺季：季節指數（只用完整年度）
+    const idx = (ind.seasonality?.index || []).filter((x) => x.index != null);
+    if (idx.length === 12) {
+      const sorted = [...idx].sort((a, b) => b.index - a.index);
+      const peak = sorted.slice(0, 2); const low = sorted.slice(-2).reverse();
+      const years = ind.seasonality.completeYears || [];
+      const yp = years.length ? `${years[0]}～${years[years.length - 1]} 完整年度` : null;
+      add(ind, 'peak', '旺季月份（季節指數最高）', peak.map((x) => x.month), peak.map((x) => `${x.month} 月（指數 ${x.index.toFixed(2)}）`).join('、'), yp);
+      add(ind, 'low', '淡季月份（季節指數最低）', low.map((x) => x.month), low.map((x) => `${x.month} 月（指數 ${x.index.toFixed(2)}）`).join('、'), yp);
+    }
+    // 地區：前 3 名占比、成長最快的縣市（前 10 名中）
+    const rows = ind.byCity?.rows || [];
+    const top = rows.slice(0, 3).filter((r) => r.share != null);
+    if (top.length) add(ind, 'topCities', '消費金額前 3 名縣市（商家所在地）', top.map((r) => ({ city: r.city, share: r.share })), top.map((r) => `${r.city} ${fmtPct(r.share, false)}`).join('、'), p);
+    const growth = rows.slice(0, 10).filter((r) => r.yoy != null).sort((a, b) => b.yoy - a.yoy)[0];
+    if (growth) add(ind, 'fastestCity', '前 10 名縣市中年增率最高', { city: growth.city, yoy: growth.yoy }, `${growth.city} ${fmtPct(growth.yoy)}`, p);
+  }
+  return out;
+}
+
+const metricLine = (m) => `${m.id}｜${m.industry}｜${m.label}｜${m.text}${m.period ? `（${m.period}）` : ''}`;
+// 文字中的數字（含單位）：指標以外的數字不採用
+const NUM = /\d[\d,.]*\s*(%|％|億|萬|元|家|張|倍|成)|第\s*\d+\s*名|\d+\s*月/g;
+const numbersIn = (t) => (String(t || '').match(NUM) || []).map((x) => x.replace(/\s|,/g, ''));
+
+export function buildMarketSpec({ project, sites, facts: F, industries, metrics, pagesById, model, maxOutputTokens = 8000 }) {
+  const base = { agent: 'market', siteId: null, model, maxOutputTokens, schema: MarketSchema, instructions: INSTRUCTIONS, evidenceFields: [], pagesById, reasoningEffort: 'low' };
+  if (!industries.length) return { ...base, insufficient: '尚未確認產業' };
+  if (!metrics.length) return { ...base, insufficient: '確認的產業沒有電子發票消費資料' };
+  const own = sites.find((s) => s.is_own) || null;
+  const warnings = industries.filter((i) => UNDERCOUNT[i.code]).map((i) => `${i.name}：${UNDERCOUNT[i.code]}`);
+  const useful = F.facts.filter((f) => ['feature', 'gap', 'strength', 'issue'].includes(f.kind));
+  const text = [
+    `專案：${project.name}`,
+    briefText(project),
+    `網站：${sites.map((s) => `${s.name}${s.is_own ? '（我方）' : ''}`).join('、')}`,
+    `確認的產業：${industries.map((i) => `${i.code} ${i.name}`).join('、')}`,
+    warnings.length ? `低估提醒：\n${warnings.map((w) => `- ${w}`).join('\n')}` : null,
+    `市場指標（電子發票、稅籍登記）：\n${metrics.map(metricLine).join('\n')}`,
+    useful.length ? `競品事實（功能、優點、問題、功能差距）：\n${factsText(useful, sites)}` : '競品事實：無',
+  ].filter(Boolean).join('\n\n');
+  const metricById = new Map(metrics.map((m) => [m.id, m]));
+  const clean = (t) => stripFactIds(cleanText(t, pagesById)).replace(/(?<![A-Za-z0-9])D\d{1,3}(?![A-Za-z0-9])/g, '').replace(/[（(]\s*[)）]/g, '').replace(/\s{2,}/g, ' ').trim();
+  const pickMetrics = (ids) => [...new Set((ids || []).map((x) => String(x).trim().toUpperCase()))].filter((id) => metricById.has(id));
+  const name = (id) => sites.find((s) => s.id === id)?.name;
+  // 文字中的數字都要出現在引用指標的數值中
+  const numbersOk = (texts, ids) => {
+    const allowed = ids.map((id) => metricById.get(id).text.replace(/\s|,/g, '')).join('|');
+    return texts.every((t) => numbersIn(t).every((n) => allowed.includes(n.replace(/[%％]$/, ''))));
+  };
+  const facts = (ids) => resolveFacts(ids, F.factById);
+
+  return {
+    ...base, input: [{ role: 'user', content: [{ type: 'input_text', text }] }],
+    estInputTokens: estimateTextTokens(INSTRUCTIONS + text) + 300, meta: { metrics: metrics.length, facts: useful.length, tiles: 0, pages: [] },
+    postProcess: (o) => {
+      let dropped = 0; let rejected = 0;
+      const metricRefs = (ids) => ids.map((id) => ({ id, label: `${metricById.get(id).industry}・${metricById.get(id).label}`, text: metricById.get(id).text }));
+      const suggestions = [];
+      for (const s of o.suggestions || []) {
+        const ids = pickMetrics(s.metrics);
+        if (!ids.length) { dropped++; continue; } // 沒有市場依據
+        const t = { feature: clean(s.feature), marketFinding: clean(s.marketFinding), reason: clean(s.reason), value: clean(s.value), validation: clean(s.validation) };
+        if (!t.feature || !t.marketFinding) { rejected++; continue; }
+        if (!numbersOk([t.marketFinding, t.reason, t.value, t.validation, t.feature], ids)) { rejected++; continue; } // 模型自己寫的數字
+        const comp = facts(s.competitorFacts); const compIds = comp.valid.filter((id) => !own || F.factById.get(id).siteId !== own.id);
+        const ownIds = own ? facts([...(s.ownFacts || []), ...(s.competitorFacts || [])]).valid.filter((id) => F.factById.get(id).siteId === own.id) : [];
+        const compEvidence = facts(compIds).evidence;
+        // 依據強度（程式計算）：市場指標數 + 是否有競品頁面依據
+        const strength = ids.length >= 2 && compEvidence.length ? '強' : (compEvidence.length || ids.length >= 2) ? '中' : '弱';
+        // 我方現況：沒有我方網站時不判斷；有我方但沒有我方依據時，「已有／部分」改為「無法判斷」
+        const ownStatus = !own ? null : (['已有', '部分'].includes(s.ownStatus) && !ownIds.length) ? '無法判斷' : s.ownStatus;
+        suggestions.push({ ...t, priority: s.priority, metrics: metricRefs(ids),
+          competitorRef: compIds.length ? { sites: [...new Set(compIds.map((id) => name(F.factById.get(id).siteId)))], evidence: compEvidence } : null,
+          ownStatus, ownEvidence: ownIds.length ? facts(ownIds).evidence : [], strength, kind: 'inference' });
+      }
+      // P0 最多 2 條，其餘降為 P1；依優先級與依據強度排序
+      let p0 = 0; for (const s of suggestions) if (s.priority === 'P0' && ++p0 > 2) s.priority = 'P1';
+      const order = { P0: 0, P1: 1, P2: 2 }; const so = { 強: 0, 中: 1, 弱: 2 };
+      suggestions.sort((a, b) => order[a.priority] - order[b.priority] || so[a.strength] - so[b.strength]);
+      const opportunities = [];
+      for (const x of o.opportunities || []) {
+        const ids = pickMetrics(x.metrics);
+        const t = { title: clean(x.title), detail: clean(x.detail) };
+        if (!ids.length) { dropped++; continue; }
+        if (!t.title || !numbersOk([t.title, t.detail], ids)) { rejected++; continue; }
+        const r = facts(x.facts);
+        opportunities.push({ ...t, metrics: metricRefs(ids), sites: [...new Set(r.siteIds.map(name))], evidence: r.evidence, kind: 'inference' });
+      }
+      const hypotheses = (o.hypotheses || []).map((h) => ({ text: clean(h.text), validation: clean(h.validation), metrics: metricRefs(pickMetrics(h.metrics)), kind: 'hypothesis' }))
+        .filter((h) => h.text && numbersOk([h.text, h.validation], h.metrics.map((m) => m.id)));
+      return {
+        industries: industries.map((i) => ({ code: i.code, name: i.name })),
+        industryCodes: industries.map((i) => i.code),
+        period: industries.find((i) => i.overview?.period)?.overview.period || null,
+        metrics: metrics.map((m) => ({ ...m, kind: 'fact', source: ['businesses'].includes(m.key) ? '財政部稅籍登記' : '財政部電子發票開放資料' })),
+        warnings,
+        target: own ? { siteId: own.id, name: own.name } : null,
+        summary: clean(numbersOk([o.summary], []) ? o.summary : ''),
+        opportunities: opportunities.slice(0, 4), hypotheses: hypotheses.slice(0, 4), suggestions: suggestions.slice(0, 6),
+        toVerify: dedupeGaps((o.toVerify || []).map(clean)), rejected,
+        generatedAt: new Date().toISOString(), _dropped: dropped,
+      };
+    },
+  };
+}

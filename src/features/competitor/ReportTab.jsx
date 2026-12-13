@@ -9,6 +9,7 @@ import { hostOf } from './constants';
 import { Section } from './OverviewTab';
 import ResultsTab from './ResultsTab';
 import { FlowPlanView, isFlowplan } from './FlowPlan';
+import MarketInsight from './MarketInsight';
 import { DOC_TABLE_SX, DOC_TYPE, DocContext } from './doc';
 
 // 報告列印版面：A4 橫式；只印報告本身（其他畫面不佔版面、不產生空白頁）；
@@ -101,6 +102,11 @@ export default function ReportTab({ api, project: p, results: current, pages }) 
             {isFlowplan(results.function?.project) && (
               <Box data-testid="ca-report-flowplan">
                 <Section title="4. 建議功能與流程"><FlowPlanView project={p} plan={results.function.project} pages={pages} /></Section>
+              </Box>
+            )}
+            {results.market?.project && !results.market.project.insufficient && p.settings?.mode !== 'shots' && (
+              <Box data-testid="ca-report-market">
+                <MarketInsight insight={results.market.project} codes={results.market.project.industryCodes} title={`${isFlowplan(results.function?.project) ? 5 : 4}. 市場數據與產品機會`} />
               </Box>
             )}
           </Box>

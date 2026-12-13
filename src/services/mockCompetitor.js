@@ -365,6 +365,17 @@ export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }
       return structuredClone(s.pages.filter((x) => ids.has(x.siteId)).sort((a, b) => (a.depth - b.depth) || a.path.localeCompare(b.path)))
         .map((x) => (manualBlobs.has(x.id) ? { ...x, shotUrls: { [x.shots[0]]: manualBlobs.get(x.id) } } : x));
     },
+    async startMarketInsight(id) {
+      await guard('ai.competitor_manage'); await delay(150);
+      const s = store(); const p = find(s, id);
+      tick(s, p);
+      if (p.demo) throw new ApiError(409, '示範專案不能重新分析');
+      if (p.settings.mode === 'shots') throw new ApiError(409, '截圖分析專案不提供市場洞察');
+      if (!p.runNo) throw new ApiError(409, '請先完成 AI 分析');
+      if (!p.industries) throw new ApiError(409, '請先確認產業');
+      // 預覽模式：沒有 Worker 與 OpenAI Key，如實拒絕
+      throw new ApiError(409, 'AI 分析尚未啟用：需要部署 Worker 並設定 OpenAI API Key。', { code: 'AI_DISABLED' });
+    },
     async results(id, { runNo } = {}) {
       await guard(); await delay(120);
       const s = store(); const p = find(s, id);
@@ -585,6 +596,23 @@ export function buildCompetitorSeed(now = Date.now()) {
         { id: 'e13', source: 'n6', target: 'n5', kind: 'back', label: '返回修改' }] }],
   }));
   results.push(R('master', null, { summary: '本次比較 3 個網站、36 頁。建議優先處理行動版首屏搜尋與預約表單（P0），再評估線上付款與評價機制（P1）。', keyPoints: ['B 的轉換流程最完整', 'C 的信任資訊最完整'], limitations: ['C 的無障礙項目資料不足，未評分'] }));
+  // 市場洞察（示範）：依據旅行業（79）；數值為示範市場資料，畫面標示「示範資料」
+  const M = (id, label, text) => ({ id, label: `旅行及相關服務業・${label}`, text });
+  results.push(R('market', null, {
+    demo: true, industries: [{ code: '79', name: '旅行及相關服務業' }], industryCodes: ['79'], period: { from: '2025-11', to: '2026-10', months: 12 },
+    warnings: ['旅行及相關服務業：旅行業多數交易以代收轉付收據開立，不使用統一發票，電子發票金額會明顯低估實際市場規模；請看趨勢與淡旺季，不要當成市場規模。'],
+    target: { siteId: 'cs_a', name: '示範旅行社 A' },
+    summary: '旅遊消費在春季與年底明顯走高，北部集中度高；競品已提供線上付款與行動版首屏搜尋，建議優先補上這兩項並配合旺季檔期。',
+    metrics: [], opportunities: [{ title: '旺季前導購', detail: '消費集中在春季與年底，旺季前是推出主題行程與早鳥方案的時機。', metrics: [M('D8', '旺季月份（季節指數最高）', '3 月（指數 1.68）、12 月（指數 1.63）')], sites: ['示範旅行社 B'], evidence: [], kind: 'inference' }],
+    hypotheses: [{ text: '北部以外的旅客需求仍有成長空間', validation: '比對各縣市來源訂單占比', metrics: [M('D10', '消費金額前 3 名縣市（商家所在地）', '臺北市 30.2%、新北市 21.9%、臺中市 15.9%')], kind: 'hypothesis' }],
+    suggestions: [
+      { feature: '補上線上付款', marketFinding: '旅遊消費持續成長，且使用載具比例高，線上交易習慣成熟。', metrics: [M('D4', '近 12 個月年增率', '+4.8%'), M('D6', '使用載具的金額占比', '42.0%')],
+        competitorRef: { sites: ['示範旅行社 B'], evidence: [{ pageId: pg('cs_b', '/booking'), device: 'desktop' }] }, ownStatus: '未發現', ownEvidence: [], strength: '強', priority: 'P0', reason: '競品已能線上付款，我方只能填詢問表單。', value: '縮短成交流程，減少旺季客服負擔', validation: '線上成交訂單數', kind: 'inference' },
+      { feature: '首屏加入旺季主題行程', marketFinding: '旺季月份集中，首屏可依季節切換主打行程。', metrics: [M('D8', '旺季月份（季節指數最高）', '3 月（指數 1.68）、12 月（指數 1.63）')],
+        competitorRef: null, ownStatus: '部分', ownEvidence: [{ pageId: pg('cs_a', '/'), device: 'desktop' }], strength: '弱', priority: 'P1', reason: '目前首屏為固定輪播，未依季節調整。', value: '提高旺季主題行程的曝光', validation: '首屏點擊率', kind: 'inference' },
+    ],
+    toVerify: ['電子發票未涵蓋代收轉付收據，市場規模需搭配觀光署統計確認'], rejected: 1, generatedAt: new Date(runAt + 12 * 60e3).toISOString(), model: 'gpt-5.5',
+  }));
   const costUsd = agentRuns.reduce((n, r) => n + r.costUsd, 0);
   const reports = [{ id: 'rp_demo_1', projectId: pid, runNo: 1, createdAt: runAt + 10 * 60e3, costUsd, siteCount: 3, findingCount: 5 + 5, pdfPath: null }];
   return {

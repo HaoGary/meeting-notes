@@ -49,6 +49,17 @@ export function createSupabaseStore({ url, key }) {
     },
     // 產業辨識：有完整 HTML 的頁面、有消費資料的產業（中類與合併類）
     async htmlPagesOf(projectId) { return ok(await sb.from('ca_pages').select('id, site_id, path, depth, status, html_path').eq('project_id', projectId).not('html_path', 'is', null), 'html pages'); },
+    // 市場洞察：各確認產業的市場指標（mk_* RPC，以 service role 讀取；計算邏輯與前端「市場數據」頁相同）
+    async marketMetrics(codes) {
+      const names = ok(await sb.from('mk_industries').select('code, name').in('code', codes), 'industry names');
+      const out = [];
+      for (const code of codes) {
+        const p = { p_industries: [code] };
+        const [overview, byCity, seasonality] = await Promise.all([rpc('mk_overview', p), rpc('mk_by_city', p), rpc('mk_seasonality', p)]);
+        out.push({ code, name: names.find((n) => n.code === code)?.name || code, overview, byCity, seasonality });
+      }
+      return out;
+    },
     async industryCandidates() { return ok(await sb.from('mk_industries').select('code, name').eq('has_consumption', true).in('level', ['mid', 'group']).order('sort'), 'industry candidates'); },
     async sitesOf(projectId) { return ok(await sb.from('ca_sites').select('*').eq('project_id', projectId).order('sort'), 'sites'); },
     async download(path) {

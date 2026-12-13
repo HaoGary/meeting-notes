@@ -171,7 +171,14 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
     if (tab === 'overview' && shotsMode) return <ShotsOverview project={p} config={config} pages={pages} onManual={canCrawl ? openManual : null} />;
     if (tab === 'overview') return <OverviewTab project={p} config={config} hasReport={!!results?.report} pages={pages} onAddKeyPages={canCrawl ? openKey : null} onManual={canCrawl ? openManual : null} api={api.competitor} />;
     if (tab === 'sites') return pages ? <SitesTab project={p} pages={pages} onManual={canCrawl ? openManual : null} onRemoveManual={canCrawl ? setDelPage : null} /> : <CircularProgress size={24} />;
-    if (tab === 'market') return <MarketTab api={api} project={p} onGoOverview={() => onTab('overview')} />;
+    if (tab === 'market') {
+      const insightCtl = {
+        canRun: canManage && !p.demo, running: busy && p.status === 'analyzing',
+        disabledReason: !aiOn ? 'AI 分析尚未啟用' : !p.runNo ? '請先完成 AI 分析，才能結合競品結果產生市場洞察' : busy ? '專案正在執行中' : '',
+        onRun: () => run(() => api.competitor.startMarketInsight(p.id), '已開始產生市場洞察'),
+      };
+      return <MarketTab api={api} project={p} onGoOverview={() => onTab('overview')} insight={agents.market?.project} insightCtl={insightCtl} />;
+    }
     if (!results) return <CircularProgress size={24} />;
     if (!hasResult) return resultEmpty();
     const props = { project: p, results: agents, pages };

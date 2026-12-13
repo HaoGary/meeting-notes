@@ -163,6 +163,31 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
     }).join('')}</tbody></table>`);
   }
 
+  // 6. 市場數據與產品機會（市場洞察；數字來自資料庫計算的市場指標）
+  const mk = !shotsMode && ok(agents.market?.project) ? agents.market.project : null;
+  if (mk) {
+    out.push(h2(`${Number(n5) + 1}. 市場數據與產品機會`));
+    const cur = project.industries?.codes || [];
+    if (cur.length && [...cur].sort().join() !== [...(mk.industryCodes || [])].sort().join()) out.push('<div class="small">注意：確認的產業在產生市場洞察後已變更，以下內容依產生當時的產業。</div>');
+    out.push(`<div class="small">依據產業：${esc(mk.industries.map((x) => x.name).join('、'))}${mk.period ? `・${esc(mk.period.from)}～${esc(mk.period.to)}` : ''}・資料來源：財政部電子發票開放資料、稅籍登記（電子發票口徑，不等於產業營業額）</div>`);
+    for (const w of mk.warnings || []) out.push(`<div class="small">⚠ ${esc(w)}</div>`);
+    if (mk.summary) out.push(`<p>${esc(mk.summary)}<span class="small">（AI 推論）</span></p>`);
+    const metrics = (mk.metrics || []).filter((m) => ['amount', 'yoyPeriod', 'avgPerInvoice', 'carrierShare', 'businesses', 'peak', 'low', 'topCities', 'fastestCity'].includes(m.key));
+    if (metrics.length) out.push(`<table class="grid"><thead><tr><th style="width:20%">產業</th><th style="width:30%">市場指標</th><th>數值</th><th style="width:18%">期間</th></tr></thead><tbody>${metrics.map((m) => `<tr><td class="l">${esc(m.industry)}</td><td class="l">${esc(m.label)}</td><td class="l">${esc(m.text)}</td><td>${esc(m.period || '')}</td></tr>`).join('')}</tbody></table>`);
+    const sg = mk.suggestions || [];
+    if (!sg.length) out.push('<p class="muted">沒有通過依據檢查的功能建議</p>');
+    else out.push(`<table class="grid"><thead><tr><th style="width:8%">優先級</th><th style="width:18%">建議功能</th><th>市場發現／理由／驗證</th><th style="width:16%">競品現況</th>${mk.target ? '<th style="width:9%">我方現況</th>' : ''}<th style="width:8%">依據</th></tr></thead><tbody>${sg.map((x) => {
+      const [, color] = PRIORITY[x.priority] || PRIORITY.P2;
+      return `<tr><td class="lab"><span style="color:${color};border:1px solid ${color};background:#fff;font-weight:700;padding:0 6px;border-radius:10px">${x.priority}</span></td><td class="l"><b>${esc(x.feature)}</b></td>
+        <td class="l"><div><b>市場</b> ${esc(x.marketFinding)}</div><div class="small">${x.metrics.map((m) => `${esc(m.label)} ${esc(m.text)}`).join('；')}</div><div><b>理由</b> ${esc(x.reason)}</div><div><b>價值</b> ${esc(x.value)}</div><div><b>驗證</b> ${esc(x.validation)}</div></td>
+        <td class="l">${x.competitorRef ? `${esc(x.competitorRef.sites.join('、'))}${ev(x.competitorRef.evidence)}` : '<span class="muted">沒有競品依據</span>'}</td>${mk.target ? `<td>${esc(x.ownStatus || '無法判斷')}</td>` : ''}<td>${esc(x.strength)}</td></tr>`;
+    }).join('')}</tbody></table>`);
+    out.push('<div class="note">市場指標由系統依政府資料計算；建議與機會為 AI 推論；依據強度由系統依引用的市場指標數與競品頁面依據計算。</div>');
+    if (mk.opportunities?.length) out.push(`<h3>市場機會</h3><ul>${mk.opportunities.map((x) => `<li><b>${esc(x.title)}</b>：${esc(x.detail)}<span class="small">（${x.metrics.map((m) => `${esc(m.label)} ${esc(m.text)}`).join('；')}）</span></li>`).join('')}</ul>`);
+    const tv = [...(mk.hypotheses || []).map((h) => `${h.text}${h.validation ? `；驗證：${h.validation}` : ''}`), ...(mk.toVerify || [])];
+    if (tv.length) out.push(`<h3>待驗證</h3><ul>${tv.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`);
+  }
+
   // 附錄
   out.push('<h2 style="break-before:page">附錄</h2>');
   let ax = 0; const ah = (t) => `<h3>${'ABCDEF'[ax++]}. ${t}</h3>`; // 附錄編號依實際有的項目排列

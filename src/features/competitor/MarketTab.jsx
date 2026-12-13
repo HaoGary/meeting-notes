@@ -9,6 +9,7 @@ import { Section } from './OverviewTab';
 import { Empty } from './common';
 import { SourceChip } from './IndustryField';
 import { DOC_TABLE_SX } from './doc';
+import MarketInsight from './MarketInsight';
 
 // 代收轉付比例高、電子發票金額明顯低於實際營業額的產業（實測：旅行業 2026-10 全國僅約 9,900 萬元）
 export const UNDERCOUNT = { '79': '旅行業多以代收轉付收據收款，電子發票金額明顯低於實際營業額，請以趨勢、淡旺季與縣市占比為主要參考，不要直接當成市場規模。' };
@@ -186,7 +187,7 @@ function Sources({ list, latest, demo }) {
   );
 }
 
-export default function MarketTab({ api, project, onGoOverview }) {
+export default function MarketTab({ api, project, onGoOverview, insight, insightCtl }) {
   const { isMobile } = useDevice();
   const [ind, setInd] = useState(undefined); // undefined = 載入中；null = 讀取失敗
   const [pick, setPick] = useState('all'); // 'all' = 所選產業合計，或單一產業代碼
@@ -277,6 +278,7 @@ export default function MarketTab({ api, project, onGoOverview }) {
         <Section title="縣市分布" extra={<Typography fontSize={12.5} color="text.secondary">商家所在地・{shownPeriod}</Typography>}>
           <Box sx={{ p: { xs: 1.5, sm: 2 } }}><Cities data={data.city} compact={isMobile} /></Box>
         </Section>
+        {insightCtl && <MarketInsight insight={insight} codes={confirmed.map((x) => x.code)} ctl={insightCtl} />}
         <Section title="資料來源">
           <Box sx={{ p: { xs: 1.5, sm: 2 } }}><Sources list={o.sources || []} latest={o.latestMonth} demo={!!o.demo} /></Box>
         </Section>

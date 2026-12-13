@@ -149,7 +149,7 @@ test('未驗證：卡關點分 observed／unverified；無法確認的不進事�
 
 test('跨網站 Agent 輸出格式都能轉為 OpenAI 嚴格 JSON Schema', async () => {
   const { FlowplanSchema } = await import('../src/agents/flowplan.js');
-  for (const s of [compareSchema(['S1', 'S2']), OptimizeSchema, ownSchema(['find', 'detail']), MasterSchema, FlowplanSchema]) {
+  for (const s of [compareSchema(['S1', 'S2']), OptimizeSchema, ownSchema(['find', 'detail']), MasterSchema, FlowplanSchema, (await import('../src/agents/market.js')).MarketSchema]) {
     const js = z.toJSONSchema(s);
     const walk = (n) => { if (n?.type === 'object') { assert.deepEqual(Object.keys(n.properties).sort(), [...n.required].sort()); Object.values(n.properties).forEach(walk); } if (n?.items) walk(n.items); (n?.anyOf || []).forEach(walk); };
     walk(js);
@@ -460,4 +460,105 @@ test('產業辨識：Master 資料不足略過時，仍保存稅籍登記結果'
 test('模型單價：gpt-5-mini 停用後的預設快速模型有單價', async () => {
   const { DEFAULT_PRICING } = await import('../src/agents/pricing.js');
   assert.deepEqual(DEFAULT_PRICING['gpt-6.1-terra'], { input: 1, cached: 0.05, output: 5 });
+});
+
+// ── 市場洞察（第四階段） ──
+const mkInd = (code, name, extra = {}) => ({
+  code, name,
+  overview: { hasData: true, period: { from: '2025-11', to: '2026-10', months: 12 }, latestMonth: '2026-10', amount: 501200000000, invoices: 3200000000, avgPerInvoice: 156.6, yoyPeriod: 0.148, yoyMonth: 0.102, carrierShare: 0.4123, businesses: { count: 160321, statDate: '2026-12-01' } },
+  byCity: { rows: [{ city: '臺北市', share: 0.2, yoy: 0.05 }, { city: '新北市', share: 0.15, yoy: 0.21 }, { city: '臺中市', share: 0.1, yoy: null }] },
+  seasonality: { completeYears: [2023, 2024, 2025], index: Array.from({ length: 12 }, (_, i) => ({ month: i + 1, index: [1.2, 0.9, 1.0, 1.0, 1.0, 1.0, 1.1, 1.15, 0.95, 0.9, 0.85, 0.95][i] })) },
+  ...extra,
+});
+
+test('市場洞察：市場指標由程式計算；沒有指標依據、自行寫數字的建議剔除；依據強度、我方現況、低估提醒由程式標示', async () => {
+  const { buildMarketMetrics, buildMarketSpec } = await import('../src/agents/market.js');
+  const industries = [mkInd('56', '餐飲業'), mkInd('79', '旅行及相關服務業', { overview: { hasData: false } })];
+  const metrics = buildMarketMetrics(industries);
+  assert.ok(metrics.every((m) => m.code === '56'), '沒有資料的產業不產生指標');
+  const by = Object.fromEntries(metrics.map((m) => [m.key, m]));
+  assert.equal(by.amount.text, 'NT$5012 億'); assert.equal(by.yoyPeriod.text, '+14.8%'); assert.equal(by.carrierShare.text, '41.2%');
+  assert.equal(by.peak.text, '1 月（指數 1.20）、8 月（指數 1.15）'); assert.equal(by.low.text, '11 月（指數 0.85）、10 月（指數 0.90）');
+  assert.equal(by.fastestCity.text, '新北市 +21.0%'); assert.equal(by.businesses.text, '160,321 家');
+  const F = buildFacts({ sites, results: siteResults, pagesById });
+  const gap = F.facts.find((f) => f.kind === 'gap'); const compFeat = F.facts.find((f) => f.kind === 'feature' && f.siteId === 'b');
+  const spec = buildMarketSpec({ project: { name: 'p' }, sites, facts: F, industries, metrics, pagesById, model: 'gpt-5.5' });
+  const text = spec.input[0].content[0].text;
+  assert.match(text, /D1｜餐飲業｜消費金額（近 12 個月）｜NT\$5012 億/); assert.match(text, /旅行業多數交易以代收轉付收據開立/);
+  const D = (k) => by[k].id;
+  const sug = (x) => ({ feature: '加入線上付款', marketFinding: '餐飲消費持續成長', metrics: [D('yoyPeriod')], competitorFacts: [], ownFacts: [], ownStatus: '未發現', reason: 'r', value: 'v', priority: 'P1', validation: '線上成交數', ...x });
+  const out = spec.postProcess({ summary: '市場成長，建議補上線上付款', opportunities: [{ title: '載具普及', detail: 'd', metrics: [D('carrierShare')], facts: [compFeat.id] }, { title: '無依據', detail: 'd', metrics: ['D99'], facts: [] }],
+    hypotheses: [{ text: '旺季可推套餐', metrics: [D('peak')], validation: '旺季訂單' }],
+    suggestions: [
+      sug({ metrics: [D('yoyPeriod'), D('amount')], competitorFacts: [compFeat.id], ownFacts: [gap.id], priority: 'P0' }),
+      sug({ feature: '無指標', metrics: [] }),
+      sug({ feature: '自己寫數字', marketFinding: '年增 30%' }),
+      sug({ feature: '引用指標的數字可以', marketFinding: '年增 14.8%', priority: 'P0' }),
+      sug({ feature: '第三條 P0', ownStatus: '已有', priority: 'P0' }),
+    ], toVerify: ['確認外送平台占比'] });
+  assert.deepEqual(out.suggestions.map((s) => s.feature), ['加入線上付款', '引用指標的數字可以', '第三條 P0']);
+  assert.equal(out._dropped, 2); assert.equal(out.rejected, 1);
+  const [s1, s2, s3] = out.suggestions;
+  assert.equal(s1.strength, '強'); assert.deepEqual(s1.competitorRef.sites, ['競品B']); assert.equal(s1.ownStatus, '未發現');
+  assert.deepEqual(s1.metrics.map((m) => m.text), ['+14.8%', 'NT$5012 億'], '數字由資料庫帶入');
+  assert.equal(s2.strength, '弱'); assert.equal(s2.priority, 'P0');
+  assert.equal(s3.priority, 'P1', 'P0 最多 2 條'); assert.equal(s3.ownStatus, '無法判斷', '已有但沒有我方依據');
+  assert.deepEqual(out.opportunities.map((o) => o.title), ['載具普及']); assert.deepEqual(out.opportunities[0].sites, ['競品B']);
+  assert.equal(out.hypotheses[0].kind, 'hypothesis'); assert.equal(out.metrics[0].kind, 'fact');
+  assert.equal(out.warnings.length, 1); assert.deepEqual(out.industryCodes, ['56', '79']);
+  // 沒有我方網站：ownStatus 不判斷
+  const mspec = buildMarketSpec({ project: { name: 'p' }, sites: sites.map((x) => ({ ...x, is_own: false })), facts: buildFacts({ sites: sites.map((x) => ({ ...x, is_own: false })), results: siteResults, pagesById }), industries, metrics, pagesById, model: 'm' });
+  assert.equal(mspec.postProcess({ summary: 's', opportunities: [], hypotheses: [], suggestions: [sug({})], toVerify: [] }).suggestions[0].ownStatus, null);
+  // 資料不足
+  assert.equal(buildMarketSpec({ project: {}, sites, facts: F, industries: [], metrics: [], pagesById, model: 'm' }).insufficient, '尚未確認產業');
+  assert.match(buildMarketSpec({ project: {}, sites, facts: F, industries: [industries[1]], metrics: [], pagesById, model: 'm' }).insufficient, /沒有電子發票/);
+});
+
+const marketRouter = (base, { fail = false } = {}) => {
+  const fn = async (args) => {
+    if (args.name !== 'market') return base(args);
+    base.calls.push(args);
+    if (fail) throw Object.assign(new Error('boom'), { status: 400 });
+    const yoy = args.input[0].content[0].text.match(/(D\d+)｜餐飲業｜近 12 個月年增率/)[1];
+    return { output: { summary: '餐飲市場成長', opportunities: [], hypotheses: [], suggestions: [{ feature: '補上線上付款', marketFinding: '市場成長', metrics: [yoy], competitorFacts: [], ownFacts: [], ownStatus: '未發現', reason: 'r', value: 'v', priority: 'P1', validation: 'x' }], toVerify: [] }, usage: { input: 3000, cached: 0, output: 800 } };
+  };
+  fn.calls = base.calls; return fn;
+};
+
+test('市場洞察：完整分析時已確認產業才執行；只執行市場洞察的任務沿用其他結果、費用累計、更新報告', async () => {
+  const store = await mkProjectStore();
+  const asked = [];
+  store.marketMetrics = async (codes) => { asked.push(codes); return codes.map((c) => mkInd(c, '餐飲業')); };
+  // 未確認產業：不執行
+  let call = marketRouter(router());
+  await runAnalysis({ store, project: store.db.project, runNo: 1, budgetUsd: 2, models, callModel: call, log: () => {} });
+  assert.ok(!call.calls.some((c) => c.name === 'market')); assert.equal(asked.length, 0);
+  const firstCost = store.db.reports[0].cost_usd;
+  const before = JSON.stringify(store.db.results.filter((r) => r.agent !== 'market'));
+  // 確認產業後只執行市場洞察
+  store.db.project.industries = { codes: ['56'] };
+  call = marketRouter(router());
+  const r = await processAnalyzeJob({ id: 'j3', project_id: 'p1', run_no: 1, payload: { budgetUsd: 2, agents: ['market'] } }, { store, models, callModel: call, log: () => {}, touchMs: 10_000 });
+  assert.equal(r.status, 'done');
+  assert.deepEqual(call.calls.map((c) => c.name), ['market']); assert.deepEqual(asked, [['56']]);
+  assert.equal(JSON.stringify(store.db.results.filter((x) => x.agent !== 'market')), before, '其他結果不變');
+  const m = store.db.results.find((x) => x.agent === 'market').data;
+  assert.equal(m.suggestions[0].metrics[0].text, '+14.8%'); assert.equal(m.model, 'gpt-5.5');
+  assert.equal(store.db.reports.length, 1); assert.equal(store.db.reports[0].summary, '總結');
+  assert.ok(store.db.reports[0].cost_usd > firstCost, '報告費用含之前的費用');
+  assert.equal(store.db.agentRuns.filter((x) => x.agent === 'market').length, 1);
+  // 市場洞察失敗：任務回報失敗（其他結果與報告保留）
+  const r2 = await processAnalyzeJob({ id: 'j4', project_id: 'p1', run_no: 1, payload: { budgetUsd: 2, agents: ['market'] } }, { store, models, callModel: marketRouter(router(), { fail: true }), log: () => {}, touchMs: 10_000 });
+  assert.equal(r2.status, 'failed'); assert.ok(store.db.reports.length === 1);
+  // 新一次完整分析：已確認產業時自動執行
+  call = marketRouter(router());
+  await runAnalysis({ store, project: store.db.project, runNo: 2, budgetUsd: 2, models, callModel: call, log: () => {} });
+  assert.deepEqual(call.calls.slice(-1).map((c) => c.name), ['market']);
+  assert.ok(store.db.results.some((x) => x.agent === 'market' && x.run_no === 2));
+  // PDF：第 6 節市場數據與產品機會；數字來自市場指標
+  const { buildReportHtml } = await import('../src/report.js');
+  const ag = {}; for (const r of store.db.results.filter((x) => x.run_no === 2)) (ag[r.agent] ||= {})[r.site_id || 'project'] = r.data;
+  const html = buildReportHtml({ project: store.db.project, sites: Object.values(store.db.sites), report: { ...store.db.reports.find((x) => x.run_no === 2), created_at: new Date().toISOString() }, agents: ag, pages: new Map(store.db.pages.map((p) => [p.id, p])) });
+  assert.match(html, /6\. 市場數據與產品機會/); assert.match(html, /近 12 個月年增率 \+14\.8%/); assert.match(html, /補上線上付款/);
+  assert.ok(!buildReportHtml({ project: store.db.project, sites: Object.values(store.db.sites), report: { created_at: new Date().toISOString() }, agents: { ...ag, market: undefined }, pages: new Map() }).includes('市場數據與產品機會'));
 });

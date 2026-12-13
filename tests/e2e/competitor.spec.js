@@ -238,7 +238,7 @@ test('報告列印：網站分組、表格不超出頁寬', async ({ page }) => 
   // 文件式排版：H1／H2／H3 標題層級；報告內不使用卡片外框（沒有巢狀卡片）
   const rep = page.locator('#ca-report');
   await expect(rep.locator('h1')).toHaveText('示範：旅遊網站比較');
-  await expect(rep.locator('h2')).toHaveText(['1. 整體分析摘要', '2. 競品比較', '3. 優先改善建議', '4. 建議功能與流程']);
+  await expect(rep.locator('h2')).toHaveText(['1. 整體分析摘要', '2. 競品比較', '3. 優先改善建議', '4. 建議功能與流程', '5. 市場數據與產品機會']);
   await expect(rep.locator('h3')).toHaveText(['規劃摘要', '建議功能', '建議流程']);
   await expect(rep.locator('.MuiPaper-outlined')).toHaveCount(0);
   // 比較面向只顯示名稱，不顯示副標（結論句）
@@ -600,5 +600,19 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   await expect(m.getByText(/^2023\/01–2026\/10・電子發票口徑/)).toBeVisible();
   await m.getByRole('button', { name: '近 36 個月' }).click();
   await expect(m.getByText(/^2023\/11–2026\/10・電子發票口徑/)).toBeVisible();
+  // AI 市場洞察：數字來自市場指標；依據強度、敘述類型標示；示範專案不能重新產生
+  const ins = page.getByTestId('ca-insight');
+  await expect(page.getByText('AI 市場洞察與功能建議')).toBeVisible();
+  await expect(ins.getByTestId('ca-insight-item')).toHaveCount(2);
+  await expect(ins.getByTestId('ca-insight-item').first()).toContainText('補上線上付款');
+  await expect(ins.getByTestId('ca-insight-item').first()).toContainText('依據強');
+  await expect(ins.getByTestId('ca-insight-item').first()).toContainText('近 12 個月年增率+4.8%');
+  await expect(ins.getByText('市場事實').first()).toBeVisible();
+  await expect(ins.getByText(/已剔除 1 條含未經資料庫驗證數字的內容/)).toBeVisible();
+  await expect(page.getByTestId('ca-insight-run')).toHaveCount(0);
+  // 報告：市場數據與產品機會章節
+  await page.getByRole('tab', { name: '報告', exact: true }).click();
+  await expect(page.getByTestId('ca-report-market')).toContainText('5. 市場數據與產品機會');
+  await expect(page.getByTestId('ca-report-market')).toContainText('補上線上付款');
   errors.assertNone();
 });
