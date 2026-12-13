@@ -45,7 +45,8 @@ export function createSupabaseStore({ url, key }) {
 
     // ── AI 分析 ──
     async pagesForAnalysis(projectId) {
-      return ok(await sb.from('ca_pages').select('id, site_id, url, path, title, category, depth, source, status, meta, style, shots, text_excerpt').eq('project_id', projectId), 'pages for analysis');
+      // 固定順序（深度 → 路徑 → 網址）：同樣的頁面每次組出相同的 AI 輸入，單站分析快取才比對得到
+      return ok(await sb.from('ca_pages').select('id, site_id, url, path, title, category, depth, source, status, meta, style, shots, text_excerpt').eq('project_id', projectId).order('depth').order('path').order('url'), 'pages for analysis');
     },
     // 產業辨識：有完整 HTML 的頁面、有消費資料的產業（中類與合併類）
     async htmlPagesOf(projectId) { return ok(await sb.from('ca_pages').select('id, site_id, path, depth, status, html_path').eq('project_id', projectId).not('html_path', 'is', null), 'html pages'); },
