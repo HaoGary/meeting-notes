@@ -81,7 +81,7 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
     if (items.length) kn.push(!sites.some((s) => s.is_own) ? ['值得參考的做法', `${items.length} 項`] : ['P0 建議', `${items.filter((x) => x.priority === 'P0').length} 項`]);
     if (KEY_NUMBERS && kn.length) out.push(`<div class="kn">${kn.map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}</div>`);
   }
-  const market = !sites.some((s) => s.is_own); // 市場研究模式：不分 P0–P2，依採用網站數排序
+  const market = project.settings?.mode === 'market' || !sites.some((s) => s.is_own); // 市場研究模式：不分 P0–P2，依採用網站數排序（與前端 isMarketMode 相同）
   if (items.length && !market) out.push(`<div class="small">改善建議：${Object.keys(PRIORITY).map((k) => `${k} ${items.filter((x) => x.priority === k).length} 項`).join('・')}${gaps.length ? `；資料不足／分析限制 ${gaps.length} 項（見附錄）` : ''}</div>`);
 
   // 第 2～5 節共用的對照表樣式：網站色標頭（可再分兩欄）、第一欄淡粉底、全格線

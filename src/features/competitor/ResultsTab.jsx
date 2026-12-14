@@ -9,14 +9,14 @@ import {
   Alert, Box, Chip, IconButton, Popover, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tooltip, Typography,
 } from '@mui/material';
 import ExpandMore from '@mui/icons-material/ExpandMore';
-import { CORE_FEATURES, PRIORITY, chunkSites, featureValue } from './constants';
+import { CORE_FEATURES, PRIORITY, chapterLabel, chunkSites, featureValue, isMarketMode, reportChapters } from './constants';
 import { Section } from './OverviewTab';
 import { DOC_TABLE_SX, useDoc } from './doc';
 import { SITE_COLORS } from './MobileResults';
 import { Sev, VAL, ValIcon, scoreDetailOf, scoreTip, staleEvidence, useEvidence } from './ResultTabs';
 import { MobileDiff, MobileFindings, MobileLegend, MobileSites } from './MobileResults';
 import { useDevice } from '../../hooks/useDevice';
-import { FeatureGap, coreMatrix, hasVerdicts } from './CompareViz'; // VerdictOverview 保留於 CompareViz（目前未使用）
+import { FeatureGap, hasVerdicts } from './CompareViz'; // VerdictOverview 保留於 CompareViz（目前未使用）
 
 const ok = (d) => (d && !d.insufficient ? d : null);
 const SEV_ORDER = { high: 0, medium: 1, low: 2 };
@@ -58,10 +58,10 @@ function FindingItem({ item, chips }) {
 }
 
 // ── 1. 整體分析摘要 ──
-function SummarySection({ c, m, items, sites, market }) {
+function SummarySection({ c, m, items, sites, market, title = '1. 整體分析摘要' }) {
   const summary = m?.summary || c?.summary;
   return (
-    <Section title="1. 整體分析摘要">
+    <Section title={title}>
       <Box p={2}>
         {summary ? <Typography fontSize={14.5} lineHeight={1.8}>{summary}</Typography> : <NoData>資料不足：AI 結論摘要沒有完成</NoData>}
         {m?.keyPoints?.length > 0 && (
@@ -130,11 +130,10 @@ function SiteTables({ sites, report, render }) {
 
 // ── 2. 競品比較（原 2 關鍵差異、3 優勢與待改善、4 重點發現整合為一張對照表） ──
 // 每個網站一組欄位，下分「優點」「缺點」；列：關鍵差異面向 → 整體評估 → 響應式→ 體驗分數 → 功能差異
-function CompareSection({ results, sites, c, chips, report, findings = true }) {
+function CompareSection({ results, sites, c, chips, report, findings = true, title = '2. 競品比較' }) {
   const viz = hasVerdicts(c); // 有領先／相近／較弱判定：比較總覽矩陣＋明細（分數、功能差異移到矩陣與第 3 節）
   const { isMobile } = useDevice();
   const cited = useMemo(() => new Set(c?.cited || []), [c]);
-  const title = '2. 競品比較';
   const data = findings ? sites.map((s) => ({ s, areas: findingsOf(results, s.id) })) : [];
   const areas = data[0]?.areas.map(([label]) => label) || [];
   if (!c && !areas.length) return <Section title={title}><Box p={2}><NoData>資料不足：{results.compare?.project?.reason || '沒有進行競品比較'}</NoData></Box></Section>;
@@ -258,11 +257,11 @@ function CompareSection({ results, sites, c, chips, report, findings = true }) {
 }
 
 // ── 3. 功能差異：依群組列出，群組列顯示覆蓋率；預設只顯示各站不同的功能 ──
-function FeatureSection({ c, sites, report }) {
+function FeatureSection({ c, sites, report, title }) {
   const { isMobile } = useDevice();
-  if (!coreMatrix(c).length || !hasVerdicts(c)) return null; // 舊格式（沒有判定）的功能差異仍在第 2 節表格中
+  if (!title) return null; // 舊格式（沒有判定）的功能差異仍在第 2 節表格中（章節由 reportChapters 決定）
   return (
-    <Section title="3. 功能差異">
+    <Section title={title}>
       <Box sx={{ p: { xs: 1.5, sm: 2 } }}><FeatureGap c={c} sites={sites} compact={isMobile} report={report} /></Box>
     </Section>
   );
@@ -272,11 +271,10 @@ function FeatureSection({ c, sites, report }) {
 const PRI_CHIP = { P0: ['#dc2626', '#fee2e2'], P1: ['#b45309', '#fef3c7'], P2: ['#4b5563', '#f3f4f6'] };
 
 // market：市場研究模式（沒有我方網站）→ 標題改為「值得參考的做法」、不分 P0–P2，依採用網站數排序
-function ActionsSection({ o, items: all, report, market, thumb, sites, n = 4 }) {
+function ActionsSection({ o, items: all, report, market, thumb, sites, title }) {
   const [filter, setFilter] = useState('all');
   const [open, setOpen] = useState({});
   const { isMobile } = useDevice();
-  const title = market ? `${n}. 值得參考的做法` : `${n}. 優先改善建議`;
   if (!o) return <Section title={title}><Box p={2}><NoData>資料不足：AI 沒有產生{market ? '可參考的做法' : '改善建議'}</NoData></Box></Section>;
   const items = market ? all.slice().sort((a, b) => (b.sites?.length || 0) - (a.sites?.length || 0)) : all;
   const list = market || filter === 'all' ? items : items.filter((x) => x.priority === filter);
@@ -386,7 +384,8 @@ export default function ResultsTab({ project, results, pages, report = false }) 
   const c = ok(results.compare?.project); const o = ok(results.optimize?.project); const m = ok(results.master?.project);
   const sites = orderSites(project.sites);
   const items = o?.items || [];
-  const market = project.settings?.mode === 'market' || !project.sites.some((s) => s.isOwn);
+  const market = isMarketMode(project);
+  const chapters = reportChapters({ project, results });
   const shots = project.settings?.mode === 'shots'; // 截圖分析：沒有單站發現，比較表不含重點發現列
   const doc = useDoc();
   return (
@@ -397,10 +396,10 @@ export default function ResultsTab({ project, results, pages, report = false }) 
           分析完成後網站已重新擷取，{stale.missing === stale.total ? '結論引用的頁面都' : `結論引用的 ${stale.total} 個頁面中有 ${stale.missing} 個`}已更新，舊截圖無法顯示。結論仍依上次擷取的內容，請按「重新分析」更新結論與依據。
         </Alert>
       )}
-      <SummarySection c={c} m={m} items={items} sites={sites} market={market} />
-      <CompareSection results={results} sites={sites} c={c} chips={ev.chips} report={report} findings={!shots} />
-      <FeatureSection c={c} sites={sites} report={report} />
-      <ActionsSection project={project} o={o} items={items} report={report} thumb={ev.thumb} market={market} sites={sites} n={coreMatrix(c).length && hasVerdicts(c) ? 4 : 3} />
+      <SummarySection c={c} m={m} items={items} sites={sites} market={market} title={chapterLabel(chapters, 'summary')} />
+      <CompareSection results={results} sites={sites} c={c} chips={ev.chips} report={report} findings={!shots} title={chapterLabel(chapters, 'compare')} />
+      <FeatureSection c={c} sites={sites} report={report} title={chapterLabel(chapters, 'features')} />
+      <ActionsSection project={project} o={o} items={items} report={report} thumb={ev.thumb} market={market} sites={sites} title={chapterLabel(chapters, 'actions')} />
       {!c && !o && !m && <Alert severity="info" sx={{ fontSize: 13 }}>這次分析沒有產生跨網站比較。</Alert>}
       {ev.dialog}
     </Stack>

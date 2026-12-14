@@ -698,3 +698,31 @@ test('報告 PDF：章節與畫面一致，含建議功能與流程（步驟清�
   assert.match(html, /門市搜尋/); assert.match(html, /<b>先找店再點餐<\/b>：減少來回/);
   assert.match(html, /［判斷］<\/span>有定位權限？/); assert.match(html, /有 → 顯示附近門市/); assert.match(html, /（AI 規劃建議）/);
 });
+
+test('報告 PDF：章節名稱與編號和前端 reportChapters 一致（各種資料組合）', async (t) => {
+  const { existsSync } = await import('node:fs');
+  const url = new URL('../../src/features/competitor/constants.js', import.meta.url);
+  if (!existsSync(url)) return t.skip('沒有前端程式（只部署 Worker 時）');
+  const { reportChapters } = await import(url.href);
+  const { buildReportHtml } = await import('../src/report.js');
+  const verdictCompare = { rows: [{ topic: '首屏', cells: { s1: { verdict: 'lead', pros: ['a'], cons: [] }, s2: { verdict: 'lag', pros: [], cons: ['b'] } } }],
+    matrix: [{ feature: '站內搜尋', group: '搜尋', values: { s1: 'yes', s2: 'no' } }], perSite: {} };
+  const oldCompare = { highlights: [{ title: '差異', detail: 'x', evidence: [] }], matrix: [{ feature: '站內搜尋', group: '搜尋', values: { s1: 'yes', s2: 'no' } }] };
+  const plan = { kind: 'flowplan', summary: 's', principles: [], features: [], flows: [] };
+  const mk = { industries: [{ name: '餐飲業' }], industryCodes: ['56'], metrics: [], suggestions: [] };
+  const opt = { items: [{ title: 't', priority: 'P1', problem: 'p', solution: 's', benefit: 'b', area: '功能', cost: '低', sites: [] }] };
+  const own = [{ id: 's1', name: '甲', url: 'https://a.example', is_own: true }, { id: 's2', name: '乙', url: 'https://b.example', is_own: false }];
+  const mkt = own.map((s) => ({ ...s, is_own: false }));
+  const cases = [
+    ['我方＋新格式＋流程＋市場', { settings: {} }, own, { compare: { project: verdictCompare }, optimize: { project: opt }, function: { project: plan }, market: { project: mk } }],
+    ['市場研究＋舊格式', { settings: { mode: 'market' } }, mkt, { compare: { project: oldCompare }, optimize: { project: opt } }],
+    ['截圖分析（不顯示市場）', { settings: { mode: 'shots' } }, own, { compare: { project: verdictCompare }, optimize: { project: opt }, market: { project: mk } }],
+    ['沒有比較結果', { settings: {} }, own, { optimize: { project: opt }, function: { project: plan } }],
+  ];
+  for (const [name, proj, sites, agents] of cases) {
+    const html = buildReportHtml({ project: { name: 'P', ...proj }, sites, report: { created_at: new Date().toISOString() }, agents, pages: new Map() });
+    const pdf = (html.match(/<h2[^>]*>[^<]*<\/h2>/g) || []).map((h) => h.replace(/<[^>]+>/g, '')).filter((x) => x !== '附錄');
+    const front = reportChapters({ project: { ...proj, sites }, results: agents }).map((x) => x.label);
+    assert.deepEqual(pdf, front, name);
+  }
+});

@@ -2,7 +2,7 @@
 // - 複製：同時放入 text/html（Notion 貼上時表格、標題、清單會保留格式）與 text/plain（Markdown）
 // - 下載：.md 檔，可用 Notion「匯入 → Markdown」
 // - 內容全部取自已存的分析結果，不另外呼叫 AI；章節編號與畫面相同
-import { CORE_FEATURES } from './constants';
+import { CORE_FEATURES, chapterLabel, hasFeatureChapter, isMarketMode, reportChapters } from './constants';
 
 const ok = (d) => (d && !d.insufficient ? d : null);
 const VAL = { yes: '有', partial: '部分', not_found: '無', no: '沒有', unverified: '未驗證' };
@@ -30,12 +30,13 @@ export function buildReportBlocks({ project: p, results }) {
   const c = ok(results.compare?.project); const o = ok(results.optimize?.project); const m = ok(results.master?.project);
   const sites = [...p.sites].sort((a, b) => Number(!!b.isOwn) - Number(!!a.isOwn));
   const shots = p.settings?.mode === 'shots';
-  const market = p.settings?.mode === 'market' || !p.sites.some((s) => s.isOwn);
+  const market = isMarketMode(p);
+  const chapters = reportChapters({ project: p, results });
+  const chap = (key) => chapterLabel(chapters, key);
   const items = o?.items || [];
   const keyNames = c?.keyFeatures?.items?.length ? c.keyFeatures.items.map((x) => x.feature) : CORE_FEATURES;
   const core = (c?.matrix || []).filter((x) => keyNames.includes(x.feature));
-  const hasVerdicts = (c?.rows || []).some((r) => r.cells && Object.values(r.cells).some((x) => x?.verdict && x.verdict !== 'unknown'));
-  const featureSection = !!(core.length && hasVerdicts);
+  const featureSection = hasFeatureChapter(c);
 
   // 封面
   h(1, p.name);
@@ -44,12 +45,12 @@ export function buildReportBlocks({ project: p, results }) {
   para(sites.map((s) => `${siteName(s)}${/^shots:/.test(s.url || '') ? '' : `（${hostOf(s.url)}）`}`).join('、'));
 
   // 1. 整體分析摘要
-  h(2, '1. 整體分析摘要');
+  h(2, chap('summary'));
   para(m?.summary || c?.summary || '資料不足：AI 結論摘要沒有完成');
   ul((m?.keyPoints || []).slice(0, 3));
 
   // 2. 競品比較：一個網站一組「優點／缺點」欄
-  h(2, '2. 競品比較');
+  h(2, chap('compare'));
   if (!c) para(`資料不足：${results.compare?.project?.reason || '沒有進行競品比較'}`);
   else {
     const head = ['比較面向', ...sites.flatMap((s) => [`${siteName(s)}・優點`, `${siteName(s)}・缺點`])];
@@ -88,11 +89,10 @@ export function buildReportBlocks({ project: p, results }) {
   }
 
   // 3. 功能差異
-  let chap = 3;
-  if (featureSection) { h(2, '3. 功能差異'); featureTable(); chap = 4; }
+  if (featureSection) { h(2, chap('features')); featureTable(); }
 
   // 4. 優先改善建議／值得參考的做法
-  h(2, `${chap}. ${market ? '值得參考的做法' : '優先改善建議'}`);
+  h(2, chap('actions'));
   if (!o) para(`資料不足：AI 沒有產生${market ? '可參考的做法' : '改善建議'}`);
   else if (!items.length) para('沒有產生有足夠依據的改善建議');
   else if (market) {
@@ -111,8 +111,7 @@ export function buildReportBlocks({ project: p, results }) {
   // 5. 建議功能與流程
   const plan = results.function?.project?.kind === 'flowplan' ? results.function.project : null;
   if (plan) {
-    chap += 1;
-    h(2, `${chap}. 建議功能與流程`);
+    h(2, chap('flowplan'));
     para(plan.summary);
     ul((plan.principles || []).map((x) => `**${String(x.text || '').replace(/[。．.]$/, '')}**${x.reason ? `：${x.reason}` : ''}`));
     if (plan.features?.length) {
@@ -137,8 +136,7 @@ export function buildReportBlocks({ project: p, results }) {
   // 6. 市場數據與產品機會
   const mk = !shots && ok(results.market?.project) ? results.market.project : null;
   if (mk) {
-    chap += 1;
-    h(2, `${chap}. 市場數據與產品機會`);
+    h(2, chap('market'));
     note(`依據產業：${(mk.industries || []).map((x) => x.name).join('、')}${mk.period ? `・${mk.period.from}～${mk.period.to}` : ''}・資料來源：財政部電子發票開放資料、稅籍登記（電子發票口徑，不等於產業營業額）`);
     for (const w of mk.warnings || []) note(`⚠ ${w}`);
     if (mk.summary) para(`${mk.summary}（AI 推論）`);

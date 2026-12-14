@@ -9,12 +9,11 @@ import ContentCopyOutlined from '@mui/icons-material/ContentCopyOutlined';
 import FileDownloadOutlined from '@mui/icons-material/FileDownloadOutlined';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
 import { AppDialog, useToast } from '../../components/common/ui';
-import { hostOf } from './constants';
+import { chapterLabel, hostOf, reportChapters } from './constants';
 import { Section } from './OverviewTab';
 import ResultsTab from './ResultsTab';
 import { FlowPlanView, isFlowplan } from './FlowPlan';
 import MarketInsight from './MarketInsight';
-import { coreMatrix, hasVerdicts } from './CompareViz';
 import { DOC_TABLE_SX, DOC_TYPE, DocContext } from './doc';
 import { buildReportBlocks, copyReport, downloadMarkdown } from './reportMarkdown';
 
@@ -82,9 +81,8 @@ export default function ReportTab({ api, project: p, results: current, pages }) 
   const choose = async (runNo) => { await openRun(runNo); setHistoryOpen(false); };
   const results = view || current;
   const r = results.report;
-  // 分析結果的章節數：有功能差異節（新格式）時多一節
-  const cmp = results.compare?.project;
-  const nextNo = cmp && !cmp.insufficient && coreMatrix(cmp).length && hasVerdicts(cmp) ? 5 : 4;
+  // 章節與編號：與分析結果頁、匯出到 Notion、PDF 相同（reportChapters）
+  const chapters = reportChapters({ project: p, results });
   return (
     <Stack gap={1.5}>
       {/* 列印時只輸出報告內容（版面見 PRINT_CSS） */}
@@ -123,14 +121,14 @@ export default function ReportTab({ api, project: p, results: current, pages }) 
         <DocContext.Provider value={{ level: 2 }}>
           <Box mt={{ xs: 1, sm: 2 }}>
             <ResultsTab project={p} results={results} pages={pages} report />
-            {isFlowplan(results.function?.project) && (
+            {chapterLabel(chapters, 'flowplan') && isFlowplan(results.function?.project) && (
               <Box data-testid="ca-report-flowplan">
-                <Section title={`${nextNo}. 建議功能與流程`}><FlowPlanView project={p} plan={results.function.project} pages={pages} /></Section>
+                <Section title={chapterLabel(chapters, 'flowplan')}><FlowPlanView project={p} plan={results.function.project} pages={pages} /></Section>
               </Box>
             )}
-            {results.market?.project && !results.market.project.insufficient && p.settings?.mode !== 'shots' && (
+            {chapterLabel(chapters, 'market') && (
               <Box data-testid="ca-report-market">
-                <MarketInsight insight={results.market.project} codes={results.market.project.industryCodes} title={`${isFlowplan(results.function?.project) ? nextNo + 1 : nextNo}. 市場數據與產品機會`} report />
+                <MarketInsight insight={results.market.project} codes={results.market.project.industryCodes} title={chapterLabel(chapters, 'market')} report />
               </Box>
             )}
           </Box>

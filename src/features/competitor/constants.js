@@ -255,3 +255,31 @@ export const CORE_FEATURES = ['站內搜尋', '篩選與排序', '商品／服�
 
 // 標題結尾的標點（句號、逗號等）去掉，避免畫面出現「。：」（Worker 的 flowplan.js 有同樣規則，兩邊分開部署）
 export const noEndPunct = (t) => String(t || '').replace(/[。．.，,、；;：:！!？?\s]+$/u, '');
+
+// ── 報告章節（分析結果頁、報告頁、匯出到 Notion 共用；Worker 的 PDF 以測試確認一致） ──
+// 1 整體分析摘要、2 競品比較、3 功能差異（有領先／相近／較弱判定的新格式才獨立成章）、
+// 4 優先改善建議（沒有我方網站時為「值得參考的做法」）、5 建議功能與流程（有流程規劃時）、6 市場數據與產品機會（非截圖分析且有市場洞察時）
+// 沒有的章節不佔編號，後面依序遞補。results：各 Agent 結果（{ agent: { siteId | 'project': data } }）
+const usable = (d) => (d && !d.insufficient ? d : null);
+export const isMarketMode = (project) => project?.settings?.mode === 'market' || !(project?.sites || []).some((s) => s.isOwn ?? s.is_own);
+export const hasFeatureChapter = (c) => {
+  if (!c) return false;
+  const names = c.keyFeatures?.items?.length ? c.keyFeatures.items.map((x) => x.feature) : CORE_FEATURES;
+  const core = (c.matrix || []).some((m) => names.includes(m.feature));
+  const verdicts = (c.rows || []).some((r) => r.cells && Object.values(r.cells).some((x) => x?.verdict && x.verdict !== 'unknown'));
+  return core && verdicts;
+};
+export function reportChapters({ project, results = {} }) {
+  const c = usable(results.compare?.project);
+  const shots = project?.settings?.mode === 'shots';
+  const list = [
+    { key: 'summary', title: '整體分析摘要' },
+    { key: 'compare', title: '競品比較' },
+    hasFeatureChapter(c) && { key: 'features', title: '功能差異' },
+    { key: 'actions', title: isMarketMode(project) ? '值得參考的做法' : '優先改善建議' },
+    results.function?.project?.kind === 'flowplan' && { key: 'flowplan', title: '建議功能與流程' },
+    !shots && usable(results.market?.project) && { key: 'market', title: '市場數據與產品機會' },
+  ].filter(Boolean);
+  return list.map((x, i) => ({ ...x, no: i + 1, label: `${i + 1}. ${x.title}` }));
+}
+export const chapterLabel = (chapters, key) => chapters.find((x) => x.key === key)?.label || null;
