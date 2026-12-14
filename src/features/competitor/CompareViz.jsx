@@ -140,7 +140,6 @@ export function VerdictOverview({ c, sites, chips, compact }) {
       </TableContainer>
       <Stack direction="row" gap={1.5} flexWrap="wrap" mt={0.75} sx={{ '@media print': { display: 'none' } }}>
         {['lead', 'par', 'lag', 'unknown'].map((k) => <Stack key={k} direction="row" alignItems="center" gap={0.5}><VerdictMark v={k} compact /><Typography fontSize={12} color="text.secondary">{VERDICT[k].label}</Typography></Stack>)}
-        <Typography fontSize={12} color="text.secondary">・點格子查看優缺點與依據</Typography>
       </Stack>
       <Popover open={!!pop} anchorEl={pop?.anchor} onClose={() => setPop(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }} transformOrigin={{ vertical: 'top', horizontal: 'center' }}>
         {pop && (
@@ -199,7 +198,7 @@ export function FeatureGap({ c, sites, compact, report }) {
               if (!rows.length) return null;
               return [
                 <TableRow key={`g-${g.name}`} className="ca-keep-next" data-testid="ca-feature-group">
-                  <TableCell sx={{ bgcolor: '#f9f8f6 !important' }}><Typography fontSize={13} fontWeight={700} color="text.secondary">{g.name}<Box component="span" sx={{ fontWeight: 400 }}>・覆蓋率</Box></Typography></TableCell>
+                  <TableCell sx={{ bgcolor: '#f9f8f6 !important' }}><Typography fontSize={13} fontWeight={700} color="text.secondary">{g.name}</Typography></TableCell>
                   {sites.map((s) => { const p = coverage(g.items, s); return <TableCell key={s.id} align="center" sx={{ bgcolor: '#f9f8f6 !important', textAlign: 'center !important' }}><Typography textAlign="center" fontSize={compact ? 11.5 : 13} fontWeight={700} color={p == null ? 'text.disabled' : 'text.secondary'} sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{p == null ? '—' : `${p}%`}</Typography></TableCell>; })}
                 </TableRow>,
                 ...rows.map((m) => {
@@ -275,10 +274,7 @@ export function PriorityMatrix({ items, sites, market, compact, onPick }) {
           )),
         ])}
       </Box>
-      <Typography fontSize={12} color="text.secondary" mt={0.75}>
-        {market ? '採用網站數由程式依建議引用的網站計算；成本為 AI 依定義判定（低＝文案樣式、中＝新增元件或調整流程、高＝新功能或後端串接）。' : '影響與成本為 AI 依定義判定（影響高＝直接影響找商品、看詳情、轉換；成本低＝文案樣式、高＝新功能或後端串接）；虛線為可信度低。'}
-        {onPick ? '點選項目查看明細。' : ''}{placed.length < items.length ? `另有 ${items.length - placed.length} 項缺少判定，只列在下方。` : ''}
-      </Typography>
+      {placed.length < items.length && <Typography fontSize={12} color="text.secondary" mt={0.75}>另有 {items.length - placed.length} 項缺少判定，只列在下方。</Typography>}
     </Box>
   );
 }

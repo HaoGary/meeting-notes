@@ -44,19 +44,20 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   // 功能差異：依群組、群組列顯示覆蓋率；我方缺少的功能標示
   const fg = page.getByTestId('ca-feature-gap');
   await expect(fg).toContainText('6 項功能中 6 項各站結果不同');
-  await expect(fg.getByTestId('ca-feature-group').first()).toContainText('搜尋・覆蓋率50%100%100%');
+  await expect(fg.getByTestId('ca-feature-group').first()).toContainText('搜尋50%100%100%');
   await expect(fg.getByText('我方缺少')).toHaveCount(3);
-  // 優先級矩陣：影響 × 成本；點選項目展開明細
-  const pm = page.getByTestId('ca-priority-matrix');
-  await expect(pm.getByRole('rowheader', { name: '影響高' })).toBeVisible();
+  // 優先級矩陣已依需求移除
+  await expect(page.getByTestId('ca-priority-matrix')).toHaveCount(0);
   // 明細（優缺點、整體評估、其他發現）預設收合
   await expect(page.getByRole('cell', { name: '響應式', exact: true })).toHaveCount(0);
+  await expect(page.getByTestId('ca-compare-more')).toHaveText('查看更多');
   await page.getByTestId('ca-compare-more').click();
   // 比較表不再有「功能與流程」列
   await expect(page.getByRole('cell', { name: '功能與流程', exact: true })).toHaveCount(0);
   await expect(page.getByRole('cell', { name: '響應式', exact: true }).first()).toBeVisible();
   await expect(page.getByText('輪播縮小，搜尋框置於首屏')).toHaveCount(0);
-  await pm.getByRole('button', { name: '行動版首屏加入行程搜尋' }).click();
+  await expect(page.getByTestId('ca-compare-more')).toHaveText('收合明細');
+  await page.locator('#ca-rec-o1').getByText('行動版首屏加入行程搜尋').click();
   await expect(page.getByText('輪播縮小，搜尋框置於首屏')).toBeVisible();
   // 階段 B：建議顯示我方現況／競品做法縮圖、影響任務、驗證指標、判斷依據
   await expect(page.getByText('影響高・可信度高（我方 1 張、競品 1 張截圖）・成本低')).toBeVisible();
@@ -472,7 +473,6 @@ test.describe('手機版（390px）', () => {
     await login(page, 'competitor-cp_demo~results');
     await expect(page.getByTestId('ca-verdict-matrix')).toBeVisible();
     await expect(page.getByTestId('ca-feature-gap')).toBeVisible();
-    await expect(page.getByTestId('ca-priority-matrix')).toBeVisible();
     // 比較總覽矩陣：面向 3 列＋體驗分數 7 列（一列一個面向、每個網站一欄）
     await expect(page.getByTestId('ca-verdict-matrix').getByRole('row')).toHaveCount(1 + 3 + 7);
     // 明細預設收合

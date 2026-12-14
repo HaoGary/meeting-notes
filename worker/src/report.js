@@ -6,6 +6,7 @@ import sharp from 'sharp';
 import { isUnverified, unverifiedText } from './agents/verify.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const PRIORITY_MATRIX = false;
 const PRIORITY = { P0: ['P0・立即處理', '#b91c1c', '#fef2f2'], P1: ['P1・近期改善', '#b45309', '#fffbeb'], P2: ['P2・持續優化', '#0369a1', '#f0f9ff'] };
 const VAL = { yes: ['●', '有', '#059669'], partial: ['◐', '部分', '#d97706'], not_found: ['○', '無', '#9ca3af'], no: ['○', '沒有', '#9ca3af'], unverified: ['?', '未驗證', '#9ca3af'] };
 // 功能檢核項目需要的頁面類型（保留供其他程式使用；報告不再據此顯示「未驗證」）
@@ -120,7 +121,7 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
   const featureTable = (list) => {
     const groups = [];
     for (const m of compare.matrix) { let g = groups.find((x) => x.name === m.group); if (!g) groups.push((g = { name: m.group, all: [], show: [] })); g.all.push(m); if (list.includes(m)) g.show.push(m); }
-    return `<table class="grid">${siteHead('功能')}<tbody>${groups.filter((g) => g.show.length).map((g) => `<tr class="grp-row"><td class="lab"><b>${esc(g.name)}</b>・覆蓋率</td>${ordered.map((s) => { const p = coverage(g.all, s); return `<td class="c"><b>${p == null ? '—' : `${p}%`}</b></td>`; }).join('')}</tr>${g.show.map(featureRow).join('')}`).join('')}</tbody></table>`;
+    return `<table class="grid">${siteHead('功能')}<tbody>${groups.filter((g) => g.show.length).map((g) => `<tr class="grp-row"><td class="lab"><b>${esc(g.name)}</b></td>${ordered.map((s) => { const p = coverage(g.all, s); return `<td class="c"><b>${p == null ? '—' : `${p}%`}</b></td>`; }).join('')}</tr>${g.show.map(featureRow).join('')}`).join('')}</tbody></table>`;
   };
   if (compare?.matrix?.length) {
     out.push('<h3>功能差異</h3>');
@@ -166,14 +167,14 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
   // 5. 優先改善建議（市場研究模式：值得參考的做法）
   const n5 = shotsMode ? '4' : '5'; // 截圖分析沒有第 4 節（單站發現）
   out.push(h2(market ? `${n5}. 值得參考的做法` : optimize?.target ? `${n5}. 優先改善建議（${optimize.target.name}）` : `${n5}. 優先改善建議`));
-  // 優先級矩陣：有我方＝影響 × 成本；市場研究＝採用網站數 × 成本（採用數由程式計算）
-  if (items.length) {
+  // 優先級矩陣：依需求不在報告中呈現（保留程式，PRIORITY_MATRIX 改為 true 即可恢復）
+  if (PRIORITY_MATRIX && items.length) {
     const n = sites.length; const COST = ['低', '中', '高'];
     const yOf = market ? (it) => { const k = (it.sites || []).length; return !k ? null : k >= n ? 0 : k >= Math.ceil(n / 2) ? 1 : 2; } : (it) => ({ 高: 0, 中: 1, 低: 2 }[it.impact] ?? null);
     const placed = items.map((it) => ({ it, y: yOf(it), x: COST.indexOf(it.cost) })).filter((p) => p.y != null && p.x >= 0);
     if (placed.length >= 2) {
       const rows = market ? [`全部 ${n} 站採用`, `${Math.ceil(n / 2)} 站以上`, '少數網站'] : ['影響高', '影響中', '影響低'];
-      out.push(`<table class="grid pm"><thead><tr><th style="width:16%"></th>${COST.map((c) => `<th>成本${c}</th>`).join('')}</tr></thead><tbody>${rows.map((label, y) => `<tr><td class="lab"><b>${label}</b></td>${COST.map((c, x) => `<td class="l"${y === 0 && x === 0 ? ' style="background:#f0fdf4"' : ''}>${placed.filter((p) => p.y === y && p.x === x).map(({ it }) => `<span class="pmi"${market ? '' : ` style="color:${(PRIORITY[it.priority] || PRIORITY.P2)[1]}"`}>${market ? '' : `${esc(it.priority)}・`}${esc(it.title)}</span>`).join('')}</td>`).join('')}</tr>`).join('')}</tbody></table><div class="note">${market ? '採用網站數由程式依建議引用的網站計算；' : '影響為 AI 依定義判定（高＝直接影響找商品、看詳情、轉換）；'}成本為 AI 依定義判定（低＝文案樣式、中＝新增元件或調整流程、高＝新功能或後端串接）。${placed.length < items.length ? `另有 ${items.length - placed.length} 項缺少判定，只列在下表。` : ''}</div>`);
+      out.push(`<table class="grid pm"><thead><tr><th style="width:16%"></th>${COST.map((c) => `<th>成本${c}</th>`).join('')}</tr></thead><tbody>${rows.map((label, y) => `<tr><td class="lab"><b>${label}</b></td>${COST.map((c, x) => `<td class="l"${y === 0 && x === 0 ? ' style="background:#f0fdf4"' : ''}>${placed.filter((p) => p.y === y && p.x === x).map(({ it }) => `<span class="pmi"${market ? '' : ` style="color:${(PRIORITY[it.priority] || PRIORITY.P2)[1]}"`}>${market ? '' : `${esc(it.priority)}・`}${esc(it.title)}</span>`).join('')}</td>`).join('')}</tr>`).join('')}</tbody></table>${placed.length < items.length ? `<div class="note">另有 ${items.length - placed.length} 項缺少判定，只列在下表。</div>` : ''}`);
     }
   }
   if (!optimize) out.push('<p class="muted">資料不足：AI 沒有產生改善建議</p>');

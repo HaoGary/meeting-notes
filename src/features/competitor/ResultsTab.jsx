@@ -1,5 +1,5 @@
 // 分析結果：依閱讀優先順序呈現（先結論、再差異、再建議），詳細內容預設收合
-// 1. 整體分析摘要（含關鍵數字）  2. 競品比較（比較總覽矩陣＋明細）  3. 功能差異（依群組、覆蓋率）  4. 優先改善建議（優先級矩陣＋明細）
+// 1. 整體分析摘要（含關鍵數字）  2. 競品比較（比較總覽矩陣＋明細）  3. 功能差異（依群組、覆蓋率）  4. 優先改善建議
 // - 看不到、無法確認的內容不列為缺點，也不在畫面上顯示（「未驗證」不呈現）
 // - 比較模式的建議：我方現況 → 競品做法縮圖、差距、影響任務、驗證指標、判斷依據（優先順序由 Worker 依影響與可信度計算）
 // - 相同的發現只出現一次：已在第 2、3 節引用的單站發現，第 4 節不再列出（依 compare.cited）
@@ -17,7 +17,7 @@ import { SITE_COLORS } from './MobileResults';
 import { Sev, VAL, ValIcon, scoreDetailOf, scoreTip, staleEvidence, useEvidence } from './ResultTabs';
 import { MobileDiff, MobileFindings, MobileLegend, MobileSites } from './MobileResults';
 import { useDevice } from '../../hooks/useDevice';
-import { FeatureGap, KeyNumbers, PriorityMatrix, VerdictOverview, hasVerdicts } from './CompareViz';
+import { FeatureGap, KeyNumbers, VerdictOverview, hasVerdicts } from './CompareViz';
 
 const ok = (d) => (d && !d.insufficient ? d : null);
 const SEV_ORDER = { high: 0, medium: 1, low: 2 };
@@ -252,7 +252,7 @@ function CompareSection({ results, sites, c, chips, report, findings = true }) {
         {viz && !report && (
           <Box component="button" type="button" onClick={() => setMore(!more)} aria-expanded={more} data-testid="ca-compare-more"
             sx={{ all: 'unset', display: 'inline-flex', alignItems: 'center', gap: 0.5, mt: 1.5, mb: more ? 1.5 : 0, cursor: 'pointer', color: 'primary.main', fontSize: 14, fontWeight: 600, '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 } }}>
-            {more ? '收合明細' : '查看各面向優缺點、整體評估與其他發現'}<ExpandMore sx={{ fontSize: 20, transform: more ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }} />
+            {more ? '收合明細' : '查看更多'}<ExpandMore sx={{ fontSize: 20, transform: more ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }} />
           </Box>
         )}
         {viz && report && <Typography fontSize={14} fontWeight={700} mt={2} mb={1}>各面向優缺點與整體評估</Typography>}
@@ -279,7 +279,7 @@ function FeatureSection({ c, sites, report }) {
   );
 }
 
-// ── 4. 優先改善建議（優先級矩陣＋同樣的格線表格；點列展開問題、方案、效益） ──
+// ── 4. 優先改善建議（同樣的格線表格樣式；點列展開問題、方案、效益） ──
 const PRI_CHIP = { P0: ['#dc2626', '#fee2e2'], P1: ['#b45309', '#fef3c7'], P2: ['#4b5563', '#f3f4f6'] };
 
 // market：市場研究模式（沒有我方網站）→ 標題改為「值得參考的做法」、不分 P0–P2，依採用網站數排序
@@ -291,9 +291,6 @@ function ActionsSection({ o, items: all, report, market, thumb, sites, n = 4 }) 
   if (!o) return <Section title={title}><Box p={2}><NoData>資料不足：AI 沒有產生{market ? '可參考的做法' : '改善建議'}</NoData></Box></Section>;
   const items = market ? all.slice().sort((a, b) => (b.sites?.length || 0) - (a.sites?.length || 0)) : all;
   const list = market || filter === 'all' ? items : items.filter((x) => x.priority === filter);
-  // 優先級矩陣點選：展開該項並捲到明細
-  const pick = (it) => { setFilter('all'); setOpen((o2) => ({ ...o2, [it.id]: true })); setTimeout(() => document.getElementById(`ca-rec-${it.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); };
-  const no = (it) => items.indexOf(it) + 1;
   // 展開後的內容（桌機表格與手機卡片共用）
   const detailOf = (it) => (
     <>
@@ -334,7 +331,7 @@ function ActionsSection({ o, items: all, report, market, thumb, sites, n = 4 }) 
             sx={{ all: 'unset', boxSizing: 'border-box', width: '100%', display: 'flex', gap: 1, alignItems: 'flex-start', px: 1.5, py: 1.25, minHeight: 44, cursor: report ? 'default' : 'pointer', '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 } }}>
             {!market && <Box sx={{ flex: 'none', pt: 0.1 }}>{priChip(it)}</Box>}
             <Box flex={1} minWidth={0}>
-              <Typography fontSize={14} fontWeight={600} lineHeight={1.5}>{no(it)}. {it.title}</Typography>
+              <Typography fontSize={14} fontWeight={600} lineHeight={1.5}>{it.title}</Typography>
               <Typography fontSize={12.5} color="text.secondary" mt={0.25}>{market ? `${(it.sites || []).join('、') || '—'}・` : ''}{it.area}・成本{it.cost}</Typography>
             </Box>
             {!report && <ExpandMore aria-hidden sx={{ flex: 'none', mt: 0.25, fontSize: 20, color: 'text.secondary', transform: expanded ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }} />}
@@ -354,7 +351,6 @@ function ActionsSection({ o, items: all, report, market, thumb, sites, n = 4 }) 
             優先順序由系統依影響程度與依據計算：影響高且可信度不是低 → P0（最多 3 項）；影響中，或影響高但可信度低 → P1；其他 → P2。{o.rejected > 0 && ` 已剔除 ${o.rejected} 項依據不足或語氣為假設的建議。`}
           </Typography>
         )}
-        {items.length > 0 && <PriorityMatrix items={items} sites={sites} market={market} compact={isMobile} onPick={report ? null : pick} />}
         {!items.length ? <NoData>沒有產生有足夠依據的改善建議</NoData> : isMobile ? mobileList : (
           <TableContainer>
             <Table size="small" sx={tableSx(600)}>
