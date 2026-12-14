@@ -33,6 +33,16 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
   const out = [];
   const shotsMode = project.settings?.mode === 'shots';
   const ordered = [...sites].sort((a, b) => Number(!!b.is_own) - Number(!!a.is_own)); // 我方放第一欄
+  // 比較總覽矩陣、功能覆蓋率、優先級矩陣（與後台畫面相同的判定，沿用既有結果）
+  const VERDICT = { lead: ['▲', '領先', '#047857', '#ecfdf5'], par: ['●', '相近', '#4b5563', '#f3f4f6'], lag: ['▼', '較弱', '#b91c1c', '#fef2f2'], unknown: ['？', '資料不足', '#9ca3af', '#f9fafb'] };
+  const vbadge = (v) => { const x = VERDICT[v] || VERDICT.unknown; return `<span class="vb" style="color:${x[2]};background:${x[3]}">${x[0]} ${x[1]}</span>`; };
+  const verdictRows = (compare?.rows || []).filter((r) => r.cells);
+  const hasVerdicts = verdictRows.some((r) => Object.values(r.cells).some((x) => x?.verdict && x.verdict !== 'unknown'));
+  const vcount = (s) => { const n = { lead: 0, par: 0, lag: 0, unknown: 0 }; for (const r of verdictRows) n[r.cells[s.id]?.verdict || 'unknown'] += 1; return n; };
+  const SCORE = { yes: 1, partial: 0.5, not_found: 0, no: 0 };
+  const coverage = (list, s) => { const v = list.map((m) => m.values?.[s.id]); return !v.length || v.some((x) => x == null || !(x in SCORE)) ? null : Math.round((v.reduce((n, x) => n + SCORE[x], 0) / v.length) * 100); };
+  const ownSite = ordered.find((s) => s.is_own);
+  const ownGap = (m) => !!ownSite && ['not_found', 'no'].includes(m.values?.[ownSite.id]) && ordered.some((s) => !s.is_own && m.values?.[s.id] === 'yes');
   const limitations = [...(master?.limitations || [])];
   for (const [agent, label] of [['compare', '競品比較'], ['optimize', '優化建議'], ['master', '結論摘要']]) if (agents[agent]?.project?.insufficient) limitations.push(`${label}資料不足：${agents[agent].project.reason}`);
   const gaps = [...new Set([...limitations, ...(compare?.dataGaps || []), ...(optimize?.dataGaps || [])])];
@@ -55,6 +65,16 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
   out.push(h2('1. 整體分析摘要'));
   out.push(`<p class="lead">${esc(master?.summary || compare?.summary || report.summary || '資料不足')}</p>`);
   if (master?.keyPoints?.length) out.push(`<ul>${master.keyPoints.slice(0, 3).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`);
+  {
+    const kn = [];
+    if (hasVerdicts) {
+      if (ownSite) { const n = vcount(ownSite); kn.push(['我方比較面向', `領先 ${n.lead}・相近 ${n.par}・較弱 ${n.lag}`]); }
+      else { const leads = ordered.map((s) => [s, vcount(s).lead]); const max = Math.max(...leads.map((x) => x[1])); const tops = leads.filter((x) => x[1] === max); if (max > 0) kn.push(['領先面向最多', `${tops.map((x) => x[0].name).join('、')}（${tops.length > 1 ? '各 ' : ''}${max}／${verdictRows.length}）`]); }
+    }
+    if (compare?.matrix?.length) kn.push(ownSite ? ['功能差距', `${compare.matrix.filter(ownGap).length} 項`] : ['功能有差異', `${compare.matrix.filter((m) => new Set(ordered.map((s) => m.values[s.id] ?? 'none')).size > 1).length}／${compare.matrix.length} 項`]);
+    if (items.length) kn.push(!sites.some((s) => s.is_own) ? ['值得參考的做法', `${items.length} 項`] : ['P0 建議', `${items.filter((x) => x.priority === 'P0').length} 項`]);
+    if (kn.length) out.push(`<div class="kn">${kn.map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}</div>`);
+  }
   const market = !sites.some((s) => s.is_own); // 市場研究模式：不分 P0–P2，依採用網站數排序
   if (items.length && !market) out.push(`<div class="small">改善建議：${Object.keys(PRIORITY).map((k) => `${k} ${items.filter((x) => x.priority === k).length} 項`).join('・')}${gaps.length ? `；資料不足／分析限制 ${gaps.length} 項（見附錄）` : ''}</div>`);
 
@@ -67,6 +87,11 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
   // 2. 競品關鍵差異比較：矩陣＋分數＋有差異的功能
   out.push(h2('2. 競品關鍵差異比較'));
   if (!compare) out.push(`<p class="muted">資料不足：${esc(agents.compare?.project?.reason || '沒有進行競品比較')}</p>`);
+  if (hasVerdicts) {
+    const lead = ownSite ? (() => { const n = vcount(ownSite); return `我方在 ${verdictRows.length} 個比較面向中領先 ${n.lead} 個、相近 ${n.par} 個、較弱 ${n.lag} 個。`; })()
+      : `共 ${verdictRows.length} 個比較面向：${ordered.map((s) => [s, vcount(s).lead]).sort((a, b) => b[1] - a[1]).map(([s, n]) => `${s.name} 領先 ${n} 個`).join('、')}。`;
+    out.push(`<p>${esc(lead)}</p><table class="grid vm">${siteHead('比較面向')}<tbody>${verdictRows.map((r) => `<tr><td class="lab"><b>${esc(r.topic)}</b></td>${ordered.map((s) => `<td class="c">${vbadge(r.cells[s.id]?.verdict)}</td>`).join('')}</tr>`).join('')}</tbody></table><div class="note">領先／相近／較弱為 AI 依擷取頁面的事實判定，引用無效的格子已改為資料不足；各面向的優缺點見下表。</div>`);
+  }
   if (compare?.rows?.length) {
     // 對照表樣式（全格線、表頭與第一欄灰底、置中）；此表不附依據，依據見附錄與後台詳細分析
     // 每個網站一組欄位（網站色標頭），下分優點／缺點
@@ -90,10 +115,16 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
   const diffFeatures = (compare?.matrix || []).filter(differs);
   const catsOf = Object.fromEntries(ordered.map((s) => [s.id, new Set([...pages.values()].filter((p) => p.site_id === s.id && p.status === 'done').map((p) => p.category))]));
   const valOf = (m, s) => VAL[m.values[s.id]]; // 畫面不顯示「未驗證」：AI 依頁面與截圖判定，找不到即為「無」
-  const featureTable = (list) => `<table class="grid">${siteHead('功能')}<tbody>${list.map((m) => `<tr><td class="lab">${esc(m.feature)}<span class="grp">${esc(m.group)}</span></td>${ordered.map((s) => { const v = valOf(m, s); return `<td class="c" style="color:${v ? v[2] : '#d1d5db'}"><span style="display:inline-block;width:5.5em;text-align:left">${v ? `${v[0]} ${v[1]}` : '—'}</span></td>`; }).join('')}</tr>`).join('')}</tbody></table>`;
+  const featureRow = (m) => `<tr><td class="lab">${esc(m.feature)}${ownGap(m) ? '<span class="gap">我方缺少</span>' : ''}</td>${ordered.map((s) => { const v = valOf(m, s); return `<td class="c" style="color:${v ? v[2] : '#d1d5db'}${ownGap(m) && s.is_own ? ';background:#fffbeb' : ''}"><span style="display:inline-block;width:5.5em;text-align:left">${v ? `${v[0]} ${v[1]}` : '—'}</span></td>`; }).join('')}</tr>`;
+  // 依群組列出；群組列顯示各站覆蓋率（以群組內全部功能計算）
+  const featureTable = (list) => {
+    const groups = [];
+    for (const m of compare.matrix) { let g = groups.find((x) => x.name === m.group); if (!g) groups.push((g = { name: m.group, all: [], show: [] })); g.all.push(m); if (list.includes(m)) g.show.push(m); }
+    return `<table class="grid">${siteHead('功能')}<tbody>${groups.filter((g) => g.show.length).map((g) => `<tr class="grp-row"><td class="lab"><b>${esc(g.name)}</b>・覆蓋率</td>${ordered.map((s) => { const p = coverage(g.all, s); return `<td class="c"><b>${p == null ? '—' : `${p}%`}</b></td>`; }).join('')}</tr>${g.show.map(featureRow).join('')}`).join('')}</tbody></table>`;
+  };
   if (compare?.matrix?.length) {
     out.push('<h3>功能差異</h3>');
-    out.push(diffFeatures.length ? `${featureTable(diffFeatures)}<div class="note">只列各站結果不同的功能（完整檢核見附錄）。</div>` : '<p class="muted">各網站功能檢核結果相同。</p>');
+    out.push(diffFeatures.length ? `${featureTable(diffFeatures)}<div class="note">只列各站結果不同的功能（完整檢核見附錄）；覆蓋率＝群組內功能「有」計 1、「部分」計 0.5 的比例（程式計算）；「無」表示擷取頁面中未發現。</div>` : '<p class="muted">各網站功能檢核結果相同。</p>');
   }
 
   // 3. 各競品主要優勢與待改善項目
@@ -135,6 +166,16 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
   // 5. 優先改善建議（市場研究模式：值得參考的做法）
   const n5 = shotsMode ? '4' : '5'; // 截圖分析沒有第 4 節（單站發現）
   out.push(h2(market ? `${n5}. 值得參考的做法` : optimize?.target ? `${n5}. 優先改善建議（${optimize.target.name}）` : `${n5}. 優先改善建議`));
+  // 優先級矩陣：有我方＝影響 × 成本；市場研究＝採用網站數 × 成本（採用數由程式計算）
+  if (items.length) {
+    const n = sites.length; const COST = ['低', '中', '高'];
+    const yOf = market ? (it) => { const k = (it.sites || []).length; return !k ? null : k >= n ? 0 : k >= Math.ceil(n / 2) ? 1 : 2; } : (it) => ({ 高: 0, 中: 1, 低: 2 }[it.impact] ?? null);
+    const placed = items.map((it) => ({ it, y: yOf(it), x: COST.indexOf(it.cost) })).filter((p) => p.y != null && p.x >= 0);
+    if (placed.length >= 2) {
+      const rows = market ? [`全部 ${n} 站採用`, `${Math.ceil(n / 2)} 站以上`, '少數網站'] : ['影響高', '影響中', '影響低'];
+      out.push(`<table class="grid pm"><thead><tr><th style="width:16%"></th>${COST.map((c) => `<th>成本${c}</th>`).join('')}</tr></thead><tbody>${rows.map((label, y) => `<tr><td class="lab"><b>${label}</b></td>${COST.map((c, x) => `<td class="l"${y === 0 && x === 0 ? ' style="background:#f0fdf4"' : ''}>${placed.filter((p) => p.y === y && p.x === x).map(({ it }) => `<span class="pmi"${market ? '' : ` style="color:${(PRIORITY[it.priority] || PRIORITY.P2)[1]}"`}>${market ? '' : `${esc(it.priority)}・`}${esc(it.title)}</span>`).join('')}</td>`).join('')}</tr>`).join('')}</tbody></table><div class="note">${market ? '採用網站數由程式依建議引用的網站計算；' : '影響為 AI 依定義判定（高＝直接影響找商品、看詳情、轉換）；'}成本為 AI 依定義判定（低＝文案樣式、中＝新增元件或調整流程、高＝新功能或後端串接）。${placed.length < items.length ? `另有 ${items.length - placed.length} 項缺少判定，只列在下表。` : ''}</div>`);
+    }
+  }
   if (!optimize) out.push('<p class="muted">資料不足：AI 沒有產生改善建議</p>');
   else if (!items.length) out.push('<p class="muted">沒有產生有足夠依據的改善建議</p>');
   else if (market) {
@@ -220,6 +261,11 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
   h1 { font-size: 22pt; margin: 4px 0; } h2 { font-size: 14pt; margin: 22px 0 8px; padding-bottom: 4px; border-bottom: 2px solid #e5e7eb; break-after: avoid; }
   h3 { font-size: 11.5pt; margin: 14px 0 6px; break-after: avoid; }
   .kicker, .meta, .note, .small, .url, .muted, .grp { color: #6b7280; } .kicker { font-size: 9pt; } .meta { font-size: 9.5pt; }
+  .vb { display: inline-block; padding: 1px 8px; border-radius: 4px; font-weight: 700; font-size: 9pt; white-space: nowrap; }
+  .kn { display: flex; gap: 28px; margin: 8px 0 4px; } .kn span { display: block; font-size: 8.5pt; color: #6b7280; } .kn b { font-size: 11pt; }
+  .gap { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 4px; font-size: 8pt; font-weight: 700; color: #92400e; background: #fef3c7; }
+  tr.grp-row td { background: #f9f8f6; color: #6b7280; }
+  .pm td.l { vertical-align: top; height: 42px; } .pmi { display: inline-block; margin: 2px 4px 2px 0; padding: 1px 6px; border-radius: 4px; background: #f3f4f6; font-size: 8.5pt; font-weight: 600; }
   .note, .small { font-size: 8.5pt; } .url { font-size: 8.5pt; word-break: break-all; } .grp { font-size: 8pt; margin-left: 6px; }
   .chips { margin-top: 8px; } .chip { display: inline-block; border: 1px solid #d1d5db; border-radius: 12px; padding: 1px 10px; margin: 0 6px 6px 0; font-size: 9pt; }
   .chip.own { background: #4f46e5; color: #fff; border-color: #4f46e5; }

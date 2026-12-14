@@ -305,6 +305,11 @@ test('報告 PDF：內容取自分析結果、附依據、跳脫 HTML、上傳�
   assert.ok(!html.includes('<script>')); assert.ok(html.includes('我方&lt;script&gt;'));
   assert.match(html, /總結/); assert.match(html, /補上線上付款/); assert.ok(!html.slice(html.indexOf('5. 優先改善建議'), html.indexOf('附錄')).includes('依據：'), '改善建議不附依據'); assert.match(html, /P0<\/span>/);
   assert.match(html, /未擷取 尚未擷取，未納入分析/); assert.match(html, /A. 網站概覽/); assert.match(html, /B. 完整功能檢核/); assert.match(html, /2. 競品關鍵差異比較/); assert.match(html, /<th class="pro">優點<\/th>/); assert.match(html, /首屏問題/); assert.match(html, /5. 優先改善建議/); assert.match(html, /2026\/12\/01\s16:00/);
+  // 視覺化（沿用既有結果）：摘要關鍵數字、比較總覽矩陣、功能群組覆蓋率、優先級矩陣
+  assert.match(html, /<div class="kn">.*我方比較面向.*領先 0・相近 0・較弱 1/s);
+  assert.match(html, /我方在 1 個比較面向中領先 0 個、相近 0 個、較弱 1 個/); assert.match(html, /class="grid vm"/); assert.match(html, /▼ 較弱/);
+  assert.match(html, /<tr class="grp-row"><td class="lab"><b>轉換<\/b>・覆蓋率<\/td><td class="c"><b>0%<\/b><\/td><td class="c"><b>25%<\/b>/); assert.match(html, /我方缺少/);
+  assert.match(html, /class="grid pm"/); assert.match(html, /影響高<\/b><\/td>.*P0・補上線上付款.*影響中<\/b>/s);
   // 比較模式的建議：我方現況、差距、影響任務、驗證指標、判斷依據
   assert.match(html, /<th>我方現況<\/th><td>我方擷取頁面中未發現線上付款/); assert.match(html, /<th>影響任務<\/th><td>轉換/); assert.match(html, /<th>判斷依據<\/th><td>影響高・可信度/);
   const browser = await chromium.launch();

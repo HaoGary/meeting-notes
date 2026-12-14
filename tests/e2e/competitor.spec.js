@@ -18,7 +18,7 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   await expect(page.getByText('Competitor Comparison Agent')).toBeVisible();
   await shot(page, 'd-overview');
   await expect(page.getByRole('tablist').first().getByRole('tab')).toHaveText(['總覽', '網站截圖', '分析結果', '市場數據', '功能流程', '報告']);
-  for (const [tab, text] of [['網站截圖', '模擬截圖（預覽模式）'], ['分析結果', '1. 整體分析摘要'], ['功能流程', '建議流程'], ['報告', '3. 優先改善建議']]) {
+  for (const [tab, text] of [['網站截圖', '模擬截圖（預覽模式）'], ['分析結果', '1. 整體分析摘要'], ['功能流程', '建議流程'], ['報告', '4. 優先改善建議']]) {
     await page.getByRole('tab', { name: tab, exact: true }).click();
     await expect(page.getByText(text).first()).toBeVisible();
     await shot(page, `d-${tab.replace(/\W+/g, '') || tab}`);
@@ -30,16 +30,33 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   await expect(page.getByRole('tab', { name: /UI\/UX/ })).toHaveCount(0);
   // 分析結果：三段依序呈現；建議預設收合，點開才顯示問題／方案
   await page.getByRole('tab', { name: '分析結果', exact: true }).click();
-  for (const t of ['1. 整體分析摘要', '2. 競品比較', '3. 優先改善建議']) await expect(page.getByText(t)).toBeVisible();
-  // 功能差異：只列核心功能（依 UX 重要性排序），其餘不顯示
-  await expect(page.getByText('功能差異（核心 5 項）')).toBeVisible();
-  await expect(page.getByRole('cell', { name: '即時客服／聊天', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /顯示全部/ })).toHaveCount(0);
+  for (const t of ['1. 整體分析摘要', '2. 競品比較', '3. 功能差異', '4. 優先改善建議']) await expect(page.getByText(t)).toBeVisible();
+  // 摘要關鍵數字（程式計算）
+  await expect(page.getByTestId('ca-key-numbers')).toContainText('領先 0・相近 2・較弱 1');
+  await expect(page.getByTestId('ca-key-numbers')).toContainText('功能差距3 項');
+  // 比較總覽矩陣：面向 × 網站的領先／相近／較弱；點格子看優缺點與依據；不顯示面向副標
+  const vm = page.getByTestId('ca-verdict-matrix');
+  await expect(vm).toContainText('我方在 3 個比較面向中領先 0 個、相近 2 個、較弱 1 個');
+  await expect(page.getByText('B 首屏即可搜尋；我方行動版搜尋落在第二屏。')).toHaveCount(0);
+  await vm.getByRole('button', { name: '首屏搜尋入口・示範旅行社 B：領先，查看優缺點' }).click();
+  await expect(page.getByTestId('ca-verdict-detail')).toContainText('熱門目的地快捷入口');
+  await page.keyboard.press('Escape');
+  // 功能差異：依群組、群組列顯示覆蓋率；我方缺少的功能標示
+  const fg = page.getByTestId('ca-feature-gap');
+  await expect(fg).toContainText('6 項功能中 6 項各站結果不同');
+  await expect(fg.getByTestId('ca-feature-group').first()).toContainText('搜尋・覆蓋率50%100%100%');
+  await expect(fg.getByText('我方缺少')).toHaveCount(3);
+  // 優先級矩陣：影響 × 成本；點選項目展開明細
+  const pm = page.getByTestId('ca-priority-matrix');
+  await expect(pm.getByRole('rowheader', { name: '影響高' })).toBeVisible();
+  // 明細（優缺點、整體評估、其他發現）預設收合
+  await expect(page.getByRole('cell', { name: '響應式', exact: true })).toHaveCount(0);
+  await page.getByTestId('ca-compare-more').click();
   // 比較表不再有「功能與流程」列
   await expect(page.getByRole('cell', { name: '功能與流程', exact: true })).toHaveCount(0);
   await expect(page.getByRole('cell', { name: '響應式', exact: true }).first()).toBeVisible();
   await expect(page.getByText('輪播縮小，搜尋框置於首屏')).toHaveCount(0);
-  await page.getByText('行動版首屏加入行程搜尋').click();
+  await pm.getByRole('button', { name: '行動版首屏加入行程搜尋' }).click();
   await expect(page.getByText('輪播縮小，搜尋框置於首屏')).toBeVisible();
   // 階段 B：建議顯示我方現況／競品做法縮圖、影響任務、驗證指標、判斷依據
   await expect(page.getByText('影響高・可信度高（我方 1 張、競品 1 張截圖）・成本低')).toBeVisible();
@@ -223,7 +240,7 @@ test('功能流程：跨競品整合的建議功能（依使用情境分組）�
   await shot(page, 'd-flowplan');
   // 報告也有「建議功能與流程」章節
   await page.getByRole('tab', { name: '報告', exact: true }).click();
-  await expect(page.getByTestId('ca-report-flowplan')).toContainText('4. 建議功能與流程');
+  await expect(page.getByTestId('ca-report-flowplan')).toContainText('5. 建議功能與流程');
   await expect(page.getByTestId('ca-report-flowplan')).toContainText('首屏目的地搜尋');
   errors.assertNone();
 });
@@ -234,11 +251,11 @@ test('報告列印：網站分組、表格不超出頁寬', async ({ page }) => 
   expect(len(3)).toEqual([3]); expect(len(4)).toEqual([2, 2]); expect(len(5)).toEqual([3, 2]); expect(len(1)).toEqual([1]);
 
   await login(page, 'competitor-cp_demo~report');
-  await expect(page.locator('#ca-report')).toContainText('3. 優先改善建議');
+  await expect(page.locator('#ca-report')).toContainText('4. 優先改善建議');
   // 文件式排版：H1／H2／H3 標題層級；報告內不使用卡片外框（沒有巢狀卡片）
   const rep = page.locator('#ca-report');
   await expect(rep.locator('h1')).toHaveText('示範：旅遊網站比較');
-  await expect(rep.locator('h2')).toHaveText(['1. 整體分析摘要', '2. 競品比較', '3. 優先改善建議', '4. 建議功能與流程', '5. 市場數據與產品機會']);
+  await expect(rep.locator('h2')).toHaveText(['1. 整體分析摘要', '2. 競品比較', '3. 功能差異', '4. 優先改善建議', '5. 建議功能與流程', '6. 市場數據與產品機會']);
   await expect(rep.locator('h3')).toHaveText(['規劃摘要', '建議功能', '建議流程']);
   await expect(rep.locator('.MuiPaper-outlined')).toHaveCount(0);
   // 比較面向只顯示名稱，不顯示副標（結論句）
@@ -453,6 +470,14 @@ test.describe('手機版（390px）', () => {
   test('分析結果、總覽不需要左右滑動（卡片呈現）；報告頁面不被撐寬', async ({ page }) => {
     const errors = trackErrors(page);
     await login(page, 'competitor-cp_demo~results');
+    await expect(page.getByTestId('ca-verdict-matrix')).toBeVisible();
+    await expect(page.getByTestId('ca-feature-gap')).toBeVisible();
+    await expect(page.getByTestId('ca-priority-matrix')).toBeVisible();
+    // 比較總覽矩陣：面向 3 列＋體驗分數 7 列（一列一個面向、每個網站一欄）
+    await expect(page.getByTestId('ca-verdict-matrix').getByRole('row')).toHaveCount(1 + 3 + 7);
+    // 明細預設收合
+    await expect(page.getByTestId('ca-mobile-diff')).toHaveCount(0);
+    await page.getByTestId('ca-compare-more').click();
     await expect(page.getByTestId('ca-mobile-diff')).toBeVisible();
     await expect(page.getByTestId('ca-mobile-sites')).toBeVisible();
     await expect(page.getByTestId('ca-mobile-findings')).toBeVisible();
@@ -461,9 +486,7 @@ test.describe('手機版（390px）', () => {
     await expect(page.getByTestId('ca-mobile-legend')).toContainText('示範旅行社 B');
     await expect(page.locator('main').getByText('示範旅行社 B', { exact: true })).toHaveCount(0);
     await expect(page.getByTestId('ca-mobile-diff').getByLabel('示範旅行社 B').first()).toBeVisible();
-    // 體驗分數、功能差異：精簡矩陣（一列一個面向、每個網站一欄）
-    await expect(page.getByTestId('ca-mobile-scores').getByRole('row')).toHaveCount(8);
-    await expect(page.getByTestId('ca-mobile-features').getByRole('rowheader', { name: '站內搜尋' })).toBeVisible();
+    await expect(page.getByTestId('ca-feature-gap').getByRole('cell', { name: '站內搜尋' })).toBeVisible();
     // 建議：點標題展開
     await page.getByRole('button', { name: /行動版首屏加入行程搜尋/ }).click();
     await expect(page.getByText('搜尋使用率、進入行程頁比例')).toBeVisible();
@@ -532,7 +555,7 @@ test('依據已更新：分析後重新擷取使依據頁面不存在時，提�
   await page.reload();
   await page.getByRole('tab', { name: '分析結果', exact: true }).click();
   await expect(page.getByTestId('ca-stale-notice')).toContainText('結論引用的頁面都已更新');
-  await page.getByText('行動版首屏加入行程搜尋').click();
+  await page.locator('#ca-rec-o1').getByText('行動版首屏加入行程搜尋').click();
   await expect(page.getByText('依據已更新，請重新分析').first()).toBeVisible();
   await shot(page, 'd-stale-all');
 });
@@ -632,7 +655,7 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   await expect(page.getByTestId('ca-insight-run')).toHaveCount(0);
   // 報告：市場數據與產品機會章節
   await page.getByRole('tab', { name: '報告', exact: true }).click();
-  await expect(page.getByTestId('ca-report-market')).toContainText('5. 市場數據與產品機會');
+  await expect(page.getByTestId('ca-report-market')).toContainText('6. 市場數據與產品機會');
   await expect(page.getByTestId('ca-report-market')).toContainText('補上線上付款');
   errors.assertNone();
 });
