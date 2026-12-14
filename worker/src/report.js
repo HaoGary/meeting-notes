@@ -7,6 +7,10 @@ import { isUnverified, unverifiedText } from './agents/verify.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const PRIORITY_MATRIX = false;
+// 摘要關鍵數字：依需求不在報告中呈現（保留程式）
+const KEY_NUMBERS = false;
+// 功能差異只比較 10 項核心功能（與前端 constants.js 的 CORE_FEATURES 相同，兩邊分開部署）
+const CORE_FEATURES = ['站內搜尋', '篩選與排序', '商品／服務詳情', '價格資訊', '線上購買／預訂', '線上付款', '會員登入／註冊', '客服電話／門市資訊', '詢問／聯絡表單', '評價／口碑'];
 const PRIORITY = { P0: ['P0・立即處理', '#b91c1c', '#fef2f2'], P1: ['P1・近期改善', '#b45309', '#fffbeb'], P2: ['P2・持續優化', '#0369a1', '#f0f9ff'] };
 const VAL = { yes: ['●', '有', '#059669'], partial: ['◐', '部分', '#d97706'], not_found: ['○', '無', '#9ca3af'], no: ['○', '沒有', '#9ca3af'], unverified: ['?', '未驗證', '#9ca3af'] };
 // 功能檢核項目需要的頁面類型（保留供其他程式使用；報告不再據此顯示「未驗證」）
@@ -72,9 +76,10 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
       if (ownSite) { const n = vcount(ownSite); kn.push(['我方比較面向', `領先 ${n.lead}・相近 ${n.par}・較弱 ${n.lag}`]); }
       else { const leads = ordered.map((s) => [s, vcount(s).lead]); const max = Math.max(...leads.map((x) => x[1])); const tops = leads.filter((x) => x[1] === max); if (max > 0) kn.push(['領先面向最多', `${tops.map((x) => x[0].name).join('、')}（${tops.length > 1 ? '各 ' : ''}${max}／${verdictRows.length}）`]); }
     }
-    if (compare?.matrix?.length) kn.push(ownSite ? ['功能差距', `${compare.matrix.filter(ownGap).length} 項`] : ['功能有差異', `${compare.matrix.filter((m) => new Set(ordered.map((s) => m.values[s.id] ?? 'none')).size > 1).length}／${compare.matrix.length} 項`]);
+    const core = (compare?.matrix || []).filter((m) => CORE_FEATURES.includes(m.feature));
+    if (core.length) kn.push(ownSite ? ['功能差距', `${core.filter(ownGap).length} 項`] : ['核心功能有差異', `${core.filter((m) => new Set(ordered.map((s) => m.values[s.id] ?? 'none')).size > 1).length}／${core.length} 項`]);
     if (items.length) kn.push(!sites.some((s) => s.is_own) ? ['值得參考的做法', `${items.length} 項`] : ['P0 建議', `${items.filter((x) => x.priority === 'P0').length} 項`]);
-    if (kn.length) out.push(`<div class="kn">${kn.map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}</div>`);
+    if (KEY_NUMBERS && kn.length) out.push(`<div class="kn">${kn.map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}</div>`);
   }
   const market = !sites.some((s) => s.is_own); // 市場研究模式：不分 P0–P2，依採用網站數排序
   if (items.length && !market) out.push(`<div class="small">改善建議：${Object.keys(PRIORITY).map((k) => `${k} ${items.filter((x) => x.priority === k).length} 項`).join('・')}${gaps.length ? `；資料不足／分析限制 ${gaps.length} 項（見附錄）` : ''}</div>`);
@@ -89,9 +94,7 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
   out.push(h2('2. 競品關鍵差異比較'));
   if (!compare) out.push(`<p class="muted">資料不足：${esc(agents.compare?.project?.reason || '沒有進行競品比較')}</p>`);
   if (hasVerdicts) {
-    const lead = ownSite ? (() => { const n = vcount(ownSite); return `我方在 ${verdictRows.length} 個比較面向中領先 ${n.lead} 個、相近 ${n.par} 個、較弱 ${n.lag} 個。`; })()
-      : `共 ${verdictRows.length} 個比較面向：${ordered.map((s) => [s, vcount(s).lead]).sort((a, b) => b[1] - a[1]).map(([s, n]) => `${s.name} 領先 ${n} 個`).join('、')}。`;
-    out.push(`<p>${esc(lead)}</p><table class="grid vm">${siteHead('比較面向')}<tbody>${verdictRows.map((r) => `<tr><td class="lab"><b>${esc(r.topic)}</b></td>${ordered.map((s) => `<td class="c">${vbadge(r.cells[s.id]?.verdict)}</td>`).join('')}</tr>`).join('')}</tbody></table><div class="note">領先／相近／較弱為 AI 依擷取頁面的事實判定，引用無效的格子已改為資料不足；各面向的優缺點見下表。</div>`);
+    out.push(`<table class="grid vm">${siteHead('比較面向')}<tbody>${verdictRows.map((r) => `<tr><td class="lab"><b>${esc(r.topic)}</b></td>${ordered.map((s) => `<td class="c">${vbadge(r.cells[s.id]?.verdict)}</td>`).join('')}</tr>`).join('')}</tbody></table><div class="note">領先／相近／較弱為 AI 依擷取頁面的事實判定，引用無效的格子已改為資料不足；各面向的優缺點見下表。</div>`);
   }
   if (compare?.rows?.length) {
     // 對照表樣式（全格線、表頭與第一欄灰底、置中）；此表不附依據，依據見附錄與後台詳細分析
@@ -114,18 +117,19 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
   }
   const differs = (m) => new Set(ordered.map((s) => m.values[s.id] ?? 'none')).size > 1;
   const diffFeatures = (compare?.matrix || []).filter(differs);
+  const coreFeatures = (compare?.matrix || []).filter((m) => CORE_FEATURES.includes(m.feature));
   const catsOf = Object.fromEntries(ordered.map((s) => [s.id, new Set([...pages.values()].filter((p) => p.site_id === s.id && p.status === 'done').map((p) => p.category))]));
   const valOf = (m, s) => VAL[m.values[s.id]]; // 畫面不顯示「未驗證」：AI 依頁面與截圖判定，找不到即為「無」
   const featureRow = (m) => `<tr><td class="lab">${esc(m.feature)}${ownGap(m) ? '<span class="gap">我方缺少</span>' : ''}</td>${ordered.map((s) => { const v = valOf(m, s); return `<td class="c" style="color:${v ? v[2] : '#d1d5db'}${ownGap(m) && s.is_own ? ';background:#fffbeb' : ''}"><span style="display:inline-block;width:5.5em;text-align:left">${v ? `${v[0]} ${v[1]}` : '—'}</span></td>`; }).join('')}</tr>`;
-  // 依群組列出；群組列顯示各站覆蓋率（以群組內全部功能計算）
+  // 依群組列出（群組列只顯示群組名稱）
   const featureTable = (list) => {
     const groups = [];
     for (const m of compare.matrix) { let g = groups.find((x) => x.name === m.group); if (!g) groups.push((g = { name: m.group, all: [], show: [] })); g.all.push(m); if (list.includes(m)) g.show.push(m); }
-    return `<table class="grid">${siteHead('功能')}<tbody>${groups.filter((g) => g.show.length).map((g) => `<tr class="grp-row"><td class="lab"><b>${esc(g.name)}</b></td>${ordered.map((s) => { const p = coverage(g.all, s); return `<td class="c"><b>${p == null ? '—' : `${p}%`}</b></td>`; }).join('')}</tr>${g.show.map(featureRow).join('')}`).join('')}</tbody></table>`;
+    return `<table class="grid">${siteHead('功能')}<tbody>${groups.filter((g) => g.show.length).map((g) => `<tr class="grp-row"><td class="lab" colspan="${ordered.length + 1}"><b>${esc(g.name)}</b></td></tr>${g.show.map(featureRow).join('')}`).join('')}</tbody></table>`;
   };
   if (compare?.matrix?.length) {
     out.push('<h3>功能差異</h3>');
-    out.push(diffFeatures.length ? `${featureTable(diffFeatures)}<div class="note">只列各站結果不同的功能（完整檢核見附錄）；覆蓋率＝群組內功能「有」計 1、「部分」計 0.5 的比例（程式計算）；「無」表示擷取頁面中未發現。</div>` : '<p class="muted">各網站功能檢核結果相同。</p>');
+    out.push(coreFeatures.length ? `${featureTable(coreFeatures)}<div class="note">只列 10 項核心功能（完整檢核見附錄）；「無」表示擷取頁面中未發現。</div>` : '<p class="muted">沒有核心功能的檢核結果。</p>');
   }
 
   // 3. 各競品主要優勢與待改善項目

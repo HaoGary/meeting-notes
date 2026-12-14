@@ -11,7 +11,7 @@ import { Section } from './OverviewTab';
 import ResultsTab from './ResultsTab';
 import { FlowPlanView, isFlowplan } from './FlowPlan';
 import MarketInsight from './MarketInsight';
-import { hasVerdicts } from './CompareViz';
+import { coreMatrix, hasVerdicts } from './CompareViz';
 import { DOC_TABLE_SX, DOC_TYPE, DocContext } from './doc';
 
 // 報告列印版面：A4 橫式；只印報告本身（其他畫面不佔版面、不產生空白頁）；
@@ -73,7 +73,7 @@ export default function ReportTab({ api, project: p, results: current, pages }) 
   const r = results.report;
   // 分析結果的章節數：有功能差異節（新格式）時多一節
   const cmp = results.compare?.project;
-  const nextNo = cmp && !cmp.insufficient && cmp.matrix?.length && hasVerdicts(cmp) ? 5 : 4;
+  const nextNo = cmp && !cmp.insufficient && coreMatrix(cmp).length && hasVerdicts(cmp) ? 5 : 4;
   return (
     <Stack gap={1.5}>
       {/* 列印時只輸出報告內容（版面見 PRINT_CSS） */}

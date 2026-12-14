@@ -1,5 +1,5 @@
 // 分析結果：依閱讀優先順序呈現（先結論、再差異、再建議），詳細內容預設收合
-// 1. 整體分析摘要（含關鍵數字）  2. 競品比較（比較總覽矩陣＋明細）  3. 功能差異（依群組、覆蓋率）  4. 優先改善建議
+// 1. 整體分析摘要  2. 競品比較（比較總覽矩陣＋明細）  3. 功能差異（10 項核心功能）  4. 優先改善建議
 // - 看不到、無法確認的內容不列為缺點，也不在畫面上顯示（「未驗證」不呈現）
 // - 比較模式的建議：我方現況 → 競品做法縮圖、差距、影響任務、驗證指標、判斷依據（優先順序由 Worker 依影響與可信度計算）
 // - 相同的發現只出現一次：已在第 2、3 節引用的單站發現，第 4 節不再列出（依 compare.cited）
@@ -17,7 +17,7 @@ import { SITE_COLORS } from './MobileResults';
 import { Sev, VAL, ValIcon, scoreDetailOf, scoreTip, staleEvidence, useEvidence } from './ResultTabs';
 import { MobileDiff, MobileFindings, MobileLegend, MobileSites } from './MobileResults';
 import { useDevice } from '../../hooks/useDevice';
-import { FeatureGap, KeyNumbers, VerdictOverview, hasVerdicts } from './CompareViz';
+import { FeatureGap, VerdictOverview, coreMatrix, hasVerdicts } from './CompareViz';
 
 const ok = (d) => (d && !d.insufficient ? d : null);
 const SEV_ORDER = { high: 0, medium: 1, low: 2 };
@@ -68,7 +68,6 @@ function SummarySection({ c, m, items, sites, market }) {
         {m?.keyPoints?.length > 0 && (
           <Box component="ul" sx={{ m: 0, mt: 1, pl: 2.25, '& li': { fontSize: 13.5, lineHeight: 1.8 } }}>{m.keyPoints.slice(0, 3).map((t, i) => <li key={i}>{t}</li>)}</Box>
         )}
-        <KeyNumbers c={c} items={items} sites={sites} market={market} />
       </Box>
     </Section>
   );
@@ -271,7 +270,7 @@ function CompareSection({ results, sites, c, chips, report, findings = true }) {
 // ── 3. 功能差異：依群組列出，群組列顯示覆蓋率；預設只顯示各站不同的功能 ──
 function FeatureSection({ c, sites, report }) {
   const { isMobile } = useDevice();
-  if (!c?.matrix?.length || !hasVerdicts(c)) return null; // 舊格式（沒有判定）的功能差異仍在第 2 節表格中
+  if (!coreMatrix(c).length || !hasVerdicts(c)) return null; // 舊格式（沒有判定）的功能差異仍在第 2 節表格中
   return (
     <Section title="3. 功能差異">
       <Box sx={{ p: { xs: 1.5, sm: 2 } }}><FeatureGap c={c} sites={sites} compact={isMobile} report={report} /></Box>
@@ -412,7 +411,7 @@ export default function ResultsTab({ project, results, pages, report = false }) 
       <SummarySection c={c} m={m} items={items} sites={sites} market={market} />
       <CompareSection results={results} sites={sites} c={c} chips={ev.chips} report={report} findings={!shots} />
       <FeatureSection c={c} sites={sites} report={report} />
-      <ActionsSection project={project} o={o} items={items} report={report} thumb={ev.thumb} market={market} sites={sites} n={c?.matrix?.length && hasVerdicts(c) ? 4 : 3} />
+      <ActionsSection project={project} o={o} items={items} report={report} thumb={ev.thumb} market={market} sites={sites} n={coreMatrix(c).length && hasVerdicts(c) ? 4 : 3} />
       {!c && !o && !m && <Alert severity="info" sx={{ fontSize: 13 }}>這次分析沒有產生跨網站比較。</Alert>}
       {ev.dialog}
     </Stack>

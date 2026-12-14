@@ -4,7 +4,7 @@
 // - 覆蓋率、採用網站數、各項計數都由程式計算；沒有資料的格子顯示「資料不足」或「—」
 import { useMemo, useState } from 'react';
 import { Box, Chip, Popover, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
-import { PRIORITY } from './constants';
+import { CORE_FEATURES, PRIORITY } from './constants';
 import { VAL, VERDICT, ValIcon } from './ResultTabs';
 import { SITE_COLORS, SiteMark } from './MobileResults';
 
@@ -26,8 +26,10 @@ export const hasVerdicts = (c) => (c?.rows || []).some((r) => r.cells && Object.
 const differs = (m, sites) => new Set(sites.map((s) => m.values?.[s.id] ?? 'none')).size > 1;
 // 我方功能差距：我方未發現、至少一個競品有
 const ownGap = (m, sites) => { const own = sites.find((s) => s.isOwn); return !!own && ['not_found', 'no'].includes(m.values?.[own.id]) && sites.some((s) => !s.isOwn && m.values?.[s.id] === 'yes'); };
+// 只比較 10 項核心功能（CORE_FEATURES，依使用者任務的重要性選定；其餘功能不顯示），依原本的群組順序
+export const coreMatrix = (c) => (c?.matrix || []).filter((m) => CORE_FEATURES.includes(m.feature));
 export function featureStats(c, sites) {
-  const all = c?.matrix || [];
+  const all = coreMatrix(c);
   return { total: all.length, diff: all.filter((m) => differs(m, sites)), gaps: all.filter((m) => ownGap(m, sites)), noneAll: all.filter((m) => sites.every((s) => ['not_found', 'no'].includes(m.values?.[s.id]))) };
 }
 const names = (list) => list.map((m) => m.feature).join('、');
@@ -48,7 +50,7 @@ export function KeyNumbers({ c, items, sites, market }) {
   }
   if (c?.matrix?.length) {
     const f = featureStats(c, sites);
-    stats.push(sites.some((s) => s.isOwn) ? ['功能差距', `${f.gaps.length} 項`] : ['功能有差異', `${f.diff.length}／${f.total} 項`]);
+    if (f.total) stats.push(sites.some((s) => s.isOwn) ? ['功能差距', `${f.gaps.length} 項`] : ['核心功能有差異', `${f.diff.length}／${f.total} 項`]);
   }
   if (items?.length) stats.push(market ? ['值得參考的做法', `${items.length} 項`] : ['P0 建議', `${items.filter((x) => x.priority === 'P0').length} 項`]);
   if (!stats.length) return null;
@@ -90,16 +92,10 @@ const VerdictMark = ({ v, compact }) => {
 // ── 2. 比較總覽矩陣：比較面向 × 網站，點格子看優缺點與依據 ──
 export function VerdictOverview({ c, sites, chips, compact }) {
   const [pop, setPop] = useState(null); // { anchor, row, site }
-  const counts = verdictCounts(c, sites);
   const dims = (c?.dimensions || []).filter((d) => sites.some((s) => d.scores?.[s.id] != null));
-  const own = counts.find((x) => x.site.isOwn);
-  const lead = own
-    ? `我方在 ${own.total} 個比較面向中領先 ${own.lead} 個、相近 ${own.par} 個、較弱 ${own.lag} 個${own.unknown ? `，${own.unknown} 個資料不足` : ''}。`
-    : `共 ${counts[0]?.total || 0} 個比較面向：${[...counts].sort((a, b) => b.lead - a.lead).map((x) => `${x.site.name} 領先 ${x.lead} 個`).join('、')}。`;
   const cell = pop && pop.row.cells?.[pop.site.id];
   return (
     <Box data-testid="ca-verdict-matrix">
-      <Typography fontSize={14} lineHeight={1.8} mb={1.25}>{lead}</Typography>
       <TableContainer>
         <Table size="small" sx={{ tableLayout: compact ? 'fixed' : 'auto' }}>
           <TableHead><TableRow><TableCell sx={compact ? undefined : { width: 200 }}>比較面向</TableCell>{sites.map((s) => <SiteTh key={s.id} site={s} sites={sites} compact={compact} />)}</TableRow></TableHead>
@@ -157,49 +153,36 @@ export function VerdictOverview({ c, sites, chips, compact }) {
   );
 }
 
-// ── 3. 功能差異矩陣：依群組，群組列顯示各站覆蓋率；預設只顯示有差異的功能 ──
+// ── 3. 功能差異矩陣：10 項核心功能，依群組列出 ──
 const coverage = (list, s) => {
   const vals = list.map((m) => m.values?.[s.id]);
   if (!vals.length || vals.some((v) => v == null || !(v in VALUE_SCORE))) return null;
   return Math.round((vals.reduce((n, v) => n + VALUE_SCORE[v], 0) / vals.length) * 100);
 };
 export function FeatureGap({ c, sites, compact, report }) {
-  const [all, setAll] = useState(false);
   const f = useMemo(() => featureStats(c, sites), [c, sites]);
-  const showAll = all || !f.diff.length;
   const groups = useMemo(() => {
     const out = [];
-    for (const m of c.matrix) { let g = out.find((x) => x.name === m.group); if (!g) out.push((g = { name: m.group, items: [] })); g.items.push(m); }
+    for (const m of coreMatrix(c)) { let g = out.find((x) => x.name === m.group); if (!g) out.push((g = { name: m.group, items: [] })); g.items.push(m); }
     return out;
-  }, [c.matrix]);
+  }, [c]);
   const own = sites.find((s) => s.isOwn);
-  const same = c.matrix.filter((m) => !differs(m, sites));
   return (
     <Box data-testid="ca-feature-gap">
       <Typography fontSize={14} lineHeight={1.8} mb={1.25}>
-        {f.total} 項功能中 {f.diff.length} 項各站結果不同。
+        核心 {f.total} 項功能中 {f.diff.length} 項各站結果不同。
         {own && (f.gaps.length ? `我方有 ${f.gaps.length} 項是競品有、我方擷取頁面中未發現：${names(f.gaps)}。` : '沒有「競品有、我方未發現」的功能。')}
         {!own && f.noneAll.length > 0 && `各站擷取頁面中都未發現：${names(f.noneAll)}。`}
       </Typography>
-      {!report && f.diff.length > 0 && (
-        <Stack direction="row" gap={0.75} mb={1.25}>
-          {[[false, `有差異（${f.diff.length}）`], [true, `全部（${f.total}）`]].map(([k, l]) => (
-            <Chip key={l} size="small" clickable onClick={() => setAll(k)} label={l} variant={all === k ? 'filled' : 'outlined'} color={all === k ? 'primary' : 'default'}
-              sx={{ height: 28, borderRadius: 14, px: 0.5, fontSize: 13, fontWeight: all === k ? 700 : 400, bgcolor: all === k ? undefined : '#fff' }} />
-          ))}
-        </Stack>
-      )}
       <TableContainer>
         <Table size="small" sx={{ tableLayout: compact ? 'fixed' : 'auto' }}>
           <TableHead><TableRow><TableCell sx={compact ? undefined : { width: 220 }}>功能</TableCell>{sites.map((s) => <SiteTh key={s.id} site={s} sites={sites} compact={compact} />)}</TableRow></TableHead>
           <TableBody>
             {groups.map((g) => {
-              const rows = showAll ? g.items : g.items.filter((m) => differs(m, sites));
-              if (!rows.length) return null;
+              const rows = g.items;
               return [
                 <TableRow key={`g-${g.name}`} className="ca-keep-next" data-testid="ca-feature-group">
-                  <TableCell sx={{ bgcolor: '#f9f8f6 !important' }}><Typography fontSize={13} fontWeight={700} color="text.secondary">{g.name}</Typography></TableCell>
-                  {sites.map((s) => { const p = coverage(g.items, s); return <TableCell key={s.id} align="center" sx={{ bgcolor: '#f9f8f6 !important', textAlign: 'center !important' }}><Typography textAlign="center" fontSize={compact ? 11.5 : 13} fontWeight={700} color={p == null ? 'text.disabled' : 'text.secondary'} sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{p == null ? '—' : `${p}%`}</Typography></TableCell>; })}
+                  <TableCell colSpan={sites.length + 1} sx={{ bgcolor: '#f9f8f6 !important' }}><Typography fontSize={13} fontWeight={700} color="text.secondary">{g.name}</Typography></TableCell>
                 </TableRow>,
                 ...rows.map((m) => {
                   const gap = ownGap(m, sites);
@@ -226,7 +209,7 @@ export function FeatureGap({ c, sites, compact, report }) {
         </Table>
       </TableContainer>
       <Typography fontSize={12} color="text.secondary" mt={0.75}>
-        覆蓋率＝群組內功能「有」計 1、「部分」計 0.5 的比例（程式計算）；「無」表示擷取頁面中未發現，不代表網站一定沒有。{!showAll && same.length > 0 && `其餘 ${same.length} 項各站相同。`}
+        「無」表示擷取頁面中未發現，不代表網站一定沒有。
       </Typography>
     </Box>
   );
