@@ -33,13 +33,10 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   for (const t of ['1. 整體分析摘要', '2. 競品比較', '3. 功能差異', '4. 優先改善建議']) await expect(page.getByText(t)).toBeVisible();
   // 摘要不顯示關鍵數字區塊；比較總覽矩陣上方不加統計句
   await expect(page.getByTestId('ca-key-numbers')).toHaveCount(0);
-  // 比較總覽矩陣：面向 × 網站的領先／相近／較弱；點格子看優缺點與依據；不顯示面向副標
-  const vm = page.getByTestId('ca-verdict-matrix');
+  // 比較總覽矩陣（領先／相近／較弱）依需求移除；直接顯示各面向優缺點明細
+  await expect(page.getByTestId('ca-verdict-matrix')).toHaveCount(0);
+  await expect(page.getByTestId('ca-compare-more')).toHaveCount(0);
   await expect(page.getByText(/比較面向中領先/)).toHaveCount(0);
-  await expect(page.getByText('B 首屏即可搜尋；我方行動版搜尋落在第二屏。')).toHaveCount(0);
-  await vm.getByRole('button', { name: '首屏搜尋入口・示範旅行社 B：領先，查看優缺點' }).click();
-  await expect(page.getByTestId('ca-verdict-detail')).toContainText('熱門目的地快捷入口');
-  await page.keyboard.press('Escape');
   // 功能差異：依群組、群組列顯示覆蓋率；我方缺少的功能標示
   const fg = page.getByTestId('ca-feature-gap');
   // 只比較比較 Agent 依產業挑選的重要功能（示範矩陣中有檢核結果的 5 項）；滑過功能名稱看挑選理由
@@ -50,15 +47,11 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   await expect(page.getByRole('tooltip')).toHaveText('出團前即時詢問細節');
   // 優先級矩陣已依需求移除
   await expect(page.getByTestId('ca-priority-matrix')).toHaveCount(0);
-  // 明細（優缺點、整體評估、其他發現）預設收合
-  await expect(page.getByRole('cell', { name: '響應式', exact: true })).toHaveCount(0);
-  await expect(page.getByTestId('ca-compare-more')).toHaveText('查看更多');
-  await page.getByTestId('ca-compare-more').click();
+  // 明細（優缺點、整體評估、其他發現）直接顯示
   // 比較表不再有「功能與流程」列
   await expect(page.getByRole('cell', { name: '功能與流程', exact: true })).toHaveCount(0);
   await expect(page.getByRole('cell', { name: '響應式', exact: true }).first()).toBeVisible();
   await expect(page.getByText('輪播縮小，搜尋框置於首屏')).toHaveCount(0);
-  await expect(page.getByTestId('ca-compare-more')).toHaveText('收合明細');
   await page.locator('#ca-rec-o1').getByText('行動版首屏加入行程搜尋').click();
   await expect(page.getByText('輪播縮小，搜尋框置於首屏')).toBeVisible();
   // 階段 B：建議顯示我方現況／競品做法縮圖、影響任務、驗證指標、判斷依據
@@ -473,13 +466,9 @@ test.describe('手機版（390px）', () => {
   test('分析結果、總覽不需要左右滑動（卡片呈現）；報告頁面不被撐寬', async ({ page }) => {
     const errors = trackErrors(page);
     await login(page, 'competitor-cp_demo~results');
-    await expect(page.getByTestId('ca-verdict-matrix')).toBeVisible();
+    await expect(page.getByTestId('ca-verdict-matrix')).toHaveCount(0);
     await expect(page.getByTestId('ca-feature-gap')).toBeVisible();
-    // 比較總覽矩陣：面向 3 列＋體驗分數 7 列（一列一個面向、每個網站一欄）
-    await expect(page.getByTestId('ca-verdict-matrix').getByRole('row')).toHaveCount(1 + 3 + 7);
-    // 明細預設收合
-    await expect(page.getByTestId('ca-mobile-diff')).toHaveCount(0);
-    await page.getByTestId('ca-compare-more').click();
+    // 明細直接顯示（體驗分數移到明細）
     await expect(page.getByTestId('ca-mobile-diff')).toBeVisible();
     await expect(page.getByTestId('ca-mobile-sites')).toBeVisible();
     await expect(page.getByTestId('ca-mobile-findings')).toBeVisible();

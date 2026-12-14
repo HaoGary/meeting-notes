@@ -307,7 +307,7 @@ test('報告 PDF：內容取自分析結果、附依據、跳脫 HTML、上傳�
   assert.match(html, /未擷取 尚未擷取，未納入分析/); assert.match(html, /A. 網站概覽/); assert.match(html, /B. 完整功能檢核/); assert.match(html, /2. 競品關鍵差異比較/); assert.match(html, /<th class="pro">優點<\/th>/); assert.match(html, /首屏問題/); assert.match(html, /5. 優先改善建議/); assert.match(html, /2026\/12\/01\s16:00/);
   // 視覺化（沿用既有結果）：摘要關鍵數字、比較總覽矩陣、功能群組覆蓋率、優先級矩陣
   assert.ok(!html.includes('<div class="kn">'), '不顯示摘要關鍵數字'); assert.ok(!/比較面向中領先/.test(html));
-  assert.match(html, /class="grid vm"/); assert.match(html, /▼ 較弱/);
+  assert.doesNotMatch(html, /class="grid vm"/); // 領先／相近／較弱矩陣依需求不輸出
   assert.match(html, /<tr class="grp-row"><td class="lab" colspan="3"><b>轉換<\/b><\/td><\/tr>/); assert.ok(!/grp-row[^\n]*%/.test(html)); assert.match(html, /我方缺少/);
   assert.ok(!html.includes('class="grid pm"'), '優先級矩陣不呈現');
   // 比較模式的建議：我方現況、差距、影響任務、驗證指標、判斷依據

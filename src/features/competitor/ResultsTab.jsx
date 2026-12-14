@@ -17,7 +17,7 @@ import { SITE_COLORS } from './MobileResults';
 import { Sev, VAL, ValIcon, scoreDetailOf, scoreTip, staleEvidence, useEvidence } from './ResultTabs';
 import { MobileDiff, MobileFindings, MobileLegend, MobileSites } from './MobileResults';
 import { useDevice } from '../../hooks/useDevice';
-import { FeatureGap, VerdictOverview, coreMatrix, hasVerdicts } from './CompareViz';
+import { FeatureGap, coreMatrix, hasVerdicts } from './CompareViz'; // VerdictOverview 保留於 CompareViz（目前未使用）
 
 const ok = (d) => (d && !d.insufficient ? d : null);
 const SEV_ORDER = { high: 0, medium: 1, low: 2 };
@@ -132,7 +132,6 @@ function SiteTables({ sites, report, render }) {
 // ── 2. 競品比較（原 2 關鍵差異、3 優勢與待改善、4 重點發現整合為一張對照表） ──
 // 每個網站一組欄位，下分「優點」「缺點」；列：關鍵差異面向 → 整體評估 → 響應式→ 體驗分數 → 功能差異
 function CompareSection({ results, sites, c, chips, report, findings = true }) {
-  const [more, setMore] = useState(false);
   const viz = hasVerdicts(c); // 有領先／相近／較弱判定：比較總覽矩陣＋明細（分數、功能差異移到矩陣與第 3 節）
   const { isMobile } = useDevice();
   const cited = useMemo(() => new Set(c?.cited || []), [c]);
@@ -199,7 +198,7 @@ function CompareSection({ results, sites, c, chips, report, findings = true }) {
                 })}
               </TableRow>
             ))}
-            {!viz && c?.dimensions?.length > 0 && (
+            {c?.dimensions?.length > 0 && (
               <>
                 <Group cols={cols} title="體驗分數（0–100）" extra={<Typography component="span" fontSize={11.5} color="text.disabled" fontWeight={400}>最高分以粗體標示；滑過分數可看理由</Typography>} />
                 {c.dimensions.map((dm) => {
@@ -247,21 +246,13 @@ function CompareSection({ results, sites, c, chips, report, findings = true }) {
       <Box sx={{ p: { xs: 1.5, sm: 2 } }}>
         {/* 手機（分析結果與報告相同）：窄表格，不需左右滑動；網站名稱只在圖例出現一次 */}
         {isMobile && <Box mb={1.5}><MobileLegend sites={sites} icons={!viz && c?.matrix?.length > 0} /></Box>}
-        {viz && <VerdictOverview c={c} sites={sites} chips={chips} compact={isMobile} />}
-        {viz && !report && (
-          <Box component="button" type="button" onClick={() => setMore(!more)} aria-expanded={more} data-testid="ca-compare-more"
-            sx={{ all: 'unset', display: 'inline-flex', alignItems: 'center', gap: 0.5, mt: 1.5, mb: more ? 1.5 : 0, cursor: 'pointer', color: 'primary.main', fontSize: 14, fontWeight: 600, '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 } }}>
-            {more ? '收合明細' : '查看更多'}<ExpandMore sx={{ fontSize: 20, transform: more ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }} />
-          </Box>
-        )}
-        {viz && report && <Typography fontSize={14} fontWeight={700} mt={2} mb={1}>各面向優缺點與整體評估</Typography>}
-        {(!viz || more || report) && (isMobile ? (
+        {isMobile ? (
           <Stack gap={1.5}>
-            {c && <MobileDiff c={viz ? { ...c, dimensions: [], matrix: [] } : c} sites={sites} results={results} features={features} scoreDetailOf={scoreDetailOf} />}
+            {c && <MobileDiff c={viz ? { ...c, matrix: [] } : c} sites={sites} results={results} features={features} scoreDetailOf={scoreDetailOf} />}
             {c?.perSite && <MobileSites c={c} sites={sites} />}
             {areas.length > 0 && <MobileFindings sites={sites} cited={cited} data={data.map(({ s, areas: a }) => ({ s, areas: a.map(([lb, k, x]) => [lb, k, { ...x, items: sorted(x.items) }]) }))} renderItem={renderFresh} />}
           </Stack>
-        ) : <SiteTables sites={sites} report={report} render={table} />)}
+        ) : <SiteTables sites={sites} report={report} render={table} />}
       </Box>
     </Section>
   );

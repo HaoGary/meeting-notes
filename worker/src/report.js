@@ -93,9 +93,7 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
   // 2. 競品關鍵差異比較：矩陣＋分數＋有差異的功能
   out.push(h2('2. 競品關鍵差異比較'));
   if (!compare) out.push(`<p class="muted">資料不足：${esc(agents.compare?.project?.reason || '沒有進行競品比較')}</p>`);
-  if (hasVerdicts) {
-    out.push(`<table class="grid vm">${siteHead('比較面向')}<tbody>${verdictRows.map((r) => `<tr><td class="lab"><b>${esc(r.topic)}</b></td>${ordered.map((s) => `<td class="c">${vbadge(r.cells[s.id]?.verdict)}</td>`).join('')}</tr>`).join('')}</tbody></table><div class="note">領先／相近／較弱為 AI 依擷取頁面的事實判定，引用無效的格子已改為資料不足；各面向的優缺點見下表。</div>`);
-  }
+  // 領先／相近／較弱矩陣依需求不輸出（2026/12/14），只保留各面向優缺點對照表
   if (compare?.rows?.length) {
     // 對照表樣式（全格線、表頭與第一欄灰底、置中）；此表不附依據，依據見附錄與後台詳細分析
     // 每個網站一組欄位（網站色標頭），下分優點／缺點
@@ -131,7 +129,7 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
   };
   if (compare?.matrix?.length) {
     out.push('<h3>功能差異</h3>');
-    out.push(coreFeatures.length ? `${featureTable(coreFeatures)}<div class="note">${compare?.keyFeatures?.items?.length ? `依${esc(compare.keyFeatures.basis || '網站內容')}由 AI 挑選的重要功能` : '10 項核心功能'}（完整檢核見附錄）；「無」表示擷取頁面中未發現。</div>` : '<p class="muted">沒有核心功能的檢核結果。</p>');
+    out.push(coreFeatures.length ? `${featureTable(coreFeatures)}<div class="note">${compare?.keyFeatures?.items?.length ? `依${esc(compare.keyFeatures.basis || '網站內容')}由 AI 挑選的重要功能` : '10 項核心功能'}（完整檢核見附錄）。</div>` : '<p class="muted">沒有核心功能的檢核結果。</p>');
   }
 
   // 3. 各競品主要優勢與待改善項目

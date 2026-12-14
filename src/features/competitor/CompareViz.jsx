@@ -135,9 +135,6 @@ export function VerdictOverview({ c, sites, chips, compact }) {
           </TableBody>
         </Table>
       </TableContainer>
-      <Stack direction="row" gap={1.5} flexWrap="wrap" mt={0.75} sx={{ '@media print': { display: 'none' } }}>
-        {['lead', 'par', 'lag', 'unknown'].map((k) => <Stack key={k} direction="row" alignItems="center" gap={0.5}><VerdictMark v={k} compact /><Typography fontSize={12} color="text.secondary">{VERDICT[k].label}</Typography></Stack>)}
-      </Stack>
       <Popover open={!!pop} anchorEl={pop?.anchor} onClose={() => setPop(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }} transformOrigin={{ vertical: 'top', horizontal: 'center' }}>
         {pop && (
           <Box sx={{ p: 1.75, maxWidth: 420 }} data-testid="ca-verdict-detail">
@@ -210,9 +207,6 @@ export function FeatureGap({ c, sites, compact, report }) {
           </TableBody>
         </Table>
       </TableContainer>
-      <Typography fontSize={12} color="text.secondary" mt={0.75}>
-        「無」表示擷取頁面中未發現，不代表網站一定沒有。
-      </Typography>
     </Box>
   );
 }
