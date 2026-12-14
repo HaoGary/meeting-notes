@@ -303,8 +303,8 @@ test('報告 PDF：內容取自分析結果、附依據、跳脫 HTML、上傳�
   const agents = {}; for (const r of rows) (agents[r.agent] ||= {})[r.site_id || 'project'] = r.data;
   const html = buildReportHtml({ project: store.db.project, sites: Object.values(store.db.sites).filter((s) => s.pages_done), report: store.db.reports[0], agents, pages: new Map(store.db.pages.map((p) => [p.id, p])) });
   assert.ok(!html.includes('<script>')); assert.ok(html.includes('我方&lt;script&gt;'));
-  assert.match(html, /總結/); assert.match(html, /補上線上付款/); assert.ok(!html.slice(html.indexOf('5. 優先改善建議'), html.indexOf('附錄')).includes('依據：'), '改善建議不附依據'); assert.match(html, /P0<\/span>/);
-  assert.match(html, /未擷取 尚未擷取，未納入分析/); assert.match(html, /A. 網站概覽/); assert.match(html, /B. 完整功能檢核/); assert.match(html, /2. 競品關鍵差異比較/); assert.match(html, /<th class="pro">優點<\/th>/); assert.match(html, /首屏問題/); assert.match(html, /5. 優先改善建議/); assert.match(html, /2026\/12\/01\s16:00/);
+  assert.match(html, /總結/); assert.match(html, /補上線上付款/); assert.ok(!html.slice(html.indexOf('4. 優先改善建議'), html.indexOf('附錄')).includes('依據：'), '改善建議不附依據'); assert.match(html, /P0<\/span>/);
+  assert.match(html, /未擷取 尚未擷取，未納入分析/); assert.match(html, /A. 網站概覽/); assert.match(html, /B. 完整功能檢核/); assert.match(html, /2. 競品比較/); assert.match(html, /3. 功能差異/); assert.ok(!html.includes('各競品主要優勢與待改善項目')); assert.ok(!html.includes('響應式、功能及流程重點發現')); assert.match(html, /<th class="pro">優點<\/th>/); assert.match(html, /首屏問題/); assert.match(html, /4. 優先改善建議/); assert.match(html, /2026\/12\/01\s16:00/);
   // 視覺化（沿用既有結果）：摘要關鍵數字、比較總覽矩陣、功能群組覆蓋率、優先級矩陣
   assert.ok(!html.includes('<div class="kn">'), '不顯示摘要關鍵數字'); assert.ok(!/比較面向中領先/.test(html));
   assert.doesNotMatch(html, /class="grid vm"/); // 領先／相近／較弱矩陣依需求不輸出
@@ -412,11 +412,11 @@ test('截圖分析：一次看全部截圖、引用檢查、我方建議排序�
   assert.equal(R('master').summary, cmp.summary);
   assert.equal(store.db.reports[0].site_count, 2); assert.ok(out.anyDone);
   assert.equal(store.db.agentRuns.length, 1); assert.equal(store.db.agentRuns[0].agent, 'compare');
-  // PDF：沒有第 4 節，建議為第 4 節；封面顯示分析需求；不顯示 shots:// 網址
+  // PDF：章節與畫面一致；封面顯示分析需求；不顯示 shots:// 網址
   const { buildReportHtml } = await import('../src/report.js');
   const agents = {}; for (const r of store.db.results) (agents[r.agent] ||= {})[r.site_id || 'project'] = r.data;
   const html = buildReportHtml({ project: store.db.project, sites: Object.values(store.db.sites), report: { ...store.db.reports[0], created_at: new Date().toISOString() }, agents, pages: new Map(store.db.pages.map((p) => [p.id, p])) });
-  assert.ok(!html.includes('響應式、功能及流程重點發現')); assert.match(html, /4\. 優先改善建議（方案 A）/);
+  assert.ok(!html.includes('響應式、功能及流程重點發現')); assert.match(html, /3\. 優先改善建議（方案 A）/); // 與畫面相同：沒有獨立的功能差異章時為第 3 章
   assert.match(html, /分析需求：比較兩種報名流程哪個比較順/); assert.ok(!html.includes('shots://'));
 });
 
@@ -683,4 +683,18 @@ test('重要功能：比較 Agent 依產業挑 10 項；只接受功能清單內
   assert.equal(spec.postProcess(base).keyFeatures, null);
   // 沒有確認產業：依專案說明與網站內容判斷
   assert.match(buildCompareSpec({ project: { name: 'P' }, sites, facts: F, pagesById, model: 'm' }).input[0].content[0].text, /產業：未確認（依專案說明與網站內容判斷）/);
+});
+
+test('報告 PDF：章節與畫面一致，含建議功能與流程（步驟清單、分支條件）', async () => {
+  const { buildReportHtml } = await import('../src/report.js');
+  const sites = [{ id: 's1', name: '甲站', url: 'https://a.example', is_own: false }, { id: 's2', name: '乙站', url: 'https://b.example', is_own: false }];
+  const plan = { kind: 'flowplan', summary: '整合兩站的找店流程', principles: [{ text: '先找店再點餐。', reason: '減少來回' }],
+    features: [{ key: 'F1', group: '找門市', name: '門市搜尋', desc: '依地區與店名搜尋', level: '必要', source: 'observed', shots: [], merged: [] }],
+    flows: [{ name: '找門市', goal: '快速找到附近門市', rationale: ['少一步'], nodes: [{ id: 'n1', type: 'start', label: '進入首頁', detail: null, feature: null, source: 'observed', shots: [] }, { id: 'n2', type: 'decision', label: '有定位權限？', detail: null, feature: null, source: 'ai', shots: [] }, { id: 'n3', type: 'end', label: '顯示附近門市', detail: null, feature: 'F1', source: 'ai', shots: [] }],
+      edges: [{ from: 'n1', to: 'n2', kind: 'next', label: null }, { from: 'n2', to: 'n3', kind: 'branch', label: '有' }] }] };
+  const html = buildReportHtml({ project: { name: 'P', settings: {} }, sites, report: { created_at: new Date().toISOString() }, agents: { function: { project: plan } }, pages: new Map() });
+  const heads = (html.match(/<h2[^>]*>[^<]*<\/h2>/g) || []).map((h) => h.replace(/<[^>]+>/g, ''));
+  assert.deepEqual(heads.slice(0, 4), ['1. 整體分析摘要', '2. 競品比較', '3. 值得參考的做法', '4. 建議功能與流程']);
+  assert.match(html, /門市搜尋/); assert.match(html, /<b>先找店再點餐<\/b>：減少來回/);
+  assert.match(html, /［判斷］<\/span>有定位權限？/); assert.match(html, /有 → 顯示附近門市/); assert.match(html, /（AI 規劃建議）/);
 });

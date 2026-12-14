@@ -90,29 +90,7 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
   const siteHead = (first, sub) => `<thead><tr><th${sub ? ' rowspan="2"' : ''} style="width:14%">${first}</th>${ordered.map((s, i) => `<th${sub ? ' colspan="2"' : ''} style="background:${COLORS[i % COLORS.length]};color:#fff">${siteLabel(s)}</th>`).join('')}</tr>${sub ? `<tr>${ordered.map(() => `<th class="pro">${sub[0]}</th><th class="con">${sub[1]}</th>`).join('')}</tr>` : ''}</thead>`;
   const pts = (arr) => (arr?.length ? `<ol class="pts">${arr.map((t) => `<li>${esc(t)}</li>`).join('')}</ol>` : '<span class="muted">—</span>');
 
-  // 2. 競品關鍵差異比較：矩陣＋分數＋有差異的功能
-  out.push(h2('2. 競品關鍵差異比較'));
-  if (!compare) out.push(`<p class="muted">資料不足：${esc(agents.compare?.project?.reason || '沒有進行競品比較')}</p>`);
-  // 領先／相近／較弱矩陣依需求不輸出（2026/12/14），只保留各面向優缺點對照表
-  if (compare?.rows?.length) {
-    // 對照表樣式（全格線、表頭與第一欄灰底、置中）；此表不附依據，依據見附錄與後台詳細分析
-    // 每個網站一組欄位（網站色標頭），下分優點／缺點
-    out.push(`<table class="grid pc">${siteHead('比較面向', ['優點', '缺點'])}<tbody>${compare.rows.map((r) => `<tr><td class="lab"><b>${esc(r.topic)}</b><div class="small">${esc(r.takeaway)}</div></td>${ordered.map((s) => {
-      const c = r.cells?.[s.id] || { verdict: 'unknown' };
-      if (c.verdict === 'unknown') return '<td colspan="2" class="muted">資料不足</td>';
-      if (!c.pros && !c.cons) return `<td colspan="2">${esc(c.text)}</td>`;
-      return `<td class="l">${pts(c.pros)}</td><td class="l">${pts(c.cons)}</td>`;
-    }).join('')}</tr>`).join('')}</tbody></table><div class="note">優點、缺點為 AI 依擷取頁面與截圖整理；「—」表示此面向沒有觀察到。</div>`);
-  } else if (compare?.highlights?.length) {
-    out.push(compare.highlights.map((x) => `<div class="item"><div class="t">${esc(x.title)}</div><div>${esc(x.detail)}</div>${ev(x.evidence)}</div>`).join(''));
-  }
-  if (compare?.dimensions?.length) {
-    out.push('<h3>體驗分數（0–100）</h3>');
-    out.push(`<table class="grid">${siteHead('面向')}<tbody>${compare.dimensions.map((d) => {
-      const vals = ordered.map((s) => d.scores[s.id]); const top = Math.max(...vals.map((v) => v ?? -1));
-      return `<tr><td class="lab">${esc(d.label)}</td>${vals.map((v) => `<td class="c${v != null && v === top ? ' b' : ''}">${v ?? '—'}</td>`).join('')}</tr>`;
-    }).join('')}</tbody></table><div class="note">AI 依截圖判讀；「—」為資料不足或沒有有效依據；每列最高分以粗體標示；評分理由見附錄。</div>`);
-  }
+  // 章節與後台畫面（分析結果／報告頁）一致：1 摘要、2 競品比較、3 功能差異、4 優先改善建議（值得參考的做法）、5 建議功能與流程、6 市場數據與產品機會
   const differs = (m) => new Set(ordered.map((s) => m.values[s.id] ?? 'none')).size > 1;
   const diffFeatures = (compare?.matrix || []).filter(differs);
   // 功能差異：比較 Agent 依產業挑選的 10 項重要功能（舊結果沒有時用預設的核心功能）
@@ -127,50 +105,62 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
     for (const m of compare.matrix) { let g = groups.find((x) => x.name === m.group); if (!g) groups.push((g = { name: m.group, all: [], show: [] })); g.all.push(m); if (list.includes(m)) g.show.push(m); }
     return `<table class="grid">${siteHead('功能')}<tbody>${groups.filter((g) => g.show.length).map((g) => `<tr class="grp-row"><td class="lab" colspan="${ordered.length + 1}"><b>${esc(g.name)}</b></td></tr>${g.show.map(featureRow).join('')}`).join('')}</tbody></table>`;
   };
-  if (compare?.matrix?.length) {
-    out.push('<h3>功能差異</h3>');
-    out.push(coreFeatures.length ? `${featureTable(coreFeatures)}<div class="note">${compare?.keyFeatures?.items?.length ? `依${esc(compare.keyFeatures.basis || '網站內容')}由 AI 挑選的重要功能` : '10 項核心功能'}（完整檢核見附錄）。</div>` : '<p class="muted">沒有核心功能的檢核結果。</p>');
-  }
+  const featureBlock = () => (coreFeatures.length ? `${featureTable(coreFeatures)}<div class="note">${compare?.keyFeatures?.items?.length ? `依${esc(compare.keyFeatures.basis || '網站內容')}由 AI 挑選的重要功能` : '10 項核心功能'}（完整檢核見附錄）。</div>` : '<p class="muted">沒有核心功能的檢核結果。</p>');
+  const featureSection = !!(coreFeatures.length && hasVerdicts); // 與畫面相同：有判定的新格式才獨立成第 3 章
 
-  // 3. 各競品主要優勢與待改善項目
-  out.push(h2('3. 各競品主要優勢與待改善項目'));
-  if (compare?.perSite && Object.keys(compare.perSite).length) {
-    const txt = (arr) => (arr || []).slice(0, 3).map((x) => x.text ?? x);
-    out.push(`<table class="grid pc">${siteHead('項目', ['主要優勢', '待改善'])}<tbody>
-      <tr><td class="lab"><b>整體評估</b></td>${ordered.map((s) => {
-        const ps = compare.perSite[s.id];
-        return ps ? `<td class="l">${pts(txt(ps.strengths))}</td><td class="l">${pts(txt(ps.weaknesses))}</td>` : '<td colspan="2" class="muted">資料不足</td>';
-      }).join('')}</tr>
-    </tbody></table>`);
-  } else out.push('<p class="muted">資料不足</p>');
-
-  // 4. 響應式、功能及流程重點發現（第 2、3 節已提到的不重複）
+  // 單站發現（與畫面第 2 節相同，只列響應式；第 2 節已引用的不重複）
   const cited = new Set(compare?.cited || []);
   const SEV = { high: '高', medium: '中', low: '低' }; const SO = { high: 0, medium: 1, low: 2 };
-  const areaOf = (siteId) => {
-    const rw = agents.rwd?.[siteId]; const fn = agents.function?.[siteId];
-    const pack = (d, build) => (!d ? null : d.insufficient ? 'insufficient' : build(d));
-    return [
-      ['響應式', pack(rw, (d) => (d.issues || []).map((x, i) => ({ src: `rwd:issue:${i}`, t: x.title, sev: x.severity, ev: x.evidence })))],
-      ['功能與流程', pack(fn, (d) => [...(d.flows || []).flatMap((fl, a) => (fl.frictions || []).map((fr, b) => ({ src: `function:friction:${a}:${b}`, t: `${fl.name}：${fr}`, sev: 'medium', ev: fl.evidence }))),
-        ...(d.forms || []).flatMap((f, a) => (f.issues || []).map((i, b) => ({ src: `function:form:${a}:${b}`, t: `${f.name}：${i}`, sev: 'low', ev: [f.pageId] })))].filter((x) => !isUnverified(x.t)))],
-    ];
-  };
-  const byArea = ordered.map((s) => [s, areaOf(s.id)]);
-  if (!shotsMode) out.push(h2('4. 響應式、功能及流程重點發現'));
-  if (!shotsMode) out.push(`<table class="grid">${siteHead('面向')}<tbody>${['響應式', '功能與流程'].map((label, ai) => `<tr><td class="lab"><b>${label}</b></td>${byArea.map(([s, areas]) => {
-    const list = areas[ai][1];
-    if (list == null) return '<td class="muted">未分析</td>';
-    if (list === 'insufficient') return '<td class="muted">資料不足</td>';
-    if (!list.length) return '<td class="muted">沒有明顯問題</td>';
+  const rwdCell = (s) => {
+    const d = agents.rwd?.[s.id];
+    if (!d) return '<td colspan="2" class="muted">未分析</td>';
+    if (d.insufficient) return '<td colspan="2" class="muted">資料不足</td>';
+    const list = (d.issues || []).map((x, i) => ({ src: `rwd:issue:${i}`, t: x.title, sev: x.severity, ev: x.evidence }));
+    if (!list.length) return '<td colspan="2" class="muted">沒有明顯問題</td>';
     const fresh = list.filter((x) => !cited.has(`${s.id}|${x.src}`)).sort((x, y) => (SO[x.sev] ?? 2) - (SO[y.sev] ?? 2));
-    if (!fresh.length) return '<td class="muted">重點已列於上方</td>';
-    return `<td class="l">${fresh.slice(0, 2).map((x) => `<div>【${SEV[x.sev] || '低'}】${esc(x.t)}${ev(x.ev)}</div>`).join('')}${fresh.length > 2 ? `<div class="small">另有 ${fresh.length - 2} 項（見後台詳細分析）</div>` : ''}</td>`;
-  }).join('')}</tr>`).join('')}</tbody></table><div class="note">每格最多列 2 項；已在第 2、3 節提到的發現不重複列出。</div>`);
+    if (!fresh.length) return '<td colspan="2" class="muted">重點已列於上方</td>';
+    return `<td colspan="2" class="l">${fresh.slice(0, 2).map((x) => `<div>【影響${SEV[x.sev] || '低'}】${esc(x.t)}${ev(x.ev)}</div>`).join('')}${fresh.length > 2 ? `<div class="small">另有 ${fresh.length - 2} 項（見後台詳細分析）</div>` : ''}</td>`;
+  };
 
-  // 5. 優先改善建議（市場研究模式：值得參考的做法）
-  const n5 = shotsMode ? '4' : '5'; // 截圖分析沒有第 4 節（單站發現）
-  out.push(h2(market ? `${n5}. 值得參考的做法` : optimize?.target ? `${n5}. 優先改善建議（${optimize.target.name}）` : `${n5}. 優先改善建議`));
+  // 2. 競品比較：各面向優缺點、整體評估、響應式（一張表）＋體驗分數；舊格式的功能差異也在此節
+  out.push(h2('2. 競品比較'));
+  if (!compare) out.push(`<p class="muted">資料不足：${esc(agents.compare?.project?.reason || '沒有進行競品比較')}</p>`);
+  // 領先／相近／較弱矩陣依需求不輸出（2026/12/14）
+  {
+    const txt = (arr) => (arr || []).slice(0, 3).map((x) => x.text ?? x);
+    const rows = [];
+    for (const r of compare?.rows || []) rows.push(`<tr><td class="lab"><b>${esc(r.topic)}</b></td>${ordered.map((s) => {
+      const c = r.cells?.[s.id] || { verdict: 'unknown' };
+      if (c.verdict === 'unknown') return '<td colspan="2" class="muted">資料不足</td>';
+      if (!c.pros && !c.cons) return `<td colspan="2">${esc(c.text)}</td>`;
+      return `<td class="l">${pts(c.pros)}</td><td class="l">${pts(c.cons)}</td>`;
+    }).join('')}</tr>`);
+    if (compare?.perSite && Object.keys(compare.perSite).length) rows.push(`<tr><td class="lab"><b>整體評估</b></td>${ordered.map((s) => {
+      const ps = compare.perSite[s.id];
+      return ps ? `<td class="l">${pts(txt(ps.strengths))}</td><td class="l">${pts(txt(ps.weaknesses))}</td>` : '<td colspan="2" class="muted">資料不足</td>';
+    }).join('')}</tr>`);
+    if (!shotsMode) rows.push(`<tr><td class="lab"><b>響應式</b></td>${ordered.map(rwdCell).join('')}</tr>`);
+    if (compare?.rows?.length || compare?.perSite) {
+      out.push(`<table class="grid pc">${siteHead('比較面向', ['優點', '缺點'])}<tbody>${rows.join('')}</tbody></table><div class="note">優點、缺點為 AI 依擷取頁面與截圖整理；「—」表示此面向沒有觀察到。</div>`);
+    } else if (compare?.highlights?.length) {
+      out.push(compare.highlights.map((x) => `<div class="item"><div class="t">${esc(x.title)}</div><div>${esc(x.detail)}</div>${ev(x.evidence)}</div>`).join(''));
+    }
+  }
+  if (compare?.dimensions?.length) {
+    out.push('<h3>體驗分數（0–100）</h3>');
+    out.push(`<table class="grid">${siteHead('面向')}<tbody>${compare.dimensions.map((d) => {
+      const vals = ordered.map((s) => d.scores[s.id]); const top = Math.max(...vals.map((v) => v ?? -1));
+      return `<tr><td class="lab">${esc(d.label)}</td>${vals.map((v) => `<td class="c${v != null && v === top ? ' b' : ''}">${v ?? '—'}</td>`).join('')}</tr>`;
+    }).join('')}</tbody></table><div class="note">AI 依截圖判讀；「—」為資料不足或沒有有效依據；每列最高分以粗體標示；評分理由見附錄。</div>`);
+  }
+  if (!featureSection && compare?.matrix?.length) { out.push('<h3>功能差異</h3>'); out.push(featureBlock()); }
+
+  // 3. 功能差異
+  if (featureSection) { out.push(h2('3. 功能差異')); out.push(featureBlock()); }
+
+  // 4. 優先改善建議（市場研究模式：值得參考的做法）；沒有獨立的功能差異章時為第 3 章（與畫面相同）
+  let chap = featureSection ? 4 : 3;
+  out.push(h2(market ? `${chap}. 值得參考的做法` : optimize?.target ? `${chap}. 優先改善建議（${optimize.target.name}）` : `${chap}. 優先改善建議`));
   // 優先級矩陣：依需求不在報告中呈現（保留程式，PRIORITY_MATRIX 改為 true 即可恢復）
   if (PRIORITY_MATRIX && items.length) {
     const n = sites.length; const COST = ['低', '中', '高'];
@@ -209,10 +199,39 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
     }).join('')}</tbody></table>`);
   }
 
+  // 5. 建議功能與流程（流程規劃 Agent；畫面上的流程圖在 PDF 以步驟清單呈現）
+  const plan = agents.function?.project?.kind === 'flowplan' ? agents.function.project : null;
+  if (plan) {
+    chap += 1;
+    out.push(h2(`${chap}. 建議功能與流程`));
+    const SRC = { observed: '競品觀察', ai: 'AI 規劃建議' };
+    const TYPE = { start: '起點', action: '操作', system: '系統', decision: '判斷', end: '終點' };
+    if (plan.summary) out.push(`<p>${esc(plan.summary)}</p>`);
+    if (plan.principles?.length) out.push(`<ul>${plan.principles.map((x) => `<li><b>${esc(String(x.text || '').replace(/[。．.]$/, ''))}</b>${x.reason ? `：${esc(x.reason)}` : ''}</li>`).join('')}</ul>`);
+    const feats = plan.features || [];
+    if (feats.length) {
+      const groups = [];
+      for (const f of feats) { let g = groups.find((x) => x.name === f.group); if (!g) groups.push((g = { name: f.group, items: [] })); g.items.push(f); }
+      out.push('<h3>建議功能</h3>');
+      out.push(`<table class="grid"><thead><tr><th style="width:22%">功能</th><th>說明</th><th style="width:9%">等級</th><th style="width:14%">來源</th></tr></thead><tbody>${groups.map((g) => `<tr class="grp-row"><td class="lab" colspan="4"><b>${esc(g.name)}</b></td></tr>${g.items.map((f) => `<tr><td class="l"><b>${esc(f.name)}</b></td><td class="l">${esc(f.desc)}</td><td>${esc(f.level)}</td><td>${esc(SRC[f.source] || '')}</td></tr>`).join('')}`).join('')}</tbody></table>`);
+    }
+    if (plan.flows?.length) {
+      out.push('<h3>建議流程</h3>');
+      for (const fl of plan.flows) {
+        const byId = new Map((fl.nodes || []).map((n) => [n.id, n]));
+        const branches = (id) => (fl.edges || []).filter((e) => e.from === id && e.kind !== 'next' && byId.get(e.to)).map((e) => `${e.label ? `${esc(e.label)} → ` : '→ '}${esc(byId.get(e.to).label)}`);
+        out.push(`<div class="flow"><div class="t"><b>${esc(fl.name)}</b></div>${fl.goal ? `<div class="small">${esc(fl.goal)}</div>` : ''}${fl.rationale?.length ? `<ul>${fl.rationale.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
+          <ol class="steps">${(fl.nodes || []).map((n) => { const br = branches(n.id); return `<li><span class="small">［${TYPE[n.type] || ''}］</span>${esc(n.label)}${n.detail ? `<span class="small">：${esc(n.detail)}</span>` : ''}${n.source === 'ai' ? '<span class="small">（AI 規劃建議）</span>' : ''}${br.length ? `<div class="small">${br.join('；')}</div>` : ''}</li>`; }).join('')}</ol></div>`);
+      }
+      out.push('<div class="note">流程圖請見後台「功能流程」頁籤；此處依節點順序列出步驟，分支條件列在步驟下方。</div>');
+    }
+  }
+
   // 6. 市場數據與產品機會（市場洞察；數字來自資料庫計算的市場指標）
   const mk = !shotsMode && ok(agents.market?.project) ? agents.market.project : null;
   if (mk) {
-    out.push(h2(`${Number(n5) + 1}. 市場數據與產品機會`));
+    chap += 1;
+    out.push(h2(`${chap}. 市場數據與產品機會`));
     const cur = project.industries?.codes || [];
     if (cur.length && [...cur].sort().join() !== [...(mk.industryCodes || [])].sort().join()) out.push('<div class="small">注意：確認的產業在產生市場洞察後已變更，以下內容依產生當時的產業。</div>');
     out.push(`<div class="small">依據產業：${esc(mk.industries.map((x) => x.name).join('、'))}${mk.period ? `・${esc(mk.period.from)}～${esc(mk.period.to)}` : ''}・資料來源：財政部電子發票開放資料、稅籍登記（電子發票口徑，不等於產業營業額）</div>`);
@@ -287,6 +306,7 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
   table.grid { border: 1.5px solid #d1d5db; } table.grid th, table.grid td { border: 1px solid #d1d5db; text-align: center; vertical-align: middle; padding: 7px 8px; }
   table.grid th { background: #e5e7eb; font-size: 10.5pt; } table.grid td.lab { background: #fcefee; }
   table.pc th.pro { background: #5aa96b; color: #fff; } table.pc th.con { background: #eceef1; } table.grid td.l { text-align: left; vertical-align: top; }
+  .flow { break-inside: avoid; margin-bottom: 12px; } .flow ul { margin: 4px 0; } ol.steps { margin: 4px 0 0; padding-left: 20px; } ol.steps li { margin-bottom: 3px; }
   ol.pts { margin: 0; padding-left: 16px; } ol.pts li { margin-bottom: 2px; } .good { color: #047857; } .bad { color: #b91c1c; }
   ul { margin: 4px 0; padding-left: 20px; } li { margin-bottom: 3px; }
   .foot { margin-top: 24px; color: #9ca3af; font-size: 8.5pt; }
