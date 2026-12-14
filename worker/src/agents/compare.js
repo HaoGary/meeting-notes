@@ -7,6 +7,12 @@ import { briefText, cleanText, dedupeGaps } from './common.js';
 import { estimateTextTokens } from './context.js';
 import { factsText, resolveFacts, stripFactIds } from './facts.js';
 import { addUnverified, isUnverified, mergeUnverified } from './verify.js';
+import { FEATURES } from './function.js';
+
+// 預設的 10 項核心功能（AI 沒有挑選或挑選無效時使用；與前端 constants.js 的 CORE_FEATURES 相同，兩邊分開部署）
+export const CORE_FEATURES = ['站內搜尋', '篩選與排序', '商品／服務詳情', '價格資訊', '線上購買／預訂', '線上付款', '會員登入／註冊', '客服電話／門市資訊', '詢問／聯絡表單', '評價／口碑'];
+const FEATURE_NAMES = FEATURES.map(([n]) => n);
+export const KEY_FEATURE_COUNT = 10;
 
 const Point = z.object({ text: z.string().describe('20 字以內的關鍵字短句，不寫網站名稱與編號'), facts: z.array(z.string()).describe('支持這一點的事實編號，例如 ["F3","F12"]，至少 1 個') });
 // 比較的缺點、弱點中「X 未發現」＝擷取頁面中沒看到，不代表網站沒有：移到未驗證項目
@@ -27,6 +33,10 @@ export function compareSchema(siteKeys) {
         facts: z.array(z.string()).describe('支持這一格的事實編號（必須是該網站的事實）；unknown 可為空陣列'),
       })).describe('每個網站一格，順序與網站清單相同'),
     })).describe('競品分析矩陣：3–6 個網站之間有明顯差異的比較面向；沒有差異的面向不要列'),
+    keyFeatures: z.array(z.object({
+      feature: z.enum(FEATURE_NAMES).describe('功能清單中的名稱，原樣照抄'),
+      reason: z.string().describe('為什麼對這個產業的顧客重要，20 字以內'),
+    })).describe(`從功能清單挑出對這個產業與網站類型的顧客最重要的 ${KEY_FEATURE_COUNT} 項，依重要性排序`),
     perSite: z.array(z.object({ site: z.enum(siteKeys), strengths: z.array(Point).describe('最具代表性的優勢 1–3 條'), weaknesses: z.array(Point).describe('最需要改善的項目 1–3 條') })).describe('每個網站一筆'),
     dataGaps: z.array(z.string()),
   });
@@ -47,9 +57,10 @@ const INSTRUCTIONS = `你是競品分析顧問，根據各網站的分析事實�
 - 「未確認」「無法確認」「證據不足」這類資料不足的情況不是缺點，不可寫進缺點、弱點或矩陣；寫進 dataGaps。
 - 標示為我方的網站，比較時以「我方」稱呼並放在比較的核心；沒有標示我方網站時，不可出現「我方」。
 - 無法比較的項目（例如某站資料不足）寫進 dataGaps，最多 5 條。
+- 重要功能（keyFeatures）：依輸入的「產業」（沒有時依專案說明與各網站的主要營業內容）判斷，從功能清單挑出對這類網站的顧客完成主要任務（找商品或服務、了解詳情、購買或聯絡）最重要的 10 項，依重要性排序；以顧客需求判斷，不要依各網站目前有沒有這個功能來挑；reason 寫這項功能對該產業顧客的用途。
 - 一律使用繁體中文。`;
 
-export function buildCompareSpec({ project, sites, facts: F, pagesById, model, maxOutputTokens = 8000, statuses = [] }) {
+export function buildCompareSpec({ project, sites, facts: F, pagesById, model, maxOutputTokens = 8000, statuses = [], industry = null }) {
   const base = { agent: 'compare', siteId: null, model, maxOutputTokens, instructions: INSTRUCTIONS, evidenceFields: [], pagesById, reasoningEffort: 'low' };
   const analyzed = sites.filter((s) => F.facts.some((f) => f.siteId === s.id));
   if (analyzed.length < 2) return { ...base, schema: compareSchema(['S1']), insufficient: '有分析結果的網站少於 2 個，無法比較' };
@@ -61,6 +72,8 @@ export function buildCompareSpec({ project, sites, facts: F, pagesById, model, m
     briefText(project),
     `網站：${sites.map((s) => `${F.siteKeys[s.id]}＝${s.name}${s.is_own ? '（我方）' : ''}`).join('、')}`,
     statuses.length ? `資料不足或未完成的分析：${statuses.join('；')}` : null,
+    `產業：${industry || '未確認（依專案說明與網站內容判斷）'}`,
+    `功能清單（挑選重要功能用）：${FEATURE_NAMES.join('、')}`,
     `分數表（0–100，空白＝無資料）：\n${F.scores.map((d) => `${d.label}：${sites.map((s) => `${s.name} ${d.scores[s.id] ?? '—'}`).join('｜')}`).join('\n') || '無'}`,
     `功能矩陣：\n${F.matrix.map((m) => `${m.feature}：${sites.map((s) => `${s.name} ${fmtVal[m.values[s.id]] || '—'}`).join('｜')}`).join('\n') || '無'}`,
     `事實清單（編號｜網站｜面向｜類型｜內容）：\n${factsText(F.facts, sites)}`,
@@ -112,8 +125,16 @@ export function buildCompareSpec({ project, sites, facts: F, pagesById, model, m
       const cite = (ids) => { for (const id of resolveFacts(ids, F.factById).valid) { const f = F.factById.get(id); if (f.src) cited.add(`${f.siteId}|${f.src}`); } };
       for (const row of o.rows || []) for (const c of row.cells || []) if (c.verdict !== 'unknown') cite(c.facts);
       for (const ps of o.perSite || []) for (const p of [...(ps.strengths || []), ...(ps.weaknesses || [])]) cite(p.facts);
+      // 重要功能：只接受功能清單內、不重複的名稱；少於 5 項視為無效改用預設清單，5–9 項時以預設清單依序補足 10 項
+      const picks = []; const seen = new Set();
+      for (const k of o.keyFeatures || []) { if (FEATURE_NAMES.includes(k.feature) && !seen.has(k.feature)) { seen.add(k.feature); picks.push({ feature: k.feature, reason: clean(k.reason).slice(0, 40), source: 'ai' }); } }
+      let keyFeatures = null;
+      if (picks.length >= 5) {
+        for (const f of CORE_FEATURES) { if (picks.length >= KEY_FEATURE_COUNT) break; if (!seen.has(f)) { seen.add(f); picks.push({ feature: f, reason: null, source: 'default' }); } }
+        keyFeatures = { items: picks.slice(0, KEY_FEATURE_COUNT), basis: industry || null };
+      }
       return {
-        summary: clean(o.summary), rows, highlights, perSite, cited: [...cited],
+        summary: clean(o.summary), rows, highlights, perSite, cited: [...cited], keyFeatures,
         dimensions: F.scores, matrix: F.matrix, unverified: mergeUnverified(F.unverified, moved),
         dataGaps: dedupeGaps((o.dataGaps || []).map(clean)), _dropped: dropped,
       };

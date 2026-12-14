@@ -133,7 +133,12 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
     return null;
   };
   const statuses = limitations.slice();
-  const compare = await runProject('compare', buildCompareSpec({ project, sites, facts, pagesById, model: models.strong, statuses }));
+  // 產業（已確認時）：比較 Agent 依產業挑選 10 項重要功能
+  let industry = null;
+  if (project.industries?.codes?.length && store.industryCandidates) {
+    try { const all = await store.industryCandidates(); industry = project.industries.codes.map((c) => all.find((x) => x.code === c)?.name || c).join('、'); } catch { industry = null; }
+  }
+  const compare = await runProject('compare', buildCompareSpec({ project, sites, facts, pagesById, model: models.strong, statuses, industry }));
   const optimize = await runProject('optimize', buildOptimizeSpec({ project, sites, facts, compare, pagesById, model: models.strong }));
   // 產業辨識（市場數據）：統一編號 → 稅籍登記行業；查不到時由 Master 從有消費資料的產業推薦。失敗不影響分析
   let registry = []; let candidates = [];

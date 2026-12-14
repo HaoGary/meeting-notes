@@ -529,6 +529,8 @@ export function buildCompetitorSeed(now = Date.now()) {
   const ids = sites.map((x) => x.id);
   const scoreOf = (key) => Object.fromEntries(ids.map((id) => [id, ux[id].scores[key]]));
   results.push(R('compare', null, {
+    // 比較 Agent 依產業挑選的 10 項重要功能（示範）
+    keyFeatures: { basis: '旅行及相關服務業', items: [['站內搜尋', '先依目的地與日期找行程'], ['線上購買／預訂', '選好行程直接報名'], ['線上付款', '報名後立即完成付款'], ['評價／口碑', '比較行程前參考旅客評價'], ['即時客服／聊天', '出團前即時詢問細節'], ['價格資訊', '比較行程起價'], ['商品／服務詳情', '確認行程內容與住宿'], ['客服電話／門市資訊', '電話洽詢或到門市'], ['保障／認證資訊', '確認旅行社合法與保障'], ['常見問題', '查詢退費與簽證規定']].map(([feature, reason]) => ({ feature, reason, source: 'ai' })) },
     summary: 'B 在轉換流程（搜尋、付款、客服）最完整；C 在信任與內容領先；我方（A）品牌一致但轉換入口與行動版體驗落後。',
     dimensions: [['firstImpression', '第一印象'], ['navigation', '導覽'], ['readability', '可讀性'], ['cta', '行動呼籲'], ['trust', '信任感'], ['accessibility', '無障礙']].map(([key, label]) => ({ key, label, scores: scoreOf(key) }))
       .concat([{ key: 'rwd', label: '響應式', scores: { cs_a: 62, cs_b: 84, cs_c: 76 } }]),

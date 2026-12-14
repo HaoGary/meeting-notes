@@ -2,6 +2,7 @@
 // - 內容全部取自資料庫中該次分析的結果（ca_results、ca_reports），不另外呼叫 AI
 // - 以 Playwright 產生 A4 PDF（Docker 映像已安裝 Noto CJK 字型），存到 {projectId}/reports/run-{n}.pdf
 // - 每條結論附依據（網站・頁面路徑・裝置）；網站概覽附首頁截圖縮圖
+import { CORE_FEATURES } from './agents/compare.js';
 import sharp from 'sharp';
 import { isUnverified, unverifiedText } from './agents/verify.js';
 
@@ -9,8 +10,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const PRIORITY_MATRIX = false;
 // 摘要關鍵數字：依需求不在報告中呈現（保留程式）
 const KEY_NUMBERS = false;
-// 功能差異只比較 10 項核心功能（與前端 constants.js 的 CORE_FEATURES 相同，兩邊分開部署）
-const CORE_FEATURES = ['站內搜尋', '篩選與排序', '商品／服務詳情', '價格資訊', '線上購買／預訂', '線上付款', '會員登入／註冊', '客服電話／門市資訊', '詢問／聯絡表單', '評價／口碑'];
+
 const PRIORITY = { P0: ['P0・立即處理', '#b91c1c', '#fef2f2'], P1: ['P1・近期改善', '#b45309', '#fffbeb'], P2: ['P2・持續優化', '#0369a1', '#f0f9ff'] };
 const VAL = { yes: ['●', '有', '#059669'], partial: ['◐', '部分', '#d97706'], not_found: ['○', '無', '#9ca3af'], no: ['○', '沒有', '#9ca3af'], unverified: ['?', '未驗證', '#9ca3af'] };
 // 功能檢核項目需要的頁面類型（保留供其他程式使用；報告不再據此顯示「未驗證」）
@@ -76,7 +76,7 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
       if (ownSite) { const n = vcount(ownSite); kn.push(['我方比較面向', `領先 ${n.lead}・相近 ${n.par}・較弱 ${n.lag}`]); }
       else { const leads = ordered.map((s) => [s, vcount(s).lead]); const max = Math.max(...leads.map((x) => x[1])); const tops = leads.filter((x) => x[1] === max); if (max > 0) kn.push(['領先面向最多', `${tops.map((x) => x[0].name).join('、')}（${tops.length > 1 ? '各 ' : ''}${max}／${verdictRows.length}）`]); }
     }
-    const core = (compare?.matrix || []).filter((m) => CORE_FEATURES.includes(m.feature));
+    const core = (compare?.matrix || []).filter((m) => (compare?.keyFeatures?.items?.length ? compare.keyFeatures.items.map((x) => x.feature) : CORE_FEATURES).includes(m.feature));
     if (core.length) kn.push(ownSite ? ['功能差距', `${core.filter(ownGap).length} 項`] : ['核心功能有差異', `${core.filter((m) => new Set(ordered.map((s) => m.values[s.id] ?? 'none')).size > 1).length}／${core.length} 項`]);
     if (items.length) kn.push(!sites.some((s) => s.is_own) ? ['值得參考的做法', `${items.length} 項`] : ['P0 建議', `${items.filter((x) => x.priority === 'P0').length} 項`]);
     if (KEY_NUMBERS && kn.length) out.push(`<div class="kn">${kn.map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}</div>`);
@@ -117,7 +117,9 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
   }
   const differs = (m) => new Set(ordered.map((s) => m.values[s.id] ?? 'none')).size > 1;
   const diffFeatures = (compare?.matrix || []).filter(differs);
-  const coreFeatures = (compare?.matrix || []).filter((m) => CORE_FEATURES.includes(m.feature));
+  // 功能差異：比較 Agent 依產業挑選的 10 項重要功能（舊結果沒有時用預設的核心功能）
+  const keyNames = compare?.keyFeatures?.items?.length ? compare.keyFeatures.items.map((x) => x.feature) : CORE_FEATURES;
+  const coreFeatures = (compare?.matrix || []).filter((m) => keyNames.includes(m.feature));
   const catsOf = Object.fromEntries(ordered.map((s) => [s.id, new Set([...pages.values()].filter((p) => p.site_id === s.id && p.status === 'done').map((p) => p.category))]));
   const valOf = (m, s) => VAL[m.values[s.id]]; // 畫面不顯示「未驗證」：AI 依頁面與截圖判定，找不到即為「無」
   const featureRow = (m) => `<tr><td class="lab">${esc(m.feature)}${ownGap(m) ? '<span class="gap">我方缺少</span>' : ''}</td>${ordered.map((s) => { const v = valOf(m, s); return `<td class="c" style="color:${v ? v[2] : '#d1d5db'}${ownGap(m) && s.is_own ? ';background:#fffbeb' : ''}"><span style="display:inline-block;width:5.5em;text-align:left">${v ? `${v[0]} ${v[1]}` : '—'}</span></td>`; }).join('')}</tr>`;
@@ -129,7 +131,7 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
   };
   if (compare?.matrix?.length) {
     out.push('<h3>功能差異</h3>');
-    out.push(coreFeatures.length ? `${featureTable(coreFeatures)}<div class="note">只列 10 項核心功能（完整檢核見附錄）；「無」表示擷取頁面中未發現。</div>` : '<p class="muted">沒有核心功能的檢核結果。</p>');
+    out.push(coreFeatures.length ? `${featureTable(coreFeatures)}<div class="note">${compare?.keyFeatures?.items?.length ? `依${esc(compare.keyFeatures.basis || '網站內容')}由 AI 挑選的重要功能` : '10 項核心功能'}（完整檢核見附錄）；「無」表示擷取頁面中未發現。</div>` : '<p class="muted">沒有核心功能的檢核結果。</p>');
   }
 
   // 3. 各競品主要優勢與待改善項目

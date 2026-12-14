@@ -663,3 +663,24 @@ test('單站分析快取：同網站內容未變時跨專案沿用、pageId 換�
   await runTestMode({ store: s5, projectId: 'p5', agents: ['research'], budgetUsd: 2, models, callModel: c5, log: () => {} });
   assert.equal(c5.calls.filter((c) => c.name === 'research').length, 2);
 });
+
+test('重要功能：比較 Agent 依產業挑 10 項；只接受功能清單內的名稱、去重，不足時以預設核心功能補足，太少則不採用', () => {
+  const F = buildFacts({ sites, results: siteResults, pagesById });
+  const spec = buildCompareSpec({ project: { name: 'P' }, sites, facts: F, pagesById, model: 'gpt-5.5', industry: '餐飲業' });
+  const text = spec.input[0].content[0].text;
+  assert.match(text, /產業：餐飲業/); assert.match(text, /功能清單（挑選重要功能用）：站內搜尋、篩選與排序/);
+  assert.match(spec.instructions, /不要依各網站目前有沒有這個功能來挑/);
+  const base = { summary: 's', rows: [], perSite: [], dataGaps: [] };
+  const kf = (names) => names.map((feature) => ({ feature, reason: `${feature}理由` }));
+  const ai = ['客服電話／門市資訊', '最新消息／公告', '優惠／促銷', '詢問／聯絡表單', '價格資訊', '商品／服務詳情'];
+  const out = spec.postProcess({ ...base, keyFeatures: kf([...ai, '價格資訊', '不存在的功能']) });
+  assert.equal(out.keyFeatures.basis, '餐飲業');
+  assert.equal(out.keyFeatures.items.length, 10);
+  assert.deepEqual(out.keyFeatures.items.slice(0, 6).map((x) => x.feature), ai, '依 AI 順序、去重、剔除清單外名稱');
+  assert.deepEqual(out.keyFeatures.items.slice(6).map((x) => [x.feature, x.source]), [['站內搜尋', 'default'], ['篩選與排序', 'default'], ['線上購買／預訂', 'default'], ['線上付款', 'default']]);
+  assert.equal(out.keyFeatures.items[0].reason, '客服電話／門市資訊理由');
+  assert.equal(spec.postProcess({ ...base, keyFeatures: kf(ai.slice(0, 4)) }).keyFeatures, null, '少於 5 項不採用');
+  assert.equal(spec.postProcess(base).keyFeatures, null);
+  // 沒有確認產業：依專案說明與網站內容判斷
+  assert.match(buildCompareSpec({ project: { name: 'P' }, sites, facts: F, pagesById, model: 'm' }).input[0].content[0].text, /產業：未確認（依專案說明與網站內容判斷）/);
+});

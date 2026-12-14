@@ -3,7 +3,7 @@
 // - 著色只對應已存的欄位：verdict（Compare Agent 依事實判定）、功能檢核值、影響／成本／採用網站數
 // - 覆蓋率、採用網站數、各項計數都由程式計算；沒有資料的格子顯示「資料不足」或「—」
 import { useMemo, useState } from 'react';
-import { Box, Chip, Popover, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
+import { Box, Chip, Popover, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tooltip, Typography } from '@mui/material';
 import { CORE_FEATURES, PRIORITY } from './constants';
 import { VAL, VERDICT, ValIcon } from './ResultTabs';
 import { SITE_COLORS, SiteMark } from './MobileResults';
@@ -26,8 +26,9 @@ export const hasVerdicts = (c) => (c?.rows || []).some((r) => r.cells && Object.
 const differs = (m, sites) => new Set(sites.map((s) => m.values?.[s.id] ?? 'none')).size > 1;
 // 我方功能差距：我方未發現、至少一個競品有
 const ownGap = (m, sites) => { const own = sites.find((s) => s.isOwn); return !!own && ['not_found', 'no'].includes(m.values?.[own.id]) && sites.some((s) => !s.isOwn && m.values?.[s.id] === 'yes'); };
-// 只比較 10 項核心功能（CORE_FEATURES，依使用者任務的重要性選定；其餘功能不顯示），依原本的群組順序
-export const coreMatrix = (c) => (c?.matrix || []).filter((m) => CORE_FEATURES.includes(m.feature));
+// 只比較 10 項重要功能：比較 Agent 依產業挑選的 keyFeatures；舊結果沒有時用預設的 CORE_FEATURES。依原本的群組順序
+export const keyFeatureNames = (c) => (c?.keyFeatures?.items?.length ? c.keyFeatures.items.map((x) => x.feature) : CORE_FEATURES);
+export const coreMatrix = (c) => { const names = keyFeatureNames(c); return (c?.matrix || []).filter((m) => names.includes(m.feature)); };
 export function featureStats(c, sites) {
   const all = coreMatrix(c);
   return { total: all.length, diff: all.filter((m) => differs(m, sites)), gaps: all.filter((m) => ownGap(m, sites)), noneAll: all.filter((m) => sites.every((s) => ['not_found', 'no'].includes(m.values?.[s.id]))) };
@@ -167,10 +168,11 @@ export function FeatureGap({ c, sites, compact, report }) {
     return out;
   }, [c]);
   const own = sites.find((s) => s.isOwn);
+  const reasonOf = (name) => c.keyFeatures?.items?.find((x) => x.feature === name)?.reason || null; // AI 挑選理由（滑過功能名稱顯示）
   return (
     <Box data-testid="ca-feature-gap">
       <Typography fontSize={14} lineHeight={1.8} mb={1.25}>
-        核心 {f.total} 項功能中 {f.diff.length} 項各站結果不同。
+        {c.keyFeatures?.items?.length ? `依${c.keyFeatures.basis || '網站內容'}挑選的 ${f.total} 項重要功能中` : `核心 ${f.total} 項功能中`} {f.diff.length} 項各站結果不同。
         {own && (f.gaps.length ? `我方有 ${f.gaps.length} 項是競品有、我方擷取頁面中未發現：${names(f.gaps)}。` : '沒有「競品有、我方未發現」的功能。')}
         {!own && f.noneAll.length > 0 && `各站擷取頁面中都未發現：${names(f.noneAll)}。`}
       </Typography>
@@ -189,7 +191,7 @@ export function FeatureGap({ c, sites, compact, report }) {
                   return (
                     <TableRow key={m.feature}>
                       <TableCell>
-                        <Typography fontSize={13.5} fontWeight={600} lineHeight={1.5}>{m.feature}</Typography>
+                        <Tooltip describeChild title={reasonOf(m.feature) || ''} placement="top-start"><Typography fontSize={13.5} fontWeight={600} lineHeight={1.5} sx={{ display: 'inline' }}>{m.feature}</Typography></Tooltip><br />
                         {gap && <Box component="span" sx={{ display: 'inline-block', mt: 0.25, px: 0.75, borderRadius: 1, fontSize: 11.5, fontWeight: 700, color: '#92400e', bgcolor: '#fef3c7' }}>我方缺少</Box>}
                       </TableCell>
                       {sites.map((s) => {

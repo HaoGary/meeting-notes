@@ -42,10 +42,12 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   await page.keyboard.press('Escape');
   // 功能差異：依群組、群組列顯示覆蓋率；我方缺少的功能標示
   const fg = page.getByTestId('ca-feature-gap');
-  await expect(fg).toContainText('核心 5 項功能中 5 項各站結果不同');
+  // 只比較比較 Agent 依產業挑選的重要功能（示範矩陣中有檢核結果的 5 項）；滑過功能名稱看挑選理由
+  await expect(fg).toContainText('依旅行及相關服務業挑選的 5 項重要功能中 5 項各站結果不同');
   await expect(fg.getByTestId('ca-feature-group').first()).toHaveText('搜尋');
-  await expect(fg.getByText('我方缺少')).toHaveCount(2);
-  await expect(fg.getByText('即時客服／聊天')).toHaveCount(0);
+  await expect(fg.getByText('我方缺少')).toHaveCount(3);
+  await fg.locator('tbody').getByText('即時客服／聊天', { exact: true }).hover();
+  await expect(page.getByRole('tooltip')).toHaveText('出團前即時詢問細節');
   // 優先級矩陣已依需求移除
   await expect(page.getByTestId('ca-priority-matrix')).toHaveCount(0);
   // 明細（優缺點、整體評估、其他發現）預設收合
