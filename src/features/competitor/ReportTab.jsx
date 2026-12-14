@@ -1,9 +1,12 @@
 // 報告：完整分析報告預覽、列印、歷史紀錄
 // （「匯出／下載 PDF」按鈕已依需求移除；api.competitor.exportPdf 與 Worker 的 PDF 產生程式保留，未刪除）
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Box, Button, Chip, CircularProgress, GlobalStyles, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, CircularProgress, GlobalStyles, ListItemIcon, ListItemText, Menu, MenuItem, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material';
 import PrintOutlined from '@mui/icons-material/PrintOutlined';
 import HistoryOutlined from '@mui/icons-material/HistoryOutlined';
+import IosShareOutlined from '@mui/icons-material/IosShareOutlined';
+import ContentCopyOutlined from '@mui/icons-material/ContentCopyOutlined';
+import FileDownloadOutlined from '@mui/icons-material/FileDownloadOutlined';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
 import { AppDialog, useToast } from '../../components/common/ui';
 import { hostOf } from './constants';
@@ -13,6 +16,7 @@ import { FlowPlanView, isFlowplan } from './FlowPlan';
 import MarketInsight from './MarketInsight';
 import { coreMatrix, hasVerdicts } from './CompareViz';
 import { DOC_TABLE_SX, DOC_TYPE, DocContext } from './doc';
+import { buildReportBlocks, copyReport, downloadMarkdown } from './reportMarkdown';
 
 // 報告列印版面：A4 橫式；只印報告本身（其他畫面不佔版面、不產生空白頁）；
 // 解除外框固定高度與捲動區，內容才不會只印出可視範圍；寬表格改為填滿頁寬（網站多時由 ResultsTab 分組成多張表）
@@ -68,6 +72,13 @@ export default function ReportTab({ api, project: p, results: current, pages }) 
     } catch (e) { if (pick.current === runNo) toast(e.message, 'error'); } finally { if (pick.current === runNo) setLoadingRun(null); }
   };
   const [historyOpen, setHistoryOpen] = useState(false);
+  // 匯出到 Notion：複製（HTML＋Markdown，貼上時保留表格）或下載 .md（Notion「匯入 → Markdown」）
+  const [exportEl, setExportEl] = useState(null);
+  const doCopy = async () => {
+    setExportEl(null);
+    try { await copyReport(buildReportBlocks({ project: p, results })); toast('已複製報告，可直接貼到 Notion 頁面'); } catch { toast('無法複製，請改用「下載 Markdown」', 'error'); }
+  };
+  const doDownload = () => { setExportEl(null); downloadMarkdown(buildReportBlocks({ project: p, results }), `${p.name}-第${results.report?.runNo || ''}次分析`); };
   const choose = async (runNo) => { await openRun(runNo); setHistoryOpen(false); };
   const results = view || current;
   const r = results.report;
@@ -85,6 +96,11 @@ export default function ReportTab({ api, project: p, results: current, pages }) 
       )}
       <Stack direction="row" gap={1} justifyContent="flex-end" flexWrap="wrap" sx={{ maxWidth: 1080, width: '100%', mx: 'auto' }}>
         <Button variant="outlined" startIcon={<HistoryOutlined />} onClick={() => { setHistoryOpen(true); loadHistory(); }}>歷史紀錄</Button>
+        <Button variant="outlined" startIcon={<IosShareOutlined />} onClick={(e) => setExportEl(e.currentTarget)} aria-haspopup="menu" aria-expanded={!!exportEl} data-testid="ca-export-notion">匯出到 Notion</Button>
+        <Menu anchorEl={exportEl} open={!!exportEl} onClose={() => setExportEl(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
+          <MenuItem onClick={doCopy} data-testid="ca-export-copy"><ListItemIcon><ContentCopyOutlined fontSize="small" /></ListItemIcon><ListItemText primary="複製，貼到 Notion" /></MenuItem>
+          <MenuItem onClick={doDownload} data-testid="ca-export-md"><ListItemIcon><FileDownloadOutlined fontSize="small" /></ListItemIcon><ListItemText primary="下載 Markdown（.md）" /></MenuItem>
+        </Menu>
         <Button variant="outlined" startIcon={<PrintOutlined />} onClick={() => window.print()}>列印</Button>
       </Stack>
       {/* 文件式排版：單一頁面、單欄連續閱讀；標題層級 H1／H2／H3，章節以留白區分（不加分隔線） */}

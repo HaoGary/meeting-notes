@@ -650,3 +650,24 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   await expect(page.getByTestId('ca-report-market')).toContainText('補上線上付款');
   errors.assertNone();
 });
+
+test('報告匯出到 Notion：複製（HTML＋Markdown）與下載 .md，章節與畫面一致', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await login(page, 'competitor-cp_demo~report');
+  await page.getByTestId('ca-export-notion').click();
+  const dl = page.waitForEvent('download');
+  await page.getByTestId('ca-export-md').click();
+  const file = await dl;
+  // 檔名為「專案名稱-第 N 次分析.md」；測試環境的 headless Chromium 不保留中文檔名，只檢查內容
+  const md = await (await import('node:fs/promises')).readFile(await file.path(), 'utf8');
+  for (const t of ['# ', '## 1. 整體分析摘要', '## 2. 競品比較', '## 3. 功能差異', '## 4. 優先改善建議', '## 5. 建議功能與流程']) expect(md).toContain(t);
+  expect(md).toMatch(/\| 比較面向 \| 示範旅行社 A（我方）・優點 \|/);
+  expect(md).toContain('首屏目的地搜尋');
+  // 複製：剪貼簿同時有 HTML（表格）與 Markdown
+  await page.getByTestId('ca-export-notion').click();
+  await page.getByTestId('ca-export-copy').click();
+  await expect(page.getByText('已複製報告，可直接貼到 Notion 頁面')).toBeVisible();
+  const clip = await page.evaluate(async () => { const [it] = await navigator.clipboard.read(); const html = await (await it.getType('text/html')).text(); const text = await (await it.getType('text/plain')).text(); return { html, text }; });
+  expect(clip.html).toContain('<table>'); expect(clip.html).toContain('<h2>2. 競品比較</h2>');
+  expect(clip.text).toContain('## 1. 整體分析摘要');
+});
