@@ -186,8 +186,8 @@ export function buildReportHtml({ project, sites, report, agents, pages, thumbs 
   if (!optimize) out.push('<p class="muted">資料不足：AI 沒有產生改善建議</p>');
   else if (!items.length) out.push('<p class="muted">沒有產生有足夠依據的改善建議</p>');
   else if (market) {
-    out.push('<div class="small">市場研究模式：整理各網站值得參考的做法，依採用網站數排序。</div>');
-    out.push(`<table class="grid"><thead><tr><th style="width:18%">採用網站</th><th style="width:24%">做法</th><th>常見缺口／參考做法／效益</th><th style="width:10%">面向</th><th style="width:7%">成本</th></tr></thead><tbody>${items.slice().sort((a, b) => (b.sites?.length || 0) - (a.sites?.length || 0)).map((x) => `<tr><td class="l">${esc((x.sites || []).join('、') || '—')}</td><td class="l"><b>${esc(x.title)}</b></td>
+    out.push('<div class="small">市場研究模式：整理各網站值得參考的做法。</div>');
+    out.push(`<table class="grid"><thead><tr><th style="width:26%">做法</th><th>常見缺口／參考做法／效益</th><th style="width:10%">面向</th><th style="width:7%">成本</th></tr></thead><tbody>${items.slice().sort((a, b) => (b.sites?.length || 0) - (a.sites?.length || 0)).map((x) => `<tr><td class="l"><b>${esc(x.title)}</b></td>
         <td class="l"><div><b>缺口</b> ${esc(x.problem)}</div><div><b>做法</b> ${esc(x.solution)}</div><div><b>效益</b> ${esc(x.benefit)}</div></td><td>${esc(x.area)}</td><td>${esc(x.cost)}</td></tr>`).join('')}</tbody></table>`);
   } else if (items.some((x) => x.current)) {
     // 比較模式（P0 階段 B）：我方現況 → 競品做法縮圖、差距、影響任務、驗證指標、判斷依據

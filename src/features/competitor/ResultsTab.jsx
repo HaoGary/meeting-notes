@@ -331,11 +331,11 @@ function ActionsSection({ o, items: all, report, market, thumb, sites, n = 4 }) 
             {!market && <Box sx={{ flex: 'none', pt: 0.1 }}>{priChip(it)}</Box>}
             <Box flex={1} minWidth={0}>
               <Typography fontSize={14} fontWeight={600} lineHeight={1.5}>{it.title}</Typography>
-              <Typography fontSize={12.5} color="text.secondary" mt={0.25}>{market ? `${(it.sites || []).join('、') || '—'}・` : ''}{it.area}・成本{it.cost}</Typography>
+              <Typography fontSize={12.5} color="text.secondary" mt={0.25}>{it.area}・成本{it.cost}</Typography>
             </Box>
             {!report && <ExpandMore aria-hidden sx={{ flex: 'none', mt: 0.25, fontSize: 20, color: 'text.secondary', transform: expanded ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }} />}
           </Box>
-          {expanded && <Box sx={{ px: 1.5, pb: 1.5, pt: 1.25, borderTop: '1px solid #e2e0dc' }}>{detailOf(it)}</Box>}
+          {expanded && <Box sx={{ px: 1.5, pb: 1.5, pt: 1.25, borderTop: '1px solid #e2e0dc', bgcolor: '#fafaf9' }}>{detailOf(it)}</Box>}
         </Box>
       ); })}
     </Box>
@@ -353,7 +353,7 @@ function ActionsSection({ o, items: all, report, market, thumb, sites, n = 4 }) 
         {!items.length ? <NoData>沒有產生有足夠依據的改善建議</NoData> : isMobile ? mobileList : (
           <TableContainer>
             <Table size="small" sx={tableSx(600)}>
-              <TableHead><TableRow>{market ? th('採用網站', 150) : th('優先級', 90)}{th(market ? '做法' : '建議')}{th('面向', 110)}{th('成本', 80)}{!report && th('', 48)}</TableRow></TableHead>
+              <TableHead><TableRow>{!market && th('優先級', 90)}{th(market ? '做法' : '建議')}{th('面向', 110)}{th('成本', 80)}{!report && th('', 48)}</TableRow></TableHead>
               <TableBody>
                 {list.map((it) => {
                   const pr = PRIORITY[it.priority]; const expanded = report || !!open[it.id];
@@ -361,8 +361,7 @@ function ActionsSection({ o, items: all, report, market, thumb, sites, n = 4 }) 
                   return (
                     <Fragment key={it.id}>
                       <TableRow id={`ca-rec-${it.id}`} className={expanded ? 'ca-keep-next' : undefined} hover={!report} onClick={report ? undefined : toggle} sx={{ cursor: report ? 'default' : 'pointer' }}>
-                        {market ? <TableCell sx={{ color: 'text.secondary' }}>{(it.sites || []).join('、') || '—'}</TableCell>
-                        : <TableCell><Chip size="small" label={it.priority} sx={{ height: 22, fontWeight: 600, fontSize: 12, borderRadius: 1, color: PRI_CHIP[it.priority]?.[0] || pr.color, bgcolor: PRI_CHIP[it.priority]?.[1] || pr.bg }} /></TableCell>}
+                        {!market && <TableCell><Chip size="small" label={it.priority} sx={{ height: 22, fontWeight: 600, fontSize: 12, borderRadius: 1, color: PRI_CHIP[it.priority]?.[0] || pr.color, bgcolor: PRI_CHIP[it.priority]?.[1] || pr.bg }} /></TableCell>}
                         <TableCell><Typography fontSize={14} fontWeight={500}>{it.title}</Typography></TableCell>
                         <TableCell sx={{ color: 'text.secondary' }}>{it.area}</TableCell>
                         <TableCell sx={{ color: 'text.secondary' }}>{it.cost}</TableCell>
@@ -370,7 +369,7 @@ function ActionsSection({ o, items: all, report, market, thumb, sites, n = 4 }) 
                       </TableRow>
                       {expanded && (
                         <TableRow>
-                          <TableCell colSpan={report ? 4 : 5} >
+                          <TableCell colSpan={(report ? 3 : 4) + (market ? 0 : 1)} sx={{ bgcolor: '#fafaf9' }}>
                             {detailOf(it)}
                           </TableCell>
                         </TableRow>
