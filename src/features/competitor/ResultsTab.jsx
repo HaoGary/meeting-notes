@@ -9,7 +9,6 @@ import {
   Alert, Box, Chip, IconButton, Popover, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tooltip, Typography,
 } from '@mui/material';
 import ExpandMore from '@mui/icons-material/ExpandMore';
-import { tableHeadCellSx } from '../../components/common/tableStyles';
 import { CORE_FEATURES, PRIORITY, chunkSites, featureValue } from './constants';
 import { Section } from './OverviewTab';
 import { DOC_TABLE_SX, useDoc } from './doc';

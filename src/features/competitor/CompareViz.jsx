@@ -10,7 +10,6 @@ import { SITE_COLORS, SiteMark } from './MobileResults';
 
 const LINE = '#e2e0dc';
 const colorOf = (sites, s) => SITE_COLORS[sites.indexOf(s) % SITE_COLORS.length];
-const VALUE_SCORE = { yes: 1, partial: 0.5, not_found: 0, no: 0 };
 const PRI_CHIP = { P0: ['#dc2626', '#fee2e2'], P1: ['#b45309', '#fef3c7'], P2: ['#4b5563', '#f3f4f6'] };
 
 // ── 計數（摘要與各節開頭的一句話共用） ──
@@ -152,11 +151,6 @@ export function VerdictOverview({ c, sites, chips, compact }) {
 }
 
 // ── 3. 功能差異矩陣：10 項核心功能，依群組列出 ──
-const coverage = (list, s) => {
-  const vals = list.map((m) => m.values?.[s.id]);
-  if (!vals.length || vals.some((v) => v == null || !(v in VALUE_SCORE))) return null;
-  return Math.round((vals.reduce((n, v) => n + VALUE_SCORE[v], 0) / vals.length) * 100);
-};
 export function FeatureGap({ c, sites, compact, report }) {
   const f = useMemo(() => featureStats(c, sites), [c, sites]);
   const groups = useMemo(() => {

@@ -21,7 +21,7 @@ export default function IndustryField({ api, project, busy = false }) {
   const load = useCallback(() => api?.industries?.(project.id).then(setData).catch(() => setData({ error: true })), [api, project.id]);
   useEffect(() => { load(); }, [load, project.runNo]);
 
-  const suggested = data?.recognized?.suggested || [];
+  const suggested = useMemo(() => data?.recognized?.suggested || [], [data]); // 固定參考，避免 bySuggest 每次重算
   const confirmed = data?.confirmed?.items || null;
   const openDialog = async () => {
     setErr(''); setQ('');
