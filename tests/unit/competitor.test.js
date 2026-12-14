@@ -1,0 +1,144 @@
+// 競品分析：純邏輯函式的單元測試（npm run test:unit，數秒完成）
+import { describe, expect, it } from 'vitest';
+import {
+  DEFAULT_SETTINGS, MAX_KEY_PAGES, MAX_MANUAL_MB, MAX_MANUAL_SHOTS,
+  chapterLabel, hasFeatureChapter, isMarketMode, normalizeUrl, parseKeyPages, reportChapters, validateManualFiles, validateSettings,
+} from '../../src/features/competitor/constants.js';
+import { buildReportBlocks, toHtml, toMarkdown } from '../../src/features/competitor/reportMarkdown.js';
+
+describe('normalizeUrl', () => {
+  it('補上 https、主機轉小寫、去掉 fragment 與追蹤參數、去掉結尾斜線', () => {
+    expect(normalizeUrl('Example.COM/menu/?utm_source=x&id=3#top')).toBe('https://example.com/menu/?id=3');
+    expect(normalizeUrl('https://example.com/menu/')).toBe('https://example.com/menu');
+    expect(normalizeUrl('https://example.com/')).toBe('https://example.com/');
+  });
+  it('不合法的網址回傳 null', () => {
+    for (const bad of ['', '   ', 'localhost', 'ftp://example.com', 'javascript:alert(1)', 'http://exa mple.com']) expect(normalizeUrl(bad)).toBeNull();
+  });
+});
+
+describe('parseKeyPages', () => {
+  const site = 'https://www.example.com';
+  it('同網站（www 與非 www 視為同一站）、標準化後去重複', () => {
+    const r = parseKeyPages('https://example.com/a\nwww.example.com/a/\n\n  https://www.example.com/b?utm_medium=x  ', site);
+    expect(r.error).toBeUndefined();
+    expect(r.urls).toEqual(['https://example.com/a', 'https://www.example.com/a', 'https://www.example.com/b']);
+  });
+  it('其他網站、格式錯誤回報第一個錯誤', () => {
+    expect(parseKeyPages('https://other.com/x', site).error).toMatch('必須是同一個網站（example.com）');
+    expect(parseKeyPages('ftp://example.com/x', site).error).toMatch('網址格式不正確');
+  });
+  it(`超過 ${MAX_KEY_PAGES} 個時回報錯誤；剛好 ${MAX_KEY_PAGES} 個可以`, () => {
+    const lines = (n) => Array.from({ length: n }, (_, i) => `https://example.com/p${i}`).join('\n');
+    expect(parseKeyPages(lines(MAX_KEY_PAGES), site).urls).toHaveLength(MAX_KEY_PAGES);
+    expect(parseKeyPages(lines(MAX_KEY_PAGES + 1), site).error).toMatch(`最多 ${MAX_KEY_PAGES} 個`);
+  });
+  it('空白輸入回傳空清單（由呼叫端提示）', () => {
+    expect(parseKeyPages('\n  \n', site)).toEqual({ urls: [] });
+  });
+});
+
+describe('validateSettings', () => {
+  it('預設設定沒有錯誤', () => {
+    expect(validateSettings({ ...DEFAULT_SETTINGS })).toEqual({});
+  });
+  it('逐項檢查：頁數、深度、裝置、分析重點、預算、排除路徑', () => {
+    const e = validateSettings({ ...DEFAULT_SETTINGS, maxPages: 15, maxDepth: 9, devices: [], focus: ['uiux'], budgetUsd: 0.1, exclude: '/ok\nblog' });
+    expect(Object.keys(e).sort()).toEqual(['budgetUsd', 'devices', 'exclude', 'focus', 'maxDepth', 'maxPages']);
+    expect(e.exclude).toBe('「blog」需以 / 開頭');
+  });
+  it('預算邊界：0.5 與 20 可以，超出不行', () => {
+    expect(validateSettings({ ...DEFAULT_SETTINGS, budgetUsd: 0.5 }).budgetUsd).toBeUndefined();
+    expect(validateSettings({ ...DEFAULT_SETTINGS, budgetUsd: 20 }).budgetUsd).toBeUndefined();
+    expect(validateSettings({ ...DEFAULT_SETTINGS, budgetUsd: 20.01 }).budgetUsd).toBeDefined();
+    expect(validateSettings({ ...DEFAULT_SETTINGS, budgetUsd: 'abc' }).budgetUsd).toBeDefined();
+  });
+});
+
+describe('validateManualFiles', () => {
+  const file = (name, type = 'image/png', size = 1000) => ({ name, type, size });
+  it('沒有檔案、超過張數、格式不支援、檔案過大', () => {
+    expect(validateManualFiles([])).toBe('請選擇要上傳的截圖');
+    expect(validateManualFiles([file('a.png'), file('b.png')], MAX_MANUAL_SHOTS - 1)).toMatch(`最多 ${MAX_MANUAL_SHOTS} 張`);
+    expect(validateManualFiles([file('a.gif', 'image/gif')])).toMatch('「a.gif」格式不支援');
+    expect(validateManualFiles([file('big.jpg', 'image/jpeg', MAX_MANUAL_MB * 1024 * 1024 + 1)])).toMatch(`超過 ${MAX_MANUAL_MB}MB`);
+  });
+  it('剛好達到上限與大小上限可以上傳；截圖分析的張數上限另外顯示', () => {
+    expect(validateManualFiles([file('a.webp', 'image/webp', MAX_MANUAL_MB * 1024 * 1024)], MAX_MANUAL_SHOTS - 1)).toBeNull();
+    expect(validateManualFiles([file('a.png'), file('b.png')], 4, 5)).toMatch('每個比較對象最多 5 張');
+  });
+});
+
+// ── 報告章節 ──
+const verdictCompare = {
+  rows: [{ topic: '首屏搜尋', cells: { a: { verdict: 'lead', pros: ['首屏即可搜尋'], cons: [] }, b: { verdict: 'lag', pros: [], cons: ['搜尋在第二屏'] } } }],
+  perSite: { a: { strengths: [{ text: '品牌一致' }], weaknesses: [] }, b: { strengths: [], weaknesses: ['沒有線上付款'] } },
+  matrix: [{ feature: '站內搜尋', group: '搜尋', values: { a: 'yes', b: 'not_found' } }],
+  keyFeatures: { basis: '餐飲業', items: [{ feature: '站內搜尋', reason: '先找到想喝的飲料' }] },
+};
+const sitesOwn = [{ id: 'a', name: '甲站', url: 'https://a.example', isOwn: true }, { id: 'b', name: '乙站｜分店', url: 'https://www.b.example', isOwn: false }];
+const sitesMarket = sitesOwn.map((s) => ({ ...s, isOwn: false }));
+const labels = (project, results) => reportChapters({ project, results }).map((x) => x.label);
+
+describe('reportChapters', () => {
+  it('完整資料：6 章依序編號', () => {
+    expect(labels({ settings: {}, sites: sitesOwn }, { compare: { project: verdictCompare }, function: { project: { kind: 'flowplan' } }, market: { project: { summary: 'x' } } }))
+      .toEqual(['1. 整體分析摘要', '2. 競品比較', '3. 功能差異', '4. 優先改善建議', '5. 建議功能與流程', '6. 市場數據與產品機會']);
+  });
+  it('沒有判定（舊格式）不獨立功能差異章，後面遞補；市場研究模式改為「值得參考的做法」', () => {
+    const old = { ...verdictCompare, rows: [] };
+    expect(labels({ settings: {}, sites: sitesMarket }, { compare: { project: old } })).toEqual(['1. 整體分析摘要', '2. 競品比較', '3. 值得參考的做法']);
+  });
+  it('截圖分析不顯示市場章；資料不足的結果視為沒有', () => {
+    expect(labels({ settings: { mode: 'shots' }, sites: sitesOwn }, { compare: { project: verdictCompare }, market: { project: { summary: 'x' } } }))
+      .toEqual(['1. 整體分析摘要', '2. 競品比較', '3. 功能差異', '4. 優先改善建議']);
+    expect(labels({ settings: {}, sites: sitesOwn }, { compare: { project: { ...verdictCompare, insufficient: true } }, market: { project: { insufficient: true } } }))
+      .toEqual(['1. 整體分析摘要', '2. 競品比較', '3. 優先改善建議']);
+  });
+  it('chapterLabel：沒有的章節回傳 null', () => {
+    const ch = reportChapters({ project: { settings: {}, sites: sitesOwn }, results: {} });
+    expect(chapterLabel(ch, 'actions')).toBe('3. 優先改善建議');
+    expect(chapterLabel(ch, 'flowplan')).toBeNull();
+  });
+  it('isMarketMode 與 hasFeatureChapter（也接受 Worker 的 is_own 欄位）', () => {
+    expect(isMarketMode({ settings: {}, sites: sitesOwn })).toBe(false);
+    expect(isMarketMode({ settings: { mode: 'market' }, sites: sitesOwn })).toBe(true);
+    expect(isMarketMode({ settings: {}, sites: [{ is_own: true }] })).toBe(false);
+    expect(hasFeatureChapter(verdictCompare)).toBe(true);
+    expect(hasFeatureChapter({ ...verdictCompare, matrix: [{ feature: '不在清單的功能', values: {} }] })).toBe(false);
+    expect(hasFeatureChapter(null)).toBe(false);
+  });
+});
+
+describe('buildReportBlocks／toMarkdown／toHtml（匯出到 Notion）', () => {
+  const project = { name: '手搖飲｜比較', settings: {}, sites: sitesOwn };
+  const results = {
+    report: { createdAt: '2026-12-14T08:00:00Z', runNo: 3 },
+    master: { project: { summary: '甲站領先搜尋', keyPoints: ['重點一'] } },
+    compare: { project: verdictCompare },
+    optimize: { project: { items: [{ priority: 'P0', title: '加入搜尋', problem: 'p', solution: 's', benefit: 'b', area: '功能', cost: '低' }] } },
+  };
+  const blocks = buildReportBlocks({ project, results });
+  const md = toMarkdown(blocks);
+  it('章節標題與 reportChapters 相同', () => {
+    const heads = blocks.filter((b) => b.t === 'h2').map((b) => b.text);
+    expect(heads).toEqual(reportChapters({ project, results }).map((x) => x.label));
+  });
+  it('表格：一個網站兩欄（優點／缺點），多點以「；」串成一行，| 與換行會跳脫', () => {
+    expect(md).toContain('| 比較面向 | 甲站（我方）・優點 | 甲站（我方）・缺點 | 乙站｜分店・優點 | 乙站｜分店・缺點 |');
+    expect(md).toContain('| 首屏搜尋 | 1. 首屏即可搜尋 | — | — | 1. 搜尋在第二屏 |');
+    expect(md).toContain('| 整體評估 | 1. 品牌一致 |');
+    expect(md).toContain('| 站內搜尋 | 有 | 無 | 先找到想喝的飲料 |');
+    const pipe = toMarkdown([{ t: 'table', head: ['a|b'], rows: [['x\ny']] }]);
+    expect(pipe).toContain('| a\\|b |'); expect(pipe).toContain('| x y |');
+  });
+  it('HTML：跳脫特殊字元，**粗體** 轉 <b>', () => {
+    const html = toHtml([{ t: 'p', text: '<script>alert(1)</script> **重點**' }, { t: 'table', head: ['h'], rows: [['<b>']] }]);
+    expect(html).toBe('<p>&lt;script&gt;alert(1)&lt;/script&gt; <b>重點</b></p><table><thead><tr><th>h</th></tr></thead><tbody><tr><td>&lt;b&gt;</td></tr></tbody></table>');
+  });
+  it('沒有分析結果時各章顯示資料不足，不會出錯', () => {
+    const md2 = toMarkdown(buildReportBlocks({ project, results: { report: null } }));
+    expect(md2).toContain('資料不足：AI 結論摘要沒有完成');
+    expect(md2).toContain('資料不足：沒有進行競品比較');
+  });
+});
