@@ -51,6 +51,8 @@ const MOCK_INDUSTRIES = [['45-46', '批發業'], ['47-48', '零售業'], ['55', 
   ['68', '不動產經營及相關服務業'], ['77', '租賃業'], ['79', '旅行及相關服務業'], ['85', '教育業'], ['86', '醫療保健業'], ['93', '運動、娛樂及休閒服務業'], ['96', '未分類其他服務業']];
 
 export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }) {
+  // 測試用（只在預覽模式）：設定 globalThis.__caFail = { results: 2 } 時，接下來 2 次讀取分析結果會失敗，用來測試載入失敗與重試
+  const failOnce = (name) => { const f = globalThis.__caFail; if (f?.[name] > 0) { f[name] -= 1; throw new ApiError(503, '模擬：伺服器暫時無法回應'); } };
   const store = () => {
     const db = getDb();
     if (!db.competitor) { db.competitor = buildCompetitorSeed(); persist(); }
@@ -360,6 +362,7 @@ export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }
     },
     async pages(id, { siteId } = {}) {
       await guard(); await delay(100);
+      failOnce('pages');
       const s = store(); const p = find(s, id); tick(s, p);
       const ids = new Set(sitesOf(s, id).filter((x) => !siteId || x.id === siteId).map((x) => x.id));
       return structuredClone(s.pages.filter((x) => ids.has(x.siteId)).sort((a, b) => (a.depth - b.depth) || a.path.localeCompare(b.path)))
@@ -378,6 +381,7 @@ export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }
     },
     async results(id, { runNo } = {}) {
       await guard(); await delay(120);
+      failOnce('results');
       const s = store(); const p = find(s, id);
       const n = runNo || p.runNo;
       const rows = s.results.filter((x) => x.projectId === id && x.runNo === n);

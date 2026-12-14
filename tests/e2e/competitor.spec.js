@@ -671,3 +671,21 @@ test('報告匯出到 Notion：複製（HTML＋Markdown）與下載 .md，章節
   expect(clip.html).toContain('<table>'); expect(clip.html).toContain('<h2>2. 競品比較</h2>');
   expect(clip.text).toContain('## 1. 整體分析摘要');
 });
+
+test('載入失敗：分析結果與擷取頁面讀取失敗時顯示錯誤與「重新載入」，重試成功後顯示內容', async ({ page }) => {
+  // 預覽模式的測試開關：接下來各 1 次讀取失敗
+  await page.addInitScript(() => { window.__caFail = { results: 1, pages: 1 }; });
+  await login(page, 'competitor-cp_demo~results');
+  const err = page.getByTestId('ca-load-error-results');
+  await expect(err).toContainText('無法載入分析結果');
+  await expect(err).toContainText('模擬：伺服器暫時無法回應');
+  await err.getByRole('button', { name: '重新載入' }).click();
+  await expect(err).toHaveCount(0);
+  await expect(page.getByText('1. 整體分析摘要')).toBeVisible();
+  // 網站截圖頁籤：頁面清單第一次讀取也失敗過，重試後顯示
+  await page.getByRole('tab', { name: '網站截圖' }).click();
+  const perr = page.getByTestId('ca-load-error-pages');
+  await expect(perr).toContainText('無法載入擷取的頁面');
+  await perr.getByRole('button', { name: '重新載入' }).click();
+  await expect(perr).toHaveCount(0);
+});

@@ -11,6 +11,7 @@ import TuneOutlined from '@mui/icons-material/TuneOutlined';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
 import SmartToyOutlined from '@mui/icons-material/SmartToyOutlined';
 import HourglassEmptyOutlined from '@mui/icons-material/HourglassEmptyOutlined';
+import ErrorOutline from '@mui/icons-material/ErrorOutline';
 import PageHeader from '../../components/common/PageHeader';
 import PageError from '../../components/common/PageError';
 import { AppDialog, ConfirmDialog, loadErrorMessage, useToast } from '../../components/common/ui';
@@ -70,11 +71,24 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
   const lastProgress = useRef(null); // 擷取進度：改變時重抓頁面（節流）
   const pagesAt = useRef(0);
   const seq = useRef({ pages: 0, results: 0 }); // 只套用最新一次請求的回應，避免較舊的回應蓋掉較新的畫面
+  // 讀取失敗：還沒有資料時顯示錯誤與「重新載入」（已有資料時保留舊資料，不打斷閱讀）
+  const [loadErr, setLoadErr] = useState({ pages: null, results: null });
+  const [retrying, setRetrying] = useState(false);
+  const setErr = (k, v) => setLoadErr((s) => (s[k] === v ? s : { ...s, [k]: v }));
 
   const fetchPages = useCallback(() => {
     const n = ++seq.current.pages;
     pagesAt.current = Date.now();
-    return api.competitor.pages(projectId).then((x) => { if (n === seq.current.pages) setPages(x); }).catch(() => {});
+    return api.competitor.pages(projectId)
+      .then((x) => { if (n === seq.current.pages) { setPages(x); setErr('pages', null); } })
+      .catch((e) => { if (n === seq.current.pages) setErr('pages', loadErrorMessage(e, { forbidden: '沒有權限讀取擷取的頁面' })); });
+  }, [api, projectId]);
+  const fetchResults = useCallback((runNo) => {
+    const n = ++seq.current.results;
+    if (!runNo) { setResults({ agents: {}, report: null }); setErr('results', null); return Promise.resolve(); }
+    return api.competitor.results(projectId)
+      .then((r) => { if (n === seq.current.results) { setResults(r); setErr('results', null); } })
+      .catch((e) => { if (n === seq.current.results) setErr('results', loadErrorMessage(e, { forbidden: '沒有權限讀取分析結果' })); });
   }, [api, projectId]);
   const load = useCallback(async () => {
     const proj = await api.competitor.get(projectId);
@@ -89,12 +103,10 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
     }
     if (stateChanged) {
       lastStatus.current = stateKey;
-      const n = ++seq.current.results;
-      if (proj.runNo) api.competitor.results(projectId).then((r) => { if (n === seq.current.results) setResults(r); }).catch(() => {});
-      else setResults({ agents: {}, report: null });
+      fetchResults(proj.runNo);
     }
     return proj;
-  }, [api, projectId, fetchPages]);
+  }, [api, projectId, fetchPages, fetchResults]);
   useEffect(() => {
     Promise.all([load(), api.competitor.config().then(setConfig)])
       .catch((e) => setError(loadErrorMessage(e, { forbidden: '沒有「檢視競品分析」權限', notFound: '找不到這個分析專案，可能已被刪除。' })));
@@ -167,11 +179,23 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
             : <Empty icon={SmartToyOutlined} title="尚未分析">{shotsMode ? '為每個比較對象上傳截圖後，按「分析」產生結果。' : crawled ? '網站擷取完成後，按「啟動 AI 分析」產生結果。' : '請先完成網站擷取，再啟動 AI 分析。'}</Empty>}
     </Box>
   );
+  const retry = async (kind) => {
+    setRetrying(true);
+    try { await (kind === 'pages' ? fetchPages() : fetchResults(p.runNo)); } finally { setRetrying(false); }
+  };
+  const loadFailed = (kind) => (
+    <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, bgcolor: 'background.paper' }} data-testid={`ca-load-error-${kind}`}>
+      <Empty icon={ErrorOutline} title={kind === 'pages' ? '無法載入擷取的頁面' : '無法載入分析結果'}
+        action={<Button variant="outlined" startIcon={retrying ? <CircularProgress size={16} color="inherit" /> : <RefreshOutlined />} disabled={retrying} onClick={() => retry(kind)}>重新載入</Button>}>
+        {loadErr[kind]}
+      </Empty>
+    </Box>
+  );
   const hasResult = tabMeta.report ? !!results?.report : tabMeta.results ? Object.keys(agents).length > 0 : tabMeta.agent ? !!agents[tabMeta.agent] : true;
   const body = () => {
     if (tab === 'overview' && shotsMode) return <ShotsOverview project={p} config={config} pages={pages} onManual={canCrawl ? openManual : null} />;
     if (tab === 'overview') return <OverviewTab project={p} config={config} hasReport={!!results?.report} pages={pages} onAddKeyPages={canCrawl ? openKey : null} onManual={canCrawl ? openManual : null} api={api.competitor} />;
-    if (tab === 'sites') return pages ? <SitesTab project={p} pages={pages} onManual={canCrawl ? openManual : null} onRemoveManual={canCrawl ? setDelPage : null} /> : <CircularProgress size={24} />;
+    if (tab === 'sites') return pages ? <SitesTab project={p} pages={pages} onManual={canCrawl ? openManual : null} onRemoveManual={canCrawl ? setDelPage : null} /> : loadErr.pages ? loadFailed('pages') : <CircularProgress size={24} />;
     if (tab === 'market') {
       const insightCtl = {
         canRun: canManage && !p.demo, running: busy && p.status === 'analyzing',
@@ -180,7 +204,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
       };
       return <MarketTab api={api} project={p} onGoOverview={() => onTab('overview')} insight={agents.market?.project} insightCtl={insightCtl} />;
     }
-    if (!results) return <CircularProgress size={24} />;
+    if (!results) return loadErr.results ? loadFailed('results') : <CircularProgress size={24} />;
     if (!hasResult) return resultEmpty();
     const props = { project: p, results: agents, pages };
     if (tab === 'function') return <FlowPlanTab {...props} />; // 跨競品整合的建議功能與流程（不再依網站呈現）
