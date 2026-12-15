@@ -122,6 +122,25 @@ export function memoryStore({ project, sites }) {
     runsOf: async (pid, runNo) => db.agentRuns.filter((r) => r.project_id === pid && r.run_no === runNo),
     getReport: async (pid, runNo) => (db.reports || []).find((r) => r.project_id === pid && r.run_no === runNo) || null,
     setReportPdf: async (pid, runNo, path) => { (db.reports || []).find((r) => r.project_id === pid && r.run_no === runNo).pdf_path = path; },
+    functionHistory: async (pid) => db.results.filter((r) => r.project_id === pid && r.agent === 'function' && r.run_no >= 1 && r.site_id).map((r) => ({ created_at: new Date().toISOString(), ...r })).sort((a, b) => a.run_no - b.run_no),
+    threat: (() => {
+      const ti = db.ti = { runs: [], events: [], threats: [], versions: [], sources: [{ key: 'run_diff', tier: 5 }, { key: 'einvoice', tier: 5 }, { key: 'tax_registry', tier: 5 }] };
+      return {
+        lastRunNo: async (pid) => Math.max(0, ...ti.runs.filter((r) => r.project_id === pid).map((r) => r.run_no)),
+        createRun: async (row) => { const id = randomUUID(); ti.runs.push({ id, ...row }); return id; },
+        finishRun: async (id, patch) => Object.assign(ti.runs.find((r) => r.id === id), patch),
+        sources: async () => ti.sources,
+        upsertEvents: async (pid, rows) => {
+          for (const r of rows) { const e = ti.events.find((x) => x.project_id === pid && x.fingerprint === r.fingerprint); if (e) Object.assign(e, r); else ti.events.push({ id: randomUUID(), project_id: pid, ...r }); }
+          return ti.events.filter((e) => e.project_id === pid);
+        },
+        deleteStaleEvents: async (pid, key, keep) => { ti.events = ti.events.filter((e) => !(e.project_id === pid && e.source_key === key && !keep.includes(e.fingerprint))); },
+        threatsOf: async (pid) => ti.threats.filter((t) => t.project_id === pid).map((t) => ({ id: t.id, key: t.key, resolved_at: t.resolved_at || null, latest: ti.versions.filter((v) => v.threat_id === t.id).at(-1) || null })),
+        upsertThreat: async (row) => { const t = ti.threats.find((x) => x.project_id === row.project_id && x.key === row.key); if (t) { Object.assign(t, row); return t.id; } const id = randomUUID(); ti.threats.push({ id, ...row }); return id; },
+        insertVersion: async (row) => { ti.versions.push(row); },
+        resolveThreats: async (ids) => { for (const t of ti.threats) if (ids.includes(t.id)) t.resolved_at = new Date().toISOString(); },
+      };
+    })(),
     saveReport: async (row) => { db.reports = (db.reports || []).filter((r) => !(r.project_id === row.project_id && r.run_no === row.run_no)); db.reports.push(row); },
   };
 }

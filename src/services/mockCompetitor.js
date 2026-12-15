@@ -379,6 +379,29 @@ export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }
       // 預覽模式：沒有 Worker 與 OpenAI Key，如實拒絕
       throw new ApiError(409, 'AI 分析尚未啟用：需要部署 Worker 並設定 OpenAI API Key。', { code: 'AI_DISABLED' });
     },
+    // ── 威脅預警：預覽模式只有示範專案有示範資料；其他專案沒有偵測結果（不產生假資料） ──
+    async startThreatAnalysis(id) {
+      await guard('ai.competitor_manage'); await delay(150);
+      const s = store(); const p = find(s, id);
+      tick(s, p);
+      if (p.demo) throw new ApiError(409, '示範專案不能重新分析');
+      if (p.settings.mode === 'shots') throw new ApiError(409, '截圖分析專案不提供威脅分析');
+      if (!p.runNo) throw new ApiError(409, '請先完成 AI 分析，才能偵測競品變化');
+      throw new ApiError(409, 'AI 分析尚未啟用：需要部署 Worker 並設定 OpenAI API Key。', { code: 'AI_DISABLED' });
+    },
+    async threats(id) {
+      await guard(); await delay(100);
+      const s = store(); const p = find(s, id);
+      if (!p.demo) return { run: null, lastRun: null, threats: [], events: [], sources: THREAT_SOURCES };
+      return structuredClone(demoThreats(p, s.pages.filter((x) => x.projectId === id)));
+    },
+    async threatHistory(id) {
+      await guard(); await delay(60);
+      const s = store(); const p = find(s, id);
+      if (!p.demo) return [];
+      const at = (d) => new Date(p.createdAt + d * 864e5).toISOString();
+      return [{ runNo: 1, finishedAt: at(1), high: 0, medium: 1, low: 1 }, { runNo: 2, finishedAt: at(2.5), high: 1, medium: 1, low: 0 }];
+    },
     async results(id, { runNo } = {}) {
       await guard(); await delay(120);
       failOnce('results');
@@ -432,6 +455,38 @@ export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }
       throw new ApiError(409, 'PDF 匯出由 Worker 產生，預覽模式無法使用。可以先用「列印」另存 PDF。', { code: 'WORKER_REQUIRED' });
     },
   };
+}
+
+// ── 威脅預警示範資料（只用於示範專案；虛構網域） ──
+const THREAT_SOURCES = [
+  { key: 'run_diff', name: '歷次分析比對（功能檢核）', kind: 'run_diff', tier: 5, url: null, license: '自有資料', method: '比對同一專案前後兩次 AI 分析的功能檢核結果（依據為自行擷取的頁面與截圖）' },
+  { key: 'einvoice', name: '消費通路發票統計', kind: 'gov', tier: 5, url: 'https://www.einvoice.nat.gov.tw/portal/ods/ODS318E/einvoice_open_data', license: '政府資料開放授權條款', method: '財政部電子發票開放資料：同業電子發票金額年增率（電子發票口徑，不等於營業額）' },
+  { key: 'tax_registry', name: '全國營業（稅籍）登記資料集', kind: 'gov', tier: 5, url: 'https://data.gov.tw/dataset/9400', license: '政府資料開放授權條款', method: '財政部稅籍登記：營業中家數（系統每月取快照）' },
+];
+function demoThreats(p, pages) {
+  const day = (d) => new Date(p.createdAt + d * 864e5).toISOString().slice(0, 10);
+  const at = (d) => new Date(p.createdAt + d * 864e5).toISOString();
+  const page = (siteId, path) => pages.find((x) => x.siteId === siteId && x.path === path) || pages.find((x) => x.siteId === siteId);
+  const pe = (siteId, path) => { const g = page(siteId, path); return { type: 'page', pageId: g?.id, label: g?.title || path, url: g?.url || null, path: g?.path || path, fetchedAt: at(2.5), tier: 5 }; };
+  const events = [
+    { id: 'te1', siteId: 'cs_b', source: 'run_diff', kind: 'feature_added', subject: 'feature:線上付款', title: '示範旅行社 B 新增「線上付款」', before: '未發現', after: '有', detail: { feature: '線上付款', observed: '預約後可直接以信用卡付款', fromRun: 1, toRun: 2, confirmedRun: 3, magnitude: 'full' }, occurredFrom: day(0), occurredAt: day(1), dateEstimated: true, status: 'confirmed', evidence: [pe('cs_b', '/booking')], detectedAt: at(1) },
+    { id: 'te2', siteId: 'cs_c', source: 'run_diff', kind: 'feature_upgraded', subject: 'feature:線上付款', title: '示範旅行社 C 的「線上付款」由部分提供變為完整提供', before: '部分提供', after: '有', detail: { feature: '線上付款', observed: '行程頁新增立即付款按鈕', fromRun: 2, toRun: 3, confirmedRun: null, magnitude: 'partial' }, occurredFrom: day(1), occurredAt: day(2.5), dateEstimated: true, status: 'potential', evidence: [pe('cs_c', '/products/featured')], detectedAt: at(2.5) },
+    { id: 'te3', siteId: 'cs_c', source: 'run_diff', kind: 'feature_added', subject: 'feature:即時客服／聊天', title: '示範旅行社 C 新增「即時客服／聊天」', before: '未發現', after: '部分提供', detail: { feature: '即時客服／聊天', observed: '頁面右下角出現線上客服入口', fromRun: 2, toRun: 3, confirmedRun: null, magnitude: 'partial' }, occurredFrom: day(1), occurredAt: day(2.5), dateEstimated: true, status: 'potential', evidence: [pe('cs_c', '/')], detectedAt: at(2.5) },
+  ];
+  const threats = [
+    { id: 'tt1', key: 'feature:線上付款', name: '競品陸續推出線上付款', category: 'new_feature', force: 'rivalry', status: 'confirmed', siteIds: ['cs_b', 'cs_c'], markets: [], firstDetectedAt: at(1), latestEventAt: day(2.5), resolvedAt: null,
+      likelihood: 5, impact: 5, credibility: 5, score: 25, level: 'high', needsVerification: false, change: 'upgraded',
+      basis: ['可能性 5：已確認事件（連續兩次分析或官方統計）', '影響 基礎 1', '影響 +1：產業重要功能', '影響 +1：我方未完整提供', '影響 +1：2 個競品', '影響 +1：變化幅度大（從未發現到完整提供，或年增率下滑超過 20%）', '可信度 5：最佳來源等級 5'],
+      impactText: '想立即成交的顧客可能轉往可以線上付款的網站，我方仍需人工確認付款。', strategy: '優先在預約流程加入線上付款，並保留人工確認的選項。', features: ['預約後線上付款', '付款狀態查詢'], validation: '追蹤預約送出後的付款完成比例與詢問轉換。',
+      eventIds: ['te1', 'te2'], previous: { score: 12, level: 'medium', runNo: 1 } },
+    { id: 'tt2', key: 'feature:即時客服／聊天', name: '競品加入線上客服入口', category: 'user_needs', force: 'rivalry', status: 'potential', siteIds: ['cs_c'], markets: [], firstDetectedAt: at(2.5), latestEventAt: day(2.5), resolvedAt: null,
+      likelihood: 3, impact: 3, credibility: 5, score: 9, level: 'medium', needsVerification: true, change: 'new',
+      basis: ['可能性 3：只在最新一次分析觀察到，尚未確認', '影響 基礎 1', '影響 +1：我方未完整提供', '影響 +1：產業重要功能', '可信度 5：最佳來源等級 5'],
+      impactText: '若確認，詢問行程細節的顧客可能偏好能即時回覆的網站。', strategy: '若確認，評估在行程頁提供即時客服或預約回電。', features: ['行程頁即時客服'], validation: '下次分析確認入口是否仍存在、是否真人回覆。',
+      eventIds: ['te3'], previous: null },
+  ];
+  return { run: { id: 'tr2', runNo: 2, analysisRunNo: p.runNo, trigger: 'manual', eventCount: 3, threatCount: 2, newCount: 1, upgradedCount: 1, costUsd: 0.03, finishedAt: at(2.5) },
+    lastRun: { runNo: 2, status: 'done', error: null, startedAt: at(2.5), finishedAt: at(2.5) }, threats, events, sources: THREAT_SOURCES };
 }
 
 // ── 示範專案（只在預覽模式出現，虛構網域，畫面標示「示範資料」）──

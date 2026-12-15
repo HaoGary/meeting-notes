@@ -28,6 +28,7 @@ import ReportTab from '../../features/competitor/ReportTab';
 import ManualUploadDialog from '../../features/competitor/ManualUploadDialog';
 import ShotsOverview from '../../features/competitor/ShotsOverview';
 import MarketTab from '../../features/competitor/MarketTab';
+import ThreatTab from '../../features/competitor/ThreatTab';
 
 // 順序：總覽 → 網站截圖 → 分析結果（摘要 → 競品比較 → 建議）→ 功能流程 → 報告
 const TABS = [
@@ -35,6 +36,7 @@ const TABS = [
   { key: 'sites', label: '網站截圖', short: '截圖' },
   { key: 'results', label: '分析結果', short: '結果', results: true },
   { key: 'market', label: '市場數據', short: '市場', market: true }, // 不需分析結果；依確認的產業讀取共用市場資料
+  { key: 'threats', label: '威脅預警', short: '威脅', threats: true }, // 讀取威脅分析結果（ti_*），不依賴本次分析結果
   { key: 'function', label: '功能流程', short: '流程', agent: 'function' },
   { key: 'report', label: '報告', report: true },
 ];
@@ -65,7 +67,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
   const [manual, setManual] = useState(null); // 手動上傳截圖：{ site, defaults }
   const [delPage, setDelPage] = useState(null); // 刪除手動截圖
   // 截圖分析：沒有功能流程分頁，「網站截圖」改為「截圖」
-  const tabs = p && isShotsProject(p) ? TABS.filter((t) => !['function', 'market'].includes(t.key)).map((t) => (t.key === 'sites' ? { ...t, label: '截圖' } : t)) : TABS;
+  const tabs = p && isShotsProject(p) ? TABS.filter((t) => !['function', 'market', 'threats'].includes(t.key)).map((t) => (t.key === 'sites' ? { ...t, label: '截圖' } : t)) : TABS;
   const tab = tabs.find((t) => t.key === (TAB_ALIAS[tabKey] || tabKey)) ? (TAB_ALIAS[tabKey] || tabKey) : 'overview';
   const lastStatus = useRef(null); // 狀態＋分析次數：改變時重抓頁面與分析結果
   const lastProgress = useRef(null); // 擷取進度：改變時重抓頁面（節流）
@@ -203,6 +205,14 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
         onRun: () => run(() => api.competitor.startMarketInsight(p.id), '已開始產生市場洞察'),
       };
       return <MarketTab api={api} project={p} onGoOverview={() => onTab('overview')} insight={agents.market?.project} insightCtl={insightCtl} />;
+    }
+    if (tab === 'threats') {
+      const threatCtl = {
+        canRun: canManage && !p.demo, running: busy && p.status === 'analyzing',
+        disabledReason: !aiOn ? 'AI 分析尚未啟用' : !p.runNo ? '請先完成 AI 分析' : busy ? '專案正在執行中' : '',
+        onRun: () => run(() => api.competitor.startThreatAnalysis(p.id), '已開始分析威脅'),
+      };
+      return <ThreatTab api={api.competitor} project={p} ctl={threatCtl} />;
     }
     if (!results) return loadErr.results ? loadFailed('results') : <CircularProgress size={24} />;
     if (!hasResult) return resultEmpty();

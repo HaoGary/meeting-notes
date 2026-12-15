@@ -1,0 +1,158 @@
+// 競品威脅分析：事件偵測、評分、Threat Agent 後處理與完整流程（假模型，不呼叫 OpenAI）
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { memoryStore } from './fixtures.js';
+import { detectFeatureEvents, detectMarketEvents } from '../src/threat/detect.js';
+import { scoreThreat, changeOf, levelOf } from '../src/threat/score.js';
+import { buildThreatSpec, ThreatSchema } from '../src/agents/threat.js';
+import { threatKey } from '../src/threat/index.js';
+import { processAnalyzeJob } from '../src/analyze.js';
+
+const sites = [{ id: 'a', name: '我方', is_own: true, pages_done: 2, status: 'done' }, { id: 'b', name: '競品B', is_own: false, pages_done: 2, status: 'done' }, { id: 'c', name: '競品C', is_own: false, pages_done: 2, status: 'done' }];
+const f = (name, value, ev = value === 'not_found' ? [] : [{ pageId: 'b1' }]) => ({ name, category: 'x', value, detail: `${name} 說明`, evidence: ev });
+const row = (run, site, features, day) => ({ project_id: 'p1', run_no: run, agent: 'function', site_id: site, data: { features }, created_at: `2026-12-${day}T00:00:00Z` });
+const models = { fast: 'gpt-5-mini', strong: 'gpt-5.5' };
+
+test('功能事件：只計競品的升級；下一次維持為已確認、只在最新一次為潛在、退回不列', () => {
+  const history = [
+    row(1, 'a', [f('線上付款', 'not_found')], '01'), row(2, 'a', [f('線上付款', 'yes', [{ pageId: 'a1' }])], '08'), // 我方不算
+    row(1, 'b', [f('線上付款', 'not_found'), f('站內搜尋', 'partial'), f('常見問題', 'not_found')], '01'),
+    row(2, 'b', [f('線上付款', 'yes'), f('站內搜尋', 'yes'), f('常見問題', 'partial')], '08'),
+    row(3, 'b', [f('線上付款', 'yes'), f('站內搜尋', 'yes'), f('常見問題', 'not_found')], '15'), // 常見問題退回
+    row(2, 'c', [f('會員登入／註冊', 'not_found')], '08'), row(3, 'c', [f('會員登入／註冊', 'partial', [{ pageId: 'c1' }])], '15'),
+  ];
+  const pagesById = new Map([['b1', { id: 'b1', url: 'https://b.example/pay', path: '/pay', title: '付款' }]]);
+  const ev = detectFeatureEvents({ history, sites, pagesById });
+  assert.deepEqual(ev.map((e) => `${e.site_id}:${e.detail.feature}:${e.kind}:${e.status}`).sort(),
+    ['b:站內搜尋:feature_upgraded:confirmed', 'b:線上付款:feature_added:confirmed', 'c:會員登入／註冊:feature_added:potential']);
+  const pay = ev.find((e) => e.detail.feature === '線上付款');
+  assert.equal(pay.occurred_from, '2026-12-01'); assert.equal(pay.occurred_at, '2026-12-08'); assert.ok(pay.date_estimated);
+  assert.equal(pay.detail.magnitude, 'full'); assert.equal(pay.evidence[0].url, 'https://b.example/pay');
+  assert.equal(pay.fingerprint, 'feat:b:線上付款:1-2');
+  assert.equal(pay.subject, 'feature:線上付款');
+  // 資料不足的分析不比較
+  assert.equal(detectFeatureEvents({ history: [row(1, 'b', [f('線上付款', 'not_found')], '01'), { ...row(2, 'b', [], '08'), data: { insufficient: true } }], sites }).length, 0);
+});
+
+test('市場事件：年增率低於門檻才列；官方統計為已確認', () => {
+  const ind = (code, o) => ({ code, name: `產業${code}`, overview: { hasData: true, latestMonth: '2026-10', period: { from: '2025-11', to: '2026-10' }, ...o } });
+  const ev = detectMarketEvents({ industries: [ind('56', { yoyPeriod: -0.12, yoyMonth: -0.05 }), ind('79', { yoyPeriod: 0.1, yoyMonth: -0.25 }), ind('47', { yoyPeriod: -0.05, yoyMonth: -0.1 })] });
+  assert.deepEqual(ev.map((e) => e.detail.industry), ['56', '79']);
+  assert.equal(ev[0].status, 'confirmed'); assert.equal(ev[0].occurred_at, '2026-10-31'); assert.equal(ev[0].detail.magnitude, 'partial');
+  assert.equal(ev[1].detail.magnitude, 'full'); assert.equal(ev[1].source_key, 'einvoice');
+});
+
+test('評分：規則計算可能性、影響、可信度與等級；變化判斷', () => {
+  const tiers = { run_diff: 5, einvoice: 5, low: 2 };
+  const confirmed = { status: 'confirmed', source_key: 'run_diff', site_id: 'b', detail: { magnitude: 'full' } };
+  let s = scoreThreat([confirmed], { tiers, keyFeature: true, ownLacks: true });
+  assert.deepEqual([s.likelihood, s.impact, s.credibility, s.score, s.level, s.needsVerification], [5, 4, 5, 20, 'high', false]);
+  s = scoreThreat([{ ...confirmed, status: 'potential', detail: {} }], { tiers });
+  assert.deepEqual([s.likelihood, s.impact, s.score, s.level, s.needsVerification], [3, 1, 3, 'low', true]);
+  // 可信度 ≤ 2：最高只能列為中
+  s = scoreThreat([{ status: 'confirmed', source_key: 'low', site_id: 'b', detail: { magnitude: 'full' } }, { status: 'confirmed', source_key: 'low', site_id: 'c', detail: {} }], { tiers, keyFeature: true, ownLacks: true });
+  assert.equal(s.score, 25); assert.equal(s.level, 'medium'); assert.ok(s.needsVerification);
+  // 沒有事件：最高只能列為低
+  assert.equal(scoreThreat([], { tiers }).level, 'low');
+  assert.equal(levelOf(15), 'high'); assert.equal(levelOf(14), 'medium'); assert.equal(levelOf(7), 'low');
+  assert.equal(changeOf({ score: 9, level: 'medium' }, null), 'new');
+  assert.equal(changeOf({ score: 15, level: 'high' }, { score: 12, level: 'medium' }), 'upgraded');
+  assert.equal(changeOf({ score: 12, level: 'medium' }, { score: 9, level: 'medium' }), 'upgraded');
+  assert.equal(changeOf({ score: 10, level: 'medium' }, { score: 9, level: 'medium' }), 'unchanged');
+  assert.equal(changeOf({ score: 6, level: 'low' }, { score: 8, level: 'medium' }), 'downgraded');
+  assert.equal(threatKey([{ subject: 'feature:b' }, { subject: 'feature:a' }, { subject: 'feature:a' }]), 'feature:a|feature:b');
+});
+
+test('Threat Agent：沒有事件不呼叫；引用無效或寫數字的威脅剔除；市場研究模式移除「我方」', () => {
+  const events = [{ id: 'u1', title: '競品B 新增「線上付款」', before_value: '未發現', after_value: '有', status: 'confirmed', date_estimated: true, occurred_from: '2026-12-01', occurred_at: '2026-12-08', detail: { feature: '線上付款' } }];
+  assert.ok(buildThreatSpec({ project: { name: 'P' }, sites, events: [], model: 'm' }).insufficient);
+  const spec = buildThreatSpec({ project: { name: 'P' }, sites, events, ownFeatures: new Map([['線上付款', 'not_found']]), keyFeatures: new Set(['線上付款']), model: 'm' });
+  const text = spec.input[0].content[0].text;
+  assert.match(text, /E1｜競品B 新增「線上付款」（未發現 → 有）｜已確認｜推估發生於 2026-12-01～2026-12-08｜產業重要功能｜我方現況：未發現/);
+  const t = (x) => ({ name: '競品推出線上付款', category: 'new_feature', force: 'rivalry', eventIds: ['E1'], impact: '我方轉換可能流失（E1）', strategy: '補上付款', features: ['線上付款'], validation: '追蹤', ...x });
+  const out = spec.postProcess({ summary: '摘要', threats: [t(), t({ eventIds: ['E9'] }), t({ impact: '流失 30%' })] });
+  assert.equal(out.threats.length, 1); assert.equal(out._dropped, 2);
+  assert.deepEqual(out.threats[0].eventIds, ['u1']); assert.equal(out.threats[0].impact, '我方轉換可能流失');
+  const market = buildThreatSpec({ project: { name: 'P' }, sites: sites.filter((s) => !s.is_own), events, model: 'm' });
+  assert.equal(market.postProcess({ summary: 's', threats: [t({ impact: '我方會受影響。競品吸引顧客。' })] }).threats[0].impact, '競品吸引顧客。');
+  assert.ok(ThreatSchema.safeParse({ summary: 's', threats: [t()] }).success);
+});
+
+const threatCall = ({ fail = false } = {}) => {
+  const fn = async (args) => {
+    fn.calls.push(args);
+    if (fail) throw Object.assign(new Error('boom'), { status: 400 });
+    const codes = [...args.input[0].content[0].text.matchAll(/(E\d+)｜([^｜]+)｜/g)].map((m) => [m[1], m[2]]);
+    const pick = (kw) => codes.filter(([, t]) => t.includes(kw)).map(([c]) => c);
+    const threats = [
+      { name: '競品陸續推出線上付款', category: 'new_feature', force: 'rivalry', eventIds: pick('線上付款'), impact: '顧客可能轉往可線上付款的網站', strategy: '優先補上線上付款', features: ['線上付款'], validation: '追蹤詢問轉換' },
+      { name: '重複的付款威脅', category: 'new_feature', force: 'rivalry', eventIds: pick('線上付款'), impact: 'x', strategy: 'x', features: [], validation: 'x' },
+      { name: '餐飲消費下滑', category: 'industry_trend', force: 'environment', eventIds: pick('下滑'), impact: '需求轉弱', strategy: '加強回購', features: [], validation: '看下月資料' },
+    ].filter((x) => x.eventIds.length);
+    return { output: { summary: '整體摘要', threats }, usage: { input: 2000, cached: 0, output: 500 } };
+  };
+  fn.calls = []; return fn;
+};
+
+test('完整流程：事件寫入、AI 歸納、程式評分；第二期比較升級與解除；失敗時記錄', async () => {
+  const store = memoryStore({ project: { id: 'p1', name: 'P', settings: { budgetUsd: 2 }, industries: { codes: ['56'] } }, sites });
+  store.db.pages = [{ id: 'b1', site_id: 'b', url: 'https://b.example/pay', path: '/pay', title: '付款', status: 'done' }];
+  store.db.results.push(
+    row(1, 'a', [f('線上付款', 'not_found')], '01'), row(1, 'b', [f('線上付款', 'not_found')], '01'), row(1, 'c', [f('線上付款', 'partial')], '01'),
+    row(2, 'a', [f('線上付款', 'not_found')], '08'), row(2, 'b', [f('線上付款', 'yes')], '08'), row(2, 'c', [f('線上付款', 'partial')], '08'),
+    { project_id: 'p1', run_no: 2, agent: 'compare', site_id: null, data: { keyFeatures: { items: [{ feature: '線上付款' }] } } },
+  );
+  let decline = -0.12;
+  store.marketMetrics = async () => [{ code: '56', name: '餐飲業', overview: { hasData: true, latestMonth: '2026-10', yoyPeriod: decline, yoyMonth: -0.05 } }];
+  const now = Date.now();
+  const job = (id) => ({ id, project_id: 'p1', run_no: 2, payload: { budgetUsd: 2, agents: ['threat'] } });
+  let call = threatCall();
+  let r = await processAnalyzeJob(job('t1'), { store, models, callModel: call, log: () => {}, touchMs: 10_000 });
+  assert.equal(r.status, 'done');
+  const ti = store.db.ti;
+  assert.equal(ti.events.length, 2);
+  assert.equal(ti.threats.length, 2, '同一主體的重複威脅合併');
+  const pay = ti.threats.find((t) => t.key === 'feature:線上付款');
+  const v1 = ti.versions.find((v) => v.threat_id === pay.id);
+  // 潛在（只在最新一次）：L3；影響 1＋重要功能＋我方缺少＋完整新增 = 4 → 12 中
+  assert.deepEqual([pay.status, v1.likelihood, v1.impact, v1.score, v1.level, v1.change, v1.needs_verification], ['potential', 3, 4, 12, 'medium', 'new', true]);
+  assert.deepEqual(pay.site_ids, ['b']);
+  const mk = ti.threats.find((t) => t.key === 'market:56:decline');
+  assert.equal(mk.status, 'confirmed'); assert.deepEqual(mk.markets, [{ country: 'TW', industry: '56', name: '餐飲業' }]);
+  assert.equal(ti.runs[0].status, 'done'); assert.equal(ti.runs[0].threat_count, 2); assert.equal(ti.runs[0].new_count, 2);
+  assert.ok(ti.runs[0].cost_usd > 0);
+  assert.equal(store.db.agentRuns.filter((x) => x.agent === 'threat').length, 1);
+  assert.ok(new Date(store.db.results.find((x) => x.agent === 'threat').data.generatedAt).getTime() >= now - 1000);
+
+  // 第 3 次分析：競品B 維持（已確認）、競品C 也新增 → 升級；市場回升 → 解除
+  store.db.results.push(row(3, 'a', [f('線上付款', 'not_found')], '15'), row(3, 'b', [f('線上付款', 'yes')], '15'), row(3, 'c', [f('線上付款', 'yes', [{ pageId: 'c1' }])], '15'),
+    { project_id: 'p1', run_no: 3, agent: 'compare', site_id: null, data: { keyFeatures: { items: [{ feature: '線上付款' }] } } });
+  decline = 0.02;
+  call = threatCall();
+  r = await processAnalyzeJob({ ...job('t2'), run_no: 3 }, { store, models, callModel: call, log: () => {}, touchMs: 10_000 });
+  assert.equal(r.status, 'done');
+  const run2 = ti.runs[1];
+  const v2 = ti.versions.find((v) => v.threat_id === pay.id && v.run_id === run2.id);
+  assert.deepEqual([pay.status, v2.likelihood, v2.score, v2.level, v2.change], ['confirmed', 5, 25, 'high', 'upgraded']);
+  assert.deepEqual(pay.site_ids.sort(), ['b', 'c']);
+  assert.ok(mk.resolved_at, '本期沒有的威脅標示解除');
+  assert.equal(run2.upgraded_count, 1);
+  // 市場事件歷史保留，功能事件 fingerprint 不重複
+  assert.equal(ti.events.filter((e) => e.source_key === 'einvoice').length, 1);
+  assert.equal(ti.events.filter((e) => e.fingerprint === 'feat:b:線上付款:1-2').length, 1);
+  assert.equal(ti.events.find((e) => e.fingerprint === 'feat:b:線上付款:1-2').status, 'confirmed');
+
+  // AI 失敗：執行紀錄為失敗，任務失敗，既有威脅保留
+  r = await processAnalyzeJob({ ...job('t3'), run_no: 3 }, { store, models, callModel: threatCall({ fail: true }), log: () => {}, touchMs: 10_000 });
+  assert.equal(r.status, 'failed'); assert.equal(ti.runs[2].status, 'failed'); assert.ok(ti.runs[2].error);
+  assert.equal(ti.threats.length, 2);
+});
+
+test('沒有事件：不呼叫 AI，執行完成且威脅為 0', async () => {
+  const store = memoryStore({ project: { id: 'p1', name: 'P', settings: { budgetUsd: 2 } }, sites });
+  store.db.results.push(row(1, 'b', [f('線上付款', 'yes')], '01'));
+  const call = threatCall();
+  const r = await processAnalyzeJob({ id: 'x', project_id: 'p1', run_no: 1, payload: { agents: ['threat'] } }, { store, models, callModel: call, log: () => {}, touchMs: 10_000 });
+  assert.equal(r.status, 'done'); assert.equal(call.calls.length, 0);
+  assert.equal(store.db.ti.runs[0].threat_count, 0);
+});

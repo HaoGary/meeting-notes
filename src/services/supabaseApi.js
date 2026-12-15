@@ -424,6 +424,12 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
       let lastWake = 0;
       const wake = async () => { lastWake = Date.now(); try { await sb.functions.invoke('competitor-dispatch', { body: {} }); } catch { /* Worker 尚未部署：任務留在佇列 */ } };
       const dispatch = async (res) => { if (res?.dispatch) await wake(); return res; };
+      const threatRpc = async (name, args) => {
+        try { return await rpc(name, args); } catch (e) {
+          if (/Could not find the function|PGRST202|schema cache/i.test(`${e.message} ${e.code || ''}`)) throw new ApiError(503, '資料庫尚未更新：請先在 SQL Editor 執行 20261220090000_threat_intel.sql', { code: 'DB_OUTDATED' });
+          throw e;
+        }
+      };
       return {
         config: () => rpc('ca_config'),
         saveConfig: (v) => rpc('ca_save_config', { p: v }),
@@ -467,6 +473,10 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
         // noCache：不使用單站分析快取（只在勾選時傳，未更新資料庫時一般分析仍可用）
         startAnalysis: async (id, { noCache = false } = {}) => dispatch(await rpc('ca_start_analysis', noCache ? { p_id: id, p_no_cache: true } : { p_id: id })),
         startMarketInsight: async (id) => dispatch(await rpc('ca_start_market_insight', { p_id: id })),
+        // 威脅預警（競品威脅分析）：資料庫尚未執行 threat_intel SQL 時，回報需要更新資料庫
+        startThreatAnalysis: async (id) => dispatch(await threatRpc('ca_start_threat_analysis', { p_id: id })),
+        threats: (id) => threatRpc('ca_threats', { p_id: id }),
+        threatHistory: (id) => threatRpc('ca_threat_history', { p_id: id }),
         async pages(id, { siteId } = {}) {
           const list = await rpc('ca_pages', { p_id: id, p_site: siteId || null });
           const paths = [...new Set(list.flatMap((x) => Object.values(x.shotPaths || {})))];

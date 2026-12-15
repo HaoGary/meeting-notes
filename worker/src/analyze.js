@@ -19,6 +19,7 @@ import { recognizeRegistry, suggestIndustries } from './industry.js';
 import { buildShotsSpec } from './agents/shots.js';
 import { buildFlowplanSpec } from './agents/flowplan.js';
 import { buildMarketSpec, buildMarketMetrics } from './agents/market.js';
+import { runThreatAnalysis } from './threat/index.js';
 import { CACHE_AGENTS, CACHE_DAYS, fingerprintOf, originKey, pagePathsOf, remapPages } from './cache.js';
 
 export const SITE_AGENTS = {
@@ -265,6 +266,13 @@ export async function processAnalyzeJob(job, { store, models, callModel, log = c
     // payload.agents：只執行指定的 Agent（例如市場洞察），其他結果沿用同一次分析
     const agents = Array.isArray(job.payload?.agents) && job.payload.agents.length ? job.payload.agents : undefined;
     if (agents) log(`[analyze] 只執行：${agents.join(', ')}`);
+    // 競品威脅分析：獨立流程（事件偵測 → Threat Agent → 程式評分），不重跑其他 Agent
+    if (agents?.length === 1 && agents[0] === 'threat') {
+      if (!store.threat) return { status: 'failed', error: '這個 Worker 版本不支援威脅分析' };
+      const r = await runThreatAnalysis({ store, project, runNo, budgetUsd, models, callModel, log, isCancelled: async () => { await touch(); return cancelled; } });
+      if (cancelled) return { status: 'cancelled' };
+      return r.status === 'done' ? { status: 'done' } : { status: 'failed', error: r.error };
+    }
     // payload.noCache：「不使用快取，全部重新分析」
     const useCache = !job.payload?.noCache;
     if (!useCache) log('[analyze] 不使用快取');

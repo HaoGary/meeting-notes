@@ -17,7 +17,7 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   await expect(page.getByText('示範資料').first()).toBeVisible();
   await expect(page.getByText('Competitor Comparison Agent')).toBeVisible();
   await shot(page, 'd-overview');
-  await expect(page.getByRole('tablist').first().getByRole('tab')).toHaveText(['總覽', '網站截圖', '分析結果', '市場數據', '功能流程', '報告']);
+  await expect(page.getByRole('tablist').first().getByRole('tab')).toHaveText(['總覽', '網站截圖', '分析結果', '市場數據', '威脅預警', '功能流程', '報告']);
   for (const [tab, text] of [['網站截圖', '模擬截圖（預覽模式）'], ['分析結果', '1. 整體分析摘要'], ['功能流程', '建議流程'], ['報告', '4. 優先改善建議']]) {
     await page.getByRole('tab', { name: tab, exact: true }).click();
     await expect(page.getByText(text).first()).toBeVisible();
@@ -432,6 +432,7 @@ test('截圖分析：建立（需求＋比較對象）、上傳截圖、每個�
   await expect(page.getByText('這兩張是同一個報名功能的兩種流程圖')).toBeVisible();
   await expect(page.getByRole('tab', { name: '截圖' })).toBeVisible();
   await expect(page.getByRole('tab', { name: '功能流程' })).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: '威脅預警' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '分析', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: '更多操作' }).click();
   await expect(page.getByRole('menuitem', { name: '全部重新擷取' })).toHaveCount(0);
@@ -487,7 +488,7 @@ test.describe('手機版（390px）', () => {
       return { page: document.documentElement.scrollWidth > vw, scrollers: wide.length };
     });
     expect(await overflow()).toEqual({ page: false, scrollers: 0 });
-    for (const tab of ['報告', '總覽', '截圖', '流程', '市場']) {
+    for (const tab of ['報告', '總覽', '截圖', '流程', '市場', '威脅']) {
       await page.getByRole('tab', { name: tab, exact: true }).click();
       await page.waitForTimeout(500);
       // 報告：表格參考 Claude 的呈現，只有表格區可左右滑動，頁面本身不被撐寬
@@ -689,3 +690,33 @@ test('載入失敗：分析結果與擷取頁面讀取失敗時顯示錯誤與�
   await perr.getByRole('button', { name: '重新載入' }).click();
   await expect(perr).toHaveCount(0);
 });
+
+test('威脅預警：示範專案顯示風險矩陣、威脅（評分依據、事件與原始頁面）、時間軸與各期趨勢；示範專案不能重新分析', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, 'competitor-cp_demo~threats');
+  const root = page.getByTestId('ca-threats');
+  await expect(root.getByText('目前有 2 個威脅：高 1、中 1、低 0；本期新增 1、升級 1。')).toBeVisible();
+  await expect(page.getByTestId('ca-threat-run')).toHaveCount(0); // 示範專案
+  const matrix = page.getByTestId('ca-threat-matrix');
+  await expect(matrix.getByTitle(/可能性 5 × 影響 5 = 25（高）/)).toContainText('1');
+  await expect(matrix.getByTitle(/可能性 3 × 影響 3 = 9（中）/)).toContainText('2');
+  const items = page.getByTestId('ca-threat-item');
+  await expect(items).toHaveCount(2);
+  await expect(items.first()).toContainText('競品陸續推出線上付款');
+  await expect(items.first()).toContainText('升級（上期 中・12）');
+  await expect(items.nth(1)).toContainText('潛在');
+  await items.first().getByRole('button').click();
+  await expect(items.first()).toContainText('可能性 5 × 影響 5 ＝ 25');
+  await expect(items.first()).toContainText('影響 +1：我方未完整提供');
+  await expect(items.first().getByRole('link', { name: /線上預約/ })).toHaveAttribute('href', /tour-b\.example/);
+  await items.nth(1).getByRole('button').click();
+  await expect(items.nth(1)).toContainText('待驗證');
+  await expect(page.getByTestId('ca-threat-events').getByText('（推估）').first()).toBeVisible();
+  await expect(page.getByTestId('ca-threat-history')).toContainText('高 1・中 1・低 0');
+  await page.getByRole('button', { name: '資料來源與評分方式' }).click();
+  await expect(page.getByRole('link', { name: '消費通路發票統計' })).toHaveAttribute('href', /einvoice/);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  errors.assertNone();
+});
+

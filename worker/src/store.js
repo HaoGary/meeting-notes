@@ -133,6 +133,34 @@ export function createSupabaseStore({ url, key }) {
     },
     async projectName(id) { const r = await sb.from('ca_projects').select('name').eq('id', id).maybeSingle(); return r.data?.name || null; },
 
+    // ── 競品威脅分析（ti_*，見 src/threat/index.js） ──
+    async functionHistory(projectId) { return ok(await sb.from('ca_results').select('run_no, site_id, data, created_at').eq('project_id', projectId).eq('agent', 'function').gte('run_no', 1).not('site_id', 'is', null).order('run_no'), 'function history'); },
+    threat: {
+      async lastRunNo(projectId) { const r = ok(await sb.from('ti_runs').select('run_no').eq('project_id', projectId).order('run_no', { ascending: false }).limit(1), 'ti last run'); return r[0]?.run_no || 0; },
+      async createRun(row) { return ok(await sb.from('ti_runs').insert(row).select('id').single(), 'ti run').id; },
+      async finishRun(id, patch) { ok(await sb.from('ti_runs').update(patch).eq('id', id), 'ti run finish'); },
+      async sources() { return ok(await sb.from('ti_sources').select('key, tier').eq('enabled', true), 'ti sources'); },
+      // 同一個 fingerprint 只保留一筆：更新狀態（潛在 → 已確認）與證據，保留第一次偵測時間
+      async upsertEvents(projectId, rows) {
+        if (rows.length) ok(await sb.from('ti_events').upsert(rows.map((r) => ({ ...r, project_id: projectId, updated_at: new Date().toISOString() })), { onConflict: 'project_id,fingerprint' }), 'ti events upsert');
+        return ok(await sb.from('ti_events').select('*').eq('project_id', projectId).order('occurred_at', { ascending: false }).limit(1000), 'ti events');
+      },
+      async deleteStaleEvents(projectId, sourceKey, keep) {
+        let q = sb.from('ti_events').delete().eq('project_id', projectId).eq('source_key', sourceKey);
+        if (keep.length) q = q.not('fingerprint', 'in', `(${keep.map((f) => `"${f.replace(/"/g, '')}"`).join(',')})`);
+        ok(await q, 'ti events cleanup');
+      },
+      async threatsOf(projectId) {
+        const rows = ok(await sb.from('ti_threats').select('id, key, resolved_at').eq('project_id', projectId), 'ti threats');
+        if (!rows.length) return [];
+        const vs = ok(await sb.from('ti_threat_versions').select('threat_id, score, level, created_at').in('threat_id', rows.map((r) => r.id)).order('created_at', { ascending: false }), 'ti versions');
+        return rows.map((r) => ({ ...r, latest: vs.find((v) => v.threat_id === r.id) || null }));
+      },
+      async upsertThreat(row) { return ok(await sb.from('ti_threats').upsert(row, { onConflict: 'project_id,key' }).select('id').single(), 'ti threat').id; },
+      async insertVersion(row) { ok(await sb.from('ti_threat_versions').insert(row), 'ti version'); },
+      async resolveThreats(ids) { ok(await sb.from('ti_threats').update({ resolved_at: new Date().toISOString() }).in('id', ids), 'ti resolve'); },
+    },
+
     // ── 市場數據同步（mk_*，見 src/market.js） ──
     market: {
       enqueueDue: () => rpc('mk_worker_enqueue_due', {}),
