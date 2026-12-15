@@ -1,6 +1,6 @@
 // 威脅預警（競品威脅分析 P0）
 // 事件由 Worker 程式偵測（歷次功能檢核比對、電子發票年增率），AI 只歸納威脅與撰寫說明；可能性、影響、可信度與等級由程式依規則計算。
-// 每個威脅都列出依據事件與原始頁面／資料集連結；只出現在最新一次分析的變化標示「潛在」。
+// 呈現：結論優先（最需要處理的威脅＋等級分布＋風險矩陣）→ 威脅清單（預設一行建議，展開看影響、評分、依據）→ 事件時間軸（預設 5 筆）。
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { Alert, Box, Button, Chip, CircularProgress, Link, Stack, Typography } from '@mui/material';
 import ExpandMore from '@mui/icons-material/ExpandMore';
@@ -8,49 +8,58 @@ import ShieldOutlined from '@mui/icons-material/ShieldOutlined';
 import { Section } from './OverviewTab';
 
 export const LEVEL = { high: ['高', '#b91c1c', '#fee2e2'], medium: ['中', '#b45309', '#fef3c7'], low: ['低', '#4b5563', '#f3f4f6'] };
-export const STATUS = { confirmed: ['已確認', '#1d4ed8', '#dbeafe', '連續兩次分析都觀察到，或來自官方統計'], potential: ['潛在', '#b45309', '#fef3c7', '只在最新一次分析觀察到，可能是擷取範圍不同，需下次分析確認'], inferred: ['AI 推論', '#6d28d9', '#ede9fe', '沒有事件依據，只有 AI 推論'] };
-export const CHANGE = { new: '本期新增', upgraded: '升級', downgraded: '降級', unchanged: '' };
+export const STATUS = { confirmed: ['已確認', '#1d4ed8', '#dbeafe', '連續兩次以上分析都觀察到，或來自官方統計'], potential: ['潛在', '#b45309', '#fef3c7', '只在最新一次分析觀察到，需下次分析確認'], inferred: ['AI 推論', '#6d28d9', '#ede9fe', '沒有事件依據，只有 AI 推論'] };
+export const CHANGE = { new: '新增', upgraded: '升級', downgraded: '降級', unchanged: '' };
 export const CATEGORY = { new_feature: '新功能', new_entrant: '新進入者', pricing: '價格策略', exposure: '曝光與流量', user_needs: '使用者需求', industry_trend: '產業趨勢', technology: '技術', regulation: '法規', expansion: '市場擴張', supply_chain: '供應鏈' };
 export const FORCE = { rivalry: '現有競爭者', new_entrants: '新進入者', substitutes: '替代品', supplier: '供應商議價', buyer: '顧客議價', environment: '總體環境' };
 // 分數區間（與 Worker src/threat/score.js 相同）
 export const levelOfScore = (score) => (score >= 15 ? 'high' : score >= 8 ? 'medium' : 'low');
+const EVENTS_PREVIEW = 5;
 
-const Tag = ({ c, label, title }) => <Chip size="small" label={label} title={title} sx={{ height: 22, fontSize: 12, fontWeight: 600, borderRadius: 1, color: c[0], bgcolor: c[1], '& .MuiChip-label': { px: 0.75 } }} />;
+// AI 文字中的 **關鍵字** 轉為粗體（只處理成對標記，其餘原樣顯示）
+export function Em({ text }) {
+  const parts = String(text || '').split(/\*\*(.+?)\*\*/g);
+  return parts.map((t, i) => (i % 2 ? <b key={i}>{t}</b> : <Fragment key={i}>{t}</Fragment>));
+}
+const Tag = ({ c, label, title }) => <Chip size="small" label={label} title={title} sx={{ height: 20, fontSize: 11.5, fontWeight: 600, borderRadius: 1, color: c[0], bgcolor: c[1], '& .MuiChip-label': { px: 0.75 } }} />;
 const No = ({ n, level }) => (
-  <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 22, height: 22, px: 0.5, borderRadius: 11, fontSize: 12, fontWeight: 700, color: '#fff', bgcolor: LEVEL[level][1], flex: 'none' }}>{n}</Box>
+  <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 20, height: 20, px: 0.5, borderRadius: 10, fontSize: 11.5, fontWeight: 700, color: '#fff', bgcolor: LEVEL[level][1], flex: 'none' }}>{n}</Box>
 );
-const Row = ({ k, children }) => (
-  <Stack direction={{ xs: 'column', sm: 'row' }} gap={{ xs: 0.25, sm: 2 }} alignItems="flex-start">
-    <Typography fontSize={13} fontWeight={600} color="text.secondary" sx={{ width: { sm: 72 }, flex: 'none', lineHeight: 1.7 }}>{k}</Typography>
-    <Box sx={{ fontSize: 13.5, lineHeight: 1.7, minWidth: 0, overflowWrap: 'anywhere', flex: 1 }}>{children}</Box>
-  </Stack>
-);
-const fmtDay = (t) => (t ? String(t).slice(0, 10).replace(/-/g, '/') : '—');
-const eventDate = (e) => (e.dateEstimated ? `${fmtDay(e.occurredFrom)}～${fmtDay(e.occurredAt)}（推估）` : fmtDay(e.occurredAt));
+const fmtDay = (t) => (t ? String(t).slice(5, 10).replace('-', '/') : '—');
+const fmtDate = (t) => (t ? String(t).slice(0, 10).replace(/-/g, '/') : '—');
+const eventDate = (e) => (e.dateEstimated ? `${fmtDay(e.occurredFrom)}–${fmtDay(e.occurredAt)}` : fmtDay(e.occurredAt));
 
-function Evidence({ list }) {
-  if (!list?.length) return <Box component="span" color="text.disabled">沒有依據</Box>;
-  return list.map((x, i) => (
-    <Box key={i} component="span" sx={{ display: 'inline-block', mr: 1.25 }}>
-      {x.url ? <Link href={x.url} target="_blank" rel="noopener noreferrer" underline="hover" sx={{ fontSize: 13 }}>{x.label}{x.path && x.type === 'page' ? `（${x.path}）` : ''}</Link> : <span>{x.label}</span>}
-      {x.period && <Box component="span" sx={{ color: 'text.secondary', fontSize: 12.5 }}>・{x.period}</Box>}
-    </Box>
-  ));
+function EvidenceLinks({ list }) {
+  if (!list?.length) return null;
+  return list.map((x, i) => (x.url
+    ? <Link key={i} href={x.url} target="_blank" rel="noopener noreferrer" underline="hover" sx={{ fontSize: 12.5, mr: 1 }}>{x.type === 'page' ? (x.path === '/' ? '首頁' : x.path || x.label) : x.label}</Link>
+    : <Box key={i} component="span" sx={{ fontSize: 12.5, mr: 1, color: 'text.secondary' }}>{x.label}</Box>));
+}
+
+// 評分：可能性、影響、可信度以 5 格指標呈現
+function Meter({ label, value }) {
+  return (
+    <Stack direction="row" alignItems="center" gap={1}>
+      <Typography fontSize={12.5} color="text.secondary" sx={{ width: 44, flex: 'none' }}>{label}</Typography>
+      <Stack direction="row" gap="2px">{[1, 2, 3, 4, 5].map((i) => <Box key={i} sx={{ width: 14, height: 8, borderRadius: '2px', bgcolor: i <= value ? '#374151' : '#e5e7eb' }} />)}</Stack>
+      <Typography fontSize={12.5} fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>{value}</Typography>
+    </Stack>
+  );
 }
 
 // 5×5 風險矩陣：縱軸可能性、橫軸影響；格內為威脅編號
 function Matrix({ threats }) {
   const at = (l, i) => threats.map((t, k) => ({ t, n: k + 1 })).filter((x) => x.t.likelihood === l && x.t.impact === i);
   return (
-    <Box data-testid="ca-threat-matrix" sx={{ maxWidth: 420 }}>
-      <Box sx={{ display: 'grid', gridTemplateColumns: '28px repeat(5, minmax(0, 1fr))', gap: '3px' }}>
+    <Box data-testid="ca-threat-matrix" sx={{ width: { xs: '100%', md: 280 }, maxWidth: 320, flex: 'none' }}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: '18px repeat(5, minmax(0, 1fr))', gap: '2px' }}>
         {[5, 4, 3, 2, 1].map((l) => (
           <Fragment key={l}>
-            <Typography fontSize={12} color="text.secondary" sx={{ alignSelf: 'center', textAlign: 'center' }}>{l}</Typography>
+            <Typography fontSize={11} color="text.secondary" sx={{ alignSelf: 'center', textAlign: 'center' }}>{l}</Typography>
             {[1, 2, 3, 4, 5].map((i) => {
               const lv = levelOfScore(l * i); const items = at(l, i);
               return (
-                <Box key={i} title={`可能性 ${l} × 影響 ${i} = ${l * i}（${LEVEL[lv][0]}）`} sx={{ aspectRatio: '1.25', minHeight: 36, borderRadius: 1, bgcolor: LEVEL[lv][2], display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 0.25, p: 0.25 }}>
+                <Box key={i} title={`可能性 ${l} × 影響 ${i} = ${l * i}（${LEVEL[lv][0]}）`} sx={{ height: { xs: 28, sm: 34 }, borderRadius: '4px', bgcolor: LEVEL[lv][2], display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: '2px' }}>
                   {items.map((x) => <No key={x.t.id} n={x.n} level={x.t.level} />)}
                 </Box>
               );
@@ -58,11 +67,11 @@ function Matrix({ threats }) {
           </Fragment>
         ))}
         <span />
-        {[1, 2, 3, 4, 5].map((i) => <Typography key={i} fontSize={12} color="text.secondary" textAlign="center">{i}</Typography>)}
+        {[1, 2, 3, 4, 5].map((i) => <Typography key={i} fontSize={11} color="text.secondary" textAlign="center">{i}</Typography>)}
       </Box>
-      <Stack direction="row" justifyContent="space-between" sx={{ pl: '31px', mt: 0.25 }}>
-        <Typography fontSize={12} color="text.secondary">縱軸：可能性</Typography>
-        <Typography fontSize={12} color="text.secondary">橫軸：影響</Typography>
+      <Stack direction="row" justifyContent="space-between" sx={{ pl: '20px', mt: 0.25 }}>
+        <Typography fontSize={11.5} color="text.secondary">↑ 可能性</Typography>
+        <Typography fontSize={11.5} color="text.secondary">影響 →</Typography>
       </Stack>
     </Box>
   );
@@ -70,46 +79,58 @@ function Matrix({ threats }) {
 
 function ThreatItem({ t, n, events, siteName, open, onToggle }) {
   const evs = t.eventIds.map((id) => events.find((e) => e.id === id)).filter(Boolean);
-  const meta = [CATEGORY[t.category], FORCE[t.force], t.siteIds.map(siteName).filter(Boolean).join('、'), t.markets?.map((m) => m.name).join('、')].filter(Boolean).join('・');
+  const who = [...t.siteIds.map(siteName).filter(Boolean), ...(t.markets || []).map((m) => m.name)];
   return (
     <Box sx={{ borderTop: '1px solid #eceae6', '&:first-of-type': { borderTop: 0 } }} data-testid="ca-threat-item">
-      <Stack component="button" type="button" onClick={onToggle} aria-expanded={open} direction="row" gap={1.25} alignItems="flex-start"
-        sx={{ all: 'unset', boxSizing: 'border-box', width: '100%', cursor: 'pointer', px: { xs: 1.5, sm: 2 }, py: 1.5, display: 'flex', gap: 1.25, '&:hover': { bgcolor: '#fafaf9' }, '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 } }}>
-        <Box sx={{ pt: 0.25 }}><No n={n} level={t.level} /></Box>
-        <Box flex={1} minWidth={0}>
-          <Stack direction="row" gap={0.75} alignItems="center" flexWrap="wrap">
-            <Typography fontSize={14.5} fontWeight={700} sx={{ mr: 0.5 }}>{t.name}</Typography>
-            <Tag c={LEVEL[t.level].slice(1)} label={`${LEVEL[t.level][0]}・${t.score}`} title="分數＝可能性 × 影響（由系統依規則計算）" />
-            <Tag c={STATUS[t.status].slice(1, 3)} label={STATUS[t.status][0]} title={STATUS[t.status][3]} />
-            {CHANGE[t.change] && <Typography fontSize={12.5} fontWeight={600} color={t.change === 'downgraded' ? 'text.secondary' : '#b91c1c'}>{CHANGE[t.change]}{t.previous && t.change !== 'new' ? `（上期 ${LEVEL[t.previous.level][0]}・${t.previous.score}）` : ''}</Typography>}
+      <Box sx={{ px: { xs: 1.5, sm: 2 }, py: 1.25 }}>
+        <Stack direction="row" gap={1} alignItems="center" flexWrap="wrap">
+          <No n={n} level={t.level} />
+          <Typography fontSize={14.5} fontWeight={700} sx={{ mr: 0.25 }}>{t.name}</Typography>
+          <Tag c={LEVEL[t.level].slice(1)} label={`${LEVEL[t.level][0]} ${t.score}`} title="分數＝可能性 × 影響（系統依規則計算）" />
+          <Tag c={STATUS[t.status].slice(1, 3)} label={STATUS[t.status][0]} title={STATUS[t.status][3]} />
+          {CHANGE[t.change] && <Typography fontSize={12} fontWeight={700} color={t.change === 'downgraded' ? 'text.secondary' : '#b91c1c'}>{t.change === 'upgraded' ? '↑ ' : t.change === 'downgraded' ? '↓ ' : ''}{CHANGE[t.change]}{t.previous && t.change !== 'new' ? `（上期 ${t.previous.score}）` : ''}</Typography>}
+        </Stack>
+        <Box sx={{ pl: { sm: '28px' }, mt: 0.5 }}>
+          <Typography fontSize={13.5} lineHeight={1.7}><Box component="span" sx={{ color: 'text.secondary', mr: 0.75 }}>建議</Box><Em text={t.strategy || '—'} /></Typography>
+          <Stack direction="row" alignItems="center" gap={1} mt={0.25} flexWrap="wrap">
+            <Typography fontSize={12.5} color="text.secondary">{[who.join('、'), CATEGORY[t.category]].filter(Boolean).join('・')}</Typography>
+            <Button size="small" onClick={onToggle} aria-expanded={open} endIcon={<ExpandMore sx={{ transition: 'transform .2s', transform: open ? 'rotate(180deg)' : 'none' }} />}
+              sx={{ minWidth: 0, px: 0.75, py: 0, fontSize: 12.5, ml: 'auto' }}>{open ? '收合' : '展開查看更多'}</Button>
           </Stack>
-          <Typography fontSize={12.5} color="text.secondary" mt={0.25}>{meta}</Typography>
         </Box>
-        <ExpandMore sx={{ color: 'text.secondary', transition: 'transform .2s', transform: open ? 'rotate(180deg)' : 'none', mt: 0.25 }} />
-      </Stack>
+      </Box>
       {open && (
-        <Stack gap={0.75} sx={{ px: { xs: 1.5, sm: 2 }, pb: 2, pl: { sm: 6 } }}>
-          {t.needsVerification && <Alert severity="warning" sx={{ fontSize: 13, py: 0 }}>待驗證：{t.status === 'potential' ? '依據只在最新一次分析出現，' : ''}請以下方驗證方式確認後再投入資源。</Alert>}
-          <Row k="可能影響">{t.impactText || '—'}</Row>
-          <Row k="因應策略">{t.strategy || '—'}</Row>
-          {!!t.features?.length && <Row k="建議功能">{t.features.join('、')}</Row>}
-          <Row k="驗證方式">{t.validation || '—'}</Row>
-          <Row k="評分">
-            可能性 {t.likelihood} × 影響 {t.impact} ＝ {t.score}・證據可信度 {t.credibility}
-            <Box component="ul" sx={{ m: 0, mt: 0.25, pl: 2.25, color: 'text.secondary', fontSize: 12.5 }}>{t.basis.map((b) => <li key={b}>{b}</li>)}</Box>
-          </Row>
-          <Row k="依據事件">
-            <Stack gap={0.75}>
-              {evs.map((e) => (
-                <Box key={e.id}>
-                  <Typography fontSize={13.5}>{e.title}{e.before ? `（${e.before} → ${e.after}）` : e.after ? `（${e.after}）` : ''}</Typography>
-                  <Typography fontSize={12.5} color="text.secondary">{eventDate(e)}・{STATUS[e.status][0]}</Typography>
-                  <Evidence list={e.evidence} />
-                </Box>
-              ))}
+        <Stack gap={1.25} sx={{ px: { xs: 1.5, sm: 2 }, pb: 1.75, pl: { sm: '44px' } }} data-testid="ca-threat-detail">
+          {t.needsVerification && <Typography fontSize={12.5} color="#b45309" fontWeight={600}>待驗證：投入資源前先確認</Typography>}
+          <Box component="ul" sx={{ m: 0, pl: 2.25, '& li': { fontSize: 13.5, lineHeight: 1.75 } }}>
+            {t.impactText && <li><b>影響：</b><Em text={t.impactText} /></li>}
+            {!!t.features?.length && <li><b>建議功能：</b>{t.features.join('、')}</li>}
+            {t.validation && <li><b>驗證：</b><Em text={t.validation} /></li>}
+            <li><b>五力：</b>{FORCE[t.force]}・首次偵測 {fmtDate(t.firstDetectedAt)}</li>
+          </Box>
+          <Stack direction={{ xs: 'column', sm: 'row' }} gap={{ xs: 1.25, sm: 4 }}>
+            <Stack gap={0.5} sx={{ flex: 'none' }}>
+              <Meter label="可能性" value={t.likelihood} />
+              <Meter label="影響" value={t.impact} />
+              <Meter label="可信度" value={t.credibility} />
             </Stack>
-          </Row>
-          <Row k="首次偵測">{fmtDay(t.firstDetectedAt)}</Row>
+            <Box minWidth={0} flex={1}>
+              <Typography fontSize={12.5} fontWeight={700} mb={0.25}>依據（{evs.length}）</Typography>
+              <Stack gap={0.5}>
+                {evs.map((e) => (
+                  <Typography key={e.id} fontSize={12.5} lineHeight={1.6}>
+                    <Box component="span" sx={{ color: 'text.secondary', mr: 0.75, fontVariantNumeric: 'tabular-nums' }}>{eventDate(e)}</Box>
+                    {e.title}{e.before ? `（${e.before}→${e.after}）` : ''}{e.status === 'potential' ? '・潛在' : ''}
+                    <Box component="span" sx={{ ml: 0.75 }}><EvidenceLinks list={e.evidence} /></Box>
+                  </Typography>
+                ))}
+              </Stack>
+            </Box>
+          </Stack>
+          <Box component="details" sx={{ fontSize: 12, color: 'text.secondary', '& summary': { cursor: 'pointer', width: 'fit-content' } }}>
+            <summary>計分規則</summary>
+            <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.25 }}>{t.basis.map((b) => <li key={b}>{b}</li>)}</Box>
+          </Box>
         </Stack>
       )}
     </Box>
@@ -121,6 +142,7 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
   const [history, setHistory] = useState([]);
   const [err, setErr] = useState(null);
   const [open, setOpen] = useState({});
+  const [allEvents, setAllEvents] = useState(false);
   const [showMethod, setShowMethod] = useState(false);
   const load = useCallback(async () => {
     try {
@@ -142,32 +164,46 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
   const events = data?.events || [];
   const run = data?.run;
   const count = (lv) => threats.filter((t) => t.level === lv).length;
-  const pad = { px: { xs: 1.5, sm: 2 }, py: { xs: 1.5, sm: 2 } };
+  const top = threats[0];
+  const pad = { px: { xs: 1.5, sm: 2 }, py: { xs: 1.5, sm: 1.75 } };
+  const shownEvents = allEvents ? events : events.slice(0, EVENTS_PREVIEW);
 
   return (
-    <Stack gap={2} data-testid="ca-threats">
+    <Stack gap={1.5} data-testid="ca-threats">
       <Section title="威脅預警" extra={action}>
         <Box sx={pad}>
           {err && <Alert severity={err.code === 'DB_OUTDATED' ? 'warning' : 'error'} action={err.code === 'DB_OUTDATED' ? null : <Button color="inherit" size="small" onClick={load}>重新載入</Button>}>{err.message}</Alert>}
-          {data?.lastRun?.status === 'failed' && <Alert severity="error" sx={{ mb: 1.5, fontSize: 13 }}>第 {data.lastRun.runNo} 次威脅分析失敗：{data.lastRun.error || '原因不明'}{run ? `（以下為第 ${run.runNo} 次的結果）` : ''}</Alert>}
+          {data?.lastRun?.status === 'failed' && <Alert severity="error" sx={{ mb: 1.25, fontSize: 13 }}>第 {data.lastRun.runNo} 次威脅分析失敗：{data.lastRun.error || '原因不明'}{run ? `（以下為第 ${run.runNo} 次的結果）` : ''}</Alert>}
           {data && !run && (
-            <Typography fontSize={13.5} lineHeight={1.8} color="text.secondary">
-              {ctl.running ? '威脅分析進行中，完成後會顯示在這裡。' : '比對歷次分析的功能檢核找出競品新增或強化的功能，並結合已確認產業的電子發票統計，整理成威脅與因應建議。需要至少兩次以 Worker 0.25.1 以後版本完成的 AI 分析（較早的分析判定方式不同，無法區分是網站改版還是分析方式改變，不納入比對）。'}
+            <Typography fontSize={13.5} lineHeight={1.75} color="text.secondary">
+              {ctl.running ? '威脅分析進行中，完成後會顯示在這裡。' : <>比對歷次分析，找出競品<b>新增或強化的功能</b>與<b>產業消費變化</b>，整理成威脅與因應建議。需要至少兩次 Worker 0.25.1 以後完成的 AI 分析。</>}
               {!ctl.running && ctl.disabledReason ? `（${ctl.disabledReason}）` : ''}
             </Typography>
           )}
           {run && (
-            <Stack direction={{ xs: 'column', md: 'row' }} gap={{ xs: 2, md: 4 }} alignItems={{ md: 'flex-start' }}>
-              <Box flex={1} minWidth={0}>
-                <Typography fontSize={14} lineHeight={1.8}>
-                  {threats.length ? <>目前有 <b>{threats.length}</b> 個威脅：高 {count('high')}、中 {count('medium')}、低 {count('low')}{run.newCount || run.upgradedCount ? `；本期新增 ${run.newCount}、升級 ${run.upgradedCount}` : ''}。</> : '這次沒有偵測到需要注意的威脅。'}
+            <Stack direction={{ xs: 'column', md: 'row' }} gap={{ xs: 2, md: 3 }} alignItems={{ md: 'flex-start' }}>
+              <Stack flex={1} minWidth={0} gap={1.25}>
+                <Typography fontSize={15} lineHeight={1.7} data-testid="ca-threat-headline">
+                  {top
+                    ? <><b style={{ color: LEVEL[top.level][1] }}>優先處理：{top.name}</b>（{LEVEL[top.level][0]} {top.score}・{STATUS[top.status][0]}）<br /><Box component="span" sx={{ fontSize: 14, color: 'text.secondary' }}>建議 </Box><Box component="span" sx={{ fontSize: 14 }}><Em text={top.strategy} /></Box></>
+                    : '這次沒有偵測到需要注意的威脅。'}
                 </Typography>
-                <Typography fontSize={12.5} color="text.secondary" mt={0.5}>第 {run.runNo} 次威脅分析・依第 {run.analysisRunNo} 次競品分析・{fmtDay(run.finishedAt)}・事件 {run.eventCount} 個</Typography>
-                <Stack direction="row" gap={0.75} flexWrap="wrap" mt={1.25}>
-                  {Object.entries(STATUS).map(([k, v]) => <Tag key={k} c={v.slice(1, 3)} label={v[0]} title={v[3]} />)}
-                </Stack>
-                <Typography fontSize={12.5} color="text.secondary" mt={1} lineHeight={1.7}>等級由系統依規則計算（分數＝可能性 × 影響；高 15–25、中 8–14、低 1–7），AI 只負責歸納威脅與撰寫建議。</Typography>
-              </Box>
+                {!!threats.length && (
+                  <Stack direction="row" gap={{ xs: 2, sm: 3 }} flexWrap="wrap" data-testid="ca-threat-stats">
+                    {['high', 'medium', 'low'].map((lv) => (
+                      <Box key={lv}>
+                        <Typography fontSize={22} fontWeight={800} lineHeight={1.2} color={LEVEL[lv][1]} sx={{ fontVariantNumeric: 'tabular-nums' }}>{count(lv)}</Typography>
+                        <Typography fontSize={12} color="text.secondary">{LEVEL[lv][0]}風險</Typography>
+                      </Box>
+                    ))}
+                    <Box sx={{ borderLeft: '1px solid #e5e7eb', pl: { xs: 2, sm: 3 } }}>
+                      <Typography fontSize={22} fontWeight={800} lineHeight={1.2} sx={{ fontVariantNumeric: 'tabular-nums' }}>{run.newCount}<Box component="span" sx={{ fontSize: 14, color: 'text.secondary', mx: 0.5 }}>/</Box>{run.upgradedCount}</Typography>
+                      <Typography fontSize={12} color="text.secondary">本期新增／升級</Typography>
+                    </Box>
+                  </Stack>
+                )}
+                <Typography fontSize={12} color="text.secondary">第 {run.runNo} 次威脅分析・依第 {run.analysisRunNo} 次競品分析・{fmtDate(run.finishedAt)}・事件 {run.eventCount} 個・等級由系統依規則計算</Typography>
+              </Stack>
               {!!threats.length && <Matrix threats={threats} />}
             </Stack>
           )}
@@ -182,23 +218,24 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
 
       {!!events.length && (
         <Section title={`事件時間軸（${events.length}）`}>
-          <Box sx={pad}>
-            <Typography fontSize={12.5} color="text.secondary" mb={1.25} lineHeight={1.7}>功能變化只認「穩定的升級」：之前每次分析都沒有、之後每次都維持；判定有起伏（例如有→沒有→有）的不列入。發生日期以前後兩次分析的日期推估；只出現在最新一次的變化列為「潛在」。</Typography>
-            <Stack gap={1.5} data-testid="ca-threat-events">
-              {events.map((e) => (
-                <Stack key={e.id} direction={{ xs: 'column', sm: 'row' }} gap={{ xs: 0.25, sm: 2 }}>
-                  <Typography fontSize={12.5} color="text.secondary" sx={{ width: { sm: 190 }, flex: 'none', lineHeight: 1.8, fontVariantNumeric: 'tabular-nums' }}>{eventDate(e)}</Typography>
-                  <Box minWidth={0} flex={1}>
-                    <Stack direction="row" gap={0.75} alignItems="center" flexWrap="wrap">
-                      <Typography fontSize={13.5} fontWeight={600}>{e.title}</Typography>
-                      <Tag c={STATUS[e.status].slice(1, 3)} label={STATUS[e.status][0]} title={STATUS[e.status][3]} />
-                    </Stack>
-                    {(e.before || e.after) && <Typography fontSize={13} color="text.secondary">{e.before ? `${e.before} → ${e.after}` : e.after}{e.detail?.note ? `（${e.detail.note}）` : ''}</Typography>}
-                    <Box mt={0.25}><Evidence list={e.evidence} /></Box>
-                  </Box>
-                </Stack>
-              ))}
-            </Stack>
+          <Box sx={{ px: { xs: 1.5, sm: 2 }, py: 1 }} data-testid="ca-threat-events">
+            {shownEvents.map((e) => (
+              <Stack key={e.id} direction="row" gap={1.5} alignItems="baseline" sx={{ py: 0.75, borderTop: '1px solid #f1f0ee', '&:first-of-type': { borderTop: 0 } }}>
+                <Typography fontSize={12.5} color="text.secondary" sx={{ width: 84, flex: 'none', fontVariantNumeric: 'tabular-nums' }} title={e.dateEstimated ? '推估：前後兩次分析之間' : ''}>{eventDate(e)}</Typography>
+                <Box minWidth={0} flex={1}>
+                  <Typography fontSize={13.5} lineHeight={1.6}>
+                    {e.title}{e.before ? <Box component="span" sx={{ color: 'text.secondary' }}>（{e.before}→<b>{e.after}</b>）</Box> : e.after ? <Box component="span" sx={{ color: 'text.secondary' }}>（<b>{e.after}</b>）</Box> : null}
+                    {' '}<Tag c={STATUS[e.status].slice(1, 3)} label={STATUS[e.status][0]} title={STATUS[e.status][3]} />
+                    <Box component="span" sx={{ ml: 1 }}><EvidenceLinks list={e.evidence} /></Box>
+                  </Typography>
+                </Box>
+              </Stack>
+            ))}
+            {events.length > EVENTS_PREVIEW && (
+              <Button size="small" onClick={() => setAllEvents((v) => !v)} endIcon={<ExpandMore sx={{ transform: allEvents ? 'rotate(180deg)' : 'none' }} />} sx={{ mt: 0.5, px: 0.75, fontSize: 12.5 }}>
+                {allEvents ? '收合' : `展開查看更多（${events.length - EVENTS_PREVIEW}）`}
+              </Button>
+            )}
           </Box>
         </Section>
       )}
@@ -210,11 +247,11 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
               const max = Math.max(...history.map((x) => x.high + x.medium + x.low), 1);
               return (
                 <Stack key={h.runNo} direction="row" gap={1.5} alignItems="center">
-                  <Typography fontSize={12.5} color="text.secondary" sx={{ width: 120, flex: 'none' }}>第 {h.runNo} 次・{fmtDay(h.finishedAt)}</Typography>
-                  <Stack direction="row" sx={{ flex: 1, height: 14, gap: '2px' }} title={`高 ${h.high}、中 ${h.medium}、低 ${h.low}`}>
+                  <Typography fontSize={12.5} color="text.secondary" sx={{ width: 92, flex: 'none' }}>第 {h.runNo} 次・{fmtDay(h.finishedAt)}</Typography>
+                  <Stack direction="row" sx={{ flex: 1, height: 12, gap: '2px' }} title={`高 ${h.high}、中 ${h.medium}、低 ${h.low}`}>
                     {['high', 'medium', 'low'].map((lv) => h[lv] > 0 && <Box key={lv} sx={{ width: `${(h[lv] / max) * 100}%`, bgcolor: LEVEL[lv][1], borderRadius: '2px', opacity: lv === 'low' ? 0.55 : 1 }} />)}
                   </Stack>
-                  <Typography fontSize={12.5} sx={{ width: 120, flex: 'none', fontVariantNumeric: 'tabular-nums' }}>高 {h.high}・中 {h.medium}・低 {h.low}</Typography>
+                  <Typography fontSize={12.5} sx={{ width: 104, flex: 'none', fontVariantNumeric: 'tabular-nums' }}>高 {h.high}・中 {h.medium}・低 {h.low}</Typography>
                 </Stack>
               );
             })}
@@ -224,19 +261,20 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
 
       {data && (
         <Section title="資料來源與評分方式" open={showMethod} onToggle={() => setShowMethod((v) => !v)}>
-          <Stack gap={1} sx={pad}>
+          <Stack gap={1.25} sx={pad}>
+            <Box component="ul" sx={{ m: 0, pl: 2.25, '& li': { fontSize: 13, lineHeight: 1.75 } }}>
+              <li><b>分數＝可能性 × 影響</b>：高 15–25、中 8–14、低 1–7</li>
+              <li><b>可能性</b>：已確認 5、只在最新一次觀察到 3、單一來源潛在 2、只有 AI 推論 1</li>
+              <li><b>影響</b>：基礎 1；產業重要功能、我方未完整提供、2 個以上競品或產業層級、變化幅度大各 +1</li>
+              <li><b>可信度</b>：最佳來源等級，多個來源 +1；2 以下最高只列為中並標示待驗證</li>
+              <li><b>功能變化</b>只認穩定的升級（之前都沒有、之後都維持）；新聞提及次數或搜尋熱度不視為市占率</li>
+            </Box>
             {data.sources.map((s) => (
-              <Row key={s.key} k={`等級 ${s.tier}`}>
-                {s.url ? <Link href={s.url} target="_blank" rel="noopener noreferrer" underline="hover">{s.name}</Link> : s.name}
-                <Typography fontSize={12.5} color="text.secondary">{s.method}{s.license ? `・${s.license}` : ''}</Typography>
-              </Row>
+              <Typography key={s.key} fontSize={12.5} color="text.secondary" lineHeight={1.7}>
+                {s.url ? <Link href={s.url} target="_blank" rel="noopener noreferrer" underline="hover">{s.name}</Link> : <Box component="span" sx={{ color: 'text.primary' }}>{s.name}</Box>}
+                ・等級 {s.tier}・{s.method}
+              </Typography>
             ))}
-            <Typography fontSize={12.5} color="text.secondary" lineHeight={1.8} mt={0.5}>
-              可能性：已確認事件 5、只在最新一次分析觀察到 3、單一來源潛在事件 2、只有 AI 推論 1。
-              影響：基礎 1，產業重要功能、我方未完整提供、兩個以上競品或產業層級、變化幅度大各加 1（最高 5）。
-              證據可信度：依最佳來源等級，多個來源加 1；可信度 2 以下最高只列為中並標示待驗證。
-              新聞提及次數或搜尋熱度不視為市場占有率。
-            </Typography>
           </Stack>
         </Section>
       )}

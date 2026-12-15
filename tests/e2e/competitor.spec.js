@@ -691,27 +691,30 @@ test('載入失敗：分析結果與擷取頁面讀取失敗時顯示錯誤與�
   await expect(perr).toHaveCount(0);
 });
 
-test('威脅預警：示範專案顯示風險矩陣、威脅（評分依據、事件與原始頁面）、時間軸與各期趨勢；示範專案不能重新分析', async ({ page }) => {
+test('威脅預警：結論優先（優先處理、等級分布、風險矩陣）；清單預設一行建議，展開看影響、評分與依據；時間軸與趨勢；示範專案不能重新分析', async ({ page }) => {
   const errors = trackErrors(page);
   await login(page, 'competitor-cp_demo~threats');
-  const root = page.getByTestId('ca-threats');
-  await expect(root.getByText('目前有 2 個威脅：高 1、中 1、低 0；本期新增 1、升級 1。')).toBeVisible();
+  await expect(page.getByTestId('ca-threat-headline')).toContainText('優先處理：競品陸續推出線上付款（高 25・已確認）');
+  await expect(page.getByTestId('ca-threat-headline').locator('b').last()).toHaveText('線上付款'); // AI 標示的關鍵字粗體
+  await expect(page.getByTestId('ca-threat-stats')).toContainText('1高風險1中風險0低風險1/1本期新增／升級');
   await expect(page.getByTestId('ca-threat-run')).toHaveCount(0); // 示範專案
   const matrix = page.getByTestId('ca-threat-matrix');
   await expect(matrix.getByTitle(/可能性 5 × 影響 5 = 25（高）/)).toContainText('1');
   await expect(matrix.getByTitle(/可能性 3 × 影響 3 = 9（中）/)).toContainText('2');
   const items = page.getByTestId('ca-threat-item');
   await expect(items).toHaveCount(2);
-  await expect(items.first()).toContainText('競品陸續推出線上付款');
-  await expect(items.first()).toContainText('升級（上期 中・12）');
-  await expect(items.nth(1)).toContainText('潛在');
-  await items.first().getByRole('button').click();
-  await expect(items.first()).toContainText('可能性 5 × 影響 5 ＝ 25');
-  await expect(items.first()).toContainText('影響 +1：我方未完整提供');
-  await expect(items.first().getByRole('link', { name: /線上預約/ })).toHaveAttribute('href', /tour-b\.example/);
-  await items.nth(1).getByRole('button').click();
+  await expect(items.first()).toContainText('↑ 升級（上期 12）');
+  await expect(items.first()).toContainText('建議在預約流程加入線上付款，保留人工確認');
+  await expect(page.getByTestId('ca-threat-detail')).toHaveCount(0); // 預設只顯示重點
+  await items.first().getByRole('button', { name: '展開查看更多' }).click();
+  const detail = items.first().getByTestId('ca-threat-detail');
+  await expect(detail).toContainText('影響：想立即成交的顧客轉往可線上付款的網站');
+  await expect(detail).toContainText('依據（2）');
+  await expect(detail.getByRole('link', { name: '/booking' })).toHaveAttribute('href', /tour-b\.example/);
+  await detail.getByText('計分規則').click();
+  await expect(detail).toContainText('影響 +1：我方未完整提供');
+  await items.nth(1).getByRole('button', { name: '展開查看更多' }).click();
   await expect(items.nth(1)).toContainText('待驗證');
-  await expect(page.getByTestId('ca-threat-events').getByText('（推估）').first()).toBeVisible();
   await expect(page.getByTestId('ca-threat-history')).toContainText('高 1・中 1・低 0');
   await page.getByRole('button', { name: '資料來源與評分方式' }).click();
   await expect(page.getByRole('link', { name: '消費通路發票統計' })).toHaveAttribute('href', /einvoice/);
@@ -719,4 +722,3 @@ test('威脅預警：示範專案顯示風險矩陣、威脅（評分依據、�
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   errors.assertNone();
 });
-
