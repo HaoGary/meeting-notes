@@ -9,7 +9,7 @@ import ContentCopyOutlined from '@mui/icons-material/ContentCopyOutlined';
 import FileDownloadOutlined from '@mui/icons-material/FileDownloadOutlined';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
 import { AppDialog, useToast } from '../../components/common/ui';
-import { chapterLabel, hostOf, reportChapters } from './constants';
+import { chapterLabel, hostOf, isMarketMode, reportChapters } from './constants';
 import { Section } from './OverviewTab';
 import ResultsTab from './ResultsTab';
 import { FlowPlanView, isFlowplan } from './FlowPlan';
@@ -52,7 +52,7 @@ const PRINT_CSS = {
 
 const fmt = (t) => new Date(t).toLocaleString('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 
-export default function ReportTab({ api, project: p, results: current, pages }) {
+export default function ReportTab({ api, project: p, results: current, pages, threats: latestThreats = null }) {
   const toast = useToast();
   const [history, setHistory] = useState(null);
   const [view, setView] = useState(null); // 檢視過去某次分析的報告（null＝目前）
@@ -75,11 +75,12 @@ export default function ReportTab({ api, project: p, results: current, pages }) 
   const [exportEl, setExportEl] = useState(null);
   const doCopy = async () => {
     setExportEl(null);
-    try { await copyReport(buildReportBlocks({ project: p, results })); toast('已複製報告，可直接貼到 Notion 頁面'); } catch { toast('無法複製，請改用「下載 Markdown」', 'error'); }
+    try { await copyReport(buildReportBlocks({ project: p, results, threats })); toast('已複製報告，可直接貼到 Notion 頁面'); } catch { toast('無法複製，請改用「下載 Markdown」', 'error'); }
   };
-  const doDownload = () => { setExportEl(null); downloadMarkdown(buildReportBlocks({ project: p, results }), `${p.name}-第${results.report?.runNo || ''}次分析`); };
+  const doDownload = () => { setExportEl(null); downloadMarkdown(buildReportBlocks({ project: p, results, threats }), `${p.name}-第${results.report?.runNo || ''}次分析`); };
   const choose = async (runNo) => { await openRun(runNo); setHistoryOpen(false); };
   const results = view || current;
+  const threats = view ? null : latestThreats; // 威脅只有最新一期：檢視過去的報告時不對應
   const r = results.report;
   // 章節與編號：與分析結果頁、匯出到 Notion、PDF 相同（reportChapters）
   const chapters = reportChapters({ project: p, results });
@@ -120,7 +121,7 @@ export default function ReportTab({ api, project: p, results: current, pages }) 
         </Box>
         <DocContext.Provider value={{ level: 2 }}>
           <Box mt={{ xs: 1, sm: 2 }}>
-            <ResultsTab project={p} results={results} pages={pages} report />
+            <ResultsTab project={p} results={results} pages={pages} report threats={threats} />
             {chapterLabel(chapters, 'flowplan') && isFlowplan(results.function?.project) && (
               <Box data-testid="ca-report-flowplan">
                 <Section title={chapterLabel(chapters, 'flowplan')}><FlowPlanView project={p} plan={results.function.project} pages={pages} /></Section>
@@ -128,7 +129,7 @@ export default function ReportTab({ api, project: p, results: current, pages }) 
             )}
             {chapterLabel(chapters, 'market') && (
               <Box data-testid="ca-report-market">
-                <MarketInsight insight={results.market.project} codes={results.market.project.industryCodes} title={chapterLabel(chapters, 'market')} report />
+                <MarketInsight insight={results.market.project} codes={results.market.project.industryCodes} title={chapterLabel(chapters, 'market')} report actions={results.optimize?.project?.items} market={isMarketMode(p)} />
               </Box>
             )}
           </Box>

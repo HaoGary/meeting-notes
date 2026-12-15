@@ -8,6 +8,7 @@ import { useDevice } from '../../hooks/useDevice';
 import { DOC_TABLE_SX } from './doc';
 import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import { Section } from './OverviewTab';
+import { buildActionPlan } from './actionPlan';
 
 const PRI = { P0: ['#dc2626', '#fee2e2'], P1: ['#b45309', '#fef3c7'], P2: ['#4b5563', '#f3f4f6'] };
 const STRENGTH = { 強: ['#047857', '#d1fae5'], 中: ['#b45309', '#fef3c7'], 弱: ['#6b7280', '#f3f4f6'] };
@@ -116,7 +117,37 @@ function PairTable({ head, rows, testid }) {
  * insight：ca_results agent='market' 的結果；industries：目前確認的產業代碼
  * ctl：{ canRun, running, disabledReason, onRun }
  */
-export default function MarketInsight({ insight, codes, ctl = {}, title = 'AI 市場洞察與功能建議', report = false }) {
+// 功能建議的去向：已整合到分析結果的行動清單（actions＝optimize 的項目）；對不上的列在「其他來源建議」
+// 完整的市場建議（理由、價值、驗證）收在「展開查看完整市場建議」，預設不顯示（報告不顯示，完整依據已在行動清單）
+function Destinations({ list, actions, market, report, onGoResults }) {
+  const [full, setFull] = useState(false);
+  const plan = buildActionPlan({ items: actions, suggestions: list, market });
+  const dest = (s) => plan.items.find((it) => it.refs.market.some((x) => x === s || x.feature === s.feature));
+  if (!list.length) return <Typography fontSize={13} color="text.disabled">沒有通過依據檢查的建議</Typography>;
+  return (
+    <Box data-testid="ca-insight-destinations">
+      <Stack sx={{ border: '1px solid #e2e0dc', bgcolor: '#fff' }}>
+        {list.map((s) => { const d = dest(s); return (
+          <Stack key={s.feature} direction="row" gap={1} alignItems="baseline" flexWrap="wrap" sx={{ px: 1.5, py: 1, borderTop: '1px solid #e2e0dc', '&:first-of-type': { borderTop: 0 } }} data-testid="ca-insight-item">
+            <Typography fontSize={13.5} fontWeight={600}>{s.feature}</Typography>
+            <Typography fontSize={13} color="text.secondary" sx={{ flex: 1, minWidth: 160 }}>
+              → {d ? <>已併入「<b style={{ color: '#111827' }}>{market ? '' : `${d.priority} `}{d.title}</b>」</> : '列在「其他來源建議」'}
+            </Typography>
+          </Stack>
+        ); })}
+      </Stack>
+      {!report && (
+        <Stack direction="row" gap={1} mt={0.75} flexWrap="wrap">
+          {onGoResults && <Button size="small" onClick={onGoResults} sx={{ px: 0.75, fontSize: 12.5 }} data-testid="ca-insight-go-results">前往分析結果的行動清單 →</Button>}
+          <Button size="small" color="inherit" onClick={() => setFull((v) => !v)} endIcon={<ExpandMore sx={{ transform: full ? 'rotate(180deg)' : 'none' }} />} sx={{ px: 0.75, fontSize: 12.5, color: 'text.secondary' }}>{full ? '收合完整市場建議' : '展開查看完整市場建議'}</Button>
+        </Stack>
+      )}
+      {full && !report && <Box mt={1}><Suggestions list={list} market={market} report={false} /></Box>}
+    </Box>
+  );
+}
+
+export default function MarketInsight({ insight, codes, ctl = {}, title = 'AI 市場洞察與功能建議', report = false, actions, market: marketMode }) {
   const has = insight && !insight.insufficient;
   const changed = has && !sameCodes(insight.industryCodes, codes);
   const action = ctl.canRun && (
@@ -148,8 +179,14 @@ export default function MarketInsight({ insight, codes, ctl = {}, title = 'AI �
           </Box>
           <Stack gap={2} sx={{ px: padX, pb: { xs: 1.5, sm: 2 }, ...DOC_TABLE_SX }}>
             <Box>
-              <Typography fontSize={14} fontWeight={700} mb={1}>功能建議（{insight.suggestions.length}）</Typography>
-              <Suggestions list={insight.suggestions} market={market} report={report} />
+              {actions ? (<>
+                <Typography fontSize={14} fontWeight={700} mb={0.25}>功能建議的去向（{insight.suggestions.length}）</Typography>
+                <Typography fontSize={12} color="text.secondary" mb={1}>功能建議已整合到分析結果的行動清單，優先級以行動清單為準。</Typography>
+                <Destinations list={insight.suggestions} actions={actions} market={marketMode ?? market} report={report} onGoResults={ctl.onGoResults} />
+              </>) : (<>
+                <Typography fontSize={14} fontWeight={700} mb={1}>功能建議（{insight.suggestions.length}）</Typography>
+                <Suggestions list={insight.suggestions} market={market} report={report} />
+              </>)}
             </Box>
             {!!insight.opportunities?.length && (
               <Box>

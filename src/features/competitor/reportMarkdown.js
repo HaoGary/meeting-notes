@@ -2,6 +2,7 @@
 // - 複製：同時放入 text/html（Notion 貼上時表格、標題、清單會保留格式）與 text/plain（Markdown）
 // - 下載：.md 檔，可用 Notion「匯入 → Markdown」
 // - 內容全部取自已存的分析結果，不另外呼叫 AI；章節編號與畫面相同
+import { buildActionPlan } from './actionPlan';
 import { CORE_FEATURES, chapterLabel, hasFeatureChapter, isMarketMode, reportChapters } from './constants';
 
 const ok = (d) => (d && !d.insufficient ? d : null);
@@ -18,7 +19,7 @@ const txt = (x) => (typeof x === 'string' ? x : x?.text || '');
 const joinPts = (arr) => ((arr || []).length ? arr.map((t, i) => `${i + 1}. ${txt(t)}`).join('；') : '—');
 
 /** 依報告頁的章節產生區塊 */
-export function buildReportBlocks({ project: p, results }) {
+export function buildReportBlocks({ project: p, results, threats = null }) {
   const B = [];
   const h = (level, text) => B.push({ t: `h${level}`, text });
   const para = (text) => text && B.push({ t: 'p', text });
@@ -33,7 +34,13 @@ export function buildReportBlocks({ project: p, results }) {
   const market = isMarketMode(p);
   const chapters = reportChapters({ project: p, results });
   const chap = (key) => chapterLabel(chapters, key);
-  const items = o?.items || [];
+  // 整合行動清單（與畫面相同）：市場洞察的功能建議、威脅對應到改善建議
+  const mkp = ok(results.market?.project);
+  const actionPlan = buildActionPlan({ items: o?.items || [], suggestions: mkp?.suggestions || [], threats: threats || [], market: isMarketMode(p) });
+  const items = actionPlan.items;
+  const LV = { high: '高', medium: '中', low: '低' };
+  const refText = (x) => [...x.refs.market.map((m) => `市場：${m.marketFinding}${m.metrics?.length ? `（${m.metrics.map((y) => `${y.label} ${y.text}`).join('；')}）` : ''}`),
+    ...x.refs.threats.map((t) => `威脅：${t.name}（${LV[t.level]} ${t.score}）`), ...(x.raisedFrom ? [`原為 ${x.raisedFrom}，因高風險威脅調升`] : [])].join('；');
   const keyNames = c?.keyFeatures?.items?.length ? c.keyFeatures.items.map((x) => x.feature) : CORE_FEATURES;
   const core = (c?.matrix || []).filter((x) => keyNames.includes(x.feature));
   const featureSection = hasFeatureChapter(c);
@@ -97,15 +104,22 @@ export function buildReportBlocks({ project: p, results }) {
   else if (!items.length) para('沒有產生有足夠依據的改善建議');
   else if (market) {
     const list = items.slice().sort((a, b) => (b.sites?.length || 0) - (a.sites?.length || 0));
-    table(['做法', '常見缺口', '參考做法', '效益', '面向', '成本'], list.map((x) => [x.title, x.problem, x.solution, x.benefit, x.area, x.cost]));
+    table(['做法', '常見缺口', '參考做法', '效益', '面向', '成本', '相關依據'], list.map((x) => [x.title, x.problem, x.solution, x.benefit, x.area, x.cost, refText(x)]));
   } else if (items.some((x) => x.current)) {
     for (const x of items) {
       h(3, `${x.priority}｜${x.title}`);
       table(['項目', '內容'], [['我方現況', x.current], ...(x.competitor ? [['競品做法', x.competitor]] : []), ['差距', x.gap], ...(x.solution ? [['改善做法', x.solution]] : []),
-        ['影響任務', x.taskLabel || x.task], ['驗證指標', x.metric], ['判斷依據', x.basis], ['面向・成本', `${x.area}・成本${x.cost}`]]);
+        ['影響任務', x.taskLabel || x.task], ['驗證指標', x.metric], ['判斷依據', x.basis], ['面向・成本', `${x.area}・成本${x.cost}`], ...(refText(x) ? [['相關依據', refText(x)]] : [])]);
     }
   } else {
-    table(['優先級', '建議', '問題', '改善方案', '預期效益', '面向', '成本'], items.map((x) => [x.priority, x.title, x.problem, x.solution, x.benefit, x.area, x.cost]));
+    table(['優先級', '建議', '問題', '改善方案', '預期效益', '面向', '成本', '相關依據'], items.map((x) => [x.priority, x.title, x.problem, x.solution, x.benefit, x.area, x.cost, refText(x)]));
+  }
+  const om = actionPlan.others;
+  if (o && (om.market.length || om.threats.length)) {
+    h(3, `其他來源建議（${om.market.length + om.threats.length}）`);
+    note('市場洞察與威脅預警中，沒有對應到上方項目的建議。');
+    table(['來源', '建議', '依據'], [...om.market.map((x) => [`市場 ${x.priority || ''}`.trim(), x.feature, `${x.marketFinding}${x.metrics?.length ? `（${x.metrics.map((y) => `${y.label} ${y.text}`).join('；')}）` : ''}`]),
+      ...om.threats.map((t) => [`威脅・${LV[t.level]} ${t.score}`, t.name, String(t.strategy || '').replace(/\*\*/g, '')])]);
   }
 
   // 5. 建議功能與流程
@@ -141,7 +155,12 @@ export function buildReportBlocks({ project: p, results }) {
     for (const w of mk.warnings || []) note(`⚠ ${w}`);
     if (mk.summary) para(`${mk.summary}（AI 推論）`);
     const sg = mk.suggestions || [];
-    if (sg.length) table(['優先級', '建議功能', '市場發現', '理由', '驗證方式', '競品現況', '依據強度'],
+    if (sg.length && o) {
+      h(3, `功能建議的去向（${sg.length}）`);
+      note('功能建議已整合到行動清單，優先級以行動清單為準。');
+      const mp = buildActionPlan({ items: o.items || [], suggestions: sg, market: isMarketMode(p) });
+      ul(sg.map((x) => { const d = mp.items.find((it) => it.refs.market.some((y) => y.feature === x.feature)); return `${x.feature} → ${d ? `已併入「${isMarketMode(p) ? '' : `${d.priority} `}${d.title}」` : '列在「其他來源建議」'}`; }));
+    } else if (sg.length) table(['優先級', '建議功能', '市場發現', '理由', '驗證方式', '競品現況', '依據強度'],
       sg.map((x) => [x.priority, x.feature, `${x.marketFinding}${x.metrics?.length ? `（${x.metrics.map((y) => `${y.label} ${y.text}`).join('；')}）` : ''}`, x.reason, x.validation, x.competitorRef?.sites?.join('、') || '沒有競品依據', `${x.strength || ''}${x.strengthReasons?.length ? `（${x.strengthReasons.join('、')}）` : ''}`]));
     else para('沒有通過依據檢查的功能建議');
     if (mk.opportunities?.length) { h(3, '市場機會'); ul(mk.opportunities.map((x) => `**${x.title}**：${x.detail}`)); }

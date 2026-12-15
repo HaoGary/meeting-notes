@@ -9,6 +9,7 @@ import {
   Alert, Box, Button, Chip, IconButton, Popover, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tooltip, Typography,
 } from '@mui/material';
 import ExpandMore from '@mui/icons-material/ExpandMore';
+import { buildActionPlan } from './actionPlan';
 import { CORE_FEATURES, PRIORITY, chapterLabel, chunkSites, featureValue, isMarketMode, reportChapters } from './constants';
 import { Section } from './OverviewTab';
 import { DOC_TABLE_SX, useDoc } from './doc';
@@ -283,7 +284,57 @@ function FeatureSection({ c, sites, report, title }) {
 const PRI_CHIP = { P0: ['#dc2626', '#fee2e2'], P1: ['#b45309', '#fef3c7'], P2: ['#4b5563', '#f3f4f6'] };
 
 // market：市場研究模式（沒有我方網站）→ 標題改為「值得參考的做法」、不分 P0–P2，依採用網站數排序
-function ActionsSection({ o, items: all, report, market, thumb, sites, title }) {
+const LEVEL_TXT = { high: '高', medium: '中', low: '低' };
+const STATUS_TXT = { confirmed: '已確認', potential: '潛在', inferred: 'AI 推論' };
+// 整合行動清單的來源標籤：市場（市場洞察的功能建議對應到此項）、威脅（威脅對應到此項，顯示最高等級）
+function SourceTags({ it }) {
+  const m = it.refs?.market?.length || 0; const t = it.refs?.threats || [];
+  if (!m && !t.length) return null;
+  const top = t.slice().sort((a, b) => b.score - a.score)[0];
+  const chip = (label, c, title) => <Chip size="small" label={label} title={title} sx={{ height: 20, fontSize: 11.5, fontWeight: 600, borderRadius: 1, color: c[0], bgcolor: c[1], '& .MuiChip-label': { px: 0.75 } }} />;
+  return (
+    <Box component="span" sx={{ display: 'inline-flex', gap: 0.5, ml: 0.75, verticalAlign: 'middle', flexWrap: 'wrap' }} data-testid="ca-action-tags">
+      {m > 0 && chip(m > 1 ? `市場 ${m}` : '市場', ['#1d4ed8', '#dbeafe'], '市場洞察的功能建議對應到此項（展開看市場依據）')}
+      {top && chip(`威脅・${LEVEL_TXT[top.level]}`, top.level === 'high' ? ['#b91c1c', '#fee2e2'] : top.level === 'medium' ? ['#b45309', '#fef3c7'] : ['#4b5563', '#f3f4f6'], '威脅預警的威脅對應到此項（展開看威脅）')}
+    </Box>
+  );
+}
+const refRows = (it) => [
+  ...(it.refs?.market || []).map((x) => ['市場依據', `${x.marketFinding}${x.metrics?.length ? `（${x.metrics.map((y) => `${y.label} ${y.text}`).join('；')}）` : ''}${x.strength ? `・依據強度${x.strength}` : ''}`]),
+  ...(it.refs?.threats || []).map((t) => ['相關威脅', `${t.name}（${LEVEL_TXT[t.level]} ${t.score}・${STATUS_TXT[t.status] || ''}）`]),
+  ...(it.raisedFrom ? [['優先級', `原為 ${it.raisedFrom}，因對應高風險威脅調升為 ${it.priority}`]] : []),
+];
+
+// 其他來源建議：市場洞察、威脅中沒有對應到上方項目的建議（完整保留，不遺失）
+function OtherSources({ others, report }) {
+  const [all, setAll] = useState(false);
+  const rows = [
+    ...others.market.map((x) => ({ key: `m-${x.feature}`, tag: ['市場', '#1d4ed8', '#dbeafe'], pri: x.priority, title: x.feature, detail: `${x.marketFinding}${x.metrics?.length ? `（${x.metrics.map((y) => `${y.label} ${y.text}`).join('；')}）` : ''}` })),
+    ...others.threats.map((t) => ({ key: `t-${t.id}`, tag: [`威脅・${LEVEL_TXT[t.level]} ${t.score}`, ...(t.level === 'high' ? ['#b91c1c', '#fee2e2'] : t.level === 'medium' ? ['#b45309', '#fef3c7'] : ['#4b5563', '#f3f4f6'])], title: t.name, detail: t.strategy?.replace(/\*\*/g, '') || '' })),
+  ];
+  if (!rows.length) return null;
+  const shown = report || all ? rows : rows.slice(0, 3);
+  return (
+    <Box mt={2} data-testid="ca-other-sources">
+      <Typography fontSize={14} fontWeight={700} mb={0.25}>其他來源建議（{rows.length}）</Typography>
+      <Typography fontSize={12} color="text.secondary" mb={0.75}>市場洞察與威脅預警中，沒有對應到上方項目的建議；需要時再評估是否列入。</Typography>
+      <Stack sx={{ border: '1px solid #e2e0dc', bgcolor: '#fff' }}>
+        {shown.map((r) => (
+          <Stack key={r.key} direction="row" gap={1} alignItems="baseline" sx={{ px: 1.5, py: 1, borderTop: '1px solid #e2e0dc', '&:first-of-type': { borderTop: 0 } }}>
+            <Chip size="small" label={r.tag[0]} sx={{ height: 20, fontSize: 11.5, fontWeight: 600, borderRadius: 1, color: r.tag[1], bgcolor: r.tag[2], flex: 'none', '& .MuiChip-label': { px: 0.75 } }} />
+            <Box minWidth={0}>
+              <Typography fontSize={13.5} fontWeight={600}>{r.title}{r.pri ? <Box component="span" sx={{ ml: 0.75, fontSize: 12, color: 'text.secondary', fontWeight: 400 }}>市場建議 {r.pri}</Box> : null}</Typography>
+              {r.detail && <Typography fontSize={12.5} color="text.secondary" lineHeight={1.6}>{r.detail}</Typography>}
+            </Box>
+          </Stack>
+        ))}
+      </Stack>
+      {!report && rows.length > 3 && <Button size="small" onClick={() => setAll((v) => !v)} sx={{ mt: 0.5, px: 0.75, fontSize: 12.5 }}>{all ? '收合' : `展開查看更多（${rows.length - 3}）`}</Button>}
+    </Box>
+  );
+}
+
+function ActionsSection({ o, items: all, others = { market: [], threats: [] }, counts, report, market, thumb, sites, title }) {
   const [filter, setFilter] = useState('all');
   const [open, setOpen] = useState({});
   const { isMobile } = useDevice();
@@ -302,8 +353,8 @@ function ActionsSection({ o, items: all, report, market, thumb, sites, title }) 
       <Stack gap={0.5}>
         {(market ? [['常見缺口', it.problem], ['參考做法', it.solution], ['效益', it.benefit]]
           : it.current ? [['我方現況', it.current], ...(it.competitor ? [['競品做法', it.competitor]] : []), ['差距', it.gap], ['改善做法', it.solution], ['影響任務', it.taskLabel], ['驗證指標', it.metric], ['判斷依據', it.basis]]
-          : [['問題', it.problem], ['改善方案', it.solution], ['預期效益', it.benefit]]).map(([k, v]) => (
-          <Stack key={k} direction="row" gap={{ xs: 1.25, sm: 2 }} alignItems="flex-start">
+          : [['問題', it.problem], ['改善方案', it.solution], ['預期效益', it.benefit]]).concat(refRows(it)).map(([k, v], i) => (
+          <Stack key={`${k}-${i}`} direction="row" gap={{ xs: 1.25, sm: 2 }} alignItems="flex-start">
             <Typography fontSize={13} fontWeight={600} color="text.secondary" sx={{ width: 64, flex: 'none', lineHeight: 1.7 }}>{k}</Typography>
             <Typography fontSize={13} lineHeight={1.7} sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>{v || '資料不足'}</Typography>
           </Stack>
@@ -330,7 +381,7 @@ function ActionsSection({ o, items: all, report, market, thumb, sites, title }) 
             sx={{ all: 'unset', boxSizing: 'border-box', width: '100%', display: 'flex', gap: 1, alignItems: 'flex-start', px: 1.5, py: 1.25, minHeight: 44, cursor: report ? 'default' : 'pointer', '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 } }}>
             {!market && <Box sx={{ flex: 'none', pt: 0.1 }}>{priChip(it)}</Box>}
             <Box flex={1} minWidth={0}>
-              <Typography fontSize={14} fontWeight={600} lineHeight={1.5}>{it.title}</Typography>
+              <Typography fontSize={14} fontWeight={600} lineHeight={1.5}>{it.title}<SourceTags it={it} /></Typography>
               <Typography fontSize={12.5} color="text.secondary" mt={0.25}>{it.area}・成本{it.cost}</Typography>
             </Box>
             {!report && <ExpandMore aria-hidden sx={{ flex: 'none', mt: 0.25, fontSize: 20, color: 'text.secondary', transform: expanded ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }} />}
@@ -350,6 +401,9 @@ function ActionsSection({ o, items: all, report, market, thumb, sites, title }) 
             優先順序由系統依影響程度與依據計算：影響高且可信度不是低 → P0（最多 3 項）；影響中，或影響高但可信度低 → P1；其他 → P2。{o.rejected > 0 && ` 已剔除 ${o.rejected} 項依據不足或語氣為假設的建議。`}
           </Typography>
         )}
+        {counts && (counts.market > 0 || counts.threats > 0) && (
+          <Typography fontSize={12} color="text.secondary" mb={1} data-testid="ca-action-merged">已整合：{[counts.market > 0 && `市場洞察 ${counts.market} 項`, counts.threats > 0 && `威脅 ${counts.threats} 項`].filter(Boolean).join('、')}對應到下方項目（系統依建議關鍵詞與引用頁面比對）。</Typography>
+        )}
         {!items.length ? <NoData>沒有產生有足夠依據的改善建議</NoData> : isMobile ? mobileList : (
           <TableContainer>
             <Table size="small" sx={tableSx(600)}>
@@ -362,7 +416,7 @@ function ActionsSection({ o, items: all, report, market, thumb, sites, title }) 
                     <Fragment key={it.id}>
                       <TableRow id={`ca-rec-${it.id}`} className={expanded ? 'ca-keep-next' : undefined} hover={!report} onClick={report ? undefined : toggle} sx={{ cursor: report ? 'default' : 'pointer' }}>
                         {!market && <TableCell><Chip size="small" label={it.priority} sx={{ height: 22, fontWeight: 600, fontSize: 12, borderRadius: 1, color: PRI_CHIP[it.priority]?.[0] || pr.color, bgcolor: PRI_CHIP[it.priority]?.[1] || pr.bg }} /></TableCell>}
-                        <TableCell><Typography fontSize={14} fontWeight={500}>{it.title}</Typography></TableCell>
+                        <TableCell><Typography fontSize={14} fontWeight={500}>{it.title}<SourceTags it={it} /></Typography></TableCell>
                         <TableCell sx={{ color: 'text.secondary' }}>{it.area}</TableCell>
                         <TableCell sx={{ color: 'text.secondary' }}>{it.cost}</TableCell>
                         {!report && <TableCell><IconButton size="small" aria-label={expanded ? '收合' : '展開'} aria-expanded={expanded} onClick={(e) => { e.stopPropagation(); toggle(); }}><ExpandMore sx={{ fontSize: 18, transform: expanded ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }} /></IconButton></TableCell>}
@@ -381,6 +435,7 @@ function ActionsSection({ o, items: all, report, market, thumb, sites, title }) 
             </Table>
           </TableContainer>
         )}
+        <OtherSources others={others} report={report} />
       </Box>
     </Section>
   );
@@ -390,14 +445,16 @@ function ActionsSection({ o, items: all, report, market, thumb, sites, title }) 
  * 分析結果（分頁與報告共用）
  * results：各 Agent 結果（{ agent: { siteId | 'project': data } }）；report：報告模式（建議預設展開、不顯示篩選）
  */
-export default function ResultsTab({ project, results, pages, report = false, links = [] }) {
+export default function ResultsTab({ project, results, pages, report = false, links = [], threats = null }) {
   const ev = useEvidence(pages, project.sites);
   const stale = useMemo(() => staleEvidence(results, pages), [results, pages]);
   const c = ok(results.compare?.project); const o = ok(results.optimize?.project); const m = ok(results.master?.project);
   const sites = orderSites(project.sites);
-  const items = o?.items || [];
+  const items = useMemo(() => o?.items || [], [o]);
   const market = isMarketMode(project);
   const chapters = reportChapters({ project, results });
+  // 整合行動清單：市場洞察的功能建議、威脅對應到改善建議（程式比對，不重新分析）
+  const plan = useMemo(() => buildActionPlan({ items, suggestions: ok(results.market?.project)?.suggestions || [], threats: threats || [], market }), [items, results.market, threats, market]);
   const shots = project.settings?.mode === 'shots'; // 截圖分析：沒有單站發現，比較表不含重點發現列
   const doc = useDoc();
   return (
@@ -411,7 +468,7 @@ export default function ResultsTab({ project, results, pages, report = false, li
       <SummarySection c={c} m={m} items={items} sites={sites} market={market} title={chapterLabel(chapters, 'summary')} links={report ? [] : links} />
       <CompareSection results={results} sites={sites} c={c} chips={ev.chips} report={report} findings={!shots} title={chapterLabel(chapters, 'compare')} />
       <FeatureSection c={c} sites={sites} report={report} title={chapterLabel(chapters, 'features')} />
-      <ActionsSection project={project} o={o} items={items} report={report} thumb={ev.thumb} market={market} sites={sites} title={chapterLabel(chapters, 'actions')} />
+      <ActionsSection project={project} o={o} items={plan.items} others={plan.others} counts={plan.counts} report={report} thumb={ev.thumb} market={market} sites={sites} title={chapterLabel(chapters, 'actions')} />
       {!c && !o && !m && <Alert severity="info" sx={{ fontSize: 13 }}>這次分析沒有產生跨網站比較。</Alert>}
       {ev.dialog}
     </Stack>

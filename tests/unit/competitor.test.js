@@ -142,3 +142,43 @@ describe('buildReportBlocks／toMarkdown／toHtml（匯出到 Notion）', () => 
     expect(md2).toContain('資料不足：沒有進行競品比較');
   });
 });
+
+import { buildActionPlan, actionOf, similarity } from '../../src/features/competitor/actionPlan.js';
+
+describe('整合行動清單（actionPlan）', () => {
+  // 正式資料型態（手搖飲料官網第 18 次分析的標題）
+  const items = ['優化門市查詢入口', '簡化加盟表單', '釐清表單選項', '分流消費與加盟', '拆分加盟資訊頁', '補強圖片替代文字']
+    .map((title, i) => ({ id: `o${i}`, title, priority: ['P0', 'P0', 'P0', 'P1', 'P1', 'P2'][i], compEvidence: i === 5 ? [{ pageId: 'pg9' }] : [] }));
+  const suggestions = ['優化門市查詢動線', '簡化加盟洽詢表單', '建立加盟流程頁', '完善飲品資訊頁', '突出線上點餐入口'].map((feature) => ({ feature, priority: 'P1', marketFinding: 'x', metrics: [] }));
+
+  it('依關鍵詞對應；泛用字（資訊、頁）不構成對應；對不上的保留在其他來源', () => {
+    const p = buildActionPlan({ items, suggestions });
+    expect(p.items[0].refs.market.map((x) => x.feature)).toEqual(['優化門市查詢動線']);
+    expect(p.items[1].refs.market.map((x) => x.feature)).toEqual(['簡化加盟洽詢表單']);
+    expect(p.items[4].refs.market).toEqual([]); // 「完善飲品資訊頁」不因「資訊頁」併入「拆分加盟資訊頁」
+    expect(p.others.market.map((x) => x.feature)).toEqual(['建立加盟流程頁', '完善飲品資訊頁', '突出線上點餐入口']);
+    expect(p.counts).toEqual({ market: 2, threats: 0 });
+    expect(similarity('完善飲品資訊頁', '拆分加盟資訊頁').shared).toBe(0);
+  });
+
+  it('威脅以名稱與可做的功能比對；高風險威脅讓 P2 調升為 P1（市場研究模式不調整）', () => {
+    const threats = [
+      { id: 't1', name: 'TeaTop完善門市資訊', features: ['門市地圖查詢'], level: 'medium', score: 10 },
+      { id: 't2', name: '競品補強圖片說明', features: ['圖片替代文字'], level: 'high', score: 20 },
+      { id: 't3', name: '競品經營會員社群', features: ['會員登入註冊'], level: 'high', score: 15 },
+    ];
+    const p = buildActionPlan({ items, threats });
+    expect(p.items[0].refs.threats.map((t) => t.id)).toEqual(['t1']);
+    expect(p.items[5].priority).toBe('P1'); expect(p.items[5].raisedFrom).toBe('P2');
+    expect(p.others.threats.map((t) => t.id)).toEqual(['t3']);
+    expect(actionOf(p, 'threats', threats[0]).title).toBe('優化門市查詢入口');
+    expect(actionOf(p, 'threats', threats[2])).toBeNull();
+    expect(buildActionPlan({ items, threats, market: true }).items[5].priority).toBe('P2');
+  });
+
+  it('引用相同競品頁面且有 1 個共同關鍵詞也會對應；沒有改善建議時全部列在其他來源', () => {
+    const p = buildActionPlan({ items, suggestions: [{ feature: '圖片加上說明', competitorRef: { evidence: [{ pageId: 'pg9' }] } }] });
+    expect(p.items[5].refs.market[0].matchedBy).toBe('page');
+    expect(buildActionPlan({ items: [], suggestions }).others.market).toHaveLength(5);
+  });
+});

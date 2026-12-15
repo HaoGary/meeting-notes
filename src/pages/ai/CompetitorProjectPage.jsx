@@ -17,7 +17,7 @@ import PageError from '../../components/common/PageError';
 import { AppDialog, ConfirmDialog, loadErrorMessage, useToast } from '../../components/common/ui';
 import { useDevice } from '../../hooks/useDevice';
 import { IS_SUPABASE } from '../../services/config';
-import { MAX_KEY_PAGES, MAX_MANUAL_SHOTS, MAX_SHOTS_PER_TARGET, TASK, isShotsProject, cleanFocus, isBusy, missingCoverage, parseKeyPages, validateSettings } from '../../features/competitor/constants';
+import { isMarketMode, MAX_KEY_PAGES, MAX_MANUAL_SHOTS, MAX_SHOTS_PER_TARGET, TASK, isShotsProject, cleanFocus, isBusy, missingCoverage, parseKeyPages, validateSettings } from '../../features/competitor/constants';
 import { Empty, PreviewNotice, ProjectStatusChip } from '../../features/competitor/common';
 import { SettingsFields } from '../../features/competitor/dialogs';
 import OverviewTab from '../../features/competitor/OverviewTab';
@@ -114,9 +114,9 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
       .catch((e) => setError(loadErrorMessage(e, { forbidden: '沒有「檢視競品分析」權限', notFound: '找不到這個分析專案，可能已被刪除。' })));
   }, [load, api]);
   const busy = p && isBusy(p.status);
-  // 分析結果摘要下方的威脅一行結論：只在「分析結果」頁讀取；讀不到（例如資料庫尚未更新）就不顯示
+  // 威脅（最新一期）：分析結果的一行結論與整合行動清單使用；讀不到（例如資料庫尚未更新）就當作沒有威脅
   const [threatBrief, setThreatBrief] = useState(null);
-  const threatKey = p && !isShotsProject(p) && tabKey === 'results' ? `${p.id}-${p.status}-${p.runNo}` : null;
+  const threatKey = p && !isShotsProject(p) && ['results', 'report', 'market', 'threats'].includes(tabKey) ? `${p.id}-${p.status}-${p.runNo}` : null; // 分析結果（一行結論、整合行動清單）、報告、市場數據（建議已併入）、威脅預警（對應行動）
   useEffect(() => {
     if (!threatKey) return undefined;
     let stop = false;
@@ -212,8 +212,9 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
         canRun: canManage && !p.demo, running: busy && p.status === 'analyzing',
         disabledReason: !aiOn ? 'AI 分析尚未啟用' : !p.runNo ? '請先完成 AI 分析，才能結合競品結果產生市場洞察' : busy ? '專案正在執行中' : '',
         onRun: () => run(() => api.competitor.startMarketInsight(p.id), '已開始產生市場洞察'),
+        onGoResults: () => onTab('results'),
       };
-      return <MarketTab api={api} project={p} onGoOverview={() => onTab('overview')} insight={agents.market?.project} insightCtl={insightCtl} />;
+      return <MarketTab api={api} project={p} onGoOverview={() => onTab('overview')} insight={agents.market?.project} insightCtl={insightCtl} actions={agents.optimize?.project && !agents.optimize.project.insufficient ? agents.optimize.project.items || [] : undefined} />;
     }
     if (tab === 'threats') {
       const threatCtl = {
@@ -221,6 +222,9 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
         disabledReason: !aiOn ? 'AI 分析尚未啟用' : !p.runNo ? '請先完成 AI 分析' : busy ? '專案正在執行中' : '',
         onRun: () => run(() => api.competitor.startThreatAnalysis(p.id), '已開始分析威脅'),
         onGoMarket: () => onTab('market'),
+        onGoResults: () => onTab('results'),
+        market: isMarketMode(p),
+        actions: agents.optimize?.project && !agents.optimize.project.insufficient ? agents.optimize.project.items || [] : null,
       };
       return <ThreatTab api={api.competitor} project={p} ctl={threatCtl} />;
     }
@@ -239,9 +243,9 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
         links.push({ key: 'threats', label: '威脅', page: '威脅預警', onGo: () => onTab('threats'),
           text: top ? `優先處理「${top.name}」（${{ high: '高', medium: '中', low: '低' }[top.level]} ${top.score}）；共 ${threatBrief.threats.length} 個威脅` : '最近一次威脅分析沒有偵測到需要注意的威脅' });
       }
-      return <ResultsTab {...props} links={links} />;
+      return <ResultsTab {...props} links={links} threats={threatBrief?.threats || null} />;
     }
-    return <ReportTab api={api} project={p} pages={pages} results={{ ...agents, report: results.report }} />;
+    return <ReportTab api={api} project={p} pages={pages} results={{ ...agents, report: results.report }} threats={threatBrief?.threats || null} />;
   };
 
   function openKey(site) { setKeySite(site); setKeyText(''); setKeyErr(''); setDialog('keys'); }

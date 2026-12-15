@@ -634,14 +634,18 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   // AI 市場洞察：數字來自市場指標；依據強度、敘述類型標示；示範專案不能重新產生
   const ins = page.getByTestId('ca-insight');
   await expect(page.getByText('AI 市場洞察與功能建議')).toBeVisible();
-  await expect(ins.getByTestId('ca-insight-item')).toHaveCount(2);
-  await expect(ins.getByTestId('ca-insight-item').first()).toContainText('補上線上付款');
-  await expect(ins.getByTestId('ca-insight-item').first()).toContainText('中');
-  await ins.getByTestId('ca-insight-item').first().click();
+  // 功能建議已整合到分析結果的行動清單：預設只顯示去向；完整市場建議收合
+  const dest = ins.getByTestId('ca-insight-destinations');
+  await expect(dest.getByTestId('ca-insight-item')).toHaveCount(2);
+  await expect(dest.getByTestId('ca-insight-item').first()).toContainText('補上線上付款→ 已併入「P1 加入線上付款」');
+  await ins.getByRole('button', { name: '展開查看完整市場建議' }).click();
+  const full = ins.getByRole('table').getByTestId('ca-insight-item');
+  await expect(full.first()).toContainText('中');
+  await expect(full.first()).toContainText('近 12 個月年增率+4.8%');
+  await full.first().click();
   await expect(ins.getByText('依據強度降一級：只有 1 個競品採用')).toBeVisible();
   await expect(ins.getByTestId('ca-insight-opps')).toContainText('旺季前導購');
   await expect(ins.getByTestId('ca-insight-verify')).toContainText('比對各縣市來源訂單占比');
-  await expect(ins.getByTestId('ca-insight-item').first()).toContainText('近 12 個月年增率+4.8%');
   await expect(ins.getByText('市場事實').first()).toBeVisible();
   await expect(ins.getByText(/已剔除 1 條含未經資料庫驗證數字的內容/)).toBeVisible();
   await expect(page.getByTestId('ca-insight-run')).toHaveCount(0);
@@ -694,8 +698,7 @@ test('載入失敗：分析結果與擷取頁面讀取失敗時顯示錯誤與�
 test('威脅預警：結論優先（優先處理、等級分布、風險矩陣）；清單預設一行建議，展開看影響、評分與依據；時間軸與趨勢；示範專案不能重新分析', async ({ page }) => {
   const errors = trackErrors(page);
   await login(page, 'competitor-cp_demo~threats');
-  await expect(page.getByTestId('ca-threat-headline')).toContainText('優先處理：競品陸續推出線上付款（高 25・已確認）');
-  await expect(page.getByTestId('ca-threat-headline').locator('b').last()).toHaveText('線上付款'); // AI 標示的關鍵字粗體
+  await expect(page.getByTestId('ca-threat-headline')).toContainText('優先處理：競品陸續推出線上付款（高 25・已確認）對應行動 P1 加入線上付款');
   await expect(page.getByTestId('ca-threat-stats')).toContainText('1高風險1中風險0低風險1/1本期新增／升級');
   await expect(page.getByTestId('ca-threat-run')).toHaveCount(0); // 示範專案
   const matrix = page.getByTestId('ca-threat-matrix');
@@ -704,7 +707,9 @@ test('威脅預警：結論優先（優先處理、等級分布、風險矩陣�
   const items = page.getByTestId('ca-threat-item');
   await expect(items).toHaveCount(2);
   await expect(items.first()).toContainText('↑ 升級（上期 12）');
-  await expect(items.first()).toContainText('建議在預約流程加入線上付款，保留人工確認');
+  await expect(items.first().getByTestId('ca-threat-action')).toContainText('對應行動P1 加入線上付款前往行動清單');
+  await expect(items.nth(1)).toContainText('建議若確認，評估行程頁加入即時客服'); // 沒有對應的行動：保留一句建議
+  await expect(items.nth(1).locator('b').last()).toHaveText('即時客服'); // AI 標示的關鍵字粗體
   await expect(page.getByTestId('ca-threat-detail')).toHaveCount(0); // 預設只顯示重點
   await items.first().getByRole('button', { name: '展開查看更多' }).click();
   const detail = items.first().getByTestId('ca-threat-detail');
@@ -723,7 +728,7 @@ test('威脅預警：結論優先（優先處理、等級分布、風險矩陣�
   errors.assertNone();
 });
 
-test('跨頁連結：分析結果摘要下方顯示市場與威脅各一行，點擊前往該頁；報告不顯示；威脅「對應行動」', async ({ page }) => {
+test('跨頁連結：分析結果摘要下方顯示市場與威脅各一行，點擊前往該頁；報告不顯示；威脅「可做的功能」', async ({ page }) => {
   const errors = trackErrors(page);
   await login(page, 'competitor-cp_demo~results');
   const links = page.getByTestId('ca-cross-links');
@@ -732,12 +737,45 @@ test('跨頁連結：分析結果摘要下方顯示市場與威脅各一行，�
   await page.getByTestId('ca-cross-link-threats').click();
   await expect(page.getByRole('tab', { name: '威脅預警', selected: true })).toBeVisible();
   await page.getByTestId('ca-threat-item').first().getByRole('button', { name: '展開查看更多' }).click();
-  await expect(page.getByTestId('ca-threat-detail')).toContainText('對應行動：預約後線上付款、付款狀態查詢');
+  await expect(page.getByTestId('ca-threat-detail')).toContainText('可做的功能：預約後線上付款、付款狀態查詢');
   await page.getByRole('tab', { name: '分析結果' }).click();
   await page.getByTestId('ca-cross-link-market').click();
   await expect(page.getByRole('tab', { name: '市場數據', selected: true })).toBeVisible();
   await page.getByRole('tab', { name: '報告' }).click();
   await expect(page.getByText('4. 優先改善建議').first()).toBeVisible();
   await expect(page.getByTestId('ca-cross-links')).toHaveCount(0);
+  errors.assertNone();
+});
+
+test('整合行動清單：改善建議標示市場與威脅來源、展開看依據；沒有對應的列在其他來源；報告與 Notion 匯出一致；威脅可前往行動清單', async ({ page, context }) => {
+  const errors = trackErrors(page);
+  await login(page, 'competitor-cp_demo~results');
+  await expect(page.getByTestId('ca-action-merged')).toContainText('已整合：市場洞察 2 項、威脅 1 項對應到下方項目');
+  const row = page.locator('#ca-rec-o3');
+  await expect(row.getByTestId('ca-action-tags')).toHaveText('市場威脅・高');
+  await row.click();
+  await expect(page.getByText(/^市場依據$/).first()).toBeVisible();
+  await expect(page.getByText('競品陸續推出線上付款（高 25・已確認）')).toBeVisible();
+  const other = page.getByTestId('ca-other-sources');
+  await expect(other).toContainText('其他來源建議（1）');
+  await expect(other).toContainText('競品加入線上客服入口');
+  // 威脅預警 → 行動清單
+  await page.getByRole('tab', { name: '威脅預警' }).click();
+  await page.getByTestId('ca-threat-item').first().getByRole('button', { name: '前往行動清單 →' }).click();
+  await expect(page.getByRole('tab', { name: '分析結果', selected: true })).toBeVisible();
+  // 報告：同樣的整合清單；市場章節只列功能建議的去向
+  await page.getByRole('tab', { name: '報告' }).click();
+  await expect(page.locator('#ca-report').getByTestId('ca-other-sources')).toContainText('競品加入線上客服入口');
+  await expect(page.getByTestId('ca-report-market').getByTestId('ca-insight-destinations')).toContainText('首屏加入旺季主題行程→ 已併入');
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.getByTestId('ca-export-notion').click();
+  await page.getByTestId('ca-export-copy').click();
+  const md = await page.evaluate(() => navigator.clipboard.readText());
+  expect(md).toContain('其他來源建議（1）');
+  expect(md).toContain('威脅：競品陸續推出線上付款（高 25）');
+  expect(md).toContain('補上線上付款 → 已併入「P1 加入線上付款」');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('tab', { name: '結果' }).click();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   errors.assertNone();
 });

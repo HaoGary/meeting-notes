@@ -6,6 +6,7 @@ import { Alert, Box, Button, Chip, CircularProgress, Link, Stack, Typography } f
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import ShieldOutlined from '@mui/icons-material/ShieldOutlined';
 import { Section } from './OverviewTab';
+import { actionOf, buildActionPlan } from './actionPlan';
 
 export const LEVEL = { high: ['高', '#b91c1c', '#fee2e2'], medium: ['中', '#b45309', '#fef3c7'], low: ['低', '#4b5563', '#f3f4f6'] };
 export const STATUS = { confirmed: ['已確認', '#1d4ed8', '#dbeafe', '連續兩次以上分析都觀察到，或來自官方統計'], potential: ['潛在', '#b45309', '#fef3c7', '只在最新一次分析觀察到，需下次分析確認'], inferred: ['AI 推論', '#6d28d9', '#ede9fe', '沒有事件依據，只有 AI 推論'] };
@@ -80,7 +81,7 @@ function Matrix({ threats }) {
   );
 }
 
-function ThreatItem({ t, n, events, siteName, open, onToggle, onGoMarket }) {
+function ThreatItem({ t, n, events, siteName, open, onToggle, onGoMarket, action, onGoResults }) {
   const evs = t.eventIds.map((id) => events.find((e) => e.id === id)).filter(Boolean);
   const who = [...t.siteIds.map(siteName).filter(Boolean), ...(t.markets || []).map((m) => m.name)];
   return (
@@ -94,7 +95,9 @@ function ThreatItem({ t, n, events, siteName, open, onToggle, onGoMarket }) {
           {CHANGE[t.change] && <Typography fontSize={12} fontWeight={700} color={t.change === 'downgraded' ? 'text.secondary' : '#b91c1c'}>{t.change === 'upgraded' ? '↑ ' : t.change === 'downgraded' ? '↓ ' : ''}{CHANGE[t.change]}{t.previous && t.change !== 'new' ? `（上期 ${t.previous.score}）` : ''}</Typography>}
         </Stack>
         <Box sx={{ pl: { sm: '28px' }, mt: 0.5 }}>
-          <Typography fontSize={13.5} lineHeight={1.7}><Box component="span" sx={{ color: 'text.secondary', mr: 0.75 }}>建議</Box><Em text={t.strategy || '—'} /></Typography>
+          {action
+            ? <Typography fontSize={13.5} lineHeight={1.7} data-testid="ca-threat-action"><Box component="span" sx={{ color: 'text.secondary', mr: 0.75 }}>對應行動</Box><b>{action.label}</b>{onGoResults && <Link component="button" type="button" onClick={onGoResults} underline="hover" sx={{ fontSize: 12.5, ml: 1, verticalAlign: 'baseline' }}>前往行動清單 →</Link>}</Typography>
+            : <Typography fontSize={13.5} lineHeight={1.7}><Box component="span" sx={{ color: 'text.secondary', mr: 0.75 }}>建議</Box><Em text={t.strategy || '—'} /></Typography>}
           <Stack direction="row" alignItems="center" gap={1} mt={0.25} flexWrap="wrap">
             <Typography fontSize={12.5} color="text.secondary">{[who.join('、'), CATEGORY[t.category]].filter(Boolean).join('・')}</Typography>
             <Button size="small" onClick={onToggle} aria-expanded={open} endIcon={<ExpandMore sx={{ transition: 'transform .2s', transform: open ? 'rotate(180deg)' : 'none' }} />}
@@ -107,7 +110,8 @@ function ThreatItem({ t, n, events, siteName, open, onToggle, onGoMarket }) {
           {t.needsVerification && <Typography fontSize={12.5} color="#b45309" fontWeight={600}>待驗證：投入資源前先確認</Typography>}
           <Box component="ul" sx={{ m: 0, pl: 2.25, '& li': { fontSize: 13.5, lineHeight: 1.75 } }}>
             {t.impactText && <li><b>影響：</b><Em text={t.impactText} /></li>}
-            {!!t.features?.length && <li><b>對應行動：</b>{t.features.join('、')}</li>}
+            {action && t.strategy && <li><b>建議：</b><Em text={t.strategy} /></li>}
+            {!!t.features?.length && <li><b>可做的功能：</b>{t.features.join('、')}</li>}
             {t.validation && <li><b>驗證：</b><Em text={t.validation} /></li>}
             <li><b>五力：</b>{FORCE[t.force]}・首次偵測 {fmtDate(t.firstDetectedAt)}</li>
           </Box>
@@ -168,6 +172,10 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
   const run = data?.run;
   const count = (lv) => threats.filter((t) => t.level === lv).length;
   const top = threats[0];
+  // 威脅對應到分析結果的改善建議（整合行動清單；程式比對，不重新分析）
+  const plan = ctl.actions ? buildActionPlan({ items: ctl.actions, threats, market: !!ctl.market }) : null;
+  const actionFor = (t) => { const a = plan && actionOf(plan, 'threats', t); return a ? { label: `${ctl.market ? '' : `${a.priority} `}${a.title}` } : null; };
+  const topAction = top ? actionFor(top) : null;
   const pad = { px: { xs: 1.5, sm: 2 }, py: { xs: 1.5, sm: 1.75 } };
   const shownEvents = allEvents ? events : events.slice(0, EVENTS_PREVIEW);
 
@@ -188,7 +196,9 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
               <Stack flex={1} minWidth={0} gap={1.25}>
                 <Typography fontSize={15} lineHeight={1.7} data-testid="ca-threat-headline">
                   {top
-                    ? <><b style={{ color: LEVEL[top.level][1] }}>優先處理：{top.name}</b>（{LEVEL[top.level][0]} {top.score}・{STATUS[top.status][0]}）<br /><Box component="span" sx={{ fontSize: 14, color: 'text.secondary' }}>建議 </Box><Box component="span" sx={{ fontSize: 14 }}><Em text={top.strategy} /></Box></>
+                    ? <><b style={{ color: LEVEL[top.level][1] }}>優先處理：{top.name}</b>（{LEVEL[top.level][0]} {top.score}・{STATUS[top.status][0]}）<br />{topAction
+                      ? <><Box component="span" sx={{ fontSize: 14, color: 'text.secondary' }}>對應行動 </Box><Box component="span" sx={{ fontSize: 14, fontWeight: 700 }}>{topAction.label}</Box></>
+                      : <><Box component="span" sx={{ fontSize: 14, color: 'text.secondary' }}>建議 </Box><Box component="span" sx={{ fontSize: 14 }}><Em text={top.strategy} /></Box></>}</>
                     : '這次沒有偵測到需要注意的威脅。'}
                 </Typography>
                 {!!threats.length && (
@@ -215,7 +225,7 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
 
       {!!threats.length && (
         <Section title={`威脅清單（${threats.length}）`}>
-          {threats.map((t, i) => <ThreatItem key={t.id} t={t} n={i + 1} events={events} siteName={siteName} open={!!open[t.id]} onToggle={() => setOpen((o) => ({ ...o, [t.id]: !o[t.id] }))} onGoMarket={ctl.onGoMarket} />)}
+          {threats.map((t, i) => <ThreatItem key={t.id} t={t} n={i + 1} events={events} siteName={siteName} open={!!open[t.id]} onToggle={() => setOpen((o) => ({ ...o, [t.id]: !o[t.id] }))} onGoMarket={ctl.onGoMarket} action={actionFor(t)} onGoResults={ctl.onGoResults} />)}
         </Section>
       )}
 
