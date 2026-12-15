@@ -40,9 +40,10 @@ function Suggestions({ list, market, report }) {
     <Stack gap={0.5}>
       <Row k="競品現況">{s.competitorRef ? <><KindTag kind="observation" /> {s.competitorRef.sites.join('、')}（依據 {s.competitorRef.evidence.length} 個頁面）</> : <Box component="span" color="text.disabled">沒有相關的競品頁面依據</Box>}</Row>
       {!market && <Row k="我方現況">{s.ownStatus || '無法判斷'}</Row>}
-      <Row k="建議理由"><KindTag kind="inference" /> {s.reason}</Row>
-      <Row k="預期價值">{s.value}</Row>
-      <Row k="驗證方式">{s.validation}</Row>
+      {s.actionTitle && <Row k="對應行動">{s.actionTitle}</Row>}
+      {s.reason && <Row k="建議理由"><KindTag kind="inference" /> {s.reason}</Row>}
+      {s.value && <Row k="預期價值">{s.value}</Row>}
+      {s.validation && <Row k="驗證方式">{s.validation}</Row>}
       {!!s.strengthReasons?.length && <Row k="依據說明"><Box component="span" color="text.secondary">依據強度降一級：{s.strengthReasons.join('、')}</Box></Row>}
     </Stack>
   );
@@ -55,7 +56,7 @@ function Suggestions({ list, market, report }) {
           <Box component={report ? 'div' : 'button'} type={report ? undefined : 'button'} onClick={report ? undefined : () => setOpen({ ...open, [i]: !open[i] })} aria-expanded={report ? undefined : ex}
             sx={{ all: 'unset', boxSizing: 'border-box', width: '100%', display: 'block', px: 1.5, py: 1.25, cursor: report ? 'default' : 'pointer', '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 } }}>
             <Stack direction="row" gap={1} alignItems="flex-start">
-              <Box sx={{ flex: 'none', pt: 0.1 }}><Tag c={PRI[s.priority]} label={s.priority} /></Box>
+              <Box sx={{ flex: 'none', pt: 0.1 }}>{s.priority ? <Tag c={PRI[s.priority]} label={s.priority} /> : '—'}</Box>
               <Typography fontSize={14} fontWeight={600} lineHeight={1.5} flex={1} minWidth={0}>{s.feature}</Typography>
               {strength(s)}
               {!report && <ExpandMore aria-hidden sx={{ flex: 'none', fontSize: 20, color: 'text.secondary', transform: ex ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }} />}
@@ -76,7 +77,7 @@ function Suggestions({ list, market, report }) {
           {list.map((s, i) => { const ex = report || !!open[i]; const toggle = () => setOpen({ ...open, [i]: !open[i] }); return (
             <Fragment key={i}>
               <TableRow data-testid="ca-insight-item" className={ex ? 'ca-keep-next' : undefined} hover={!report} onClick={report ? undefined : toggle} sx={{ cursor: report ? 'default' : 'pointer' }}>
-                <TableCell><Tag c={PRI[s.priority]} label={s.priority} /></TableCell>
+                <TableCell>{s.priority ? <Tag c={PRI[s.priority]} label={s.priority} /> : '—'}</TableCell>
                 <TableCell><Typography fontSize={14} fontWeight={500}>{s.feature}</Typography></TableCell>
                 <TableCell sx={{ fontWeight: '400 !important' }}>{finding(s)}</TableCell>
                 <TableCell>{strength(s)}</TableCell>

@@ -89,7 +89,13 @@ test('Threat Agent：沒有事件不呼叫；引用無效或寫數字的威脅�
   assert.deepEqual(out.threats[0].eventIds, ['u1']); assert.equal(out.threats[0].impact, '我方轉換可能流失');
   const market = buildThreatSpec({ project: { name: 'P' }, sites: sites.filter((s) => !s.is_own), events, model: 'm' });
   assert.equal(market.postProcess({ summary: 's', threats: [t({ impact: '我方會受影響。競品吸引顧客。' })] }).threats[0].impact, '競品吸引顧客。');
-  assert.ok(ThreatSchema.safeParse({ summary: 's', threats: [t()] }).success);
+  assert.ok(ThreatSchema.safeParse({ summary: 's', threats: [t({ actionId: '' })] }).success);
+  // 既有改善建議：對應時不保留建議與可做的功能；無效編號視為沒有對應
+  const aspec = buildThreatSpec({ project: { name: 'P' }, sites, events, actions: [{ id: 'o3', priority: 'P1', title: '加入線上付款' }], model: 'm' });
+  assert.match(aspec.input[0].content[0].text, /A1｜P1｜加入線上付款/);
+  const [a, b] = aspec.postProcess({ summary: 's', threats: [t({ actionId: 'A1' }), t({ name: '另一個威脅', actionId: 'A7' })] }).threats;
+  assert.deepEqual([a.actionId, a.actionTitle, a.strategy, a.features], ['o3', '加入線上付款', '', []]);
+  assert.deepEqual([b.actionId, b.strategy], [null, '補上付款']);
 });
 
 const threatCall = ({ fail = false } = {}) => {
@@ -115,6 +121,7 @@ test('完整流程：事件寫入、AI 歸納、程式評分；第二期比較�
     row(1, 'a', [f('線上付款', 'not_found')], '01'), row(1, 'b', [f('線上付款', 'not_found')], '01'), row(1, 'c', [f('線上付款', 'partial')], '01'),
     row(2, 'a', [f('線上付款', 'not_found')], '08'), row(2, 'b', [f('線上付款', 'yes')], '08'), row(2, 'c', [f('線上付款', 'partial')], '08'),
     { project_id: 'p1', run_no: 2, agent: 'compare', site_id: null, data: { keyFeatures: { items: [{ feature: '線上付款' }] } } },
+    { project_id: 'p1', run_no: 2, agent: 'optimize', site_id: null, data: { items: [{ id: 'o1', priority: 'P0', title: '加入線上付款' }] } },
   );
   let decline = -0.12;
   store.marketMetrics = async () => [{ code: '56', name: '餐飲業', overview: { hasData: true, latestMonth: '2026-10', yoyPeriod: decline, yoyMonth: -0.05 } }];
@@ -136,6 +143,7 @@ test('完整流程：事件寫入、AI 歸納、程式評分；第二期比較�
   assert.equal(ti.runs[0].status, 'done'); assert.equal(ti.runs[0].threat_count, 2); assert.equal(ti.runs[0].new_count, 2);
   assert.ok(ti.runs[0].cost_usd > 0);
   assert.equal(store.db.agentRuns.filter((x) => x.agent === 'threat').length, 1);
+  assert.match(call.calls[0].input[0].content[0].text, /A1｜P0｜加入線上付款/, '既有改善建議交給 Threat Agent');
   assert.ok(new Date(store.db.results.find((x) => x.agent === 'threat').data.generatedAt).getTime() >= now - 1000);
 
   // 第 3 次分析：競品B 維持（已確認）、競品C 也新增 → 升級；市場回升 → 解除

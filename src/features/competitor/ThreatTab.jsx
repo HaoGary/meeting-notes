@@ -6,7 +6,7 @@ import { Alert, Box, Button, Chip, CircularProgress, Link, Stack, Typography } f
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import ShieldOutlined from '@mui/icons-material/ShieldOutlined';
 import { Section } from './OverviewTab';
-import { actionOf, buildActionPlan } from './actionPlan';
+import { actionOf, buildActionPlan, linkThreatActions } from './actionPlan';
 
 export const LEVEL = { high: ['高', '#b91c1c', '#fee2e2'], medium: ['中', '#b45309', '#fef3c7'], low: ['低', '#4b5563', '#f3f4f6'] };
 export const STATUS = { confirmed: ['已確認', '#1d4ed8', '#dbeafe', '連續兩次以上分析都觀察到，或來自官方統計'], potential: ['潛在', '#b45309', '#fef3c7', '只在最新一次分析觀察到，需下次分析確認'], inferred: ['AI 推論', '#6d28d9', '#ede9fe', '沒有事件依據，只有 AI 推論'] };
@@ -173,7 +173,7 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
   const count = (lv) => threats.filter((t) => t.level === lv).length;
   const top = threats[0];
   // 威脅對應到分析結果的改善建議（整合行動清單；程式比對，不重新分析）
-  const plan = ctl.actions ? buildActionPlan({ items: ctl.actions, threats, market: !!ctl.market }) : null;
+  const plan = ctl.actions ? buildActionPlan({ items: ctl.actions, threats: linkThreatActions(threats, ctl.threatResult), market: !!ctl.market }) : null;
   const actionFor = (t) => { const a = plan && actionOf(plan, 'threats', t); return a ? { label: `${ctl.market ? '' : `${a.priority} `}${a.title}` } : null; };
   const topAction = top ? actionFor(top) : null;
   const pad = { px: { xs: 1.5, sm: 2 }, py: { xs: 1.5, sm: 1.75 } };

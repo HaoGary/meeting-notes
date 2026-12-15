@@ -118,7 +118,7 @@ export function buildReportBlocks({ project: p, results, threats = null }) {
   if (o && (om.market.length || om.threats.length)) {
     h(3, `其他來源建議（${om.market.length + om.threats.length}）`);
     note('市場洞察與威脅預警中，沒有對應到上方項目的建議。');
-    table(['來源', '建議', '依據'], [...om.market.map((x) => [`市場 ${x.priority || ''}`.trim(), x.feature, `${x.marketFinding}${x.metrics?.length ? `（${x.metrics.map((y) => `${y.label} ${y.text}`).join('；')}）` : ''}`]),
+    table(['來源', '建議', '依據'], [...om.market.map((x) => [`市場 ${x.priority || ''}`.trim(), x.feature, `${x.reason ? `${x.reason}｜` : ''}${x.marketFinding}${x.metrics?.length ? `（${x.metrics.map((y) => `${y.label} ${y.text}`).join('；')}）` : ''}`]),
       ...om.threats.map((t) => [`威脅・${LV[t.level]} ${t.score}`, t.name, String(t.strategy || '').replace(/\*\*/g, '')])]);
   }
 

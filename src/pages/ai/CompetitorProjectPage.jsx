@@ -29,6 +29,7 @@ import ManualUploadDialog from '../../features/competitor/ManualUploadDialog';
 import ShotsOverview from '../../features/competitor/ShotsOverview';
 import MarketTab from '../../features/competitor/MarketTab';
 import ThreatTab from '../../features/competitor/ThreatTab';
+import { linkThreatActions } from '../../features/competitor/actionPlan';
 
 // 順序：總覽 → 網站截圖 → 分析結果（摘要 → 競品比較 → 建議）→ 功能流程 → 報告
 const TABS = [
@@ -178,6 +179,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
   );
 
   const agents = results?.agents || {};
+  const threatsLinked = linkThreatActions(threatBrief?.threats || null, agents.threat?.project); // 威脅＋Threat Agent 回報的對應行動
   const tabMeta = tabs.find((t) => t.key === tab);
   const resultEmpty = () => (
     <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, bgcolor: 'background.paper' }}>
@@ -224,6 +226,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
         onGoMarket: () => onTab('market'),
         onGoResults: () => onTab('results'),
         market: isMarketMode(p),
+        threatResult: agents.threat?.project,
         actions: agents.optimize?.project && !agents.optimize.project.insufficient ? agents.optimize.project.items || [] : null,
       };
       return <ThreatTab api={api.competitor} project={p} ctl={threatCtl} />;
@@ -243,9 +246,9 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
         links.push({ key: 'threats', label: '威脅', page: '威脅預警', onGo: () => onTab('threats'),
           text: top ? `優先處理「${top.name}」（${{ high: '高', medium: '中', low: '低' }[top.level]} ${top.score}）；共 ${threatBrief.threats.length} 個威脅` : '最近一次威脅分析沒有偵測到需要注意的威脅' });
       }
-      return <ResultsTab {...props} links={links} threats={threatBrief?.threats || null} />;
+      return <ResultsTab {...props} links={links} threats={threatsLinked} />;
     }
-    return <ReportTab api={api} project={p} pages={pages} results={{ ...agents, report: results.report }} threats={threatBrief?.threats || null} />;
+    return <ReportTab api={api} project={p} pages={pages} results={{ ...agents, report: results.report }} threats={threatsLinked} />;
   };
 
   function openKey(site) { setKeySite(site); setKeyText(''); setKeyErr(''); setDialog('keys'); }

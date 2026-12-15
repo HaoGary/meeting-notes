@@ -44,11 +44,10 @@ export const MarketSchema = z.object({
     competitorFacts: z.array(z.string()).describe('競品現況的事實編號（F／M 開頭）；沒有相關競品事實填空陣列'),
     ownFacts: z.array(z.string()).describe('我方現況的事實編號；沒有我方網站或沒有相關事實填空陣列'),
     ownStatus: z.enum(['已有', '部分', '未發現', '無法判斷']).describe('我方是否已有此功能；沒有我方網站填「無法判斷」'),
-    reason: z.string().describe('為什麼建議，40 字以內'),
-    value: z.string().describe('預期價值，30 字以內，定性描述，不可寫百分比或金額'),
-    priority: z.enum(['P0', 'P1', 'P2']),
-    validation: z.string().describe('上線後如何驗證（看什麼指標），30 字以內，不寫數字預測'),
-  })).describe('2–6 條功能建議，依優先級排序'),
+    actionId: z.string().describe('對應的既有改善建議編號（A 開頭）；這個市場訊號支持哪一項就填哪一項，沒有對應的項目填空字串'),
+    priority: z.enum(['P0', 'P1', 'P2']).describe('只在 actionId 為空時使用（新的建議）；有對應項目時以該項目的優先級為準'),
+    reason: z.string().describe('只在 actionId 為空時填寫：為什麼建議，30 字以內；有對應項目時填空字串'),
+  })).describe('2–6 條：先對應到既有改善建議，沒有對應時才寫成新的建議'),
   toVerify: z.array(z.string()).describe('需要再確認的資料或問題，最多 5 條'),
 });
 
@@ -65,7 +64,8 @@ const INSTRUCTIONS = `你是產品策略顧問，要把政府公開的市場數�
 - 有我方網站時，以我方角度撰寫並判斷我方現況；沒有標示我方網站（市場研究）時，不可出現「我方」，ownStatus 填「無法判斷」。
 - type 選擇建議類型，並引用與類型相關的指標（門市／地區→縣市分布、營業家數；季節活動→旺季／淡季；線上交易→載具占比、張數、平均每張；加盟／招募→營業家數、年增率、成長最快縣市；商品資訊→平均每張）。
 - 旺季／淡季指標標示「季節差異小」時，不可寫成淡旺季明顯，季節活動建議的優先級不可為 P0。
-- 優先級：P0＝市場訊號明確且競品已有、我方缺少；P1＝市場訊號明確但競品做法不一；P2＝長期規劃。P0 最多 2 條。
+- 已有改善建議清單（A 編號）時：每條先判斷是否支持既有的某一項，是就填 actionId，feature 寫該市場訊號對應的功能（不要重寫那項建議的理由、價值或驗證方式）；只有清單中沒有的才寫成新的建議，填 priority 與 reason。
+- 新建議的優先級：P0＝市場訊號明確且競品已有、我方缺少；P1＝市場訊號明確但競品做法不一；P2＝長期規劃。P0 最多 2 條。
 - 文字中直接寫網站名稱，不要寫編號。一律使用繁體中文。`;
 
 // ── 金額、比例格式（與前端 fmtMoney／fmtPct 相同規則） ──
@@ -126,7 +126,7 @@ const metricLine = (m) => `${m.id}｜${m.industry}｜${m.label}｜${m.text}${m.p
 const NUM = /\d[\d,.]*\s*(%|％|億|萬|元|家|張|倍|成)|第\s*\d+\s*名|\d+\s*月/g;
 const numbersIn = (t) => (String(t || '').match(NUM) || []).map((x) => x.replace(/\s|,/g, ''));
 
-export function buildMarketSpec({ project, sites, facts: F, industries, metrics, pagesById, model, maxOutputTokens = 8000 }) {
+export function buildMarketSpec({ project, sites, facts: F, industries, metrics, pagesById, model, actions = [], maxOutputTokens = 6000 }) {
   const base = { agent: 'market', siteId: null, model, maxOutputTokens, schema: MarketSchema, instructions: INSTRUCTIONS, evidenceFields: [], pagesById, reasoningEffort: 'low' };
   if (!industries.length) return { ...base, insufficient: '尚未確認產業' };
   if (!metrics.length) return { ...base, insufficient: '確認的產業沒有電子發票消費資料' };
@@ -141,7 +141,9 @@ export function buildMarketSpec({ project, sites, facts: F, industries, metrics,
     warnings.length ? `低估提醒：\n${warnings.map((w) => `- ${w}`).join('\n')}` : null,
     `市場指標（電子發票、稅籍登記）：\n${metrics.map(metricLine).join('\n')}`,
     useful.length ? `競品事實（功能、優點、問題、功能差距）：\n${factsText(useful, sites)}` : '競品事實：無',
+    actions.length ? `既有改善建議（A 編號，已由競品分析產生；市場訊號支持其中一項時填 actionId）：\n${actions.map((a, i) => `A${i + 1}｜${a.priority || '—'}｜${a.title}`).join('\n')}` : '既有改善建議：無（全部寫成新的建議，actionId 填空字串）',
   ].filter(Boolean).join('\n\n');
+  const actionByCode = new Map(actions.map((a, i) => [`A${i + 1}`, a]));
   const metricById = new Map(metrics.map((m) => [m.id, m]));
   // 移除指標編號（含「D4 與 D5」這類連接詞），避免留下「與 顯示…」
   const clean = (t) => stripFactIds(cleanText(t, pagesById))
@@ -166,9 +168,11 @@ export function buildMarketSpec({ project, sites, facts: F, industries, metrics,
       for (const s of o.suggestions || []) {
         const ids = pickMetrics(s.metrics);
         if (!ids.length) { dropped++; continue; } // 沒有市場依據
-        const t = { feature: clean(s.feature), marketFinding: clean(s.marketFinding), reason: clean(s.reason), value: clean(s.value), validation: clean(s.validation) };
+        // 對應的既有改善建議（程式驗證編號）：有對應時不保留理由，優先級以該項目為準
+        const action = actionByCode.get(String(s.actionId || '').trim().toUpperCase()) || null;
+        const t = { feature: clean(s.feature), marketFinding: clean(s.marketFinding), reason: action ? '' : clean(s.reason) };
         if (!t.feature || !t.marketFinding) { rejected++; continue; }
-        if (!numbersOk([t.marketFinding, t.reason, t.value, t.validation, t.feature], ids)) { rejected++; continue; } // 模型自己寫的數字
+        if (!numbersOk([t.marketFinding, t.reason, t.feature], ids)) { rejected++; continue; } // 模型自己寫的數字
         const comp = facts(s.competitorFacts); const compIds = comp.valid.filter((id) => !own || F.factById.get(id).siteId !== own.id);
         const ownIds = own ? facts([...(s.ownFacts || []), ...(s.competitorFacts || [])]).valid.filter((id) => F.factById.get(id).siteId === own.id) : [];
         const compEvidence = facts(compIds).evidence;
@@ -185,14 +189,14 @@ export function buildMarketSpec({ project, sites, facts: F, industries, metrics,
         // 我方現況：沒有我方網站時不判斷；有我方但沒有我方依據時，「已有／部分」改為「無法判斷」
         const ownStatus = !own ? null : (['已有', '部分'].includes(s.ownStatus) && !ownIds.length) ? '無法判斷' : s.ownStatus;
         if (type === '季節活動' && reasons.includes('季節差異小') && s.priority === 'P0') s.priority = 'P1';
-        suggestions.push({ ...t, type, priority: s.priority, strengthReasons: reasons, metrics: metricRefs(ids),
+        suggestions.push({ ...t, type, priority: action ? action.priority || null : s.priority, actionId: action?.id || null, actionTitle: action?.title || null, strengthReasons: reasons, metrics: metricRefs(ids),
           competitorRef: compIds.length ? { sites: [...new Set(compIds.map((id) => name(F.factById.get(id).siteId)))], evidence: compEvidence } : null,
           ownStatus, ownEvidence: ownIds.length ? facts(ownIds).evidence : [], strength, kind: 'inference' });
       }
       // P0 最多 2 條，其餘降為 P1；依優先級與依據強度排序
-      let p0 = 0; for (const s of suggestions) if (s.priority === 'P0' && ++p0 > 2) s.priority = 'P1';
+      let p0 = 0; for (const s of suggestions) if (!s.actionId && s.priority === 'P0' && ++p0 > 2) s.priority = 'P1'; // 只限制新建議；對應項目沿用其優先級
       const order = { P0: 0, P1: 1, P2: 2 }; const so = { 強: 0, 中: 1, 弱: 2 };
-      suggestions.sort((a, b) => order[a.priority] - order[b.priority] || so[a.strength] - so[b.strength]);
+      suggestions.sort((a, b) => (order[a.priority] ?? 3) - (order[b.priority] ?? 3) || so[a.strength] - so[b.strength]);
       const opportunities = [];
       for (const x of o.opportunities || []) {
         const ids = pickMetrics(x.metrics);

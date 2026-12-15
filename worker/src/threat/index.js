@@ -46,7 +46,10 @@ export async function runThreatAnalysis({ store, project, runNo, budgetUsd, mode
     const own = sites.find((s) => s.is_own) || null;
     const latestOwn = own ? history.filter((r) => r.site_id === own.id && Array.isArray(r.data?.features)).sort((a, b) => b.run_no - a.run_no)[0] : null;
     const ownFeatures = new Map((latestOwn?.data.features || []).map((f) => [f.name, f.value]));
-    const compare = (await store.resultsOf(project.id, runNo)).find((r) => r.agent === 'compare' && !r.site_id)?.data;
+    const runResults = await store.resultsOf(project.id, runNo);
+    const compare = runResults.find((r) => r.agent === 'compare' && !r.site_id)?.data;
+    const optimize = runResults.find((r) => r.agent === 'optimize' && !r.site_id)?.data;
+    const actions = optimize && !optimize.insufficient ? optimize.items || [] : []; // 既有改善建議：威脅先對應到既有項目
     const keyFeatures = new Set((compare?.keyFeatures?.items || []).map((k) => k.feature));
 
     const previous = await T.threatsOf(project.id); // [{ id, key, resolved_at, latest: { score, level } }]
@@ -54,7 +57,7 @@ export async function runThreatAnalysis({ store, project, runNo, budgetUsd, mode
     let threats = []; let cost = 0;
     if (events.length) {
       const rt = createRuntime({ store, projectId: project.id, runNo, budgetUsd, pricing: loadPricing(), callModel, log, isCancelled });
-      const spec = buildThreatSpec({ project, sites, events, ownFeatures, keyFeatures, model: models.strong });
+      const spec = buildThreatSpec({ project, sites, events, ownFeatures, keyFeatures, actions, model: models.strong });
       const r = await rt.runAgent(spec);
       cost = rt.state().spent;
       if (r.status !== 'done' || !r.data) return fail(r.note || r.error || '威脅分析沒有產生結果', cost);

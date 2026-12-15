@@ -309,7 +309,7 @@ const refRows = (it) => [
 function OtherSources({ others, report }) {
   const [all, setAll] = useState(false);
   const rows = [
-    ...others.market.map((x) => ({ key: `m-${x.feature}`, tag: ['市場', '#1d4ed8', '#dbeafe'], pri: x.priority, title: x.feature, detail: `${x.marketFinding}${x.metrics?.length ? `（${x.metrics.map((y) => `${y.label} ${y.text}`).join('；')}）` : ''}` })),
+    ...others.market.map((x) => ({ key: `m-${x.feature}`, tag: ['市場', '#1d4ed8', '#dbeafe'], pri: x.priority, title: x.feature, detail: `${x.reason ? `${x.reason}｜` : ''}${x.marketFinding}${x.metrics?.length ? `（${x.metrics.map((y) => `${y.label} ${y.text}`).join('；')}）` : ''}` })),
     ...others.threats.map((t) => ({ key: `t-${t.id}`, tag: [`威脅・${LEVEL_TXT[t.level]} ${t.score}`, ...(t.level === 'high' ? ['#b91c1c', '#fee2e2'] : t.level === 'medium' ? ['#b45309', '#fef3c7'] : ['#4b5563', '#f3f4f6'])], title: t.name, detail: t.strategy?.replace(/\*\*/g, '') || '' })),
   ];
   if (!rows.length) return null;

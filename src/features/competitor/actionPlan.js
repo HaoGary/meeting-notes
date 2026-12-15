@@ -1,5 +1,5 @@
 // 整合行動清單：以「改善建議／值得參考的做法」（optimize）為主體，把市場洞察的功能建議（market）與威脅（threat）對應到同一個項目
-// - 由程式比對，不經 AI、不重新分析：建議標題的關鍵詞（去掉動詞、頁面等泛用字後的雙字詞）重疊，或引用相同的競品頁面
+// - Worker 0.25.3 起市場與威脅 Agent 會直接回報對應的項目（actionId）；舊結果沒有時由程式比對，不重新分析：建議標題的關鍵詞（去掉動詞、頁面等泛用字後的雙字詞）重疊，或引用相同的競品頁面
 // - 每個市場建議、威脅只對應到最相近的 1 個項目；對不上的完整保留在「其他來源建議」，不會遺失
 // - 優先級只有一套（optimize 的 P0–P2）；對應到高風險威脅的 P2 項目調升為 P1（市場研究模式不分優先級）
 // 畫面（分析結果、報告、市場數據、威脅預警）與匯出到 Notion 共用；PDF 匯出按鈕已移除，Worker 的 PDF 未套用
@@ -26,7 +26,9 @@ export function similarity(a, b) {
 const pageIds = (list) => new Set((list || []).map((e) => e?.pageId).filter(Boolean));
 
 // texts：來源的比對文字（多個時取最高）；pages：來源引用的頁面
-function bestItem(items, texts, pages) {
+// actionId：AI 已對應的改善建議（Worker 0.25.3 起，程式驗證過編號）；有就直接採用，沒有才用關鍵詞比對
+function bestItem(items, texts, pages, actionId) {
+  if (actionId) { const it = items.find((x) => x.id === actionId); if (it) return { it, dice: 1, by: 'ai' }; }
   let best = null;
   for (const it of items) {
     const itPages = pageIds([...(it.compEvidence || []), ...(it.ownEvidence || []), ...(it.evidence || [])]);
@@ -48,11 +50,11 @@ export function buildActionPlan({ items = [], suggestions = [], threats = [], ma
   const refs = new Map(items.map((it) => [it, { market: [], threats: [] }]));
   const others = { market: [], threats: [] };
   for (const s of suggestions) {
-    const b = bestItem(items, [s.feature], pageIds(s.competitorRef?.evidence));
+    const b = bestItem(items, [s.feature], pageIds(s.competitorRef?.evidence), s.actionId);
     if (b) refs.get(b.it).market.push({ ...s, matchedBy: b.by }); else others.market.push(s);
   }
   for (const t of threats) {
-    const b = bestItem(items, [t.name, ...(t.features || [])], new Set());
+    const b = bestItem(items, [t.name, ...(t.features || [])], new Set(), t.actionId);
     if (b) refs.get(b.it).threats.push({ ...t, matchedBy: b.by }); else others.threats.push(t);
   }
   const out = items.map((it) => {
@@ -66,4 +68,11 @@ export function buildActionPlan({ items = [], suggestions = [], threats = [], ma
 // 某個市場建議或威脅對應到的行動（市場數據、威脅預警頁顯示「已併入」用）
 export function actionOf(plan, kind, source) {
   return plan.items.find((it) => it.refs[kind].some((x) => (kind === 'threats' ? x.id === source.id : x.feature === source.feature))) || null;
+}
+
+// 威脅（ca_threats，最新一期）補上 Threat Agent 回報的對應項目：同一次分析的 threat 結果（ca_results）以威脅名稱對應
+export function linkThreatActions(threats, threatResult) {
+  if (!threats) return threats;
+  const byName = new Map((threatResult?.threats || []).filter((x) => x.actionId).map((x) => [x.name, x.actionId]));
+  return byName.size ? threats.map((t) => (byName.has(t.name) ? { ...t, actionId: byName.get(t.name) } : t)) : threats;
 }

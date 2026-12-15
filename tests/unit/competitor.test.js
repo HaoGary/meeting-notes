@@ -143,7 +143,7 @@ describe('buildReportBlocks／toMarkdown／toHtml（匯出到 Notion）', () => 
   });
 });
 
-import { buildActionPlan, actionOf, similarity } from '../../src/features/competitor/actionPlan.js';
+import { buildActionPlan, actionOf, linkThreatActions, similarity } from '../../src/features/competitor/actionPlan.js';
 
 describe('整合行動清單（actionPlan）', () => {
   // 正式資料型態（手搖飲料官網第 18 次分析的標題）
@@ -180,5 +180,15 @@ describe('整合行動清單（actionPlan）', () => {
     const p = buildActionPlan({ items, suggestions: [{ feature: '圖片加上說明', competitorRef: { evidence: [{ pageId: 'pg9' }] } }] });
     expect(p.items[5].refs.market[0].matchedBy).toBe('page');
     expect(buildActionPlan({ items: [], suggestions }).others.market).toHaveLength(5);
+  });
+
+  it('AI 回報的對應項目（actionId）優先於關鍵詞比對；無效編號回到關鍵詞比對', () => {
+    const p = buildActionPlan({ items, suggestions: [{ feature: '突出線上點餐入口', actionId: 'o3' }, { feature: '優化門市查詢動線', actionId: 'nope' }] });
+    expect(p.items[3].refs.market[0]).toMatchObject({ feature: '突出線上點餐入口', matchedBy: 'ai' });
+    expect(p.items[0].refs.market[0].matchedBy).toBe('text');
+    const linked = linkThreatActions([{ id: 't1', name: '競品經營會員社群' }, { id: 't2', name: '其他' }], { threats: [{ name: '競品經營會員社群', actionId: 'o4' }] });
+    expect(linked.map((t) => t.actionId)).toEqual(['o4', undefined]);
+    expect(actionOf(buildActionPlan({ items, threats: linked }), 'threats', linked[0]).id).toBe('o4');
+    expect(linkThreatActions(null, {})).toBeNull();
   });
 });

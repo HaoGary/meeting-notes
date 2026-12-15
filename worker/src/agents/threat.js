@@ -16,9 +16,10 @@ export const ThreatSchema = z.object({
     category: z.enum(Object.keys(CATEGORIES)),
     force: z.enum(Object.keys(FORCES)).describe('五力分析中的歸屬'),
     eventIds: z.array(z.string()).describe('依據的事件編號（E 開頭），至少 1 個'),
+    actionId: z.string().describe('對應的既有改善建議編號（A 開頭）：因應這個威脅的做法已在清單中就填，沒有填空字串'),
     impact: z.string().describe('對我方（沒有我方網站時寫對市場參與者）的可能影響，一句話 30 字以內；最關鍵的 1 個詞用 **粗體** 標示'),
-    strategy: z.string().describe('因應建議，動詞開頭、一句話 30 字以內；最關鍵的 1 個詞用 **粗體** 標示'),
-    features: z.array(z.string()).describe('建議開發或調整的功能，每項 12 字內，最多 3 項'),
+    strategy: z.string().describe('只在 actionId 為空時填寫：因應建議，動詞開頭、一句話 30 字以內，最關鍵的 1 個詞用 **粗體** 標示；有對應項目時填空字串'),
+    features: z.array(z.string()).describe('只在 actionId 為空時填寫：可做的功能，每項 12 字內，最多 3 項；有對應項目時填空陣列'),
     validation: z.string().describe('如何驗證，一句話 25 字以內，寫要看的指標或要確認的頁面'),
   })).describe('0–8 個威脅；同一功能或同一產業的事件歸成同一個威脅'),
 });
@@ -33,6 +34,7 @@ const INSTRUCTIONS = `你是競爭情報分析師，要把系統偵測到的競�
 - 不評分、不寫高中低等級（系統依規則計算）；文字中不可寫任何數字、百分比或金額。
 - 潛在事件的威脅，影響與策略要寫成「若確認」的條件語氣，驗證方式寫如何確認。
 - 有我方網站時以我方角度撰寫；沒有標示我方網站（市場研究）時，不可出現「我方」。
+- 已有改善建議清單（A 編號）時：因應做法已在清單中的威脅填 actionId，strategy 與 features 留空（不要重寫那項建議）；清單沒有的才寫 strategy 與 features。
 - 文字要精簡：結論先寫、不重複威脅名稱已說明的內容、不寫「可能會」「建議可以考慮」等贅詞；每段只標示 1 個最關鍵的詞為 **粗體**。
 - 文字中直接寫網站或產業名稱，不要寫事件編號。一律使用繁體中文。`;
 
@@ -41,7 +43,7 @@ const NUM = /\d[\d,.]*\s*(%|％|億|萬|元|家|張|倍|成)/;
 /**
  * events: 已寫入資料庫的事件（含 id）；ctx: { own, sites, ownFeatures: Map(name → value), keyFeatures: Set }
  */
-export function buildThreatSpec({ project, sites, events, ownFeatures = new Map(), keyFeatures = new Set(), model, maxOutputTokens = 6000 }) {
+export function buildThreatSpec({ project, sites, events, ownFeatures = new Map(), keyFeatures = new Set(), actions = [], model, maxOutputTokens = 5000 }) {
   const base = { agent: 'threat', siteId: null, model, maxOutputTokens, schema: ThreatSchema, instructions: INSTRUCTIONS, evidenceFields: [], reasoningEffort: 'low' };
   if (!events.length) return { ...base, insufficient: '沒有偵測到競品或市場變化事件' };
   const own = sites.find((s) => s.is_own) || null;
@@ -60,7 +62,9 @@ export function buildThreatSpec({ project, sites, events, ownFeatures = new Map(
     `專案：${project.name}`, briefText(project),
     `網站：${sites.map((s) => `${s.name}${s.is_own ? '（我方）' : ''}`).join('、')}`,
     `事件：\n${lines.join('\n')}`,
+    actions.length ? `既有改善建議（A 編號，已由競品分析產生）：\n${actions.map((a, i) => `A${i + 1}｜${a.priority || '—'}｜${a.title}`).join('\n')}` : '既有改善建議：無（actionId 一律填空字串）',
   ].filter(Boolean).join('\n\n');
+  const actionByCode = new Map(actions.map((a, i) => [`A${i + 1}`, a]));
   const byCode = new Map(codes.map((x) => [x.code, x.e]));
   const clean = (t) => {
     let s = String(t || '').replace(/\*\*\s*\*\*/g, '').replace(/(?<![A-Za-z0-9])E\d{1,3}(?:\s*(?:[、,，/／]|及|和|與|跟)\s*E\d{1,3})*(?![A-Za-z0-9])/g, '').replace(/[（(]\s*[)）]/g, '').replace(/\s{2,}/g, ' ').trim();
@@ -77,7 +81,9 @@ export function buildThreatSpec({ project, sites, events, ownFeatures = new Map(
       for (const t of o.threats || []) {
         const ids = [...new Set((t.eventIds || []).map((x) => String(x).trim().toUpperCase()))].filter((c) => byCode.has(c));
         if (!ids.length) { dropped++; continue; }
-        const x = { name: clean(t.name).replace(/\*\*/g, '').slice(0, 120), impact: clean(t.impact), strategy: clean(t.strategy), validation: clean(t.validation), features: (t.features || []).map((f) => clean(f).replace(/\*\*/g, '')).filter(Boolean).slice(0, 3) };
+        const action = actionByCode.get(String(t.actionId || '').trim().toUpperCase()) || null; // 程式驗證編號
+        const x = { name: clean(t.name).replace(/\*\*/g, '').slice(0, 120), impact: clean(t.impact), strategy: action ? '' : clean(t.strategy), validation: clean(t.validation),
+          features: action ? [] : (t.features || []).map((f) => clean(f).replace(/\*\*/g, '')).filter(Boolean).slice(0, 3), actionId: action?.id || null, actionTitle: action?.title || null };
         if (!x.name || [x.name, x.impact, x.strategy, x.validation, ...x.features].some((s) => NUM.test(s))) { dropped++; continue; }
         threats.push({ ...x, category: t.category, force: t.force, eventIds: ids.map((c) => byCode.get(c).id) });
       }

@@ -491,7 +491,7 @@ test('市場洞察：市場指標由程式計算；沒有指標依據、自行�
   const text = spec.input[0].content[0].text;
   assert.match(text, /D1｜餐飲業｜消費金額（近 12 個月）｜NT\$5012 億/); assert.match(text, /旅行業多數交易以代收轉付收據開立/);
   const D = (k) => by[k].id;
-  const sug = (x) => ({ feature: '加入線上付款', marketFinding: '餐飲消費持續成長', metrics: [D('yoyPeriod')], competitorFacts: [], ownFacts: [], ownStatus: '未發現', reason: 'r', value: 'v', priority: 'P1', validation: '線上成交數', ...x });
+  const sug = (x) => ({ feature: '加入線上付款', marketFinding: '餐飲消費持續成長', metrics: [D('yoyPeriod')], competitorFacts: [], ownFacts: [], ownStatus: '未發現', actionId: '', reason: 'r', priority: 'P1', ...x });
   const out = spec.postProcess({ summary: '市場成長，建議補上線上付款', opportunities: [{ title: '載具普及', detail: 'd', metrics: [D('carrierShare')], facts: [compFeat.id] }, { title: '無依據', detail: 'd', metrics: ['D99'], facts: [] }],
     hypotheses: [{ text: '旺季可推套餐', metrics: [D('peak')], validation: '旺季訂單' }],
     suggestions: [
@@ -518,6 +518,17 @@ test('市場洞察：市場指標由程式計算；沒有指標依據、自行�
   // 沒有我方網站：ownStatus 不判斷
   const mspec = buildMarketSpec({ project: { name: 'p' }, sites: sites.map((x) => ({ ...x, is_own: false })), facts: buildFacts({ sites: sites.map((x) => ({ ...x, is_own: false })), results: siteResults, pagesById }), industries, metrics, pagesById, model: 'm' });
   assert.equal(mspec.postProcess({ summary: 's', opportunities: [], hypotheses: [], suggestions: [sug({})], toVerify: [] }).suggestions[0].ownStatus, null);
+  // 既有改善建議（A 編號）：對應時沿用該項目的優先級、不保留理由；無效編號視為新建議；新建議才計入 P0 上限
+  const actions = [{ id: 'o1', priority: 'P2', title: '加入線上付款' }, { id: 'o2', priority: 'P0', title: '首屏搜尋' }];
+  const aspec = buildMarketSpec({ project: { name: 'p' }, sites, facts: F, industries, metrics, pagesById, model: 'm', actions });
+  assert.match(aspec.input[0].content[0].text, /A1｜P2｜加入線上付款\nA2｜P0｜首屏搜尋/);
+  const mapped = aspec.postProcess({ summary: 's', opportunities: [], hypotheses: [], toVerify: [], suggestions: [
+    sug({ actionId: 'a1', priority: 'P0', reason: '不保留' }), sug({ feature: '新建議', actionId: 'A9', priority: 'P0' }), sug({ feature: '新建議二', priority: 'P0' }), sug({ feature: '新建議三', priority: 'P0' })] }).suggestions;
+  const one = mapped.find((x) => x.feature === '加入線上付款');
+  assert.deepEqual([one.actionId, one.actionTitle, one.priority, one.reason], ['o1', '加入線上付款', 'P2', '']);
+  assert.equal(mapped.find((x) => x.feature === '新建議').actionId, null);
+  assert.deepEqual(mapped.filter((x) => !x.actionId).map((x) => x.priority).sort(), ['P0', 'P0', 'P1']);
+  assert.match(buildMarketSpec({ project: { name: 'p' }, sites, facts: F, industries, metrics, pagesById, model: 'm' }).input[0].content[0].text, /既有改善建議：無/);
   // 2 個競品採用＋引用與類型相關的指標 → 強（沒有降級原因）
   const mF = buildFacts({ sites: sites.map((x) => ({ ...x, is_own: false })), results: siteResults, pagesById });
   const twoComp = mF.facts.filter((f) => f.kind === 'feature' && f.feature === '站內搜尋').map((f) => f.id);
@@ -544,7 +555,7 @@ const marketRouter = (base, { fail = false } = {}) => {
     base.calls.push(args);
     if (fail) throw Object.assign(new Error('boom'), { status: 400 });
     const yoy = args.input[0].content[0].text.match(/(D\d+)｜餐飲業｜近 12 個月年增率/)[1];
-    return { output: { summary: '餐飲市場成長', opportunities: [], hypotheses: [], suggestions: [{ feature: '補上線上付款', marketFinding: '市場成長', metrics: [yoy], competitorFacts: [], ownFacts: [], ownStatus: '未發現', reason: 'r', value: 'v', priority: 'P1', validation: 'x' }], toVerify: [] }, usage: { input: 3000, cached: 0, output: 800 } };
+    return { output: { summary: '餐飲市場成長', opportunities: [], hypotheses: [], suggestions: [{ feature: '補上線上付款', marketFinding: '市場成長', metrics: [yoy], competitorFacts: [], ownFacts: [], ownStatus: '未發現', actionId: '', reason: 'r', priority: 'P1' }], toVerify: [] }, usage: { input: 3000, cached: 0, output: 800 } };
   };
   fn.calls = base.calls; return fn;
 };
