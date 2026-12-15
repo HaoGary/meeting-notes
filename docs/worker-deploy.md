@@ -43,7 +43,7 @@ unzip -q meeting-notes.zip && cd meeting-notes/worker
 
 ```bash
 gcloud artifacts repositories create ca --repository-format=docker --location=$REGION --description="競品分析 Worker"
-gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.25.3 .
+gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.25.4 .
 ```
 
 （第一次建置約 5–8 分鐘；之後更新只要重跑 `gcloud builds submit`，版本號改成新的）
@@ -68,7 +68,7 @@ gcloud secrets add-iam-policy-binding ca-supabase-secret \
 
 ```bash
 gcloud run jobs create ca-worker \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.25.3 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.25.4 --region=$REGION \
   --service-account=ca-worker@$PROJECT_ID.iam.gserviceaccount.com \
   --cpu=2 --memory=4Gi --task-timeout=3600 --max-retries=0 --tasks=1 \
   --set-env-vars=SUPABASE_URL=https://lvfpljcpyajhkdpzxcde.supabase.co,CONCURRENCY=2,MAX_RUNTIME_MIN=50 \
@@ -104,7 +104,7 @@ gcloud secrets add-iam-policy-binding ca-trigger-secret \
 
 # 部署喚醒服務
 gcloud run deploy ca-trigger \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.25.3 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.25.4 --region=$REGION \
   --service-account=ca-dispatcher@$PROJECT_ID.iam.gserviceaccount.com \
   --command=node --args=src/trigger.js \
   --cpu=1 --memory=512Mi --min-instances=0 --max-instances=1 --concurrency=10 \
@@ -241,6 +241,7 @@ unset TRIGGER_SECRET
 - 0.17.0：功能判定改由 AI 依頁面文字與截圖判定：除圖片為主的頁面外，其他擷取頁面也附截圖（每種頁面類型先取 1 張，每站最多 8 張；功能分析每站約多 US$0.003–0.01）；看完仍找不到的功能標為「無」。報告不再顯示「未擷取」「未驗證」。不需執行 SQL；需重新分析才會套用
 - 0.18.0：新增流程規劃（跨競品功能整合與建議流程）：單站功能分析後，以強模型看各站截圖（Desktop 優先、有 Mobile 一併附上，合計最多 24 張）與功能分析摘要，依使用情境整合功能並規劃建議流程；競品觀察的功能與節點附原始截圖，AI 補充的標示「AI 規劃建議」。結果與執行紀錄記在 function／site_id = null（不改資料表）。每次分析約多 US$0.10–0.35。不需執行 SQL；需重新分析
 - 0.18.1：建立專案時填寫的「說明」交給競品比較、改善建議、結論摘要與流程規劃，作為分析重點（只依擷取資料判斷，不推測看不到的內容）；不影響擷取哪些頁面。不需執行 SQL；需重新分析
+- 0.25.4：市場洞察對應收緊（正式資料驗證：6 個改善建議有 5 個被逐項背書，依據多為營業家數、發票張數）：對應既有項目須引用與建議類型相關的特定指標（縣市、淡旺季、載具、平均每張、成長最快縣市），只引用整體產業指標（消費金額、發票張數、營業家數、整體年增率）的對應不採用並記錄略過數；新建議只有整體產業指標時依據強度為弱；修正移除指標編號後殘留「依據 ，」。不需執行 SQL；重新產生市場洞察後生效
 - 0.25.3：資訊架構 P2：市場洞察與 Threat Agent 收到既有改善建議清單（A 編號），先回報對應的項目（actionId，程式驗證編號），有對應時不再重寫建議（市場：不輸出理由；威脅：不輸出建議與可做的功能），只有清單沒有的才寫新建議；市場建議不再輸出預期價值與驗證方式，對應項目沿用改善建議的優先級，P0 上限只計新建議；市場輸出上限 8000→6000、威脅 6000→5000 tokens。前端優先採用 actionId，舊結果仍用關鍵詞比對。不需執行 SQL；下次分析（市場洞察、威脅）生效
 - 0.25.2：威脅預警文字精簡：Threat Agent 的影響、建議改為一句話 30 字內（動詞開頭）、驗證 25 字內、建議功能每項 12 字內，最關鍵的 1 個詞以 **粗體** 標示（不成對的標記移除）；名稱與建議功能不含粗體。不需執行 SQL；已產生的威脅需重新分析威脅才會套用
 - 0.25.1：威脅預警修正誤判（實際資料驗證：手搖飲料官網 32 個事件、8 個威脅幾乎都是 AI 判定起伏造成）：功能變化只認「穩定的升級」（之前每次都沒有、之後每次都維持，同一變化只產生 1 個事件）；功能分析結果加上判定方式版本（method），只比對同一版本的分析，0.25.1 以前的分析不納入；沒有版本標記的舊功能快取會重新分析一次。不需執行 SQL

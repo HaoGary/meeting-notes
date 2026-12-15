@@ -507,7 +507,7 @@ test('市場洞察：市場指標由程式計算；沒有指標依據、自行�
   assert.equal(out._dropped, 2); assert.equal(out.rejected, 1);
   const [s1, s2, s3] = out.suggestions;
   // 只有 1 個競品、類型「其他」與指標無關 → 由強降為中
-  assert.equal(s1.strength, '中'); assert.deepEqual(s1.strengthReasons, ['只有 1 個競品採用', '引用的市場指標與「其他」關聯低']);
+  assert.equal(s1.strength, '弱'); assert.deepEqual(s1.strengthReasons, ['只有 1 個競品採用', '引用的市場指標與「其他」關聯低']); // 只有整體產業指標（年增率、金額）→ 弱
   assert.deepEqual(s1.competitorRef.sites, ['競品B']); assert.equal(s1.ownStatus, '未發現');
   assert.deepEqual(s1.metrics.map((m) => m.text), ['+14.8%', 'NT$5012 億'], '數字由資料庫帶入');
   assert.equal(s2.strength, '弱'); assert.equal(s2.priority, 'P0'); // 本來就是弱，不再往下降
@@ -522,13 +522,20 @@ test('市場洞察：市場指標由程式計算；沒有指標依據、自行�
   const actions = [{ id: 'o1', priority: 'P2', title: '加入線上付款' }, { id: 'o2', priority: 'P0', title: '首屏搜尋' }];
   const aspec = buildMarketSpec({ project: { name: 'p' }, sites, facts: F, industries, metrics, pagesById, model: 'm', actions });
   assert.match(aspec.input[0].content[0].text, /A1｜P2｜加入線上付款\nA2｜P0｜首屏搜尋/);
-  const mapped = aspec.postProcess({ summary: 's', opportunities: [], hypotheses: [], toVerify: [], suggestions: [
-    sug({ actionId: 'a1', priority: 'P0', reason: '不保留' }), sug({ feature: '新建議', actionId: 'A9', priority: 'P0' }), sug({ feature: '新建議二', priority: 'P0' }), sug({ feature: '新建議三', priority: 'P0' })] }).suggestions;
+  const mappedOut = aspec.postProcess({ summary: 's', opportunities: [], hypotheses: [], toVerify: [], suggestions: [
+    sug({ actionId: 'a1', priority: 'P0', reason: '不保留', type: '線上交易', metrics: [D('carrierShare')] }), sug({ feature: '新建議', actionId: 'A9', priority: 'P0' }), sug({ feature: '新建議二', priority: 'P0' }), sug({ feature: '新建議三', priority: 'P0' }),
+    sug({ feature: '首屏搜尋', actionId: 'A2', type: '加盟／招募', metrics: [D('businesses'), D('yoyPeriod')] })] }); // 只以整體產業指標背書 → 不採用
+  assert.equal(mappedOut.weakLinks, 1);
+  const mapped = mappedOut.suggestions;
+  assert.ok(!mapped.some((x) => x.feature === '首屏搜尋'));
   const one = mapped.find((x) => x.feature === '加入線上付款');
   assert.deepEqual([one.actionId, one.actionTitle, one.priority, one.reason], ['o1', '加入線上付款', 'P2', '']);
   assert.equal(mapped.find((x) => x.feature === '新建議').actionId, null);
   assert.deepEqual(mapped.filter((x) => !x.actionId).map((x) => x.priority).sort(), ['P0', 'P0', 'P1']);
   assert.match(buildMarketSpec({ project: { name: 'p' }, sites, facts: F, industries, metrics, pagesById, model: 'm' }).input[0].content[0].text, /既有改善建議：無/);
+  // 編號移除後殘留的引導詞一併清掉
+  const leftover = aspec.postProcess({ summary: 's', opportunities: [], hypotheses: [], toVerify: [], suggestions: [sug({ feature: '門市', type: '門市／地區', metrics: [D('topCities')], marketFinding: `依據 ${D('topCities')}，消費集中於主要縣市。` })] }).suggestions[0];
+  assert.equal(leftover.marketFinding, '消費集中於主要縣市。');
   // 2 個競品採用＋引用與類型相關的指標 → 強（沒有降級原因）
   const mF = buildFacts({ sites: sites.map((x) => ({ ...x, is_own: false })), results: siteResults, pagesById });
   const twoComp = mF.facts.filter((f) => f.kind === 'feature' && f.feature === '站內搜尋').map((f) => f.id);

@@ -20,6 +20,9 @@ export const RELEVANT_METRICS = {
   '商品資訊': ['avgPerInvoice'],
   '其他': [],
 };
+// 整體產業指標（規模、整體年增率）：對任何建議都一樣成立，不能單獨證明某一項值得做
+// 只引用這類指標的「對應既有項目」不採用；新建議的依據強度為弱
+export const GENERIC_METRICS = ['amount', 'invoices', 'businesses', 'yoyPeriod', 'yoyMonth'];
 // 季節指數最高與最低相差小於此值：視為季節差異小
 export const WEAK_SEASON = 0.2;
 
@@ -64,6 +67,7 @@ const INSTRUCTIONS = `你是產品策略顧問，要把政府公開的市場數�
 - 有我方網站時，以我方角度撰寫並判斷我方現況；沒有標示我方網站（市場研究）時，不可出現「我方」，ownStatus 填「無法判斷」。
 - type 選擇建議類型，並引用與類型相關的指標（門市／地區→縣市分布、營業家數；季節活動→旺季／淡季；線上交易→載具占比、張數、平均每張；加盟／招募→營業家數、年增率、成長最快縣市；商品資訊→平均每張）。
 - 旺季／淡季指標標示「季節差異小」時，不可寫成淡旺季明顯，季節活動建議的優先級不可為 P0。
+- 對應既有項目必須是市場數據能直接支持的：例如門市／地區看縣市分布與成長最快縣市、季節活動看旺季淡季、線上交易看載具占比與平均每張；只引用消費金額、發票張數、營業家數、整體年增率這類整體產業指標的，不算支持，不要對應，也不要為了每一項都找依據而逐項背書。
 - 已有改善建議清單（A 編號）時：每條先判斷是否支持既有的某一項，是就填 actionId，feature 寫該市場訊號對應的功能（不要重寫那項建議的理由、價值或驗證方式）；只有清單中沒有的才寫成新的建議，填 priority 與 reason。
 - 新建議的優先級：P0＝市場訊號明確且競品已有、我方缺少；P1＝市場訊號明確但競品做法不一；P2＝長期規劃。P0 最多 2 條。
 - 文字中直接寫網站名稱，不要寫編號。一律使用繁體中文。`;
@@ -148,7 +152,10 @@ export function buildMarketSpec({ project, sites, facts: F, industries, metrics,
   // 移除指標編號（含「D4 與 D5」這類連接詞），避免留下「與 顯示…」
   const clean = (t) => stripFactIds(cleanText(t, pagesById))
     .replace(/(?<![A-Za-z0-9])D\d{1,3}(?:\s*(?:[、,，/／]|及|和|與|跟)\s*D\d{1,3})*(?![A-Za-z0-9])/g, '')
-    .replace(/[（(]\s*[)）]/g, '').replace(/^\s*(?:[、,，]|及|和|與|跟)\s*/, '').replace(/\s{2,}/g, ' ').trim();
+    .replace(/[（(]\s*[)）]/g, '').replace(/^\s*(?:[、,，]|及|和|與|跟)\s*/, '')
+    // 編號移除後殘留的引導詞：「依據 ，消費集中…」→「消費集中…」
+    .replace(/(^|[，,。；;])\s*(?:依據|根據|參考|從|由|如)\s*(?:指標)?\s*(?:[，,、：:]|顯示[，,]?)\s*/g, '$1').replace(/^[，,、\s]+/, '')
+    .replace(/\s{2,}/g, ' ').trim();
   const pickMetrics = (ids) => [...new Set((ids || []).map((x) => String(x).trim().toUpperCase()))].filter((id) => metricById.has(id));
   const name = (id) => sites.find((s) => s.id === id)?.name;
   // 文字中的數字都要出現在引用指標的數值中
@@ -162,7 +169,7 @@ export function buildMarketSpec({ project, sites, facts: F, industries, metrics,
     ...base, input: [{ role: 'user', content: [{ type: 'input_text', text }] }],
     estInputTokens: estimateTextTokens(INSTRUCTIONS + text) + 300, meta: { metrics: metrics.length, facts: useful.length, tiles: 0, pages: [] },
     postProcess: (o) => {
-      let dropped = 0; let rejected = 0;
+      let dropped = 0; let rejected = 0; let weakLinks = 0;
       const metricRefs = (ids) => ids.map((id) => ({ id, label: `${metricById.get(id).industry}・${metricById.get(id).label}`, text: metricById.get(id).text }));
       const suggestions = [];
       for (const s of o.suggestions || []) {
@@ -181,11 +188,15 @@ export function buildMarketSpec({ project, sites, facts: F, industries, metrics,
         const compSites = new Set(compIds.map((id) => F.factById.get(id).siteId)).size;
         const type = SUGGESTION_TYPES.includes(s.type) ? s.type : '其他';
         const cited = ids.map((id) => metricById.get(id));
+        // 有效支持：至少 1 個與建議類型相關的特定指標（縣市、淡旺季、載具、平均每張…），不是只有整體產業指標
+        const supported = cited.some((m) => !GENERIC_METRICS.includes(m.key) && (!RELEVANT_METRICS[type].length || RELEVANT_METRICS[type].includes(m.key)));
+        if (action && !supported) { weakLinks++; continue; } // 只以整體產業指標背書既有項目：不採用（不另列為新建議，避免與該項目重複）
         const reasons = [];
         if (compSites < 2) reasons.push(compSites ? '只有 1 個競品採用' : '沒有競品頁面依據');
         if (!cited.some((m) => RELEVANT_METRICS[type].includes(m.key))) reasons.push(`引用的市場指標與「${type}」關聯低`);
         if (type === '季節活動' && cited.some((m) => m.weak)) reasons.push('季節差異小');
-        const strength = ['弱', '中', '強'][Math.max(0, base - (reasons.length ? 1 : 0))];
+        if (!supported && !reasons.some((r) => r.includes('關聯低'))) reasons.push('只引用整體產業指標（規模、年增率）');
+        const strength = supported ? ['弱', '中', '強'][Math.max(0, base - (reasons.length ? 1 : 0))] : '弱';
         // 我方現況：沒有我方網站時不判斷；有我方但沒有我方依據時，「已有／部分」改為「無法判斷」
         const ownStatus = !own ? null : (['已有', '部分'].includes(s.ownStatus) && !ownIds.length) ? '無法判斷' : s.ownStatus;
         if (type === '季節活動' && reasons.includes('季節差異小') && s.priority === 'P0') s.priority = 'P1';
@@ -217,7 +228,7 @@ export function buildMarketSpec({ project, sites, facts: F, industries, metrics,
         target: own ? { siteId: own.id, name: own.name } : null,
         summary: clean(numbersOk([o.summary], []) ? o.summary : ''),
         opportunities: opportunities.slice(0, 4), hypotheses: hypotheses.slice(0, 4), suggestions: suggestions.slice(0, 6),
-        toVerify: dedupeGaps((o.toVerify || []).map(clean)), rejected,
+        toVerify: dedupeGaps((o.toVerify || []).map(clean)), rejected, weakLinks,
         generatedAt: new Date().toISOString(), _dropped: dropped,
       };
     },
