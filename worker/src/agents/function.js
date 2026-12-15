@@ -8,6 +8,9 @@ import { estimateImageTokens, estimateTextTokens, pageBrief, screenshotTiles } f
 import { sampleGaps, sufficiency } from './evidence.js';
 import { isUnverified, stripTypeTags, unverifiedText } from './verify.js';
 
+// 功能判定方式版本：判定規則或功能清單改變時加 1。威脅預警只比對同一版本的分析（不同版本的差異可能來自判定方式，不是網站改版）
+export const FUNCTION_METHOD = 1;
+
 // 功能檢核表（通用，適用各產業；舊版為旅遊專用清單）
 export const FEATURES = [
   ['站內搜尋', '搜尋'], ['篩選與排序', '搜尋'],
@@ -157,7 +160,7 @@ export async function buildFunctionSpec({ site, pages, devices, store, model, ma
       const realIssue = (t) => { if (!t || /必填(數)?\s*(為|標示)?\s*0|非必填|沒有必填|無必填/.test(t)) return false; if (isUnverified(t)) { unverified.push(unverifiedText(t)); return false; } return true; };
       const issuesOf = new Map(o.formIssues.filter((x) => known.has(x.pageId)).map((x) => [x.pageId, x.issues.filter(realIssue)]));
       const formsOut = forms.slice(0, 10).map((f) => ({ name: f.title?.split(/[｜|：:–—]| - /)[0]?.trim() || f.path, pageId: f.pageId, fields: f.fields, required: f.required, submit: f.submit || null, issues: issuesOf.get(f.pageId) || [] }));
-      return { summary: o.summary.replace(/缺少/g, '未發現'), features, flows, forms: formsOut, unverified: [...new Set(unverified)].slice(0, 4), dataGaps: dedupeGaps(o.dataGaps, gaps), _dropped: dropped };
+      return { method: FUNCTION_METHOD, summary: o.summary.replace(/缺少/g, '未發現'), features, flows, forms: formsOut, unverified: [...new Set(unverified)].slice(0, 4), dataGaps: dedupeGaps(o.dataGaps, gaps), _dropped: dropped };
     },
   };
 }

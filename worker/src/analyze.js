@@ -9,7 +9,7 @@ import { createRuntime } from './agents/runtime.js';
 import { loadPricing, maxCostOf } from './agents/pricing.js';
 import { buildUiuxSpec, normalizeUiux } from './agents/uiux.js';
 import { buildResearchSpec } from './agents/research.js';
-import { buildFunctionSpec } from './agents/function.js';
+import { buildFunctionSpec, FUNCTION_METHOD } from './agents/function.js';
 import { buildRwdSpec } from './agents/rwd.js';
 import { buildFacts, usable } from './agents/facts.js';
 import { buildCompareSpec } from './agents/compare.js';
@@ -206,6 +206,7 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
 async function reuseCached({ store, project, runNo, key, site, spec, origin, fp, pages, pagesById, log }) {
   const row = await store.siteCache.get(origin, key, spec.model, fp);
   if (!row) return null;
+  if (key === 'function' && row.data?.method !== FUNCTION_METHOD) return null; // 舊版快取沒有判定方式標記：重新分析並覆蓋（威脅預警需要）
   const { data, dropped } = remapPages(row.data, row.page_paths || {}, pages.filter((p) => p.site_id === site.id));
   const from = row.source_project === project.id ? '本專案' : (row.source_project && store.projectName ? await store.projectName(row.source_project).catch(() => null) : null) || '其他專案';
   const note = `沿用快取（來源：${from}${row.source_run ? `第 ${row.source_run} 次分析` : ''}）${dropped ? `；${dropped} 個引用的頁面這次未擷取，已移除` : ''}`;

@@ -152,7 +152,7 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
           {data?.lastRun?.status === 'failed' && <Alert severity="error" sx={{ mb: 1.5, fontSize: 13 }}>第 {data.lastRun.runNo} 次威脅分析失敗：{data.lastRun.error || '原因不明'}{run ? `（以下為第 ${run.runNo} 次的結果）` : ''}</Alert>}
           {data && !run && (
             <Typography fontSize={13.5} lineHeight={1.8} color="text.secondary">
-              {ctl.running ? '威脅分析進行中，完成後會顯示在這裡。' : '比對歷次分析的功能檢核找出競品新增或強化的功能，並結合已確認產業的電子發票統計，整理成威脅與因應建議。至少需要兩次 AI 分析才能偵測競品變化。'}
+              {ctl.running ? '威脅分析進行中，完成後會顯示在這裡。' : '比對歷次分析的功能檢核找出競品新增或強化的功能，並結合已確認產業的電子發票統計，整理成威脅與因應建議。需要至少兩次以 Worker 0.25.1 以後版本完成的 AI 分析（較早的分析判定方式不同，無法區分是網站改版還是分析方式改變，不納入比對）。'}
               {!ctl.running && ctl.disabledReason ? `（${ctl.disabledReason}）` : ''}
             </Typography>
           )}
@@ -183,7 +183,7 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
       {!!events.length && (
         <Section title={`事件時間軸（${events.length}）`}>
           <Box sx={pad}>
-            <Typography fontSize={12.5} color="text.secondary" mb={1.25} lineHeight={1.7}>功能變化依前後兩次分析的功能檢核比對，發生日期以兩次分析的日期推估；若兩次擷取的頁面不同可能誤判，因此只出現一次的變化列為「潛在」。</Typography>
+            <Typography fontSize={12.5} color="text.secondary" mb={1.25} lineHeight={1.7}>功能變化只認「穩定的升級」：之前每次分析都沒有、之後每次都維持；判定有起伏（例如有→沒有→有）的不列入。發生日期以前後兩次分析的日期推估；只出現在最新一次的變化列為「潛在」。</Typography>
             <Stack gap={1.5} data-testid="ca-threat-events">
               {events.map((e) => (
                 <Stack key={e.id} direction={{ xs: 'column', sm: 'row' }} gap={{ xs: 0.25, sm: 2 }}>

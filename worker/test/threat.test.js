@@ -10,10 +10,10 @@ import { processAnalyzeJob } from '../src/analyze.js';
 
 const sites = [{ id: 'a', name: '我方', is_own: true, pages_done: 2, status: 'done' }, { id: 'b', name: '競品B', is_own: false, pages_done: 2, status: 'done' }, { id: 'c', name: '競品C', is_own: false, pages_done: 2, status: 'done' }];
 const f = (name, value, ev = value === 'not_found' ? [] : [{ pageId: 'b1' }]) => ({ name, category: 'x', value, detail: `${name} 說明`, evidence: ev });
-const row = (run, site, features, day) => ({ project_id: 'p1', run_no: run, agent: 'function', site_id: site, data: { features }, created_at: `2026-12-${day}T00:00:00Z` });
+const row = (run, site, features, day) => ({ project_id: 'p1', run_no: run, agent: 'function', site_id: site, data: { method: 1, features }, created_at: `2026-12-${day}T00:00:00Z` });
 const models = { fast: 'gpt-5-mini', strong: 'gpt-5.5' };
 
-test('功能事件：只計競品的升級；下一次維持為已確認、只在最新一次為潛在、退回不列', () => {
+test('功能事件：只計競品的穩定升級；之後維持為已確認、只在最新一次為潛在、退回不列', () => {
   const history = [
     row(1, 'a', [f('線上付款', 'not_found')], '01'), row(2, 'a', [f('線上付款', 'yes', [{ pageId: 'a1' }])], '08'), // 我方不算
     row(1, 'b', [f('線上付款', 'not_found'), f('站內搜尋', 'partial'), f('常見問題', 'not_found')], '01'),
@@ -28,10 +28,24 @@ test('功能事件：只計競品的升級；下一次維持為已確認、只�
   const pay = ev.find((e) => e.detail.feature === '線上付款');
   assert.equal(pay.occurred_from, '2026-12-01'); assert.equal(pay.occurred_at, '2026-12-08'); assert.ok(pay.date_estimated);
   assert.equal(pay.detail.magnitude, 'full'); assert.equal(pay.evidence[0].url, 'https://b.example/pay');
-  assert.equal(pay.fingerprint, 'feat:b:線上付款:1-2');
+  assert.equal(pay.fingerprint, 'feat:b:線上付款:yes');
   assert.equal(pay.subject, 'feature:線上付款');
+  // 沒有判定方式標記（舊分析）或版本不同：不比較
+  assert.equal(detectFeatureEvents({ history: history.map((r) => ({ ...r, data: { features: r.data.features } })), sites }).length, 0);
+  assert.equal(detectFeatureEvents({ history: [row(1, 'b', [f('線上付款', 'not_found')], '01'), { ...row(2, 'b', [f('線上付款', 'yes')], '08'), data: { method: 2, features: [f('線上付款', 'yes')] } }], sites }).length, 0);
   // 資料不足的分析不比較
   assert.equal(detectFeatureEvents({ history: [row(1, 'b', [f('線上付款', 'not_found')], '01'), { ...row(2, 'b', [], '08'), data: { insufficient: true } }], sites }).length, 0);
+});
+
+test('功能事件：AI 判定起伏（實際資料的型態）不列為事件；同一變化只產生 1 個事件', () => {
+  const series = (vals) => vals.map((v, i) => row(i + 1, 'b', [f('X', v)], String(i + 1).padStart(2, '0')));
+  const one = (vals) => detectFeatureEvents({ history: series(vals), sites }).map((e) => `${e.before_value}→${e.after_value}@${e.detail.toRun}:${e.status}`);
+  assert.deepEqual(one(['partial', 'partial', 'partial', 'not_found', 'not_found', 'partial', 'partial', 'not_found', 'partial', 'partial']), []); // 第一次就有
+  assert.deepEqual(one(['not_found', 'not_found', 'partial', 'partial', 'not_found', 'not_found', 'yes', 'partial', 'not_found', 'partial', 'partial']), []); // 曾達到又退回
+  assert.deepEqual(one(['not_found', 'not_found', 'yes', 'yes', 'yes', 'partial', 'partial', 'yes', 'partial']), ['未發現→部分提供@3:confirmed']); // 有不穩定，只認部分
+  assert.deepEqual(one(['partial', 'partial', 'not_found', 'partial', 'yes', 'yes', 'yes']), ['部分提供→有@5:confirmed']);
+  assert.deepEqual(one(['not_found', 'partial', 'partial', 'yes', 'yes']), ['部分提供→有@4:confirmed', '未發現→部分提供@2:confirmed']);
+  assert.deepEqual(one(['not_found', 'not_found', 'yes']), ['未發現→有@3:potential']);
 });
 
 test('市場事件：年增率低於門檻才列；官方統計為已確認', () => {
@@ -139,8 +153,8 @@ test('完整流程：事件寫入、AI 歸納、程式評分；第二期比較�
   assert.equal(run2.upgraded_count, 1);
   // 市場事件歷史保留，功能事件 fingerprint 不重複
   assert.equal(ti.events.filter((e) => e.source_key === 'einvoice').length, 1);
-  assert.equal(ti.events.filter((e) => e.fingerprint === 'feat:b:線上付款:1-2').length, 1);
-  assert.equal(ti.events.find((e) => e.fingerprint === 'feat:b:線上付款:1-2').status, 'confirmed');
+  assert.equal(ti.events.filter((e) => e.fingerprint === 'feat:b:線上付款:yes').length, 1);
+  assert.equal(ti.events.find((e) => e.fingerprint === 'feat:b:線上付款:yes').status, 'confirmed');
 
   // AI 失敗：執行紀錄為失敗，任務失敗，既有威脅保留
   r = await processAnalyzeJob({ ...job('t3'), run_no: 3 }, { store, models, callModel: threatCall({ fail: true }), log: () => {}, touchMs: 10_000 });

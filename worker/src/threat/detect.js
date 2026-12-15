@@ -1,9 +1,10 @@
 // 威脅事件偵測（程式判斷，不經 AI）
-// 1. 功能變化：比對同一專案歷次分析的功能檢核（ca_results agent = function），只計「升級」：
+// 1. 功能變化：比對同一專案歷次分析的功能檢核（ca_results agent = function），只計「穩定的升級」（見 detectFeatureEvents）
 //    未發現 → 部分／有（feature_added）、部分 → 有（feature_upgraded）；只看競品（不含我方網站）
-//    下一次分析仍維持 → 已確認（confirmed）；只在最新一次出現 → 潛在（potential）；下一次又退回 → 不列為事件
 //    事件日期無法精確得知：以前後兩次分析的日期為推估區間（date_estimated）
 // 2. 市場變化：已確認產業的電子發票金額年增率明顯下滑（官方統計，confirmed）
+import { FUNCTION_METHOD } from '../agents/function.js';
+
 const RANK = { not_found: 0, partial: 1, yes: 2 };
 const VALUE_TEXT = { not_found: '未發現', partial: '部分提供', yes: '有' };
 export const DECLINE = { yoyPeriod: -0.10, yoyMonth: -0.15 }; // 年增率低於此值列為市場衰退事件
@@ -11,37 +12,42 @@ const day = (t) => (t ? new Date(t).toISOString().slice(0, 10) : null);
 
 /**
  * history: [{ run_no, site_id, data, created_at }]（agent = function、run_no ≥ 1）
+ * AI 功能判定在不同次分析間會有起伏（例如 部分→未發現→部分），所以只認「穩定的升級」：
+ *   第 i 次達到某個值 v，且之前每一次都低於 v（以前從未達到過）、之後每一次都維持 ≥ v
+ *   之後至少還有 1 次分析 → 已確認；第 i 次就是最新一次 → 潛在
+ *   同一網站、同一功能、同一個值只產生 1 個事件；曾經達到又退回的值不列（判定不穩定）
+ * 只比對判定方式相同（data.method = FUNCTION_METHOD）的分析；0.25.1 以前的分析沒有標記，不納入
  * 回傳事件列（不含 id），fingerprint 同一變化每次相同
  */
-export function detectFeatureEvents({ history, sites, pagesById = new Map() }) {
+export function detectFeatureEvents({ history, sites, pagesById = new Map(), method = FUNCTION_METHOD }) {
   const out = [];
   for (const site of sites.filter((s) => !s.is_own)) {
-    const runs = history.filter((r) => r.site_id === site.id && Array.isArray(r.data?.features) && !r.data?.insufficient).sort((a, b) => a.run_no - b.run_no);
-    for (let i = 1; i < runs.length; i++) {
-      const prev = runs[i - 1]; const cur = runs[i]; const next = runs[i + 1] || null;
-      const prevBy = new Map(prev.data.features.map((f) => [f.name, f]));
-      const nextBy = next ? new Map(next.data.features.map((f) => [f.name, f])) : null;
-      for (const f of cur.data.features) {
-        const p = prevBy.get(f.name);
-        if (!p || !(f.value in RANK) || !(p.value in RANK) || RANK[f.value] <= RANK[p.value]) continue;
-        let status = 'potential';
-        if (nextBy) {
-          const n = nextBy.get(f.name);
-          if (!n || RANK[n.value] < RANK[f.value]) continue; // 下一次退回：可能是擷取範圍不同，不列為事件
-          status = 'confirmed';
-        }
-        const kind = p.value === 'not_found' ? 'feature_added' : 'feature_upgraded';
-        const evidence = (f.evidence || []).map((e) => {
+    const runs = history.filter((r) => r.site_id === site.id && Array.isArray(r.data?.features) && !r.data?.insufficient && r.data.method === method).sort((a, b) => a.run_no - b.run_no);
+    if (runs.length < 2) continue;
+    const names = [...new Set(runs.flatMap((r) => r.data.features.map((f) => f.name)))];
+    for (const name of names) {
+      const series = runs.map((r) => ({ run: r, f: r.data.features.find((x) => x.name === name) })).filter((x) => x.f && x.f.value in RANK);
+      let yesAt = -1;
+      for (const v of ['yes', 'partial']) {
+        const i = series.findIndex((x) => RANK[x.f.value] >= RANK[v]);
+        if (i < 1) continue; // 第一次分析就有，或從未達到
+        if (series.slice(i).some((x) => RANK[x.f.value] < RANK[v])) continue; // 之後又退回：判定不穩定
+        if (v === 'yes') yesAt = i;
+        else if (i === yesAt) continue; // 未發現→有 只產生 1 個事件
+        const prev = series[i - 1]; const cur = series[i]; const next = series[i + 1] || null;
+        const before = prev.f.value; const after = v; // 顯示穩定維持的值（這次判定較高但之後退回的不採用）
+        const kind = before === 'not_found' ? 'feature_added' : 'feature_upgraded';
+        const evidence = (cur.f.evidence || []).map((e) => {
           const pg = pagesById.get(e.pageId);
-          return { type: 'page', pageId: e.pageId, label: pg?.title || pg?.path || '擷取頁面', url: pg?.url || null, path: pg?.path || null, fetchedAt: cur.created_at, tier: 5 };
+          return { type: 'page', pageId: e.pageId, label: pg?.title || pg?.path || '擷取頁面', url: pg?.url || null, path: pg?.path || null, fetchedAt: cur.run.created_at, tier: 5 };
         });
         out.push({
-          site_id: site.id, source_key: 'run_diff', kind, subject: `feature:${f.name}`,
-          title: kind === 'feature_added' ? `${site.name} 新增「${f.name}」` : `${site.name} 的「${f.name}」由部分提供變為完整提供`,
-          before_value: VALUE_TEXT[p.value], after_value: VALUE_TEXT[f.value],
-          detail: { feature: f.name, category: f.category || null, observed: f.detail || '', fromRun: prev.run_no, toRun: cur.run_no, confirmedRun: next?.run_no || null, magnitude: p.value === 'not_found' && f.value === 'yes' ? 'full' : 'partial' },
-          occurred_from: day(prev.created_at), occurred_at: day(cur.created_at), date_estimated: true, status, evidence,
-          fingerprint: `feat:${site.id}:${f.name}:${prev.run_no}-${cur.run_no}`,
+          site_id: site.id, source_key: 'run_diff', kind, subject: `feature:${name}`,
+          title: kind === 'feature_added' ? `${site.name} 新增「${name}」` : `${site.name} 的「${name}」由部分提供變為完整提供`,
+          before_value: VALUE_TEXT[before], after_value: VALUE_TEXT[after],
+          detail: { feature: name, category: cur.f.category || null, observed: cur.f.detail || '', fromRun: prev.run.run_no, toRun: cur.run.run_no, confirmedRun: next?.run.run_no || null, laterRuns: series.length - i - 1, magnitude: before === 'not_found' && after === 'yes' ? 'full' : 'partial' },
+          occurred_from: day(prev.run.created_at), occurred_at: day(cur.run.created_at), date_estimated: true, status: next ? 'confirmed' : 'potential', evidence,
+          fingerprint: `feat:${site.id}:${name}:${v}`,
         });
       }
     }
