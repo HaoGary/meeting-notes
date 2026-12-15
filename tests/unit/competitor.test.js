@@ -190,5 +190,9 @@ describe('整合行動清單（actionPlan）', () => {
     expect(linked.map((t) => t.actionId)).toEqual(['o4', undefined]);
     expect(actionOf(buildActionPlan({ items, threats: linked }), 'threats', linked[0]).id).toBe('o4');
     expect(linkThreatActions(null, {})).toBeNull();
+    // 新格式且 AI 回報沒有對應（actionId: null）：不用關鍵詞比對
+    const n = buildActionPlan({ items, suggestions: [{ feature: '優化門市查詢動線', actionId: null }] });
+    expect(n.items[0].refs.market).toEqual([]); expect(n.others.market).toHaveLength(1);
+    expect(linkThreatActions([{ id: 't1', name: 'A' }], { threats: [{ name: 'A', actionId: null }] })[0].actionId).toBeNull();
   });
 });

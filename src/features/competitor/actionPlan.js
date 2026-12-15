@@ -29,6 +29,7 @@ const pageIds = (list) => new Set((list || []).map((e) => e?.pageId).filter(Bool
 // actionId：AI 已對應的改善建議（Worker 0.25.3 起，程式驗證過編號）；有就直接採用，沒有才用關鍵詞比對
 function bestItem(items, texts, pages, actionId) {
   if (actionId) { const it = items.find((x) => x.id === actionId); if (it) return { it, dice: 1, by: 'ai' }; }
+  if (actionId === null) return null; // 新格式（AI 已判斷）且回報沒有對應：不再用關鍵詞比對，避免把新建議併入既有項目
   let best = null;
   for (const it of items) {
     const itPages = pageIds([...(it.compEvidence || []), ...(it.ownEvidence || []), ...(it.evidence || [])]);
@@ -73,6 +74,6 @@ export function actionOf(plan, kind, source) {
 // 威脅（ca_threats，最新一期）補上 Threat Agent 回報的對應項目：同一次分析的 threat 結果（ca_results）以威脅名稱對應
 export function linkThreatActions(threats, threatResult) {
   if (!threats) return threats;
-  const byName = new Map((threatResult?.threats || []).filter((x) => x.actionId).map((x) => [x.name, x.actionId]));
+  const byName = new Map((threatResult?.threats || []).filter((x) => 'actionId' in x).map((x) => [x.name, x.actionId ?? null])); // null＝AI 判斷沒有對應
   return byName.size ? threats.map((t) => (byName.has(t.name) ? { ...t, actionId: byName.get(t.name) } : t)) : threats;
 }

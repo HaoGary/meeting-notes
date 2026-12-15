@@ -155,12 +155,7 @@ export function buildReportBlocks({ project: p, results, threats = null }) {
     for (const w of mk.warnings || []) note(`⚠ ${w}`);
     if (mk.summary) para(`${mk.summary}（AI 推論）`);
     const sg = mk.suggestions || [];
-    if (sg.length && o) {
-      h(3, `功能建議的去向（${sg.length}）`);
-      note('功能建議已整合到行動清單，優先級以行動清單為準。');
-      const mp = buildActionPlan({ items: o.items || [], suggestions: sg, market: isMarketMode(p) });
-      ul(sg.map((x) => { const d = mp.items.find((it) => it.refs.market.some((y) => y.feature === x.feature)); return `${x.feature} → ${d ? `已併入「${isMarketMode(p) ? '' : `${d.priority} `}${d.title}」` : '列在「其他來源建議」'}`; }));
-    } else if (sg.length) table(['優先級', '建議功能', '市場發現', '理由', '驗證方式', '競品現況', '依據強度'],
+    if (sg.length && o) { /* 功能建議已整合到行動清單（與畫面相同，不另列去向） */ } else if (sg.length) table(['優先級', '建議功能', '市場發現', '理由', '驗證方式', '競品現況', '依據強度'],
       sg.map((x) => [x.priority, x.feature, `${x.marketFinding}${x.metrics?.length ? `（${x.metrics.map((y) => `${y.label} ${y.text}`).join('；')}）` : ''}`, x.reason, x.validation, x.competitorRef?.sites?.join('、') || '沒有競品依據', `${x.strength || ''}${x.strengthReasons?.length ? `（${x.strengthReasons.join('、')}）` : ''}`]));
     else para('沒有通過依據檢查的功能建議');
     if (mk.opportunities?.length) { h(3, '市場機會'); ul(mk.opportunities.map((x) => `**${x.title}**：${x.detail}`)); }

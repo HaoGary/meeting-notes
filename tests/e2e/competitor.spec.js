@@ -634,16 +634,9 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   // AI 市場洞察：數字來自市場指標；依據強度、敘述類型標示；示範專案不能重新產生
   const ins = page.getByTestId('ca-insight');
   await expect(page.getByText('AI 市場洞察與功能建議')).toBeVisible();
-  // 功能建議已整合到分析結果的行動清單：預設只顯示去向；完整市場建議收合
-  const dest = ins.getByTestId('ca-insight-destinations');
-  await expect(dest.getByTestId('ca-insight-item')).toHaveCount(2);
-  await expect(dest.getByTestId('ca-insight-item').first()).toContainText('補上線上付款→ 已併入「P1 加入線上付款」');
-  await ins.getByRole('button', { name: '展開查看完整市場建議' }).click();
-  const full = ins.getByRole('table').getByTestId('ca-insight-item');
-  await expect(full.first()).toContainText('中');
-  await expect(full.first()).toContainText('近 12 個月年增率+4.8%');
-  await full.first().click();
-  await expect(ins.getByText('依據強度降一級：只有 1 個競品採用')).toBeVisible();
+  // 功能建議已整合到分析結果的行動清單：市場數據頁不再顯示功能建議（只留市場機會與待驗證）
+  await expect(ins.getByTestId('ca-insight-destinations')).toHaveCount(0);
+  await expect(ins.getByTestId('ca-insight-item')).toHaveCount(0);
   await expect(ins.getByTestId('ca-insight-opps')).toContainText('旺季前導購');
   await expect(ins.getByTestId('ca-insight-verify')).toContainText('比對各縣市來源訂單占比');
   await expect(ins.getByText('市場事實').first()).toBeVisible();
@@ -652,7 +645,7 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   // 報告：市場數據與產品機會章節
   await page.getByRole('tab', { name: '報告', exact: true }).click();
   await expect(page.getByTestId('ca-report-market')).toContainText('6. 市場數據與產品機會');
-  await expect(page.getByTestId('ca-report-market')).toContainText('補上線上付款');
+  await expect(page.getByTestId('ca-report-market')).not.toContainText('補上線上付款'); // 功能建議已整合到行動清單，市場章節不再列出
   errors.assertNone();
 });
 
@@ -766,14 +759,14 @@ test('整合行動清單：改善建議標示市場與威脅來源、展開看�
   // 報告：同樣的整合清單；市場章節只列功能建議的去向
   await page.getByRole('tab', { name: '報告' }).click();
   await expect(page.locator('#ca-report').getByTestId('ca-other-sources')).toContainText('競品加入線上客服入口');
-  await expect(page.getByTestId('ca-report-market').getByTestId('ca-insight-destinations')).toContainText('首屏加入旺季主題行程→ 已併入');
+  await expect(page.getByTestId('ca-report-market').getByTestId('ca-insight-destinations')).toHaveCount(0);
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.getByTestId('ca-export-notion').click();
   await page.getByTestId('ca-export-copy').click();
   const md = await page.evaluate(() => navigator.clipboard.readText());
   expect(md).toContain('其他來源建議（1）');
   expect(md).toContain('威脅：競品陸續推出線上付款（高 25）');
-  expect(md).toContain('補上線上付款 → 已併入「P1 加入線上付款」');
+  expect(md).not.toContain('功能建議的去向');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('tab', { name: '結果' }).click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
