@@ -114,6 +114,15 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
       .catch((e) => setError(loadErrorMessage(e, { forbidden: '沒有「檢視競品分析」權限', notFound: '找不到這個分析專案，可能已被刪除。' })));
   }, [load, api]);
   const busy = p && isBusy(p.status);
+  // 分析結果摘要下方的威脅一行結論：只在「分析結果」頁讀取；讀不到（例如資料庫尚未更新）就不顯示
+  const [threatBrief, setThreatBrief] = useState(null);
+  const threatKey = p && !isShotsProject(p) && tabKey === 'results' ? `${p.id}-${p.status}-${p.runNo}` : null;
+  useEffect(() => {
+    if (!threatKey) return undefined;
+    let stop = false;
+    api.competitor.threats(projectId).then((d) => { if (!stop) setThreatBrief(d); }).catch(() => { if (!stop) setThreatBrief(null); });
+    return () => { stop = true; };
+  }, [threatKey, api, projectId]);
   // 輪詢：上一次完成後才排下一次，網路慢時請求不會重疊
   useEffect(() => {
     if (!busy) return undefined;
@@ -211,6 +220,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
         canRun: canManage && !p.demo, running: busy && p.status === 'analyzing',
         disabledReason: !aiOn ? 'AI 分析尚未啟用' : !p.runNo ? '請先完成 AI 分析' : busy ? '專案正在執行中' : '',
         onRun: () => run(() => api.competitor.startThreatAnalysis(p.id), '已開始分析威脅'),
+        onGoMarket: () => onTab('market'),
       };
       return <ThreatTab api={api.competitor} project={p} ctl={threatCtl} />;
     }
@@ -218,7 +228,19 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
     if (!hasResult) return resultEmpty();
     const props = { project: p, results: agents, pages };
     if (tab === 'function') return <FlowPlanTab {...props} />; // 跨競品整合的建議功能與流程（不再依網站呈現）
-    if (tab === 'results') return <ResultsTab {...props} />;
+    if (tab === 'results') {
+      // 跨頁一行結論：市場（AI 市場洞察的第一句）、威脅（優先處理的威脅）；點擊前往該頁
+      const links = [];
+      const mk = agents.market?.project;
+      const firstSentence = (t) => (String(t || '').match(/^[^。！？；]+/) || [''])[0].trim(); // 只取第一個分句，完整內容在市場數據頁
+      if (mk && !mk.insufficient && mk.summary) links.push({ key: 'market', label: '市場', page: '市場數據', text: firstSentence(mk.summary), onGo: () => onTab('market') });
+      const top = threatBrief?.threats?.[0];
+      if (threatBrief?.run) {
+        links.push({ key: 'threats', label: '威脅', page: '威脅預警', onGo: () => onTab('threats'),
+          text: top ? `優先處理「${top.name}」（${{ high: '高', medium: '中', low: '低' }[top.level]} ${top.score}）；共 ${threatBrief.threats.length} 個威脅` : '最近一次威脅分析沒有偵測到需要注意的威脅' });
+      }
+      return <ResultsTab {...props} links={links} />;
+    }
     return <ReportTab api={api} project={p} pages={pages} results={{ ...agents, report: results.report }} />;
   };
 

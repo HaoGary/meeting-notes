@@ -722,3 +722,22 @@ test('威脅預警：結論優先（優先處理、等級分布、風險矩陣�
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   errors.assertNone();
 });
+
+test('跨頁連結：分析結果摘要下方顯示市場與威脅各一行，點擊前往該頁；報告不顯示；威脅「對應行動」', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, 'competitor-cp_demo~results');
+  const links = page.getByTestId('ca-cross-links');
+  await expect(links).toContainText('市場旅遊消費在春季與年底明顯走高，北部集中度高前往市場數據');
+  await expect(links).toContainText('威脅優先處理「競品陸續推出線上付款」（高 25）；共 2 個威脅');
+  await page.getByTestId('ca-cross-link-threats').click();
+  await expect(page.getByRole('tab', { name: '威脅預警', selected: true })).toBeVisible();
+  await page.getByTestId('ca-threat-item').first().getByRole('button', { name: '展開查看更多' }).click();
+  await expect(page.getByTestId('ca-threat-detail')).toContainText('對應行動：預約後線上付款、付款狀態查詢');
+  await page.getByRole('tab', { name: '分析結果' }).click();
+  await page.getByTestId('ca-cross-link-market').click();
+  await expect(page.getByRole('tab', { name: '市場數據', selected: true })).toBeVisible();
+  await page.getByRole('tab', { name: '報告' }).click();
+  await expect(page.getByText('4. 優先改善建議').first()).toBeVisible();
+  await expect(page.getByTestId('ca-cross-links')).toHaveCount(0);
+  errors.assertNone();
+});

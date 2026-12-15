@@ -6,7 +6,7 @@
 // - 依據、評分理由、完整清單都收在「依據 n」、點開或詳細分頁中，不會刪除
 import { Fragment, useMemo, useState } from 'react';
 import {
-  Alert, Box, Chip, IconButton, Popover, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tooltip, Typography,
+  Alert, Box, Button, Chip, IconButton, Popover, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tooltip, Typography,
 } from '@mui/material';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import { CORE_FEATURES, PRIORITY, chapterLabel, chunkSites, featureValue, isMarketMode, reportChapters } from './constants';
@@ -58,7 +58,8 @@ function FindingItem({ item, chips }) {
 }
 
 // ── 1. 整體分析摘要 ──
-function SummarySection({ c, m, items, sites, market, title = '1. 整體分析摘要' }) {
+// links：其他頁面的一行結論（市場數據、威脅預警），點擊前往該頁；只在畫面顯示，報告與 PDF 不含
+function SummarySection({ c, m, items, sites, market, title = '1. 整體分析摘要', links = [] }) {
   const summary = m?.summary || c?.summary;
   return (
     <Section title={title}>
@@ -66,6 +67,17 @@ function SummarySection({ c, m, items, sites, market, title = '1. 整體分析�
         {summary ? <Typography fontSize={14.5} lineHeight={1.8}>{summary}</Typography> : <NoData>資料不足：AI 結論摘要沒有完成</NoData>}
         {m?.keyPoints?.length > 0 && (
           <Box component="ul" sx={{ m: 0, mt: 1, pl: 2.25, '& li': { fontSize: 13.5, lineHeight: 1.8 } }}>{m.keyPoints.slice(0, 3).map((t, i) => <li key={i}>{t}</li>)}</Box>
+        )}
+        {links.length > 0 && (
+          <Stack gap={0.5} mt={1.25} pt={1.25} sx={{ borderTop: '1px solid #eceae6' }} data-testid="ca-cross-links">
+            {links.map((l) => (
+              <Stack key={l.key} direction="row" columnGap={1} alignItems="baseline" flexWrap="wrap">
+                <Typography fontSize={13} fontWeight={700} sx={{ flex: 'none' }}>{l.label}</Typography>
+                <Typography fontSize={13.5} lineHeight={1.7} sx={{ flex: { xs: '1 1 calc(100% - 40px)', sm: 1 }, minWidth: 0 }}>{l.text}</Typography>
+                <Button size="small" onClick={l.onGo} sx={{ px: 0.75, py: 0, minWidth: 0, fontSize: 12.5, flex: 'none', ml: { xs: '28px', sm: 0 } }} data-testid={`ca-cross-link-${l.key}`}>前往{l.page} →</Button>
+              </Stack>
+            ))}
+          </Stack>
         )}
       </Box>
     </Section>
@@ -378,7 +390,7 @@ function ActionsSection({ o, items: all, report, market, thumb, sites, title }) 
  * 分析結果（分頁與報告共用）
  * results：各 Agent 結果（{ agent: { siteId | 'project': data } }）；report：報告模式（建議預設展開、不顯示篩選）
  */
-export default function ResultsTab({ project, results, pages, report = false }) {
+export default function ResultsTab({ project, results, pages, report = false, links = [] }) {
   const ev = useEvidence(pages, project.sites);
   const stale = useMemo(() => staleEvidence(results, pages), [results, pages]);
   const c = ok(results.compare?.project); const o = ok(results.optimize?.project); const m = ok(results.master?.project);
@@ -396,7 +408,7 @@ export default function ResultsTab({ project, results, pages, report = false }) 
           分析完成後網站已重新擷取，{stale.missing === stale.total ? '結論引用的頁面都' : `結論引用的 ${stale.total} 個頁面中有 ${stale.missing} 個`}已更新，舊截圖無法顯示。結論仍依上次擷取的內容，請按「重新分析」更新結論與依據。
         </Alert>
       )}
-      <SummarySection c={c} m={m} items={items} sites={sites} market={market} title={chapterLabel(chapters, 'summary')} />
+      <SummarySection c={c} m={m} items={items} sites={sites} market={market} title={chapterLabel(chapters, 'summary')} links={report ? [] : links} />
       <CompareSection results={results} sites={sites} c={c} chips={ev.chips} report={report} findings={!shots} title={chapterLabel(chapters, 'compare')} />
       <FeatureSection c={c} sites={sites} report={report} title={chapterLabel(chapters, 'features')} />
       <ActionsSection project={project} o={o} items={items} report={report} thumb={ev.thumb} market={market} sites={sites} title={chapterLabel(chapters, 'actions')} />

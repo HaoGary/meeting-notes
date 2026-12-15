@@ -36,6 +36,9 @@ function EvidenceLinks({ list }) {
     : <Box key={i} component="span" sx={{ fontSize: 12.5, mr: 1, color: 'text.secondary' }}>{x.label}</Box>));
 }
 
+// 產業消費變化的數字只在「市場數據」頁呈現：威脅頁只列事件一行＋前往連結
+const MarketLink = ({ onGo }) => <Link component="button" type="button" onClick={onGo} underline="hover" sx={{ fontSize: 12.5, verticalAlign: 'baseline' }} data-testid="ca-threat-market-link">看市場數據 →</Link>;
+
 // 評分：可能性、影響、可信度以 5 格指標呈現
 function Meter({ label, value }) {
   return (
@@ -77,7 +80,7 @@ function Matrix({ threats }) {
   );
 }
 
-function ThreatItem({ t, n, events, siteName, open, onToggle }) {
+function ThreatItem({ t, n, events, siteName, open, onToggle, onGoMarket }) {
   const evs = t.eventIds.map((id) => events.find((e) => e.id === id)).filter(Boolean);
   const who = [...t.siteIds.map(siteName).filter(Boolean), ...(t.markets || []).map((m) => m.name)];
   return (
@@ -104,7 +107,7 @@ function ThreatItem({ t, n, events, siteName, open, onToggle }) {
           {t.needsVerification && <Typography fontSize={12.5} color="#b45309" fontWeight={600}>待驗證：投入資源前先確認</Typography>}
           <Box component="ul" sx={{ m: 0, pl: 2.25, '& li': { fontSize: 13.5, lineHeight: 1.75 } }}>
             {t.impactText && <li><b>影響：</b><Em text={t.impactText} /></li>}
-            {!!t.features?.length && <li><b>建議功能：</b>{t.features.join('、')}</li>}
+            {!!t.features?.length && <li><b>對應行動：</b>{t.features.join('、')}</li>}
             {t.validation && <li><b>驗證：</b><Em text={t.validation} /></li>}
             <li><b>五力：</b>{FORCE[t.force]}・首次偵測 {fmtDate(t.firstDetectedAt)}</li>
           </Box>
@@ -121,7 +124,7 @@ function ThreatItem({ t, n, events, siteName, open, onToggle }) {
                   <Typography key={e.id} fontSize={12.5} lineHeight={1.6}>
                     <Box component="span" sx={{ color: 'text.secondary', mr: 0.75, fontVariantNumeric: 'tabular-nums' }}>{eventDate(e)}</Box>
                     {e.title}{e.before ? `（${e.before}→${e.after}）` : ''}{e.status === 'potential' ? '・潛在' : ''}
-                    <Box component="span" sx={{ ml: 0.75 }}><EvidenceLinks list={e.evidence} /></Box>
+                    <Box component="span" sx={{ ml: 0.75 }}>{e.kind === 'market_decline' && onGoMarket ? <MarketLink onGo={onGoMarket} /> : <EvidenceLinks list={e.evidence} />}</Box>
                   </Typography>
                 ))}
               </Stack>
@@ -212,7 +215,7 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
 
       {!!threats.length && (
         <Section title={`威脅清單（${threats.length}）`}>
-          {threats.map((t, i) => <ThreatItem key={t.id} t={t} n={i + 1} events={events} siteName={siteName} open={!!open[t.id]} onToggle={() => setOpen((o) => ({ ...o, [t.id]: !o[t.id] }))} />)}
+          {threats.map((t, i) => <ThreatItem key={t.id} t={t} n={i + 1} events={events} siteName={siteName} open={!!open[t.id]} onToggle={() => setOpen((o) => ({ ...o, [t.id]: !o[t.id] }))} onGoMarket={ctl.onGoMarket} />)}
         </Section>
       )}
 
@@ -224,9 +227,9 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
                 <Typography fontSize={12.5} color="text.secondary" sx={{ width: 84, flex: 'none', fontVariantNumeric: 'tabular-nums' }} title={e.dateEstimated ? '推估：前後兩次分析之間' : ''}>{eventDate(e)}</Typography>
                 <Box minWidth={0} flex={1}>
                   <Typography fontSize={13.5} lineHeight={1.6}>
-                    {e.title}{e.before ? <Box component="span" sx={{ color: 'text.secondary' }}>（{e.before}→<b>{e.after}</b>）</Box> : e.after ? <Box component="span" sx={{ color: 'text.secondary' }}>（<b>{e.after}</b>）</Box> : null}
+                    {e.title}{e.before ? <Box component="span" sx={{ color: 'text.secondary' }}>（{e.before}→<b>{e.after}</b>）</Box> : e.after && !(e.kind === 'market_decline' && ctl.onGoMarket) ? <Box component="span" sx={{ color: 'text.secondary' }}>（<b>{e.after}</b>）</Box> : null}
                     {' '}<Tag c={STATUS[e.status].slice(1, 3)} label={STATUS[e.status][0]} title={STATUS[e.status][3]} />
-                    <Box component="span" sx={{ ml: 1 }}><EvidenceLinks list={e.evidence} /></Box>
+                    <Box component="span" sx={{ ml: 1 }}>{e.kind === 'market_decline' && ctl.onGoMarket ? <MarketLink onGo={ctl.onGoMarket} /> : <EvidenceLinks list={e.evidence} />}</Box>
                   </Typography>
                 </Box>
               </Stack>
