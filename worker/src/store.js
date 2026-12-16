@@ -61,6 +61,12 @@ export function createSupabaseStore({ url, key }) {
       }
       return out;
     },
+    // 新進入者（稅籍設立日期）：mk_new_entrants（SQL 未執行時會丟出錯誤，呼叫端略過）
+    async marketNewEntrants(codes) {
+      const out = [];
+      for (const code of codes) out.push({ code, ...(await rpc('mk_new_entrants', { p_industries: [code] })) });
+      return out;
+    },
     async industryCandidates() { return ok(await sb.from('mk_industries').select('code, name').eq('has_consumption', true).in('level', ['mid', 'group']).order('sort'), 'industry candidates'); },
     async sitesOf(projectId) { return ok(await sb.from('ca_sites').select('*').eq('project_id', projectId).order('sort'), 'sites'); },
     async download(path) {
@@ -174,6 +180,11 @@ export function createSupabaseStore({ url, key }) {
       async setHasConsumption(codes) {
         ok(await sb.from('mk_industries').update({ has_consumption: true }).in('code', codes), 'has_consumption on');
         ok(await sb.from('mk_industries').update({ has_consumption: false }).in('level', ['mid', 'group']).not('code', 'in', `(${codes.map((c) => `"${c}"`).join(',')})`), 'has_consumption off');
+      },
+      // 新進入者（設立月份）：寫入本次快照後，刪除舊快照的資料列（整批覆蓋）
+      async replaceSetups(rows, statDate, touch) {
+        for (let i = 0; i < rows.length; i += 1000) { ok(await withRetry(() => sb.from('mk_business_setups').upsert(rows.slice(i, i + 1000), { onConflict: 'industry_code,city_name,setup_month' })), 'mk_business_setups upsert'); await touch?.(); }
+        ok(await sb.from('mk_business_setups').delete().lt('stat_date', statDate), 'mk_business_setups cleanup');
       },
       // 上一次快照的營業中家數合計（用於檢查資料是否異常縮水）
       async latestBusinessTotal() {

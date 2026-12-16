@@ -241,6 +241,7 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
                     {' '}<Tag c={STATUS[e.status].slice(1, 3)} label={STATUS[e.status][0]} title={STATUS[e.status][3]} />
                     <Box component="span" sx={{ ml: 1 }}>{e.kind === 'market_decline' && ctl.onGoMarket ? <MarketLink onGo={ctl.onGoMarket} /> : <EvidenceLinks list={e.evidence} />}</Box>
                   </Typography>
+                  {e.kind === 'new_registrations' && e.detail?.note && <Typography fontSize={12} color="text.secondary" lineHeight={1.6}>{e.detail.note}</Typography>}
                 </Box>
               </Stack>
             ))}
@@ -281,6 +282,7 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
               <li><b>影響</b>：基礎 1；產業重要功能、我方未完整提供、2 個以上競品或產業層級、變化幅度大各 +1</li>
               <li><b>可信度</b>：最佳來源等級，多個來源 +1；2 以下最高只列為中並標示待驗證</li>
               <li><b>功能變化</b>只認穩定的升級（之前都沒有、之後都維持）；新聞提及次數或搜尋熱度不視為市占率</li>
+              <li><b>新進入者</b>：稅籍登記設立日期，近 12 個月新設立家數 ÷ 前 12 個月，再除以全部行業同期比值 ≥ 1.15，且近 12 個月至少 30 家（資料只含營業中店家）</li>
             </Box>
             {data.sources.map((s) => (
               <Typography key={s.key} fontSize={12.5} color="text.secondary" lineHeight={1.7}>

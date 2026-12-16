@@ -152,15 +152,33 @@ export function parseCsvLine(line) {
   return out.map((s) => s.trim());
 }
 
+// 設立日期 → 設立月份（YYYY-MM-01）：民國年 YYYMMDD／YYMMDD（例 1120315）、西元 YYYYMMDD、或以 / - . 分隔；無法解析回傳 null
+export function setupMonthOf(raw, now = new Date()) {
+  const t = String(raw || '').trim();
+  if (!t) return null;
+  let y; let m;
+  const sep = /^(\d{2,4})[/.-](\d{1,2})(?:[/.-]\d{1,2})?$/.exec(t);
+  if (sep) { y = Number(sep[1]); m = Number(sep[2]); if (y < 1000) y += 1911; }
+  else if (/^\d{8}$/.test(t) && Number(t.slice(0, 4)) >= 1900) { y = Number(t.slice(0, 4)); m = Number(t.slice(4, 6)); }
+  else if (/^\d{6,7}$/.test(t)) { y = Number(t.slice(0, -4)) + 1911; m = Number(t.slice(-4, -2)); }
+  else return null;
+  if (!(m >= 1 && m <= 12) || y < 1900 || y > now.getUTCFullYear() + 1) return null;
+  return `${y}-${String(m).padStart(2, '0')}-01`;
+}
+export const SETUP_MONTHS = 36; // 只保留近 36 個月設立的家數（新進入者分析用）
+
 // 逐行彙總：行業代號（主行業）× 縣市 → 家數；同時收集細類名稱
-export async function aggregateTaxCsv(lines) {
+// 新進入者：行業代號 × 縣市 × 設立月份（近 SETUP_MONTHS 個月）→ 家數；設立日期無法解析的資料列只計數，不影響營業家數
+export async function aggregateTaxCsv(lines, { now = new Date() } = {}) {
   let header = null; const counts = new Map(); const names = new Map(); let total = 0; let skipped = 0;
+  const setups = new Map(); let badDates = 0;
+  const since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - SETUP_MONTHS + 1, 1)).toISOString().slice(0, 10);
   for await (const rawLine of lines) {
     const line = rawLine.replace(/^﻿/, '');
     if (!line.trim()) continue;
     const cols = parseCsvLine(line);
     if (!header) {
-      header = { addr: cols.indexOf('營業地址'), code: cols.indexOf('行業代號'), name: cols.indexOf('名稱') };
+      header = { addr: cols.indexOf('營業地址'), code: cols.indexOf('行業代號'), name: cols.indexOf('名稱'), setup: cols.indexOf('設立日期') };
       if (header.addr < 0 || header.code < 0) throw new Error(`稅籍資料欄位不符：${cols.slice(0, 10).join(',')}`);
       continue;
     }
@@ -169,13 +187,18 @@ export async function aggregateTaxCsv(lines) {
     total++;
     const k = `${code}|${city}`; counts.set(k, (counts.get(k) || 0) + 1);
     if (header.name >= 0 && cols[header.name] && !names.has(code)) names.set(code, cols[header.name]);
+    if (header.setup >= 0) {
+      const month = setupMonthOf(cols[header.setup], now);
+      if (!month) badDates++;
+      else if (month >= since) { const sk = `${k}|${month}`; setups.set(sk, (setups.get(sk) || 0) + 1); }
+    }
   }
   if (!header) throw new Error('稅籍資料是空的');
-  return { counts, names, total, skipped };
+  return { counts, names, total, skipped, setups, badDates, hasSetupColumn: header.setup >= 0 };
 }
 
 export async function syncBusinessCounts({ db, deps, runId, lines, now = new Date() }) {
-  const { counts, names, total, skipped } = await aggregateTaxCsv(lines);
+  const { counts, names, total, skipped, setups, badDates, hasSetupColumn } = await aggregateTaxCsv(lines, { now });
   const prevTotal = await db.latestBusinessTotal();
   const detail = { total, skipped, codes: names.size, cells: counts.size, previousTotal: prevTotal };
   if (!total) throw new Error('稅籍資料沒有可用的資料列');
@@ -189,7 +212,18 @@ export async function syncBusinessCounts({ db, deps, runId, lines, now = new Dat
   for (let i = 0; i < fine.length; i += 1000) await db.upsert('mk_industries', fine.slice(i, i + 1000), 'code');
   const rows = [...counts].map(([k, n]) => { const [industry_code, city_name] = k.split('|'); return { stat_date: statDate, industry_code, city_name, businesses: n, run_id: runId }; });
   for (let i = 0; i < rows.length; i += 1000) { await db.upsert('mk_business_counts', rows.slice(i, i + 1000), 'stat_date,industry_code,city_name'); await deps.touch?.(); }
-  return { rows: rows.length, latest: statDate, warning: null, detail };
+  // 新進入者（設立月份）：整批覆蓋、只保留最新快照；資料表尚未建立（未執行 SQL）或寫入失敗時只記錄警告，不影響營業家數
+  let warning = null;
+  detail.setups = { cells: setups.size, badDates, hasSetupColumn };
+  if (!hasSetupColumn) warning = '稅籍資料沒有「設立日期」欄位，未更新新進入者資料';
+  else if (db.replaceSetups) {
+    try {
+      const srows = [...setups].map(([k, n]) => { const [industry_code, city_name, setup_month] = k.split('|'); return { industry_code, city_name, setup_month, businesses: n, stat_date: statDate, run_id: runId }; });
+      await db.replaceSetups(srows, statDate, deps.touch);
+      detail.setups.rows = srows.length;
+    } catch (e) { warning = `新進入者資料未更新：${String(e.message || e).slice(0, 200)}`; }
+  }
+  return { rows: rows.length, latest: statDate, warning, detail };
 }
 
 // 下載稅籍 CSV 為逐行串流

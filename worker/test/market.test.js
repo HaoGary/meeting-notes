@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CITIES, aggregateTaxCsv, cityOfAddress, cleanConsumption, consumptionCodeOf, getJson, nameMap, parseCsvLine, runMarketSync,
+  CITIES, aggregateTaxCsv, setupMonthOf, syncBusinessCounts, cityOfAddress, cleanConsumption, consumptionCodeOf, getJson, nameMap, parseCsvLine, runMarketSync,
 } from '../src/market.js';
 
 const json = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
@@ -150,4 +150,36 @@ test('消費資料先於行業對照執行：自動先同步行業對照', async
   await runMarketSync({ db, deadline: Date.now() + 60_000, workerId: 'w', log: () => {}, fetchImpl: fakeApi(), sleep: async () => {} });
   assert.equal(db.runs.find((r) => r.id === 'r-c').status, 'done');
   assert.ok(db.t.mk_consumption_monthly.size > 0);
+});
+
+test('新進入者：設立日期解析（民國、西元、分隔符）與近 36 個月彙總；無法解析只計數', async () => {
+  const now = new Date('2026-12-12T00:00:00Z');
+  assert.equal(setupMonthOf('1120315', now), '2023-03-01');
+  assert.equal(setupMonthOf('990101', now), '2010-01-01');
+  assert.equal(setupMonthOf('20260105', now), '2026-01-01');
+  assert.equal(setupMonthOf('115/11/30', now), '2026-11-01');
+  assert.equal(setupMonthOf('2025-07-01', now), '2025-07-01');
+  for (const bad of ['', '1', '1121315', 'abc', '1990/13/01', '1300101']) assert.equal(setupMonthOf(bad, now), null, bad);
+  const lines = ['營業地址,統一編號,總機構統一編號,營業人名稱,資本額,設立日期,組織別名稱,使用統一發票,行業代號,名稱',
+    '臺北市一號,1,,甲,1,1151101,獨資,Y,561111,餐館', '臺北市二號,2,,乙,1,1151120,獨資,Y,561111,餐館', '臺北市三號,3,,丙,1,0991201,獨資,Y,561111,餐館',
+    '臺北市四號,4,,丁,1,,獨資,Y,561111,餐館'];
+  const r = await aggregateTaxCsv((async function* () { yield* lines; })(), { now });
+  assert.equal(r.total, 4, '營業家數不受設立日期影響');
+  assert.equal(r.setups.get('561111|臺北市|2026-11-01'), 2);
+  assert.equal(r.setups.size, 1, '36 個月以前不保留');
+  assert.equal(r.badDates, 1); assert.ok(r.hasSetupColumn);
+});
+
+test('新進入者：同步時整批覆蓋；資料表尚未建立時只記錄警告，營業家數照常寫入', async () => {
+  const lines = () => (async function* () { yield '營業地址,統一編號,總機構統一編號,營業人名稱,資本額,設立日期,組織別名稱,使用統一發票,行業代號,名稱'; yield '臺北市一號,1,,甲,1,1151101,獨資,Y,561111,餐館'; })();
+  const db = memoryDb(); const written = [];
+  db.replaceSetups = async (rows, statDate) => { written.push({ rows, statDate }); };
+  const now = new Date('2026-12-12T04:00:00Z');
+  const r = await syncBusinessCounts({ db, deps: {}, runId: 'run1', lines: lines(), now });
+  assert.equal(r.warning, null); assert.equal(r.detail.setups.rows, 1);
+  assert.deepEqual(written[0].rows[0], { industry_code: '561111', city_name: '臺北市', setup_month: '2026-11-01', businesses: 1, stat_date: '2026-12-12', run_id: 'run1' });
+  const db2 = memoryDb(); db2.replaceSetups = async () => { throw new Error('relation "mk_business_setups" does not exist'); };
+  const r2 = await syncBusinessCounts({ db: db2, deps: {}, runId: 'run2', lines: lines(), now });
+  assert.equal(r2.rows, 1, '營業家數照常寫入'); assert.match(r2.warning, /新進入者資料未更新/);
+  assert.equal(db2.t.mk_business_counts.size, 1);
 });

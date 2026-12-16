@@ -81,3 +81,28 @@ export function detectMarketEvents({ industries, now = new Date() }) {
   }
   return out;
 }
+
+// 3. 新進入者：稅籍登記設立日期（mk_new_entrants）
+//    產業近 12 個月新設立家數 ÷ 前 12 個月，再除以全部行業同期比值（相對指數）≥ ENTRANTS.index，且近 12 個月 ≥ ENTRANTS.minRecent 家
+//    稅籍資料只含營業中店家，前 12 個月偏少；以全部行業同期比值相除抵銷大部分偏差（初始門檻，需以實際資料調整）
+export const ENTRANTS = { index: 1.15, minRecent: 30, strong: 1.5 };
+export function detectEntrantEvents({ entrants, names = {}, now = new Date() }) {
+  const out = [];
+  for (const e of entrants || []) {
+    if (!e?.hasData || e.index == null || e.index < ENTRANTS.index || (e.recent || 0) < ENTRANTS.minRecent) continue;
+    const p = e.period || {};
+    const name = names[e.code] || e.code;
+    const cities = (e.topCities || []).map((c) => `${c.city} ${c.recent} 家`).join('、');
+    out.push({
+      site_id: null, source_key: 'tax_registry', kind: 'new_registrations', subject: `market:${e.code}:entrants`,
+      title: `${name} 新設立家數增加得比整體快`,
+      before_value: `前 12 個月 ${e.previous} 家`, after_value: `近 12 個月 ${e.recent} 家（相對整體 ${Number(e.index).toFixed(2)} 倍）`,
+      detail: { industry: e.code, industryName: name, recent: e.recent, previous: e.previous, ratio: e.ratio, baseline: e.baseline, index: e.index, topCities: e.topCities || [], period: p,
+        magnitude: e.index >= ENTRANTS.strong ? 'full' : 'partial', note: `稅籍登記設立日期，只含營業中店家；相對指數＝產業比值 ÷ 全部行業比值${cities ? `；新設立最多：${cities}` : ''}` },
+      occurred_from: p.recentFrom ? `${p.recentFrom}-01` : null, occurred_at: monthEnd(p.recentTo), date_estimated: false, status: 'confirmed',
+      evidence: [{ type: 'dataset', label: '全國營業(稅籍)登記資料集', url: 'https://data.gov.tw/dataset/9400', period: p.recentFrom ? `${p.recentFrom}～${p.recentTo}` : null, fetchedAt: now.toISOString(), tier: 5 }],
+      fingerprint: `ent:${e.code}:${p.recentTo || e.statDate || 'na'}`,
+    });
+  }
+  return out;
+}

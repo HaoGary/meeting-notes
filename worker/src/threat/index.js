@@ -6,7 +6,7 @@
 import { createRuntime } from '../agents/runtime.js';
 import { loadPricing } from '../agents/pricing.js';
 import { buildThreatSpec } from '../agents/threat.js';
-import { detectFeatureEvents, detectMarketEvents } from './detect.js';
+import { detectEntrantEvents, detectFeatureEvents, detectMarketEvents } from './detect.js';
 import { scoreThreat, changeOf } from './score.js';
 
 export const MAX_EVENTS = 60; // 交給 AI 的事件上限（最新的優先）
@@ -31,16 +31,22 @@ export async function runThreatAnalysis({ store, project, runNo, budgetUsd, mode
     const featureEvents = detectFeatureEvents({ history, sites, pagesById });
     let marketEvents = [];
     const codes = project.industries?.codes || [];
+    let industryNames = {};
     if (codes.length && store.marketMetrics) {
-      try { marketEvents = detectMarketEvents({ industries: await store.marketMetrics(codes), now }); }
+      try { const inds = await store.marketMetrics(codes); industryNames = Object.fromEntries(inds.map((i) => [i.code, i.name])); marketEvents = detectMarketEvents({ industries: inds, now }); }
       catch (e) { log('[threat] 市場數據讀取失敗', e.message); }
+    }
+    // 新進入者（稅籍設立日期）：資料庫尚未建立或沒有資料時略過，不影響其他事件
+    if (codes.length && store.marketNewEntrants) {
+      try { marketEvents = [...marketEvents, ...detectEntrantEvents({ entrants: await store.marketNewEntrants(codes), names: industryNames, now })]; }
+      catch (e) { log('[threat] 新進入者資料讀取失敗', e.message); }
     }
     const saved = await T.upsertEvents(project.id, [...featureEvents, ...marketEvents]);
     await T.deleteStaleEvents(project.id, 'run_diff', featureEvents.map((e) => e.fingerprint)); // 回退的功能變化不再列為事件
     const since = new Date(now.getTime() - EVENT_DAYS * 864e5).toISOString().slice(0, 10);
     const marketFps = new Set(marketEvents.map((e) => e.fingerprint)); // 市場事件只用最新一期資料（下一期不再下滑時威脅解除；歷史事件保留於時間軸）
     const events = saved.filter((e) => (e.source_key === 'run_diff' ? !e.occurred_at || e.occurred_at >= since : marketFps.has(e.fingerprint))).sort((a, b) => String(b.occurred_at || '').localeCompare(String(a.occurred_at || ''))).slice(0, MAX_EVENTS);
-    log(`[threat] 事件：功能 ${featureEvents.length}、市場 ${marketEvents.length}，交給 AI ${events.length} 個`);
+    log(`[threat] 事件：功能 ${featureEvents.length}、市場（消費下滑、新進入者） ${marketEvents.length}，交給 AI ${events.length} 個`);
 
     // 我方現況與產業重要功能（最新一次分析）
     const own = sites.find((s) => s.is_own) || null;
@@ -78,7 +84,7 @@ export async function runThreatAnalysis({ store, project, runNo, budgetUsd, mode
       const feature = t.evs.map((e) => e.detail?.feature).find(Boolean);
       const s = scoreThreat(t.evs, {
         tiers, keyFeature: !!feature && keyFeatures.has(feature), hasOwn: !!own,
-        ownLacks: !!own && !!feature && ownFeatures.get(feature) !== 'yes', marketLevel: t.evs.some((e) => e.kind === 'market_decline'),
+        ownLacks: !!own && !!feature && ownFeatures.get(feature) !== 'yes', marketLevel: t.evs.some((e) => ['market_decline', 'new_registrations'].includes(e.kind)),
       });
       const prev = prevByKey.get(t.key);
       const change = changeOf(s, prev?.resolved_at ? null : prev?.latest);

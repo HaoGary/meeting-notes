@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { memoryStore } from './fixtures.js';
-import { detectFeatureEvents, detectMarketEvents } from '../src/threat/detect.js';
+import { detectEntrantEvents, detectFeatureEvents, detectMarketEvents } from '../src/threat/detect.js';
 import { scoreThreat, changeOf, levelOf } from '../src/threat/score.js';
 import { buildThreatSpec, ThreatSchema } from '../src/agents/threat.js';
 import { threatKey } from '../src/threat/index.js';
@@ -54,6 +54,19 @@ test('市場事件：年增率低於門檻才列；官方統計為已確認', ()
   assert.deepEqual(ev.map((e) => e.detail.industry), ['56', '79']);
   assert.equal(ev[0].status, 'confirmed'); assert.equal(ev[0].occurred_at, '2026-10-31'); assert.equal(ev[0].detail.magnitude, 'partial');
   assert.equal(ev[1].detail.magnitude, 'full'); assert.equal(ev[1].source_key, 'einvoice');
+});
+
+test('新進入者事件：相對指數與最少家數門檻；官方資料為已確認；資料不足不列', () => {
+  const ent = (code, o) => ({ code, hasData: true, statDate: '2026-12-12', recent: 60, previous: 30, ratio: 2, baseline: { recent: 240, previous: 200, ratio: 1.2 }, index: 1.6667,
+    period: { recentFrom: '2025-12', recentTo: '2026-11', previousFrom: '2024-12', previousTo: '2025-11' }, topCities: [{ city: '新竹縣', recent: 30 }], ...o });
+  const ev = detectEntrantEvents({ entrants: [ent('56'), ent('55', { index: 1.1 }), ent('79', { recent: 12 }), { code: '47-48', hasData: false }], names: { 56: '餐飲業' } });
+  assert.equal(ev.length, 1);
+  const e = ev[0];
+  assert.deepEqual([e.kind, e.status, e.source_key, e.subject, e.occurred_at, e.fingerprint], ['new_registrations', 'confirmed', 'tax_registry', 'market:56:entrants', '2026-11-30', 'ent:56:2026-11']);
+  assert.equal(e.title, '餐飲業 新設立家數增加得比整體快');
+  assert.equal(e.after_value, '近 12 個月 60 家（相對整體 1.67 倍）');
+  assert.equal(e.detail.magnitude, 'full'); assert.match(e.detail.note, /只含營業中店家.*新竹縣 30 家/);
+  assert.equal(detectEntrantEvents({ entrants: [ent('56', { index: 1.2 })] })[0].detail.magnitude, 'partial');
 });
 
 test('評分：規則計算可能性、影響、可信度與等級；變化判斷', () => {
@@ -125,6 +138,7 @@ test('完整流程：事件寫入、AI 歸納、程式評分；第二期比較�
   );
   let decline = -0.12;
   store.marketMetrics = async () => [{ code: '56', name: '餐飲業', overview: { hasData: true, latestMonth: '2026-10', yoyPeriod: decline, yoyMonth: -0.05 } }];
+  store.marketNewEntrants = async () => { throw new Error('function mk_new_entrants does not exist'); }; // SQL 尚未執行：略過，不影響其他事件
   const now = Date.now();
   const job = (id) => ({ id, project_id: 'p1', run_no: 2, payload: { budgetUsd: 2, agents: ['threat'] } });
   let call = threatCall();
@@ -177,4 +191,24 @@ test('沒有事件：不呼叫 AI，執行完成且威脅為 0', async () => {
   const r = await processAnalyzeJob({ id: 'x', project_id: 'p1', run_no: 1, payload: { agents: ['threat'] } }, { store, models, callModel: call, log: () => {}, touchMs: 10_000 });
   assert.equal(r.status, 'done'); assert.equal(call.calls.length, 0);
   assert.equal(store.db.ti.runs[0].threat_count, 0);
+});
+
+test('完整流程：新進入者事件交給 AI、歸為威脅並以產業層級評分', async () => {
+  const store = memoryStore({ project: { id: 'p1', name: 'P', settings: { budgetUsd: 2 }, industries: { codes: ['56'] } }, sites });
+  store.db.results.push(row(1, 'b', [f('線上付款', 'yes')], '01'));
+  store.marketMetrics = async () => [{ code: '56', name: '餐飲業', overview: { hasData: true, latestMonth: '2026-10', yoyPeriod: 0.1, yoyMonth: 0.05 } }];
+  store.marketNewEntrants = async () => [{ code: '56', hasData: true, recent: 80, previous: 40, ratio: 2, baseline: { ratio: 1.2 }, index: 1.67, period: { recentFrom: '2025-12', recentTo: '2026-11' }, topCities: [] }];
+  const call = async (args) => {
+    call.calls.push(args);
+    const code = args.input[0].content[0].text.match(/(E\d+)｜餐飲業 新設立家數增加得比整體快/)[1];
+    return { output: { summary: 's', threats: [{ name: '餐飲新店家增加', category: 'new_entrant', force: 'new_entrants', eventIds: [code], actionId: '', impact: '競爭變多', strategy: '強化差異', features: [], validation: '看下季家數' }] }, usage: { input: 1000, cached: 0, output: 200 } };
+  };
+  call.calls = [];
+  const r = await processAnalyzeJob({ id: 'e1', project_id: 'p1', run_no: 1, payload: { agents: ['threat'] } }, { store, models, callModel: call, log: () => {}, touchMs: 10_000 });
+  assert.equal(r.status, 'done');
+  const t = store.db.ti.threats[0]; const v = store.db.ti.versions[0];
+  assert.deepEqual([t.key, t.force, t.status], ['market:56:entrants', 'new_entrants', 'confirmed']);
+  // 已確認 5；影響 1＋產業層級＋變化幅度大 = 3 → 15 高
+  assert.deepEqual([v.likelihood, v.impact, v.score, v.level], [5, 3, 15, 'high']);
+  assert.ok(v.basis.includes('影響 +1：產業層級變化'));
 });
