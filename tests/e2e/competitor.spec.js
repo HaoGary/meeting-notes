@@ -713,14 +713,17 @@ test('威脅預警：結論優先（優先處理、等級分布、風險矩陣�
   await expect(detail).toContainText('影響 +1：我方未完整提供');
   await items.nth(1).getByRole('button', { name: '展開查看更多' }).click();
   await expect(items.nth(1)).toContainText('待驗證');
-  await expect(page.getByTestId('ca-threat-history')).toContainText('高 1・中 1・低 0');
-  await page.getByRole('button', { name: '資料來源與評分方式' }).click();
+  const hist = page.getByTestId('ca-threat-history').getByRole('row');
+  await expect(hist.first()).toHaveText('威脅分析高中低'); // 與其他頁相同的表格（表頭）
+  await expect(hist.nth(1).getByRole('cell')).toHaveText([/^第 2 次・/, '1', '1', '0']); // 最新一期在最上方
+  await page.getByRole('button', { name: '評分方式' }).click();
   await expect(page.getByRole('link', { name: '消費通路發票統計' })).toHaveAttribute('href', /einvoice/);
-  // 已檢查項目：各事件來源的實際數字與門檻
+  // 已檢查項目：各事件來源的實際數字與門檻（表格）
   const checks = page.getByTestId('ca-threat-checks');
-  await expect(checks).toContainText('已觸發競品功能變化可比對的分析 3 次，穩定升級 3 個');
-  await expect(checks).toContainText('未達門檻消費下滑・旅行及相關服務業近 12 個月 +4.8%、最新月 +2.1%門檻：年增率 ≤ -10.0% 或最新月 ≤ -15.0%');
-  await expect(checks).toContainText('近 12 個月 412 家／前 12 個月 398 家，相對整體 1.04 倍門檻：相對整體 ≥ 1.15 倍且至少 30 家');
+  await expect(checks.getByRole('columnheader')).toHaveText(['狀態', '項目', '實際數字', '門檻']);
+  await expect(checks.getByRole('row').nth(1).getByRole('cell')).toHaveText(['已觸發', '競品功能變化', '可比對的分析 3 次，穩定升級 3 個', '至少 2 次 Worker 0.25.1 以後的分析']);
+  await expect(checks).toContainText('近 12 個月 +4.8%、最新月 +2.1%');
+  await expect(checks).toContainText('近 12 個月 412 家／前 12 個月 398 家，相對整體 1.04 倍');
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   errors.assertNone();

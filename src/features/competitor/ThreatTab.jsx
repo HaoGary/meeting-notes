@@ -2,7 +2,9 @@
 // 事件由 Worker 程式偵測（歷次功能檢核比對、電子發票年增率），AI 只歸納威脅與撰寫說明；可能性、影響、可信度與等級由程式依規則計算。
 // 呈現：結論優先（最需要處理的威脅＋等級分布＋風險矩陣）→ 威脅清單（預設一行建議，展開看影響、評分、依據）→ 事件時間軸（預設 5 筆）。
 import { Fragment, useCallback, useEffect, useState } from 'react';
-import { Alert, Box, Button, Chip, CircularProgress, Link, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, CircularProgress, Link, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
+import { useDevice } from '../../hooks/useDevice';
+import { DOC_TABLE_SX } from './doc';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import ShieldOutlined from '@mui/icons-material/ShieldOutlined';
 import { Section } from './OverviewTab';
@@ -62,24 +64,44 @@ export function checkRows(c) {
   return rows;
 }
 const STATE = { hit: ['已觸發', '#b91c1c', '#fee2e2'], clear: ['未達門檻', '#047857', '#d1fae5'], wait: ['無法檢查', '#4b5563', '#f3f4f6'] };
+// 表格樣式與分析結果頁相同（DOC_TABLE_SX：灰表頭、格線）；手機改為窄表格（每項一列，不需左右滑動）
+const MOBILE_HEAD = { px: 1.5, py: 1, bgcolor: '#f4f3f1', borderBottom: '1px solid #e2e0dc' };
 function Checks({ checks }) {
+  const { isMobile } = useDevice();
   const rows = checkRows(checks);
   if (!rows.length) return null;
+  const state = (r) => <Tag c={STATE[r.state].slice(1)} label={STATE[r.state][0]} />;
   return (
     <Box data-testid="ca-threat-checks">
       <Typography fontSize={13} fontWeight={700} mb={0.75}>已檢查項目</Typography>
-      <Stack sx={{ border: '1px solid #e2e0dc', borderRadius: 1, bgcolor: '#fff' }}>
-        {rows.map((r) => (
-          <Stack key={r.key} direction={{ xs: 'column', sm: 'row' }} gap={{ xs: 0.25, sm: 1.5 }} alignItems={{ sm: 'center' }} sx={{ px: 1.5, py: 1, borderTop: '1px solid #eceae6', '&:first-of-type': { borderTop: 0 } }}>
-            <Stack direction="row" gap={1} alignItems="center" sx={{ width: { sm: 200 }, flex: 'none' }}>
-              <Tag c={STATE[r.state].slice(1)} label={STATE[r.state][0]} />
-              <Typography fontSize={13} fontWeight={600}>{r.label}</Typography>
-            </Stack>
-            <Typography fontSize={13} sx={{ flex: 1, minWidth: 0, fontVariantNumeric: 'tabular-nums' }}>{r.value}</Typography>
-            {r.rule && <Typography fontSize={12} color="text.secondary" sx={{ flex: 'none' }}>門檻：{r.rule}</Typography>}
-          </Stack>
-        ))}
-      </Stack>
+      {isMobile ? (
+        <Box sx={{ border: '1px solid #e2e0dc', bgcolor: '#fff' }}>
+          <Typography fontSize={14} fontWeight={700} sx={MOBILE_HEAD}>項目・實際數字</Typography>
+          {rows.map((r) => (
+            <Box key={r.key} sx={{ px: 1.5, py: 1.25, borderBottom: '1px solid #e2e0dc', '&:last-child': { borderBottom: 0 } }}>
+              <Stack direction="row" gap={1} alignItems="center">{state(r)}<Typography fontSize={14} fontWeight={600}>{r.label}</Typography></Stack>
+              <Typography fontSize={13.5} mt={0.5} sx={{ fontVariantNumeric: 'tabular-nums' }}>{r.value}</Typography>
+              {r.rule && <Typography fontSize={12.5} color="text.secondary" mt={0.25}>門檻：{r.rule}</Typography>}
+            </Box>
+          ))}
+        </Box>
+      ) : (
+        <TableContainer sx={DOC_TABLE_SX}>
+          <Table size="small">
+            <TableHead><TableRow><TableCell sx={{ width: 96 }}>狀態</TableCell><TableCell sx={{ width: 200 }}>項目</TableCell><TableCell>實際數字</TableCell><TableCell sx={{ width: 260 }}>門檻</TableCell></TableRow></TableHead>
+            <TableBody>
+              {rows.map((r) => (
+                <TableRow key={r.key}>
+                  <TableCell sx={{ fontWeight: '400 !important' }}>{state(r)}</TableCell>
+                  <TableCell>{r.label}</TableCell>
+                  <TableCell sx={{ fontVariantNumeric: 'tabular-nums' }}>{r.value}</TableCell>
+                  <TableCell sx={{ color: 'text.secondary !important' }}>{r.rule || '—'}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      )}
     </Box>
   );
 }
@@ -207,7 +229,7 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
   const action = ctl.canRun && (
     <Button size="small" variant={data?.run ? 'outlined' : 'contained'} startIcon={ctl.running ? <CircularProgress size={14} /> : <ShieldOutlined />} disabled={ctl.running || !!ctl.disabledReason || err?.code === 'DB_OUTDATED'}
       onClick={ctl.onRun} title={ctl.disabledReason || ''} data-testid="ca-threat-run">
-      {ctl.running ? '分析中' : data?.run ? '重新分析威脅' : '分析威脅'}
+      {ctl.running ? '分析中' : data?.run ? '重新分析' : '分析威脅'}
     </Button>
   );
   if (!data && !err) return <CircularProgress size={24} />;
@@ -302,25 +324,28 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
 
       {history.length >= 2 && (
         <Section title="各期威脅數">
-          <Stack gap={0.75} sx={pad} data-testid="ca-threat-history">
-            {history.map((h) => {
-              const max = Math.max(...history.map((x) => x.high + x.medium + x.low), 1);
-              return (
-                <Stack key={h.runNo} direction="row" gap={1.5} alignItems="center">
-                  <Typography fontSize={12.5} color="text.secondary" sx={{ width: 92, flex: 'none' }}>第 {h.runNo} 次・{fmtDay(h.finishedAt)}</Typography>
-                  <Stack direction="row" sx={{ flex: 1, height: 12, gap: '2px' }} title={`高 ${h.high}、中 ${h.medium}、低 ${h.low}`}>
-                    {['high', 'medium', 'low'].map((lv) => h[lv] > 0 && <Box key={lv} sx={{ width: `${(h[lv] / max) * 100}%`, bgcolor: LEVEL[lv][1], borderRadius: '2px', opacity: lv === 'low' ? 0.55 : 1 }} />)}
-                  </Stack>
-                  <Typography fontSize={12.5} sx={{ width: 104, flex: 'none', fontVariantNumeric: 'tabular-nums' }}>高 {h.high}・中 {h.medium}・低 {h.low}</Typography>
-                </Stack>
-              );
-            })}
-          </Stack>
+          <Box sx={{ ...pad, ...DOC_TABLE_SX }} data-testid="ca-threat-history">
+            <TableContainer>
+              <Table size="small">
+                <TableHead><TableRow><TableCell>威脅分析</TableCell><TableCell sx={{ width: { xs: 56, sm: 120 } }}>高</TableCell><TableCell sx={{ width: { xs: 56, sm: 120 } }}>中</TableCell><TableCell sx={{ width: { xs: 56, sm: 120 } }}>低</TableCell></TableRow></TableHead>
+                <TableBody>
+                  {history.slice().reverse().map((h) => (
+                    <TableRow key={h.runNo}>
+                      <TableCell>第 {h.runNo} 次・{fmtDay(h.finishedAt)}</TableCell>
+                      {['high', 'medium', 'low'].map((lv) => (
+                        <TableCell key={lv} sx={{ fontVariantNumeric: 'tabular-nums', fontWeight: `${h[lv] > 0 ? 700 : 400} !important`, color: h[lv] > 0 ? `${LEVEL[lv][1]} !important` : 'text.disabled !important' }}>{h[lv]}</TableCell>
+                      ))}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          </Box>
         </Section>
       )}
 
       {data && (
-        <Section title="資料來源與評分方式" open={showMethod} onToggle={() => setShowMethod((v) => !v)}>
+        <Section title="評分方式" open={showMethod} onToggle={() => setShowMethod((v) => !v)}>
           <Stack gap={1.25} sx={pad}>
             {threats.length > 0 && checks && <Checks checks={checks} />}
             <Box component="ul" sx={{ m: 0, pl: 2.25, '& li': { fontSize: 13, lineHeight: 1.75 } }}>
