@@ -40,6 +40,50 @@ function EvidenceLinks({ list }) {
 // 產業消費變化的數字只在「市場數據」頁呈現：威脅頁只列事件一行＋前往連結
 const MarketLink = ({ onGo }) => <Link component="button" type="button" onClick={onGo} underline="hover" sx={{ fontSize: 12.5, verticalAlign: 'baseline' }} data-testid="ca-threat-market-link">看市場數據 →</Link>;
 
+// 已檢查項目：每個事件來源的實際數字與門檻（Worker 0.26.1 起記錄；沒有事件時說明原因）
+const pct = (n) => (n == null ? '—' : `${n > 0 ? '+' : ''}${(n * 100).toFixed(1)}%`);
+const num = (n) => (n == null ? '—' : Number(n).toLocaleString('en-US'));
+export function checkRows(c) {
+  if (!c) return [];
+  const rows = [];
+  const f = c.feature || {};
+  rows.push({ key: 'feature', label: '競品功能變化', value: f.comparableRuns >= f.required ? `可比對的分析 ${f.comparableRuns} 次，穩定升級 ${f.events} 個` : `可比對的分析 ${f.comparableRuns || 0} 次`,
+    rule: `至少 ${f.required || 2} 次 Worker 0.25.1 以後的分析`, state: f.events > 0 ? 'hit' : f.comparableRuns >= f.required ? 'clear' : 'wait' });
+  if (!c.industriesConfirmed) {
+    rows.push({ key: 'industry', label: '消費下滑、新進入者', value: '尚未確認產業', rule: '在「市場數據」確認產業後檢查', state: 'wait' });
+    return rows;
+  }
+  for (const m of c.market || []) rows.push({ key: `m-${m.code}`, label: `消費下滑・${m.name}`, value: m.hasData ? `近 12 個月 ${pct(m.yoyPeriod)}、最新月 ${pct(m.yoyMonth)}` : '沒有電子發票資料',
+    rule: `年增率 ≤ ${pct(m.threshold?.yoyPeriod)} 或最新月 ≤ ${pct(m.threshold?.yoyMonth)}`, state: m.triggered ? 'hit' : m.hasData ? 'clear' : 'wait' });
+  if (c.errors?.includes('market')) rows.push({ key: 'm-err', label: '消費下滑', value: '市場數據讀取失敗', rule: '', state: 'wait' });
+  for (const e of c.entrants || []) rows.push({ key: `e-${e.code}`, label: `新進入者・${e.name}`, value: e.hasData ? `近 12 個月 ${num(e.recent)} 家／前 12 個月 ${num(e.previous)} 家，相對整體 ${e.index == null ? '—' : Number(e.index).toFixed(2)} 倍` : '尚無稅籍設立資料',
+    rule: `相對整體 ≥ ${e.threshold} 倍且至少 ${e.minRecent} 家`, state: e.triggered ? 'hit' : e.hasData ? 'clear' : 'wait' });
+  if (c.errors?.includes('entrants')) rows.push({ key: 'e-err', label: '新進入者', value: '稅籍設立資料讀取失敗（資料庫可能尚未更新）', rule: '', state: 'wait' });
+  return rows;
+}
+const STATE = { hit: ['已觸發', '#b91c1c', '#fee2e2'], clear: ['未達門檻', '#047857', '#d1fae5'], wait: ['無法檢查', '#4b5563', '#f3f4f6'] };
+function Checks({ checks }) {
+  const rows = checkRows(checks);
+  if (!rows.length) return null;
+  return (
+    <Box data-testid="ca-threat-checks">
+      <Typography fontSize={13} fontWeight={700} mb={0.75}>已檢查項目</Typography>
+      <Stack sx={{ border: '1px solid #e2e0dc', borderRadius: 1, bgcolor: '#fff' }}>
+        {rows.map((r) => (
+          <Stack key={r.key} direction={{ xs: 'column', sm: 'row' }} gap={{ xs: 0.25, sm: 1.5 }} alignItems={{ sm: 'center' }} sx={{ px: 1.5, py: 1, borderTop: '1px solid #eceae6', '&:first-of-type': { borderTop: 0 } }}>
+            <Stack direction="row" gap={1} alignItems="center" sx={{ width: { sm: 200 }, flex: 'none' }}>
+              <Tag c={STATE[r.state].slice(1)} label={STATE[r.state][0]} />
+              <Typography fontSize={13} fontWeight={600}>{r.label}</Typography>
+            </Stack>
+            <Typography fontSize={13} sx={{ flex: 1, minWidth: 0, fontVariantNumeric: 'tabular-nums' }}>{r.value}</Typography>
+            {r.rule && <Typography fontSize={12} color="text.secondary" sx={{ flex: 'none' }}>門檻：{r.rule}</Typography>}
+          </Stack>
+        ))}
+      </Stack>
+    </Box>
+  );
+}
+
 // 評分：可能性、影響、可信度以 5 格指標呈現
 function Meter({ label, value }) {
   return (
@@ -172,6 +216,7 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
   const run = data?.run;
   const count = (lv) => threats.filter((t) => t.level === lv).length;
   const top = threats[0];
+  const checks = ctl.threatResult?.checks && run && ctl.threatResult.checks.tiRunNo === run.runNo ? ctl.threatResult.checks : null; // 與最新一次威脅分析相同才顯示
   // 威脅對應到分析結果的改善建議（整合行動清單；程式比對，不重新分析）
   const plan = ctl.actions ? buildActionPlan({ items: ctl.actions, threats: linkThreatActions(threats, ctl.threatResult), market: !!ctl.market }) : null;
   const actionFor = (t) => { const a = plan && actionOf(plan, 'threats', t); return a ? { label: `${ctl.market ? '' : `${a.priority} `}${a.title}` } : null; };
@@ -216,6 +261,7 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
                   </Stack>
                 )}
                 <Typography fontSize={12} color="text.secondary">第 {run.runNo} 次威脅分析・依第 {run.analysisRunNo} 次競品分析・{fmtDate(run.finishedAt)}・事件 {run.eventCount} 個・等級由系統依規則計算</Typography>
+                {!threats.length && checks && <Checks checks={checks} />}
               </Stack>
               {!!threats.length && <Matrix threats={threats} />}
             </Stack>
@@ -276,6 +322,7 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
       {data && (
         <Section title="資料來源與評分方式" open={showMethod} onToggle={() => setShowMethod((v) => !v)}>
           <Stack gap={1.25} sx={pad}>
+            {threats.length > 0 && checks && <Checks checks={checks} />}
             <Box component="ul" sx={{ m: 0, pl: 2.25, '& li': { fontSize: 13, lineHeight: 1.75 } }}>
               <li><b>分數＝可能性 × 影響</b>：高 15–25、中 8–14、低 1–7</li>
               <li><b>可能性</b>：已確認 5、只在最新一次觀察到 3、單一來源潛在 2、只有 AI 推論 1</li>

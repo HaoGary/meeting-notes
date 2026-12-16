@@ -661,6 +661,11 @@ export function buildCompetitorSeed(now = Date.now()) {
   results.push(R('master', null, { summary: '本次比較 3 個網站、36 頁。建議優先處理行動版首屏搜尋與預約表單（P0），再評估線上付款與評價機制（P1）。', keyPoints: ['B 的轉換流程最完整', 'C 的信任資訊最完整'], limitations: ['C 的無障礙項目資料不足，未評分'] }));
   // 市場洞察（示範）：依據旅行業（79）；數值為示範市場資料，畫面標示「示範資料」
   const M = (id, label, text) => ({ id, label: `旅行及相關服務業・${label}`, text });
+  // 威脅分析的已檢查項目（示範資料；與 demoThreats 第 2 次威脅分析對應）
+  results.push(R('threat', null, { threats: [], checks: { tiRunNo: 2, checkedAt: new Date(created + 2.5 * 864e5).toISOString(), industriesConfirmed: true,
+    feature: { comparableRuns: 3, required: 2, events: 3, competitors: 2 },
+    market: [{ code: '79', name: '旅行及相關服務業', hasData: true, yoyPeriod: 0.048, yoyMonth: 0.021, latestMonth: '2026-10', threshold: { yoyPeriod: -0.1, yoyMonth: -0.15 }, triggered: false }],
+    entrants: [{ code: '79', name: '旅行及相關服務業', hasData: true, recent: 412, previous: 398, index: 1.04, threshold: 1.15, minRecent: 30, triggered: false }], errors: [] } }));
   results.push(R('market', null, {
     demo: true, industries: [{ code: '79', name: '旅行及相關服務業' }], industryCodes: ['79'], period: { from: '2025-11', to: '2026-10', months: 12 },
     warnings: ['旅行及相關服務業：旅行業多數交易以代收轉付收據開立，不使用統一發票，電子發票金額會明顯低估實際市場規模；請看趨勢與淡旺季，不要當成市場規模。'],

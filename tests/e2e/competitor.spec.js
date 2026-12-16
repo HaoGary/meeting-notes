@@ -716,6 +716,11 @@ test('威脅預警：結論優先（優先處理、等級分布、風險矩陣�
   await expect(page.getByTestId('ca-threat-history')).toContainText('高 1・中 1・低 0');
   await page.getByRole('button', { name: '資料來源與評分方式' }).click();
   await expect(page.getByRole('link', { name: '消費通路發票統計' })).toHaveAttribute('href', /einvoice/);
+  // 已檢查項目：各事件來源的實際數字與門檻
+  const checks = page.getByTestId('ca-threat-checks');
+  await expect(checks).toContainText('已觸發競品功能變化可比對的分析 3 次，穩定升級 3 個');
+  await expect(checks).toContainText('未達門檻消費下滑・旅行及相關服務業近 12 個月 +4.8%、最新月 +2.1%門檻：年增率 ≤ -10.0% 或最新月 ≤ -15.0%');
+  await expect(checks).toContainText('近 12 個月 412 家／前 12 個月 398 家，相對整體 1.04 倍門檻：相對整體 ≥ 1.15 倍且至少 30 家');
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   errors.assertNone();

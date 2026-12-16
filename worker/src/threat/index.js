@@ -6,7 +6,8 @@
 import { createRuntime } from '../agents/runtime.js';
 import { loadPricing } from '../agents/pricing.js';
 import { buildThreatSpec } from '../agents/threat.js';
-import { detectEntrantEvents, detectFeatureEvents, detectMarketEvents } from './detect.js';
+import { DECLINE, ENTRANTS, detectEntrantEvents, detectFeatureEvents, detectMarketEvents } from './detect.js';
+import { FUNCTION_METHOD } from '../agents/function.js';
 import { scoreThreat, changeOf } from './score.js';
 
 export const MAX_EVENTS = 60; // 交給 AI 的事件上限（最新的優先）
@@ -32,14 +33,28 @@ export async function runThreatAnalysis({ store, project, runNo, budgetUsd, mode
     let marketEvents = [];
     const codes = project.industries?.codes || [];
     let industryNames = {};
+    // 已檢查項目：每個事件來源檢查了什麼、實際數字與門檻（畫面在沒有事件時說明原因；不含 AI 費用）
+    const competitorIds = new Set(sites.filter((x) => !x.is_own).map((x) => x.id));
+    const comparable = Math.max(0, ...[...competitorIds].map((id) => new Set(history.filter((r) => r.site_id === id && r.data?.method === FUNCTION_METHOD && Array.isArray(r.data?.features)).map((r) => r.run_no)).size));
+    const checks = { tiRunNo, checkedAt: now.toISOString(), industriesConfirmed: codes.length > 0,
+      feature: { comparableRuns: comparable, required: 2, events: featureEvents.length, competitors: competitorIds.size },
+      market: [], entrants: [], errors: [] };
     if (codes.length && store.marketMetrics) {
-      try { const inds = await store.marketMetrics(codes); industryNames = Object.fromEntries(inds.map((i) => [i.code, i.name])); marketEvents = detectMarketEvents({ industries: inds, now }); }
-      catch (e) { log('[threat] 市場數據讀取失敗', e.message); }
+      try {
+        const inds = await store.marketMetrics(codes); industryNames = Object.fromEntries(inds.map((i) => [i.code, i.name])); marketEvents = detectMarketEvents({ industries: inds, now });
+        checks.market = inds.map((i) => ({ code: i.code, name: i.name, hasData: !!i.overview?.hasData, yoyPeriod: i.overview?.yoyPeriod ?? null, yoyMonth: i.overview?.yoyMonth ?? null, latestMonth: i.overview?.latestMonth || null,
+          threshold: DECLINE, triggered: marketEvents.some((e) => e.detail?.industry === i.code) }));
+      } catch (e) { log('[threat] 市場數據讀取失敗', e.message); checks.errors.push('market'); }
     }
     // 新進入者（稅籍設立日期）：資料庫尚未建立或沒有資料時略過，不影響其他事件
     if (codes.length && store.marketNewEntrants) {
-      try { marketEvents = [...marketEvents, ...detectEntrantEvents({ entrants: await store.marketNewEntrants(codes), names: industryNames, now })]; }
-      catch (e) { log('[threat] 新進入者資料讀取失敗', e.message); }
+      try {
+        const ents = await store.marketNewEntrants(codes);
+        const evs = detectEntrantEvents({ entrants: ents, names: industryNames, now });
+        marketEvents = [...marketEvents, ...evs];
+        checks.entrants = ents.map((x) => ({ code: x.code, name: industryNames[x.code] || x.code, hasData: !!x.hasData, recent: x.recent ?? null, previous: x.previous ?? null, index: x.index ?? null, period: x.period || null,
+          threshold: ENTRANTS.index, minRecent: ENTRANTS.minRecent, triggered: evs.some((e) => e.detail?.industry === x.code) }));
+      } catch (e) { log('[threat] 新進入者資料讀取失敗', e.message); checks.errors.push('entrants'); }
     }
     const saved = await T.upsertEvents(project.id, [...featureEvents, ...marketEvents]);
     await T.deleteStaleEvents(project.id, 'run_diff', featureEvents.map((e) => e.fingerprint)); // 回退的功能變化不再列為事件
@@ -60,14 +75,14 @@ export async function runThreatAnalysis({ store, project, runNo, budgetUsd, mode
 
     const previous = await T.threatsOf(project.id); // [{ id, key, resolved_at, latest: { score, level } }]
     const prevByKey = new Map(previous.map((t) => [t.key, t]));
-    let threats = []; let cost = 0;
+    let threats = []; let cost = 0; let aiData = null;
     if (events.length) {
       const rt = createRuntime({ store, projectId: project.id, runNo, budgetUsd, pricing: loadPricing(), callModel, log, isCancelled });
       const spec = buildThreatSpec({ project, sites, events, ownFeatures, keyFeatures, actions, model: models.strong });
       const r = await rt.runAgent(spec);
       cost = rt.state().spent;
       if (r.status !== 'done' || !r.data) return fail(r.note || r.error || '威脅分析沒有產生結果', cost);
-      threats = r.data.threats;
+      threats = r.data.threats; aiData = r.data;
     }
 
     const tiers = Object.fromEntries((await T.sources()).map((s) => [s.key, s.tier]));
@@ -101,6 +116,8 @@ export async function runThreatAnalysis({ store, project, runNo, budgetUsd, mode
     }
     const resolved = previous.filter((t) => !t.resolved_at && !merged.has(t.key)).map((t) => t.id);
     if (resolved.length) await T.resolveThreats(resolved);
+    // 已檢查項目存在同一次分析的 threat 結果中（沒有事件、未呼叫 AI 時也寫入）
+    await store.saveResult({ project_id: project.id, run_no: runNo, agent: 'threat', site_id: null, data: { ...(aiData || { threats: [], generatedAt: now.toISOString() }), checks } });
     await T.finishRun(runId, { status: 'done', event_count: events.length, threat_count: merged.size, new_count: newCount, upgraded_count: upgraded, cost_usd: Math.round(cost * 10000) / 10000, finished_at: new Date().toISOString() });
     log(`[threat] 完成：威脅 ${merged.size}（新增 ${newCount}、升級 ${upgraded}、解除 ${resolved.length}）｜US$${cost.toFixed(4)}`);
     return { status: 'done', threats: merged.size, events: events.length, newCount, upgraded, resolved: resolved.length };

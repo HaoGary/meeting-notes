@@ -196,3 +196,20 @@ describe('整合行動清單（actionPlan）', () => {
     expect(linkThreatActions([{ id: 't1', name: 'A' }], { threats: [{ name: 'A', actionId: null }] })[0].actionId).toBeNull();
   });
 });
+
+import { checkRows } from '../../src/features/competitor/ThreatTab.jsx';
+
+describe('威脅預警的已檢查項目（checkRows）', () => {
+  it('正式資料型態：功能變化無法檢查、消費與新進入者未達門檻', () => {
+    const rows = checkRows({ tiRunNo: 7, industriesConfirmed: true, feature: { comparableRuns: 0, required: 2, events: 0 },
+      market: [{ code: '56', name: '餐飲業', hasData: true, yoyPeriod: 0.148, yoyMonth: 0.05, threshold: { yoyPeriod: -0.1, yoyMonth: -0.15 }, triggered: false }],
+      entrants: [{ code: '56', name: '餐飲業', hasData: true, recent: 17523, previous: 16976, index: 1.034, threshold: 1.15, minRecent: 30, triggered: false }], errors: [] });
+    expect(rows.map((r) => [r.label, r.state])).toEqual([['競品功能變化', 'wait'], ['消費下滑・餐飲業', 'clear'], ['新進入者・餐飲業', 'clear']]);
+    expect(rows[2].value).toBe('近 12 個月 17,523 家／前 12 個月 16,976 家，相對整體 1.03 倍');
+  });
+  it('未確認產業、讀取失敗、沒有紀錄', () => {
+    expect(checkRows({ industriesConfirmed: false, feature: { comparableRuns: 2, required: 2, events: 0 } }).map((r) => r.state)).toEqual(['clear', 'wait']);
+    expect(checkRows({ industriesConfirmed: true, feature: {}, market: [], entrants: [], errors: ['entrants'] }).at(-1).value).toMatch(/讀取失敗/);
+    expect(checkRows(null)).toEqual([]);
+  });
+});

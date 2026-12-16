@@ -155,6 +155,7 @@ test('完整流程：事件寫入、AI 歸納、程式評分；第二期比較�
   const mk = ti.threats.find((t) => t.key === 'market:56:decline');
   assert.equal(mk.status, 'confirmed'); assert.deepEqual(mk.markets, [{ country: 'TW', industry: '56', name: '餐飲業' }]);
   assert.equal(ti.runs[0].status, 'done'); assert.equal(ti.runs[0].threat_count, 2); assert.equal(ti.runs[0].new_count, 2);
+  assert.deepEqual(store.db.results.find((x) => x.agent === 'threat' && x.run_no === 2).data.checks.errors, ['entrants'], '新進入者讀取失敗時記錄，不影響其他事件');
   assert.ok(ti.runs[0].cost_usd > 0);
   assert.equal(store.db.agentRuns.filter((x) => x.agent === 'threat').length, 1);
   assert.match(call.calls[0].input[0].content[0].text, /A1｜P0｜加入線上付款/, '既有改善建議交給 Threat Agent');
@@ -191,6 +192,9 @@ test('沒有事件：不呼叫 AI，執行完成且威脅為 0', async () => {
   const r = await processAnalyzeJob({ id: 'x', project_id: 'p1', run_no: 1, payload: { agents: ['threat'] } }, { store, models, callModel: call, log: () => {}, touchMs: 10_000 });
   assert.equal(r.status, 'done'); assert.equal(call.calls.length, 0);
   assert.equal(store.db.ti.runs[0].threat_count, 0);
+  // 沒有事件也記錄已檢查項目：功能變化可比對 1 次（需要 2 次）；未確認產業
+  const c = store.db.results.find((x) => x.agent === 'threat').data.checks;
+  assert.deepEqual([c.tiRunNo, c.feature.comparableRuns, c.feature.required, c.industriesConfirmed, c.market.length, c.entrants.length], [1, 1, 2, false, 0, 0]);
 });
 
 test('完整流程：新進入者事件交給 AI、歸為威脅並以產業層級評分', async () => {
@@ -211,4 +215,8 @@ test('完整流程：新進入者事件交給 AI、歸為威脅並以產業層�
   // 已確認 5；影響 1＋產業層級＋變化幅度大 = 3 → 15 高
   assert.deepEqual([v.likelihood, v.impact, v.score, v.level], [5, 3, 15, 'high']);
   assert.ok(v.basis.includes('影響 +1：產業層級變化'));
+  const c = store.db.results.find((x) => x.agent === 'threat' && x.run_no === 1).data;
+  assert.equal(c.threats.length, 1, 'AI 結果保留');
+  assert.deepEqual(c.checks.market.map((m) => [m.code, m.yoyPeriod, m.triggered]), [['56', 0.1, false]]);
+  assert.deepEqual(c.checks.entrants.map((m) => [m.code, m.name, m.index, m.threshold, m.triggered]), [['56', '餐飲業', 1.67, 1.15, true]]);
 });
