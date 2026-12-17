@@ -503,7 +503,7 @@ test('市場洞察：市場指標由程式計算；沒有指標依據、自行�
       sug({ feature: '編號連接詞', marketFinding: `${D('peak')} 與 ${D('low')} 顯示季節差異。`, metrics: [D('peak'), D('low')], priority: 'P2' }),
     ], toVerify: ['確認外送平台占比'] });
   assert.deepEqual(out.suggestions.map((s) => s.feature), ['加入線上付款', '引用指標的數字可以', '第三條 P0', '編號連接詞']);
-  assert.equal(out.suggestions[3].marketFinding, '顯示季節差異。', '移除編號與連接詞');
+  assert.equal(out.suggestions[3].marketFinding, '數據顯示季節差異。', '移除編號與連接詞，補上主詞');
   assert.equal(out._dropped, 2); assert.equal(out.rejected, 1);
   const [s1, s2, s3] = out.suggestions;
   // 只有 1 個競品、類型「其他」與指標無關 → 由強降為中
@@ -536,6 +536,11 @@ test('市場洞察：市場指標由程式計算；沒有指標依據、自行�
   // 編號移除後殘留的引導詞一併清掉
   const leftover = aspec.postProcess({ summary: 's', opportunities: [], hypotheses: [], toVerify: [], suggestions: [sug({ feature: '門市', type: '門市／地區', metrics: [D('topCities')], marketFinding: `依據 ${D('topCities')}，消費集中於主要縣市。` })] }).suggestions[0];
   assert.equal(leftover.marketFinding, '消費集中於主要縣市。');
+  const verb = aspec.postProcess({ summary: 's', opportunities: [], hypotheses: [], toVerify: [], suggestions: [sug({ feature: '門市', type: '門市／地區', metrics: [D('topCities')], marketFinding: `${D('topCities')} 顯示消費集中於主要縣市` })] }).suggestions[0];
+  assert.equal(verb.marketFinding, '數據顯示消費集中於主要縣市', '移除編號後只剩動詞開頭：補上主詞');
+  // 類型不適用（加盟／招募）：即使引用特定指標也不對應既有項目
+  const fr = aspec.postProcess({ summary: 's', opportunities: [], hypotheses: [], toVerify: [], suggestions: [sug({ feature: '加盟', actionId: 'A1', type: '加盟／招募', metrics: [D('fastestCity')] }), sug({ feature: '首屏搜尋', actionId: 'A2', type: '線上交易', metrics: [D('carrierShare')] })] });
+  assert.equal(fr.weakLinks, 1); assert.deepEqual(fr.suggestions.map((x) => [x.feature, x.actionId]), [['首屏搜尋', 'o2']]);
   // 2 個競品採用＋引用與類型相關的指標 → 強（沒有降級原因）
   const mF = buildFacts({ sites: sites.map((x) => ({ ...x, is_own: false })), results: siteResults, pagesById });
   const twoComp = mF.facts.filter((f) => f.kind === 'feature' && f.feature === '站內搜尋').map((f) => f.id);

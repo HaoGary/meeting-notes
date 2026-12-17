@@ -170,7 +170,7 @@ export default function MarketInsight({ insight, codes, ctl = {}, title = 'AI �
             )}
           </Stack>
           {!!insight.rejected && <Typography fontSize={12} color="text.secondary" sx={{ px: padX, py: 1, borderTop: '1px solid #eceae6' }}>已剔除 {insight.rejected} 條含未經資料庫驗證數字的內容</Typography>}
-          {!!insight.weakLinks && <Typography fontSize={12} color="text.secondary" sx={{ px: padX, py: 1, borderTop: '1px solid #eceae6' }} data-testid="ca-insight-weak">已略過 {insight.weakLinks} 條只以整體產業指標（規模、年增率）對應既有建議的市場訊號</Typography>}
+          {!!insight.weakLinks && <Typography fontSize={12} color="text.secondary" sx={{ px: padX, py: 1, borderTop: '1px solid #eceae6' }} data-testid="ca-insight-weak">已略過 {insight.weakLinks} 條市場數據無法直接支持的對應（只有整體產業指標，或屬於加盟、介面設計等市場數據無法說明的類型）</Typography>}
         </>)}
       </Box>
     </Section>

@@ -322,7 +322,7 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
         </Section>
       )}
 
-      {history.length >= 2 && (
+      {history.length >= 2 && history.some((h) => h.high + h.medium + h.low > 0) && ( // 每一期都是 0 個威脅時不顯示（「已檢查項目」已說明原因）
         <Section title="各期威脅數">
           <Box sx={{ ...pad, ...DOC_TABLE_SX }} data-testid="ca-threat-history">
             <TableContainer>

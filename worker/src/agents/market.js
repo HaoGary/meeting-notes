@@ -23,6 +23,9 @@ export const RELEVANT_METRICS = {
 // 整體產業指標（規模、整體年增率）：對任何建議都一樣成立，不能單獨證明某一項值得做
 // 只引用這類指標的「對應既有項目」不採用；新建議的依據強度為弱
 export const GENERIC_METRICS = ['amount', 'invoices', 'businesses', 'yoyPeriod', 'yoyMonth'];
+// 可對應到既有改善建議的建議類型：市場數據（縣市、淡旺季、載具、平均每張）能直接說明的類型
+// 加盟／招募與介面類（其他）只有產業層級的數字，無法說明某項介面改善值得做，不對應（不掛「市場」標籤）
+export const MAPPABLE_TYPES = ['門市／地區', '季節活動', '線上交易', '商品資訊'];
 // 季節指數最高與最低相差小於此值：視為季節差異小
 export const WEAK_SEASON = 0.2;
 
@@ -68,6 +71,7 @@ const INSTRUCTIONS = `你是產品策略顧問，要把政府公開的市場數�
 - type 選擇建議類型，並引用與類型相關的指標（門市／地區→縣市分布、營業家數；季節活動→旺季／淡季；線上交易→載具占比、張數、平均每張；加盟／招募→營業家數、年增率、成長最快縣市；商品資訊→平均每張）。
 - 旺季／淡季指標標示「季節差異小」時，不可寫成淡旺季明顯，季節活動建議的優先級不可為 P0。
 - 對應既有項目必須是市場數據能直接支持的：例如門市／地區看縣市分布與成長最快縣市、季節活動看旺季淡季、線上交易看載具占比與平均每張；只引用消費金額、發票張數、營業家數、整體年增率這類整體產業指標的，不算支持，不要對應，也不要為了每一項都找依據而逐項背書。
+- 只有「門市／地區、季節活動、線上交易、商品資訊」類型可以對應既有項目；加盟／招募與介面設計類的項目，市場數據無法直接支持，不要對應（可寫在市場機會）。
 - 已有改善建議清單（A 編號）時：每條先判斷是否支持既有的某一項，是就填 actionId，feature 寫該市場訊號對應的功能（不要重寫那項建議的理由、價值或驗證方式）；只有清單中沒有的才寫成新的建議，填 priority 與 reason。
 - 新建議的優先級：P0＝市場訊號明確且競品已有、我方缺少；P1＝市場訊號明確但競品做法不一；P2＝長期規劃。P0 最多 2 條。
 - 文字中直接寫網站名稱，不要寫編號。一律使用繁體中文。`;
@@ -155,6 +159,8 @@ export function buildMarketSpec({ project, sites, facts: F, industries, metrics,
     .replace(/[（(]\s*[)）]/g, '').replace(/^\s*(?:[、,，]|及|和|與|跟)\s*/, '')
     // 編號移除後殘留的引導詞：「依據 ，消費集中…」→「消費集中…」
     .replace(/(^|[，,。；;])\s*(?:依據|根據|參考|從|由|如)\s*(?:指標)?\s*(?:[，,、：:]|顯示[，,]?)\s*/g, '$1').replace(/^[，,、\s]+/, '')
+    // 「D1 顯示消費集中…」移除編號後只剩動詞開頭：補上主詞「數據顯示消費集中…」
+    .replace(/(^|[，,。；;]\s*)(顯示|表示|指出|反映)(?:出)?\s*[，,：:]?\s*/g, '$1數據$2')
     .replace(/\s{2,}/g, ' ').trim();
   const pickMetrics = (ids) => [...new Set((ids || []).map((x) => String(x).trim().toUpperCase()))].filter((id) => metricById.has(id));
   const name = (id) => sites.find((s) => s.id === id)?.name;
@@ -190,7 +196,7 @@ export function buildMarketSpec({ project, sites, facts: F, industries, metrics,
         const cited = ids.map((id) => metricById.get(id));
         // 有效支持：至少 1 個與建議類型相關的特定指標（縣市、淡旺季、載具、平均每張…），不是只有整體產業指標
         const supported = cited.some((m) => !GENERIC_METRICS.includes(m.key) && (!RELEVANT_METRICS[type].length || RELEVANT_METRICS[type].includes(m.key)));
-        if (action && !supported) { weakLinks++; continue; } // 只以整體產業指標背書既有項目：不採用（不另列為新建議，避免與該項目重複）
+        if (action && (!supported || !MAPPABLE_TYPES.includes(type))) { weakLinks++; continue; } // 市場數據無法直接支持的對應（只有整體產業指標，或類型不適用）：不採用、不另列為新建議（避免與該項目重複）
         const reasons = [];
         if (compSites < 2) reasons.push(compSites ? '只有 1 個競品採用' : '沒有競品頁面依據');
         if (!cited.some((m) => RELEVANT_METRICS[type].includes(m.key))) reasons.push(`引用的市場指標與「${type}」關聯低`);
