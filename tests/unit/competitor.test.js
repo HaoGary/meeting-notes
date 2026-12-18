@@ -197,7 +197,7 @@ describe('整合行動清單（actionPlan）', () => {
   });
 });
 
-import { checkRows } from '../../src/features/competitor/ThreatTab.jsx';
+import { checkRows, mergeNewsEvents } from '../../src/features/competitor/ThreatTab.jsx';
 
 describe('威脅預警的已檢查項目（checkRows）', () => {
   it('正式資料型態：功能變化無法檢查、消費與新進入者未達門檻', () => {
@@ -216,5 +216,15 @@ describe('威脅預警的已檢查項目（checkRows）', () => {
     expect(news({ enabled: true, queries: 3, found: 12, used: 2, error: null })).toMatchObject({ state: 'hit', value: '搜尋 3 次，找到 12 則，採用 2 則' });
     expect(news({ enabled: true, queries: 3, found: 5, used: 0, error: null }).state).toBe('clear');
     expect(news({ enabled: true, queries: 0, found: 0, used: 0, error: 'Tavily 額度已用完' })).toMatchObject({ state: 'wait' });
+  });
+});
+
+describe('mergeNewsEvents', () => {
+  it('同對象同 cluster 的新聞合併成一筆，連結去重、日期取最早；其他事件不動', () => {
+    const n = (id, url, at, cluster = '雄獅星宇') => ({ id, source: 'tavily_news', subject: 'news:s1:promotion', occurredAt: at, status: 'potential', detail: { cluster }, evidence: [{ type: 'news', url }] });
+    const out = mergeNewsEvents([n('a', 'https://x/1', '2026-12-04'), n('b', 'https://y/2', '2026-11-30'), n('c', 'https://x/1', '2026-12-05'), n('d', 'https://z/3', '2026-12-01', '福容'), { id: 'e', source: 'run_diff', subject: 'feature:x', evidence: [] }]);
+    expect(out.map((e) => e.ids)).toEqual([['a', 'b', 'c'], ['d'], ['e']]);
+    expect(out[0].evidence.map((x) => x.url)).toEqual(['https://x/1', 'https://y/2']);
+    expect(out[0].occurredAt).toBe('2026-11-30');
   });
 });

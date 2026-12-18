@@ -1,7 +1,7 @@
 // 威脅預警（競品威脅分析 P0）
 // 事件由 Worker 程式偵測（歷次功能檢核比對、電子發票年增率），AI 只歸納威脅與撰寫說明；可能性、影響、可信度與等級由程式依規則計算。
 // 呈現：結論優先（最需要處理的威脅＋等級分布＋風險矩陣）→ 威脅清單（預設一行建議，展開看影響、評分、依據）→ 事件時間軸（預設 5 筆）。
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Box, Button, Chip, CircularProgress, Link, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
 import { useDevice } from '../../hooks/useDevice';
 import { DOC_TABLE_SX } from './doc';
@@ -30,12 +30,29 @@ const No = ({ n, level }) => (
 );
 const fmtDay = (t) => (t ? String(t).slice(5, 10).replace('-', '/') : '—');
 const fmtDate = (t) => (t ? String(t).slice(0, 10).replace(/-/g, '/') : '—');
-const eventDate = (e) => (e.dateEstimated ? `${fmtDay(e.occurredFrom)}–${fmtDay(e.occurredAt)}` : fmtDay(e.occurredAt));
+const NEWS_DATE_TIP = '新聞日期由搜尋引擎提供，可能與原文相差幾天，以原文為準';
+const eventDate = (e) => (e.dateEstimated ? `${fmtDay(e.occurredFrom)}–${fmtDay(e.occurredAt)}` : `${e.source === 'tavily_news' && e.occurredAt ? '約 ' : ''}${fmtDay(e.occurredAt)}`);
+const dateTip = (e) => (e.dateEstimated ? '推估：前後兩次分析之間' : e.source === 'tavily_news' ? NEWS_DATE_TIP : '');
+
+// 同一則新聞事件（同對象＋同 cluster）由多家媒體報導時合併成一筆：依據連結全部保留、日期取最早
+export function mergeNewsEvents(events) {
+  const out = []; const byKey = new Map();
+  for (const e of events) {
+    const k = e.source === 'tavily_news' && e.detail?.cluster ? `${e.subject}|${e.detail.cluster}` : null;
+    const prev = k && byKey.get(k);
+    if (!prev) { const x = { ...e, ids: [e.id], evidence: [...(e.evidence || [])] }; out.push(x); if (k) byKey.set(k, x); continue; }
+    prev.ids.push(e.id);
+    for (const ev of e.evidence || []) if (!prev.evidence.some((p) => p.url === ev.url)) prev.evidence.push(ev);
+    if (e.occurredAt && (!prev.occurredAt || e.occurredAt < prev.occurredAt)) prev.occurredAt = e.occurredAt;
+    if (e.status === 'confirmed') prev.status = 'confirmed';
+  }
+  return out;
+}
 
 function EvidenceLinks({ list }) {
   if (!list?.length) return null;
   return list.map((x, i) => (x.url
-    ? <Link key={i} href={x.url} target="_blank" rel="noopener noreferrer" underline="hover" sx={{ fontSize: 12.5, mr: 1 }} title={x.type === 'news' ? x.label : undefined}>{x.type === 'page' ? (x.path === '/' ? '首頁' : x.path || x.label) : x.type === 'news' ? `${x.domain || '新聞'}${x.publishedAt ? `・${String(x.publishedAt).slice(0, 10)}` : ''}` : x.label}</Link>
+    ? <Link key={i} href={x.url} target="_blank" rel="noopener noreferrer" underline="hover" sx={{ fontSize: 12.5, mr: 1 }} title={x.type === 'news' ? x.label : undefined}>{x.type === 'page' ? (x.path === '/' ? '首頁' : x.path || x.label) : x.type === 'news' ? (x.domain || '新聞') : x.label}</Link>
     : <Box key={i} component="span" sx={{ fontSize: 12.5, mr: 1, color: 'text.secondary' }}>{x.label}</Box>));
 }
 
@@ -151,7 +168,7 @@ function Matrix({ threats }) {
 }
 
 function ThreatItem({ t, n, events, siteName, open, onToggle, onGoMarket, action, onGoResults }) {
-  const evs = t.eventIds.map((id) => events.find((e) => e.id === id)).filter(Boolean);
+  const evs = events.filter((e) => e.ids.some((id) => t.eventIds.includes(id)));
   const who = [...t.siteIds.map(siteName).filter(Boolean), ...(t.markets || []).map((m) => m.name)];
   return (
     <Box sx={{ borderTop: '1px solid #eceae6', '&:first-of-type': { borderTop: 0 } }} data-testid="ca-threat-item">
@@ -195,7 +212,7 @@ function ThreatItem({ t, n, events, siteName, open, onToggle, onGoMarket, action
               <Stack gap={0.5}>
                 {evs.map((e) => (
                   <Typography key={e.id} fontSize={12.5} lineHeight={1.6}>
-                    <Box component="span" sx={{ color: 'text.secondary', mr: 0.75, fontVariantNumeric: 'tabular-nums' }}>{eventDate(e)}</Box>
+                    <Box component="span" title={dateTip(e)} sx={{ color: 'text.secondary', mr: 0.75, fontVariantNumeric: 'tabular-nums' }}>{eventDate(e)}</Box>
                     {e.title}{e.before ? `（${e.before}→${e.after}）` : ''}{e.status === 'potential' ? '・潛在' : ''}
                     <Box component="span" sx={{ ml: 0.75 }}>{e.kind === 'market_decline' && onGoMarket ? <MarketLink onGo={onGoMarket} /> : <EvidenceLinks list={e.evidence} />}</Box>
                   </Typography>
@@ -228,6 +245,7 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
   }, [api, p.id]);
   useEffect(() => { load(); }, [load, p.status, p.runNo]);
 
+  const events = useMemo(() => mergeNewsEvents(data?.events || []), [data]);
   const siteName = (id) => p.sites.find((s) => s.id === id)?.name;
   const action = ctl.canRun && (
     <Button size="small" variant={data?.run ? 'outlined' : 'contained'} startIcon={ctl.running ? <CircularProgress size={14} /> : <ShieldOutlined />} disabled={ctl.running || !!ctl.disabledReason || err?.code === 'DB_OUTDATED'}
@@ -237,7 +255,6 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
   );
   if (!data && !err) return <CircularProgress size={24} />;
   const threats = data?.threats || [];
-  const events = data?.events || [];
   const run = data?.run;
   const count = (lv) => threats.filter((t) => t.level === lv).length;
   const top = threats[0];
@@ -285,7 +302,7 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
                     </Box>
                   </Stack>
                 )}
-                <Typography fontSize={12} color="text.secondary">第 {run.runNo} 次威脅分析・依第 {run.analysisRunNo} 次競品分析・{fmtDate(run.finishedAt)}・事件 {run.eventCount} 個・等級由系統依規則計算</Typography>
+                <Typography fontSize={12} color="text.secondary">第 {run.runNo} 次威脅分析・依第 {run.analysisRunNo} 次競品分析・{fmtDate(run.finishedAt)}・事件 {events.length || run.eventCount} 個・等級由系統依規則計算</Typography>
                 {!threats.length && checks && <Checks checks={checks} />}
               </Stack>
               {!!threats.length && <Matrix threats={threats} />}
@@ -305,7 +322,7 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
           <Box sx={{ px: { xs: 1.5, sm: 2 }, py: 1 }} data-testid="ca-threat-events">
             {shownEvents.map((e) => (
               <Stack key={e.id} direction="row" gap={1.5} alignItems="baseline" sx={{ py: 0.75, borderTop: '1px solid #f1f0ee', '&:first-of-type': { borderTop: 0 } }}>
-                <Typography fontSize={12.5} color="text.secondary" sx={{ width: 84, flex: 'none', fontVariantNumeric: 'tabular-nums' }} title={e.dateEstimated ? '推估：前後兩次分析之間' : ''}>{eventDate(e)}</Typography>
+                <Typography fontSize={12.5} color="text.secondary" sx={{ width: 84, flex: 'none', fontVariantNumeric: 'tabular-nums' }} title={dateTip(e)}>{eventDate(e)}</Typography>
                 <Box minWidth={0} flex={1}>
                   <Typography fontSize={13.5} lineHeight={1.6}>
                     {e.title}{e.before ? <Box component="span" sx={{ color: 'text.secondary' }}>（{e.before}→<b>{e.after}</b>）</Box> : e.after && !(e.kind === 'market_decline' && ctl.onGoMarket) ? <Box component="span" sx={{ color: 'text.secondary' }}>（<b>{e.after}</b>）</Box> : null}

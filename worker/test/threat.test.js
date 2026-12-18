@@ -109,6 +109,10 @@ test('Threat Agent：沒有事件不呼叫；引用無效或寫數字的威脅�
   const [a, b] = aspec.postProcess({ summary: 's', threats: [t({ actionId: 'A1' }), t({ name: '另一個威脅', actionId: 'A7' })] }).threats;
   assert.deepEqual([a.actionId, a.actionTitle, a.strategy, a.features], ['o3', '加入線上付款', '', []]);
   assert.deepEqual([b.actionId, b.strategy], [null, '補上付款']);
+  // 勉強的對應不採用：促銷類（pricing）、或名稱與建議標題沒有共同關鍵詞；保留 AI 的因應建議
+  const weak = aspec.postProcess({ summary: 's', threats: [t({ name: '競品加碼促銷', category: 'pricing', actionId: 'A1', strategy: '評估早鳥方案' }), t({ name: 'KKday擴新玩法', category: 'new_feature', actionId: 'A1', strategy: '豐富行程主題', features: [] })] });
+  assert.equal(weak.weakLinks, 2);
+  assert.deepEqual(weak.threats.map((x) => [x.actionId, x.strategy]), [[null, '評估早鳥方案'], [null, '豐富行程主題']]);
 });
 
 const threatCall = ({ fail = false } = {}) => {
