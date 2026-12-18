@@ -193,7 +193,6 @@ function ThreatItem({ t, n, events, siteName, open, onToggle, onGoMarket, action
       </Box>
       {open && (
         <Stack gap={1.25} sx={{ px: { xs: 1.5, sm: 2 }, pb: 1.75, pl: { sm: '44px' } }} data-testid="ca-threat-detail">
-          {t.needsVerification && <Typography fontSize={12.5} color="#b45309" fontWeight={600}>待驗證：投入資源前先確認</Typography>}
           <Box component="ul" sx={{ m: 0, pl: 2.25, '& li': { fontSize: 13.5, lineHeight: 1.75 } }}>
             {t.impactText && <li><b>影響：</b><Em text={t.impactText} /></li>}
             {action && t.strategy && <li><b>建議：</b><Em text={t.strategy} /></li>}
@@ -220,10 +219,6 @@ function ThreatItem({ t, n, events, siteName, open, onToggle, onGoMarket, action
               </Stack>
             </Box>
           </Stack>
-          <Box component="details" sx={{ fontSize: 12, color: 'text.secondary', '& summary': { cursor: 'pointer', width: 'fit-content' } }}>
-            <summary>計分規則</summary>
-            <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2.25 }}>{t.basis.map((b) => <li key={b}>{b}</li>)}</Box>
-          </Box>
         </Stack>
       )}
     </Box>
@@ -328,7 +323,7 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
                     {' '}<Tag c={STATUS[e.status].slice(1, 3)} label={STATUS[e.status][0]} title={STATUS[e.status][3]} />
                     <Box component="span" sx={{ ml: 1 }}>{e.kind === 'market_decline' && ctl.onGoMarket ? <MarketLink onGo={ctl.onGoMarket} /> : <EvidenceLinks list={e.evidence} />}</Box>
                   </Typography>
-                  {(e.kind === 'new_registrations' || e.source === 'tavily_news') && e.detail?.note && <Typography fontSize={12} color="text.secondary" lineHeight={1.6}>{e.detail.note}</Typography>}
+                  {(e.kind === 'new_registrations' || e.source === 'tavily_news') && e.detail?.note && e.detail.note !== '單一媒體報導' && <Typography fontSize={12} color="text.secondary" lineHeight={1.6}>{e.detail.note}</Typography>}
                 </Box>
               </Stack>
             ))}
@@ -371,7 +366,7 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
               <li><b>分數＝可能性 × 影響</b>：高 15–25、中 8–14、低 1–7</li>
               <li><b>可能性</b>：已確認 5、只在最新一次觀察到 3、單一來源潛在 2、只有 AI 推論 1</li>
               <li><b>影響</b>：基礎 1；產業重要功能、我方未完整提供、2 個以上競品或產業層級、變化幅度大各 +1</li>
-              <li><b>可信度</b>：最佳來源等級，多個來源 +1；2 以下最高只列為中並標示待驗證</li>
+              <li><b>可信度</b>：最佳來源等級，多個來源 +1；2 以下最高只列為中</li>
               <li><b>功能變化</b>只認穩定的升級（之前都沒有、之後都維持）；新聞提及次數或搜尋熱度不視為市占率</li>
               <li><b>新聞</b>：以競品名稱與產業組合關鍵字搜尋近一個月台灣新聞（Tavily），由 AI 判斷是否確實報導具體事件；可信度等級 3，單一媒體列為潛在，2 家以上媒體報導同一事件可信度 +1；只保存標題、摘要與連結</li>
               <li><b>新進入者</b>：稅籍登記設立日期，近 12 個月新設立家數 ÷ 前 12 個月，再除以全部行業同期比值 ≥ 1.15，且近 12 個月至少 30 家（資料只含營業中店家）</li>

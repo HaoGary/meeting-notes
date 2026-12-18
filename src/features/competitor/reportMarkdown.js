@@ -164,14 +164,11 @@ export function buildReportBlocks({ project: p, results, threats = null }) {
     h(2, chap('market'));
     note(`依據產業：${(mk.industries || []).map((x) => x.name).join('、')}${mk.period ? `・${mk.period.from}～${mk.period.to}` : ''}・資料來源：財政部電子發票開放資料、稅籍登記（電子發票口徑，不等於產業營業額）`);
     for (const w of mk.warnings || []) note(`⚠ ${w}`);
-    if (mk.summary) para(`${mk.summary}（AI 推論）`);
     const sg = mk.suggestions || [];
     if (sg.length && o) { /* 功能建議已整合到行動清單（與畫面相同，不另列去向） */ } else if (sg.length) table(['優先級', '建議功能', '市場發現', '理由', '驗證方式', '競品現況', '依據強度'],
       sg.map((x) => [x.priority, x.feature, `${x.marketFinding}${x.metrics?.length ? `（${x.metrics.map((y) => `${y.label} ${y.text}`).join('；')}）` : ''}`, x.reason, x.validation, x.competitorRef?.sites?.join('、') || '沒有競品依據', `${x.strength || ''}${x.strengthReasons?.length ? `（${x.strengthReasons.join('、')}）` : ''}`]));
     else para('沒有通過依據檢查的功能建議');
     if (mk.opportunities?.length) { h(3, '市場機會'); ul(mk.opportunities.map((x) => `**${x.title}**：${x.detail}`)); }
-    const tv = [...(mk.hypotheses || []).map((x) => `${x.text}${x.validation ? `；驗證：${x.validation}` : ''}`), ...(mk.toVerify || [])];
-    if (tv.length) { h(3, '待驗證'); ul(tv); }
   }
   note('分析依據為擷取當下的公開頁面與截圖；評分與建議屬 AI 判讀，建議搭配實際數據一起評估。');
   return B;

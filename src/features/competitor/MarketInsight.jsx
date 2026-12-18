@@ -138,15 +138,8 @@ export default function MarketInsight({ insight, codes, ctl = {}, title = 'AI �
         )}
         {insight?.insufficient && <Box sx={{ px: padX, py: { xs: 1.5, sm: 2 } }}><Alert severity="info">資料不足：{insight.reason}</Alert></Box>}
         {has && (<>
-          <Box sx={{ px: padX, pt: { xs: 1.5, sm: 2 }, pb: { xs: 1, sm: 1.5 } }}>
-            {changed && <Alert severity="warning" sx={{ mb: 1.5, fontSize: 13 }}>產業已變更，請重新產生。</Alert>}
-            {insight.summary && <Typography fontSize={14} lineHeight={1.8} mb={1}><KindTag kind="inference" /> {insight.summary}</Typography>}
-            <Stack direction="row" gap={0.75} flexWrap="wrap" alignItems="center">
-              {['fact', 'observation', 'inference', 'hypothesis'].map((k) => <KindTag key={k} kind={k} />)}
-              <Typography fontSize={12} color="text.secondary">依據：{insight.industries.map((x) => x.name).join('、')}{insight.period ? `・${insight.period.from}～${insight.period.to}` : ''}</Typography>
-            </Stack>
-          </Box>
-          <Stack gap={2} sx={{ px: padX, pb: { xs: 1.5, sm: 2 }, ...DOC_TABLE_SX }}>
+          {changed && <Box sx={{ px: padX, pt: { xs: 1.5, sm: 2 } }}><Alert severity="warning" sx={{ fontSize: 13 }}>產業已變更，請重新產生。</Alert></Box>}
+          <Stack gap={2} sx={{ px: padX, pt: { xs: 1.5, sm: 2 }, pb: { xs: 1.5, sm: 2 }, ...DOC_TABLE_SX }}>
             <Box>
               {/* 有改善建議時：功能建議已整合到分析結果的行動清單，這裡不再顯示（依需求移除「功能建議的去向」區塊） */}
               {actions ? null : (<>
@@ -159,12 +152,6 @@ export default function MarketInsight({ insight, codes, ctl = {}, title = 'AI �
                 <Typography fontSize={14} fontWeight={700} mb={1}>市場機會</Typography>
                 <PairTable testid="ca-insight-opps" head={['機會', '說明與市場指標']} rows={insight.opportunities.map((x) => [x.title,
                   <><Typography fontSize={13.5} lineHeight={1.65}>{x.detail}{x.sites?.length ? `（競品：${x.sites.join('、')}）` : ''}</Typography><Box mt={0.5}>{x.metrics.map((m) => <MetricChip key={m.id} m={m} />)}</Box></>])} />
-              </Box>
-            )}
-            {!!(insight.hypotheses?.length || insight.toVerify?.length) && (
-              <Box>
-                <Typography fontSize={14} fontWeight={700} mb={1}>待驗證</Typography>
-                <PairTable testid="ca-insight-verify" head={['項目', '驗證方式']} rows={[...insight.hypotheses.map((h) => [h.text, h.validation || '—']), ...insight.toVerify.map((t) => [t, '—'])]} />
               </Box>
             )}
           </Stack>

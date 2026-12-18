@@ -620,7 +620,7 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   await expect(m.getByText('市場概況')).toBeVisible();
   await expect(m.getByText(/旅行業多用代收轉付收據/)).toBeVisible();
   await expect(m.getByText('2025/11–2026/10・電子發票口徑・示範資料')).toBeVisible();
-  await expect(m.getByText('預覽模式：以下數字為示範資料，非真實統計。')).toBeVisible();
+  await expect(m.getByText('示範資料，非真實統計。')).toBeVisible();
   await expect(m.getByRole('img', { name: '每月電子發票金額與去年同月比較' })).toBeVisible();
   await expect(m.getByRole('table', { name: '各月份電子發票金額' }).getByRole('row')).toHaveCount(1 + 4 + 1); // 表頭＋4 年＋季節指數
   await expect(m.getByText(/旺季：3 月、12 月/)).toBeVisible();
@@ -642,8 +642,8 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   await expect(ins.getByTestId('ca-insight-destinations')).toHaveCount(0);
   await expect(ins.getByTestId('ca-insight-item')).toHaveCount(0);
   await expect(ins.getByTestId('ca-insight-opps')).toContainText('旺季前導購');
-  await expect(ins.getByTestId('ca-insight-verify')).toContainText('比對各縣市來源訂單占比');
-  await expect(ins.getByText('市場事實').first()).toBeVisible();
+  await expect(ins.getByTestId('ca-insight-verify')).toHaveCount(0); // 待驗證已移除
+  await expect(ins.getByText('市場事實')).toHaveCount(0); // 摘要與標示說明列已移除
   await expect(ins.getByText(/已剔除 1 條含未經資料庫驗證數字的內容/)).toBeVisible();
   await expect(page.getByTestId('ca-insight-run')).toHaveCount(0);
   // 報告：市場數據與產品機會章節
@@ -713,10 +713,9 @@ test('威脅預警：結論優先（優先處理、等級分布、風險矩陣�
   await expect(detail).toContainText('影響：想立即成交的顧客轉往可線上付款的網站');
   await expect(detail).toContainText('依據（2）');
   await expect(detail.getByRole('link', { name: '/booking' })).toHaveAttribute('href', /tour-b\.example/);
-  await detail.getByText('計分規則').click();
-  await expect(detail).toContainText('影響 +1：我方未完整提供');
+  await expect(detail.getByText('計分規則')).toHaveCount(0);
   await items.nth(1).getByRole('button', { name: '查看更多' }).click();
-  await expect(items.nth(1)).toContainText('待驗證');
+  await expect(items.nth(1)).not.toContainText('待驗證');
   const hist = page.getByTestId('ca-threat-history').getByRole('row');
   await expect(hist.first()).toHaveText('威脅分析高中低'); // 與其他頁相同的表格（表頭）
   await expect(hist.nth(1).getByRole('cell')).toHaveText([/^第 2 次・/, '1', '1', '0']); // 最新一期在最上方

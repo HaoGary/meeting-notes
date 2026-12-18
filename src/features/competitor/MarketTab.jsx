@@ -148,19 +148,27 @@ function Cities({ data, compact }) {
   const list = all ? data.rows : data.rows.slice(0, 10);
   const maxShare = Math.max(...data.rows.map((r) => r.share || 0), 0.0001);
   return (
-    <Box sx={DOC_TABLE_SX}>
-      <Table size="small" aria-label="各縣市電子發票金額">
-        <TableHead><TableRow><TableCell sx={{ width: compact ? 32 : 40 }}>#</TableCell><TableCell sx={{ width: compact ? 72 : 120 }}>縣市</TableCell><TableCell>金額（元）</TableCell><TableCell sx={{ width: compact ? 64 : 76 }}>YoY</TableCell>{!compact && <TableCell sx={{ width: 120 }}>平均每張（元）</TableCell>}</TableRow></TableHead>
+    <Box sx={{ ...DOC_TABLE_SX, ...(compact ? { '& td, & th': { px: '8px !important' } } : {}) }}>
+      <Table size="small" aria-label="各縣市電子發票金額" sx={compact ? { tableLayout: 'fixed', width: '100%' } : undefined}>
+        <TableHead><TableRow><TableCell sx={{ width: compact ? 30 : 40 }}>#</TableCell><TableCell sx={{ width: compact ? 64 : 120 }}>縣市</TableCell><TableCell>金額（元）</TableCell><TableCell sx={{ width: compact ? 64 : 76 }}>YoY</TableCell>{!compact && <TableCell sx={{ width: 120 }}>平均每張（元）</TableCell>}</TableRow></TableHead>
         <TableBody>
           {list.map((r) => (
             <TableRow key={r.cityCode}>
               <TableCell sx={{ fontVariantNumeric: 'tabular-nums' }}>{r.rank}</TableCell>
               <TableCell sx={{ whiteSpace: 'nowrap' }}>{r.city}</TableCell>
               <TableCell>
-                <Stack direction="row" alignItems="center" gap={1}>
-                  <Box sx={{ flex: 'none', width: { xs: 32, sm: 120 }, height: 8, bgcolor: '#eceae6', borderRadius: 4, overflow: 'hidden' }} aria-hidden><Box sx={{ width: `${(r.share / maxShare) * 100}%`, height: '100%', bgcolor: INK, borderRadius: 4 }} /></Box>
-                  <Typography fontSize={13.5} sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{fmtMoney(r.amount)}<Box component="span" color="text.secondary" sx={{ fontSize: 12.5 }}>（{fmtPct(r.share, false)}）</Box></Typography>
-                </Stack>
+                {compact ? (
+                  // 手機：金額與占比上下兩行，占比條放在下方，不撐寬表格
+                  <Box minWidth={0}>
+                    <Typography fontSize={13.5} sx={{ fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(r.amount)}<Box component="span" color="text.secondary" sx={{ fontSize: 12, ml: 0.5 }}>{fmtPct(r.share, false)}</Box></Typography>
+                    <Box sx={{ mt: 0.5, height: 4, bgcolor: '#eceae6', borderRadius: 2, overflow: 'hidden' }} aria-hidden><Box sx={{ width: `${(r.share / maxShare) * 100}%`, height: '100%', bgcolor: INK }} /></Box>
+                  </Box>
+                ) : (
+                  <Stack direction="row" alignItems="center" gap={1}>
+                    <Box sx={{ flex: 'none', width: 120, height: 8, bgcolor: '#eceae6', borderRadius: 4, overflow: 'hidden' }} aria-hidden><Box sx={{ width: `${(r.share / maxShare) * 100}%`, height: '100%', bgcolor: INK, borderRadius: 4 }} /></Box>
+                    <Typography fontSize={13.5} sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{fmtMoney(r.amount)}<Box component="span" color="text.secondary" sx={{ fontSize: 12.5 }}>（{fmtPct(r.share, false)}）</Box></Typography>
+                  </Stack>
+                )}
               </TableCell>
               <TableCell><Pct x={r.yoy} /></TableCell>
               {!compact && <TableCell sx={{ fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(r.avgPerInvoice)}</TableCell>}
@@ -220,17 +228,24 @@ function NewEntrants({ data, compact }) {
   );
 }
 
+// 資料來源說明（畫面用短句；完整定義保留在資料庫，滑過說明可看）
+const SOURCE_SHORT = {
+  consumption: '電子發票金額與張數；未開發票的交易不含在內。',
+  business_counts: '營業中的家數，依行業與縣市統計；不含已歇業。',
+  industries: '各行業電子發票開立金額。',
+};
 function Sources({ list, latest, demo }) {
+  const day = (t) => new Date(t).toLocaleDateString('zh-TW', { month: 'numeric', day: 'numeric' });
   return (
-    <Stack gap={1.25}>
-      {demo && <Typography fontSize={13} color="warning.dark">預覽模式：以下數字為示範資料，非真實統計。</Typography>}
+    <Stack gap={1}>
+      {demo && <Typography fontSize={13} color="warning.dark">示範資料，非真實統計。</Typography>}
       {list.map((s) => (
         <Box key={s.key}>
-          <Typography fontSize={14} fontWeight={600}><Link href={s.url} target="_blank" rel="noopener noreferrer">{s.name}</Link><Box component="span" sx={{ fontWeight: 400, color: 'text.secondary', ml: 1, fontSize: 12.5 }}>{s.agency}・{s.updateFreq}{s.lastSyncedAt ? `・系統更新 ${new Date(s.lastSyncedAt).toLocaleDateString('zh-TW')}` : ''}</Box></Typography>
-          <Typography fontSize={13} color="text.secondary">{s.definition}{s.notes ? ` ${s.notes}` : ''}</Typography>
+          <Typography fontSize={14} fontWeight={600}><Link href={s.url} target="_blank" rel="noopener noreferrer">{s.name}</Link><Box component="span" sx={{ fontWeight: 400, color: 'text.secondary', ml: 1, fontSize: 12.5 }}>{String(s.agency || '').replace('財政資訊中心', '')}・{String(s.updateFreq || '').replace(/^每日（系統每月取一次快照）$/, '每月快照').replace(/（.*?）/, '')}{s.lastSyncedAt ? `・更新 ${day(s.lastSyncedAt)}` : ''}</Box></Typography>
+          <Typography fontSize={13} color="text.secondary" title={[s.definition, s.notes].filter(Boolean).join(' ')}>{SOURCE_SHORT[s.key] || s.definition}</Typography>
         </Box>
       ))}
-      {latest && <Typography fontSize={12.5} color="text.secondary">消費資料最新月份：{ymLabel(latest)}（政府資料約落後 2–3 個月）</Typography>}
+      {latest && <Typography fontSize={12.5} color="text.secondary">消費資料最新到 {ymLabel(latest)}（約落後 2–3 個月）</Typography>}
     </Stack>
   );
 }
