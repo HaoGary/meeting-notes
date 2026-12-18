@@ -12,9 +12,9 @@ export default function ShotsOverview({ project: p, config, pages, onManual }) {
   return (
     <Stack gap={2}>
       {p.analysisJob?.status === 'failed' && p.status !== 'analyzing' && p.analysisJob.runNo === p.runNo && (
-        <Alert severity="error" sx={{ '& .MuiAlert-message': { fontSize: 13 } }}>第 {p.analysisJob.runNo} 次分析失敗：{p.analysisJob.error || '原因不明'}</Alert>
+        <Alert severity="error" sx={{ '& .MuiAlert-message': { fontSize: 13 } }}>分析失敗：{p.analysisJob.error || '原因不明'}</Alert>
       )}
-      {p.queued && !p.running && <Alert severity="info" sx={{ '& .MuiAlert-message': { fontSize: 13 } }}>分析已排入佇列，等待 Worker 開始執行。</Alert>}
+      {p.queued && !p.running && <Alert severity="info" sx={{ '& .MuiAlert-message': { fontSize: 13 } }}>等待開始執行</Alert>}
       <Section title="分析需求">
         <Typography fontSize={14} lineHeight={1.8} sx={{ p: 2, whiteSpace: 'pre-wrap' }}>{p.settings.brief}</Typography>
       </Section>

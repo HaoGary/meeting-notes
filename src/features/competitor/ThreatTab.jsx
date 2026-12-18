@@ -271,7 +271,7 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
       <Section title="威脅預警" extra={action}>
         <Box sx={pad}>
           {err && <Alert severity={err.code === 'DB_OUTDATED' ? 'warning' : 'error'} action={err.code === 'DB_OUTDATED' ? null : <Button color="inherit" size="small" onClick={load}>重新載入</Button>}>{err.message}</Alert>}
-          {data?.lastRun?.status === 'failed' && <Alert severity="error" sx={{ mb: 1.25, fontSize: 13 }}>第 {data.lastRun.runNo} 次威脅分析失敗：{data.lastRun.error || '原因不明'}{run ? `（以下為第 ${run.runNo} 次的結果）` : ''}</Alert>}
+          {data?.lastRun?.status === 'failed' && <Alert severity="error" sx={{ mb: 1.25, fontSize: 13 }}>威脅分析失敗：{data.lastRun.error || '原因不明'}</Alert>}
           {data && !run && (
             <Typography fontSize={13.5} lineHeight={1.75} color="text.secondary">
               {ctl.running ? '威脅分析進行中，完成後會顯示在這裡。' : <>比對歷次分析，找出競品<b>新增或強化的功能</b>與<b>產業消費變化</b>，整理成威脅與因應建議。需要至少兩次 Worker 0.25.1 以後完成的 AI 分析。</>}

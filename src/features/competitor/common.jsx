@@ -69,8 +69,8 @@ export function Empty({ icon: Icon, title, children, action }) {
 
 // 預覽模式（mock）或示範資料的明確標示：不讓模擬內容被誤認為真實分析
 export function PreviewNotice({ demo, preview }) {
-  if (demo) return <Alert severity="info" sx={{ '& .MuiAlert-message': { fontSize: 13 } }}><b>示範資料</b>・此專案使用虛構網站與範例分析結果，只用來預覽畫面，不是真實分析。</Alert>;
-  if (preview) return <Alert severity="warning" sx={{ '& .MuiAlert-message': { fontSize: 13 } }}><b>預覽模式</b>・網站擷取為模擬流程（不會連線到外部網站），AI 分析不會執行。</Alert>;
+  if (demo) return <Alert severity="info" sx={{ '& .MuiAlert-message': { fontSize: 13 } }}><b>示範資料</b>・虛構網站與範例結果，僅供預覽。</Alert>;
+  if (preview) return <Alert severity="warning" sx={{ '& .MuiAlert-message': { fontSize: 13 } }}><b>預覽模式</b>・不連線外部網站，也不執行 AI 分析。</Alert>;
   return null;
 }
 

@@ -139,8 +139,7 @@ export default function MarketInsight({ insight, codes, ctl = {}, title = 'AI �
         {insight?.insufficient && <Box sx={{ px: padX, py: { xs: 1.5, sm: 2 } }}><Alert severity="info">資料不足：{insight.reason}</Alert></Box>}
         {has && (<>
           <Box sx={{ px: padX, pt: { xs: 1.5, sm: 2 }, pb: { xs: 1, sm: 1.5 } }}>
-            {changed && <Alert severity="warning" sx={{ mb: 1.5, fontSize: 13 }}>確認的產業已變更（洞察依據：{insight.industries.map((x) => x.name).join('、')}），請重新產生。</Alert>}
-            {insight.warnings?.map((w) => <Alert key={w} severity="warning" sx={{ mb: 1.5, fontSize: 13 }}>{w}</Alert>)}
+            {changed && <Alert severity="warning" sx={{ mb: 1.5, fontSize: 13 }}>產業已變更，請重新產生。</Alert>}
             {insight.summary && <Typography fontSize={14} lineHeight={1.8} mb={1}><KindTag kind="inference" /> {insight.summary}</Typography>}
             <Stack direction="row" gap={0.75} flexWrap="wrap" alignItems="center">
               {['fact', 'observation', 'inference', 'hypothesis'].map((k) => <KindTag key={k} kind={k} />)}

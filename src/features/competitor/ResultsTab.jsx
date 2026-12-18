@@ -330,7 +330,7 @@ function SourceTags({ it }) {
   return (
     <Box component="span" sx={{ display: 'inline-flex', gap: 0.5, ml: 0.75, verticalAlign: 'middle', flexWrap: 'wrap' }} data-testid="ca-action-tags">
       {m > 0 && chip(m > 1 ? `市場 ${m}` : '市場', ['#1d4ed8', '#dbeafe'], '有市場數據支持')}
-      {top && chip(`威脅・${LEVEL_TXT[top.level]}`, top.level === 'high' ? ['#b91c1c', '#fee2e2'] : top.level === 'medium' ? ['#b45309', '#fef3c7'] : ['#4b5563', '#f3f4f6'], '有相關威脅')}
+      {top && chip('威脅', top.level === 'high' ? ['#b91c1c', '#fee2e2'] : top.level === 'medium' ? ['#b45309', '#fef3c7'] : ['#4b5563', '#f3f4f6'], '有相關威脅')}
     </Box>
   );
 }
@@ -345,13 +345,16 @@ function OtherSources({ others, report }) {
   const [all, setAll] = useState(false);
   const rows = [
     ...others.market.map((x) => ({ key: `m-${x.feature}`, tag: ['市場', '#1d4ed8', '#dbeafe'], pri: x.priority, title: x.feature, detail: `${x.reason ? `${x.reason}｜` : ''}${x.marketFinding}${x.metrics?.length ? `（${x.metrics.map((y) => `${y.label} ${y.text}`).join('；')}）` : ''}` })),
-    ...others.threats.map((t) => ({ key: `t-${t.id}`, tag: [`威脅・${LEVEL_TXT[t.level]} ${t.score}`, ...(t.level === 'high' ? ['#b91c1c', '#fee2e2'] : t.level === 'medium' ? ['#b45309', '#fef3c7'] : ['#4b5563', '#f3f4f6'])], title: t.name, detail: t.strategy?.replace(/\*\*/g, '') || '' })),
+    ...others.threats.map((t) => ({ key: `t-${t.id}`, tag: ['威脅', ...(t.level === 'high' ? ['#b91c1c', '#fee2e2'] : t.level === 'medium' ? ['#b45309', '#fef3c7'] : ['#4b5563', '#f3f4f6'])], title: t.name, detail: t.strategy?.replace(/\*\*/g, '') || '' })),
   ];
   if (!rows.length) return null;
   const shown = report || all ? rows : rows.slice(0, 3);
   return (
     <Box mt={2} data-testid="ca-other-sources">
-      <Typography fontSize={14} fontWeight={700} mb={0.25}>其他來源建議（{rows.length}）</Typography>
+      <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1} mb={0.5}>
+        <Typography fontSize={14} fontWeight={700}>其他來源建議（{rows.length}）</Typography>
+        {!report && rows.length > 3 && <Button size="small" onClick={() => setAll((v) => !v)} sx={{ px: 0.75, py: 0, minWidth: 0, fontSize: 12.5, flex: 'none' }}>{all ? '收合' : `查看更多（${rows.length - 3}）`}</Button>}
+      </Stack>
       <Stack sx={{ border: '1px solid #e2e0dc', bgcolor: '#fff' }}>
         {shown.map((r) => (
           <Stack key={r.key} direction="row" gap={1} alignItems="baseline" sx={{ px: 1.5, py: 1, borderTop: '1px solid #e2e0dc', '&:first-of-type': { borderTop: 0 } }}>
@@ -363,7 +366,6 @@ function OtherSources({ others, report }) {
           </Stack>
         ))}
       </Stack>
-      {!report && rows.length > 3 && <Button size="small" onClick={() => setAll((v) => !v)} sx={{ mt: 0.5, px: 0.75, fontSize: 12.5, display: 'flex', ml: 'auto' }}>{all ? '收合' : `查看更多（${rows.length - 3}）`}</Button>}
     </Box>
   );
 }
@@ -505,7 +507,7 @@ export default function ResultsTab({ project, results, pages, report = false, li
       <CompareSection results={results} sites={sites} c={c} chips={ev.chips} report={report} findings={!shots} title={chapterLabel(chapters, 'compare')} />
       <FeatureSection c={c} sites={sites} report={report} title={chapterLabel(chapters, 'features')} />
       <ActionsSection project={project} o={o} items={plan.items} others={plan.others} counts={plan.counts} report={report} thumb={ev.thumb} market={market} sites={sites} title={chapterLabel(chapters, 'actions')} />
-      {!c && !o && !m && <Alert severity="info" sx={{ fontSize: 13 }}>這次分析沒有產生跨網站比較。</Alert>}
+      {!c && !o && !m && <Alert severity="info" sx={{ fontSize: 13 }}>沒有跨網站比較。</Alert>}
       {ev.dialog}
     </Stack>
   );

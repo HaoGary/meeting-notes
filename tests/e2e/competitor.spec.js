@@ -475,7 +475,7 @@ test.describe('手機版（390px）', () => {
     await expect(page.getByTestId('ca-mobile-actions')).toBeVisible();
     // 網站名稱只在最上方圖例出現一次，表格內以色點＋編號標示（螢幕閱讀器仍可讀到完整名稱）
     await expect(page.getByTestId('ca-mobile-legend')).toContainText('示範旅行社 B');
-    await expect(page.locator('main').getByText('示範旅行社 B', { exact: true })).toHaveCount(0);
+    await expect(page.locator('main').getByText('示範旅行社 B', { exact: true })).toHaveCount(1); // 只在圖例出現
     await expect(page.getByTestId('ca-mobile-diff').getByLabel('示範旅行社 B').first()).toBeVisible();
     await expect(page.getByTestId('ca-feature-gap').getByRole('cell', { name: '站內搜尋' })).toBeVisible();
     // 建議：點標題展開
@@ -618,7 +618,7 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   await page.getByRole('tab', { name: '市場數據', exact: true }).click();
   const m = page.getByTestId('ca-market');
   await expect(m.getByText('市場概況')).toBeVisible();
-  await expect(m.getByText(/旅行業多以代收轉付收據收款/)).toBeVisible();
+  await expect(m.getByText(/旅行業多用代收轉付收據/)).toBeVisible();
   await expect(m.getByText('2025/11–2026/10・電子發票口徑・示範資料')).toBeVisible();
   await expect(m.getByText('預覽模式：以下數字為示範資料，非真實統計。')).toBeVisible();
   await expect(m.getByRole('img', { name: '每月電子發票金額與去年同月比較' })).toBeVisible();
@@ -741,7 +741,7 @@ test('跨頁連結：分析結果摘要下方顯示市場與威脅各一行，�
   // SWOT：彙整比較、市場、威脅（不另外產生）；O／T 可前往原頁
   await expect(page.getByTestId('ca-swot-W')).toContainText('行動版首屏缺搜尋');
   await expect(page.getByTestId('ca-swot-O')).toContainText('旺季前導購');
-  await expect(page.getByTestId('ca-swot-T')).toContainText('競品陸續推出線上付款高風險 25');
+  await expect(page.getByTestId('ca-swot-T')).toContainText('競品陸續推出線上付款');
   await page.getByTestId('ca-swot-T').getByRole('button', { name: '前往威脅預警 →' }).click();
   await expect(page.getByRole('tab', { name: '威脅預警', selected: true })).toBeVisible();
   await page.getByTestId('ca-threat-item').first().getByRole('button', { name: '查看更多' }).click();
@@ -761,7 +761,7 @@ test('整合行動清單：改善建議標示市場與威脅來源、展開看�
   const errors = trackErrors(page);
   await login(page, 'competitor-cp_demo~results');
   const row = page.locator('#ca-rec-o3');
-  await expect(row.getByTestId('ca-action-tags')).toHaveText('市場威脅・高');
+  await expect(row.getByTestId('ca-action-tags')).toHaveText('市場威脅');
   await row.click();
   await expect(page.getByText(/^市場依據$/).first()).toBeVisible();
   await expect(page.getByText('競品陸續推出線上付款（高 25・已確認）')).toBeVisible();

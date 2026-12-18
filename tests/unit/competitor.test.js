@@ -254,7 +254,7 @@ describe('buildSwot', () => {
     expect(x.S.items.map((y) => y.text)).toEqual(['優1', '優2', '優3', '優4']); expect(x.S.more).toBe(1); expect(x.S.items[0].evidence).toEqual([{ pageId: 'p1' }]);
     expect(x.W.items.map((y) => y.text)).toEqual(['缺1']);
     expect(x.O.items).toEqual([{ text: '季節入口', sub: '旺季明顯' }]);
-    expect(x.T.items.map((y) => [y.text, y.sub])).toEqual([['大', '高風險 16'], ['小', '低風險 3・待確認']]);
+    expect(x.T.items.map((y) => y.text)).toEqual(['大', '小']); // 依分數排序，不顯示等級
   });
   it('缺少分析時標示原因；沒有我方網站不產生', () => {
     const x = buildSwot({ project: { sites: [own] }, results: {}, threats: null });

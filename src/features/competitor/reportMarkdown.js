@@ -130,7 +130,7 @@ export function buildReportBlocks({ project: p, results, threats = null }) {
   if (o && (om.market.length || om.threats.length)) {
     h(3, `其他來源建議（${om.market.length + om.threats.length}）`);
     table(['來源', '建議', '依據'], [...om.market.map((x) => [`市場 ${x.priority || ''}`.trim(), x.feature, `${x.reason ? `${x.reason}｜` : ''}${x.marketFinding}${x.metrics?.length ? `（${x.metrics.map((y) => `${y.label} ${y.text}`).join('；')}）` : ''}`]),
-      ...om.threats.map((t) => [`威脅・${LV[t.level]} ${t.score}`, t.name, String(t.strategy || '').replace(/\*\*/g, '')])]);
+      ...om.threats.map((t) => ['威脅', t.name, String(t.strategy || '').replace(/\*\*/g, '')])]);
   }
 
   // 5. 建議功能與流程

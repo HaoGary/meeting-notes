@@ -125,7 +125,7 @@ export function FlowPlanView({ project, plan, pages }) {
 
 export default function FlowPlanTab({ project, results, pages }) {
   const plan = results.function?.project;
-  if (plan?.insufficient) return <Alert severity="warning" sx={{ fontSize: 13 }}>資料不足，沒有產生建議流程：{plan.reason}</Alert>;
-  if (!isFlowplan(plan)) return <Alert severity="info" sx={{ fontSize: 13 }}>這次分析還沒有跨競品的建議流程，請按「重新分析」產生。</Alert>;
+  if (plan?.insufficient) return <Alert severity="warning" sx={{ fontSize: 13 }}>資料不足：{plan.reason}</Alert>;
+  if (!isFlowplan(plan)) return <Alert severity="info" sx={{ fontSize: 13 }}>尚未產生建議流程，請重新分析。</Alert>;
   return <FlowPlanView project={project} plan={plan} pages={pages} />;
 }

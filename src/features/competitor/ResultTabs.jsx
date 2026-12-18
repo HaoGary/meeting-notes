@@ -101,7 +101,7 @@ export const DataGaps = ({ items, title = '資料不足／無法判斷' }) => (i
 ) : null);
 
 // 單一網站的結果資料不足時
-const Insufficient = ({ site, d }) => <Alert severity="warning" sx={{ fontSize: 13 }}>「{site.name}」資料不足，沒有進行這項分析：{d.reason}</Alert>;
+const Insufficient = ({ site, d }) => <Alert severity="warning" sx={{ fontSize: 13 }}>{site.name}資料不足：{d.reason}</Alert>;
 
 const CONF = { high: '高', medium: '中', low: '低' };
 // 分數的理由與依據（UI/UX：scoreDetails[key]；響應式：scoreDetail）

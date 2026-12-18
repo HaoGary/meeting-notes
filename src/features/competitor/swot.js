@@ -2,7 +2,6 @@
 // S／W：競品比較的我方優點、缺點（頁面依據）；O：市場數據的市場機會；T：威脅預警的威脅清單
 // 沒有標示我方網站（市場研究）時不產生；缺少某項分析時該格標示原因，不由 AI 補內容
 export const SWOT_MAX = 4;
-const LV = { high: '高', medium: '中', low: '低' };
 const okData = (x) => (x && !x.insufficient ? x : null);
 
 export function buildSwot({ project, results = {}, threats = null }) {
@@ -22,7 +21,7 @@ export function buildSwot({ project, results = {}, threats = null }) {
     O: !mk ? { items: [], empty: '尚未完成市場數據分析' }
       : { items: opps.slice(0, SWOT_MAX).map((x) => ({ text: x.title, sub: x.detail || '' })), more: Math.max(0, opps.length - SWOT_MAX), empty: '市場數據沒有找到相關機會', go: 'market' },
     T: threats == null ? { items: [], empty: '尚未分析威脅' }
-      : { items: ts.slice(0, SWOT_MAX).map((t) => ({ text: t.name, sub: `${LV[t.level] || ''}風險 ${t.score ?? ''}${t.status === 'potential' ? '・待確認' : ''}` })), more: Math.max(0, ts.length - SWOT_MAX), empty: '最近一次威脅分析沒有偵測到需要注意的威脅', go: 'threats' },
+      : { items: ts.slice(0, SWOT_MAX).map((t) => ({ text: t.name })), more: Math.max(0, ts.length - SWOT_MAX), empty: '最近一次威脅分析沒有偵測到需要注意的威脅', go: 'threats' },
   };
 }
 

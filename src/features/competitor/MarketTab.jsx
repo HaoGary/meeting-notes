@@ -13,7 +13,7 @@ import MarketInsight from './MarketInsight';
 import { isMarketMode } from './constants';
 
 // 代收轉付比例高、電子發票金額明顯低於實際營業額的產業（實測：旅行業 2026-10 全國僅約 9,900 萬元）
-export const UNDERCOUNT = { '79': '旅行業多以代收轉付收據收款，電子發票金額明顯低於實際營業額，請以趨勢、淡旺季與縣市占比為主要參考，不要直接當成市場規模。' };
+export const UNDERCOUNT = { '79': '旅行業多用代收轉付收據，發票金額偏低，請看趨勢，不要當成市場規模。' };
 const PERIODS = [['12', '近 12 個月'], ['36', '近 36 個月'], ['all', '全部']];
 const INK = '#4f46e5'; // 本期（品牌主色）
 const REF = '#6b7280'; // 去年同月（參考線，虛線＋直接標示）
@@ -275,7 +275,7 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
   }, [api, codes, period]);
 
   if (ind === undefined) return <CircularProgress size={24} />;
-  if (ind === null) return <Alert severity="error">產業資料讀取失敗，請重新整理頁面。</Alert>;
+  if (ind === null) return <Alert severity="error">產業資料讀取失敗，請重新整理。</Alert>;
   if (!confirmed.length) {
     const s = ind.recognized?.suggested || [];
     return (
@@ -307,7 +307,7 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
       {warn.map((c) => <Alert key={c} severity="warning" sx={{ fontSize: 13 }}>{UNDERCOUNT[c]}</Alert>)}
       {err && <Alert severity="error">{err}</Alert>}
       {!data && !err && <CircularProgress size={24} />}
-      {data && !o.hasData && <Alert severity="info">所選產業在這段期間沒有電子發票資料。</Alert>}
+      {data && !o.hasData && <Alert severity="info">這段期間沒有資料。</Alert>}
       {data && o.hasData && (<>
         <Section title="市場概況" extra={<Typography fontSize={12.5} color="text.secondary">{shownPeriod}・電子發票口徑{o.demo ? '・示範資料' : ''}</Typography>}>
           <Box sx={{ p: { xs: 1.5, sm: 2 } }}>

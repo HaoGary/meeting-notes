@@ -1,6 +1,6 @@
 // 分析結果、報告的手機版（< 600px）：寬表格改成直向的「窄表格」，不需要左右滑動
 // 設計規則：沿用桌機表格外觀（DOC_TABLE_SX）—— 淺灰細格線 #e2e0dc、淺灰表頭 #f4f3f1（粗體）、白底、直角、左欄粗體；
-// 網站：名稱只在最上方圖例出現一次（色點＋編號＋名稱），表格內以「色點＋編號」標示，避免品牌名稱一直重複（與體驗分數、功能差異矩陣相同）
+// 網站：名稱只在最上方圖例出現一次（編號徽章＋名稱），表格內以編號徽章標示，避免品牌名稱一直重複（與體驗分數、功能差異矩陣相同）
 // 優點／缺點分兩欄、編號列表（與桌機相同）
 import { Box, Chip, Stack, Typography } from '@mui/material';
 import { VAL, VERDICT, ValIcon } from './ResultTabs';
@@ -32,33 +32,47 @@ function Numbered({ items }) {
     </Box>
   );
 }
-// 網站標記：色點＋編號（對照最上方圖例）；完整名稱提供給螢幕閱讀器與滑鼠提示
-export function SiteMark({ site, sites }) {
-  const i = sites.indexOf(site);
+// 網站編號徽章：網站色圓底＋白色編號（圖例與表格共用，一眼對照）
+function NumBadge({ site, sites, size = 20 }) {
   return (
-    <Stack direction="row" alignItems="center" gap={0.5} title={site.name} aria-label={site.name}>
-      <Box aria-hidden sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: colorOf(sites, site), flex: 'none' }} />
-      <Typography aria-hidden fontSize={13} fontWeight={700} color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>{i + 1}</Typography>
+    <Box aria-hidden sx={{ width: size, height: size, borderRadius: '50%', bgcolor: colorOf(sites, site), color: '#fff', flex: 'none',
+      display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: size >= 20 ? 12 : 11, fontWeight: 700, fontVariantNumeric: 'tabular-nums', lineHeight: 1 }}>
+      {sites.indexOf(site) + 1}
+    </Box>
+  );
+}
+// 網站標記（表格內）：編號徽章；完整名稱提供給螢幕閱讀器與滑鼠提示
+export function SiteMark({ site, sites }) {
+  return (
+    <Stack direction="row" alignItems="center" title={site.name} aria-label={site.name}>
+      <NumBadge site={site} sites={sites} />
     </Stack>
   );
 }
-// 共用圖例（手機分析結果、報告最上方，只出現一次）：網站名稱、功能差異圖示
+// 共用圖例（手機分析結果、報告最上方，只出現一次）：網站編號對照、功能差異圖示
+// 與文件式表格一致：白底、細框線、靠左排列；我方以文字標示，不用色塊
 export function MobileLegend({ sites, icons }) {
   return (
-    // 設計稿 M39：淺灰底、圓角 8px、內容置中
-    <Box data-testid="ca-mobile-legend" sx={{ px: 1.5, py: 1, bgcolor: '#f3f4f6', borderRadius: 2 }}>
-      <Stack component="ul" direction="row" justifyContent="center" columnGap={1.25} rowGap={0.5} flexWrap="wrap" aria-label="網站對照" sx={{ listStyle: 'none', m: 0, p: 0 }}>
-        {sites.map((s, i) => (
-          <Stack component="li" key={s.id} direction="row" alignItems="center" gap={0.5} minWidth={0}>
-            <Box aria-hidden sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: colorOf(sites, s), flex: 'none' }} />
-            <Typography fontSize={12.5} color="text.secondary" sx={{ overflowWrap: 'anywhere' }}><Box component="b" sx={{ color: 'text.primary' }}>{i + 1}</Box> {s.name}</Typography>
-            {s.isOwn && !s.name.includes('我方') && <Chip size="small" label="我方" color="primary" sx={{ height: 18, fontSize: 11, fontWeight: 600 }} />}
-          </Stack>
-        ))}
+    <Box data-testid="ca-mobile-legend" sx={{ border: `1px solid ${LINE}`, bgcolor: '#fff' }}>
+      <Stack direction="row" alignItems="center" gap={1} sx={{ px: 1.5, py: 1 }}>
+        <Typography fontSize={12} color="text.secondary" sx={{ flex: 'none' }}>網站</Typography>
+        <Stack component="ul" direction="row" columnGap={1.75} rowGap={0.75} flexWrap="wrap" aria-label="網站對照" sx={{ listStyle: 'none', m: 0, p: 0, minWidth: 0 }}>
+          {sites.map((s) => (
+            <Stack component="li" key={s.id} direction="row" alignItems="center" gap={0.75} minWidth={0}>
+              <NumBadge site={s} sites={sites} />
+              <Typography fontSize={13.5} fontWeight={600} sx={{ overflowWrap: 'anywhere' }}>
+                {s.name}{s.isOwn && !s.name.includes('我方') && <Box component="span" sx={{ ml: 0.5, fontSize: 12, fontWeight: 600, color: 'primary.main' }}>我方</Box>}
+              </Typography>
+            </Stack>
+          ))}
+        </Stack>
       </Stack>
       {icons && (
-        <Stack direction="row" justifyContent="center" gap={1.25} flexWrap="wrap" mt={0.5}>
-          {['yes', 'partial', 'not_found'].map((v) => <Stack key={v} direction="row" alignItems="center" gap={0.4}><ValIcon v={v} /><Typography fontSize={12} color="text.secondary">{VAL[v].label}</Typography></Stack>)}
+        <Stack direction="row" alignItems="center" gap={1} sx={{ px: 1.5, py: 0.75, borderTop: `1px solid ${LINE}`, bgcolor: HEAD }}>
+          <Typography fontSize={12} color="text.secondary" sx={{ flex: 'none' }}>圖示</Typography>
+          <Stack direction="row" columnGap={1.5} rowGap={0.5} flexWrap="wrap">
+            {['yes', 'partial', 'not_found'].map((v) => <Stack key={v} direction="row" alignItems="center" gap={0.4}><ValIcon v={v} /><Typography fontSize={12} color="text.secondary">{VAL[v].label}</Typography></Stack>)}
+          </Stack>
         </Stack>
       )}
     </Box>

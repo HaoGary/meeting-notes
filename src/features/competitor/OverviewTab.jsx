@@ -77,14 +77,14 @@ export default function OverviewTab({ project: p, config, hasReport, pages, onAd
     <Stack gap={2}>
       {p.queued && !p.running && (
         <Alert severity="info" sx={{ '& .MuiAlert-message': { fontSize: 13 } }}>
-          任務已排入佇列，等待 Worker 開始執行{config?.worker?.online ? '。' : '。Worker 尚未部署或尚未回報狀態，部署完成後會自動接手。'}
+          等待開始執行{config?.worker?.online ? '' : '（Worker 尚未上線）'}
         </Alert>
       )}
       {p.analysisJob?.status === 'failed' && p.status !== 'analyzing' && p.analysisJob.runNo === p.runNo && (
-        <Alert severity="error" sx={{ '& .MuiAlert-message': { fontSize: 13 } }}>第 {p.analysisJob.runNo} 次 AI 分析失敗：{p.analysisJob.error || '原因不明'}</Alert>
+        <Alert severity="error" sx={{ '& .MuiAlert-message': { fontSize: 13 } }}>分析失敗：{p.analysisJob.error || '原因不明'}</Alert>
       )}
       {p.analysisJob?.status === 'cancelled' && p.status !== 'analyzing' && p.analysisJob.runNo === p.runNo && (
-        <Alert severity="info" sx={{ '& .MuiAlert-message': { fontSize: 13 } }}>第 {p.analysisJob.runNo} 次 AI 分析已取消，已完成的部分結果仍可查看。</Alert>
+        <Alert severity="info" sx={{ '& .MuiAlert-message': { fontSize: 13 } }}>分析已取消，已完成的結果仍可查看。</Alert>
       )}
       <Section>
         <Box sx={{ px: { xs: 1.5, sm: 2 }, py: { xs: 1.5, sm: 2.5 }, overflowX: 'auto' }}>

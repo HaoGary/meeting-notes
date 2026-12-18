@@ -90,7 +90,7 @@ export default function ReportTab({ api, project: p, results: current, pages, th
       <GlobalStyles styles={PRINT_CSS} />
       {view && (
         <Alert severity="info" action={<Button color="inherit" size="small" onClick={() => setView(null)}>回到最新</Button>} sx={{ '& .MuiAlert-message': { fontSize: 13 } }}>
-          正在檢視第 {r.runNo} 次分析的報告（過去的紀錄）。
+          第 {r.runNo} 次分析的報告（舊版）
         </Alert>
       )}
       <Stack direction="row" gap={1} justifyContent="flex-end" flexWrap="wrap" sx={{ maxWidth: 1080, width: '100%', mx: 'auto' }}>
