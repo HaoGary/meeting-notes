@@ -290,3 +290,21 @@ export function coverageNote(sites = []) {
   if (!bad.length) return null;
   return `資料不完整：${bad.map((x) => `${x.name} ${x.status === 'failed' ? '擷取失敗' : '沒有成功擷取的頁面'}`).join('；')}。`;
 }
+
+// AI 額度不足：Worker 把 OpenAI 429 quota／billing 錯誤寫成固定訊息（worker/src/agents/runtime.js）
+export const QUOTA_RE = /額度不足|用量上限/;
+const QUOTA_LABEL = { master: '結論摘要', research: '網站架構分析', function: '功能分析', rwd: '響應式分析', compare: '競品比較', optimize: '改善建議', market: 'AI 市場洞察', threat: '威脅分析', news: '新聞搜尋' };
+// 每個 Agent（＋網站）只看最近一次執行；最近一次因額度不足失敗才提示（之後重跑成功就不再提示）
+export function quotaFailure(p) {
+  const latest = new Map();
+  for (const r of p?.agentRuns || []) {
+    const k = `${r.agent}|${r.siteId || ''}`; const t = r.finishedAt || r.startedAt || 0;
+    if (!latest.has(k) || t >= (latest.get(k).finishedAt || latest.get(k).startedAt || 0)) latest.set(k, r);
+  }
+  const failed = [...latest.values()].filter((r) => QUOTA_RE.test(r.error || ''));
+  const jobFailed = QUOTA_RE.test(p?.analysisJob?.error || '');
+  if (!failed.length && !jobFailed) return null;
+  const at = Math.max(0, ...failed.map((r) => r.finishedAt || r.startedAt || 0), p?.analysisJob?.finishedAt || 0);
+  return { key: `${p.id}:${at}`, at, items: [...new Set(failed.map((r) => QUOTA_LABEL[r.agent] || r.agent))] };
+}
+

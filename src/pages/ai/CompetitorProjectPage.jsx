@@ -17,7 +17,7 @@ import PageError from '../../components/common/PageError';
 import { AppDialog, ConfirmDialog, loadErrorMessage, useToast } from '../../components/common/ui';
 import { useDevice } from '../../hooks/useDevice';
 import { IS_SUPABASE } from '../../services/config';
-import { isMarketMode, MAX_KEY_PAGES, MAX_MANUAL_SHOTS, MAX_SHOTS_PER_TARGET, TASK, isShotsProject, cleanFocus, isBusy, missingCoverage, parseKeyPages, validateSettings } from '../../features/competitor/constants';
+import { isMarketMode, MAX_KEY_PAGES, MAX_MANUAL_SHOTS, MAX_SHOTS_PER_TARGET, TASK, isShotsProject, cleanFocus, isBusy, missingCoverage, parseKeyPages, quotaFailure, validateSettings } from '../../features/competitor/constants';
 import { Empty, PreviewNotice, ProjectStatusChip } from '../../features/competitor/common';
 import { SettingsFields } from '../../features/competitor/dialogs';
 import OverviewTab from '../../features/competitor/OverviewTab';
@@ -47,6 +47,9 @@ const POLL_MS = 2000;
 const PAGES_THROTTLE_MS = 15_000;
 const SHOT_URL_REFRESH_MS = 50 * 60_000;
 
+// AI 額度不足提示：同一次失敗在這次開啟期間只跳一次（切換頁籤、重新整理資料不重複跳）
+const shownQuota = new Set();
+
 export default function CompetitorProjectPage({ api, projectId, tab: tabKey, canManage, onTab, onBack }) {
   const toast = useToast();
   const { isMobile } = useDevice();
@@ -57,6 +60,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
   const [error, setError] = useState(null);
   const [menu, setMenu] = useState(null);
   const [dialog, setDialog] = useState(null); // 'scope' | 'delete' | 'recrawl' | 'coverage' | 'reanalyze'
+  const [quota, setQuota] = useState(null); // AI 額度不足的失敗（quotaFailure）
   const [noCache, setNoCache] = useState(false); // 重新分析：不使用單站分析快取
   const [scope, setScope] = useState(null);
   const [scopeErr, setScopeErr] = useState({});
@@ -138,6 +142,10 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
     return () => clearInterval(t);
   }, [fetchPages]);
 
+  useEffect(() => {
+    const q = p && !p.demo ? quotaFailure(p) : null;
+    if (q && !shownQuota.has(q.key)) { shownQuota.add(q.key); setQuota(q); }
+  }, [p]);
   const crumbs = [{ label: 'AI工具' }, { label: '競品分析', onClick: onBack }, { label: p?.name || '…' }];
   if (error) return <PageError crumbs={crumbs.slice(0, 2)} title="競品分析" message={error} action={<Button color="inherit" onClick={onBack}>回專案列表</Button>} />;
   if (!p) return <Stack flex={1} alignItems="center" justifyContent="center"><CircularProgress size={28} /></Stack>;
@@ -362,6 +370,15 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
       <ConfirmDialog open={!!delPage} title="刪除手動截圖" confirmText="刪除" onClose={() => setDelPage(null)} onConfirm={removeManual}>
         <Typography fontSize={14}>確定要刪除「{delPage?.title || delPage?.path}」？截圖檔案會一併刪除，無法復原；已產生的分析結果不受影響。</Typography>
       </ConfirmDialog>
+      <AppDialog open={!!quota} title="AI 使用額度不足" onClose={() => setQuota(null)} maxWidth="sm"
+        actions={<Button variant="contained" onClick={() => setQuota(null)}>我知道了</Button>}>
+        <Stack gap={1.25} data-testid="ca-quota-dialog">
+          <Typography fontSize={14} lineHeight={1.8}>OpenAI 帳戶額度不足或已達用量上限，{quota?.items.length ? <b>{quota.items.join('、')}</b> : 'AI 分析'}沒有完成。已完成的分析結果不受影響。</Typography>
+          <Typography fontSize={14} lineHeight={1.8}>{canManage
+            ? '請到 OpenAI Platform 的 Billing 頁面儲值，或調高每月用量上限；完成後再按「重新分析」或「重新產生」。'
+            : '請通知系統管理員處理 OpenAI 帳戶額度；處理完成前，重新分析仍會失敗。'}</Typography>
+        </Stack>
+      </AppDialog>
       <ConfirmDialog open={dialog === 'recrawl'} title="全部重新擷取" confirmText="重新擷取" onClose={() => setDialog(null)}
         onConfirm={() => { setDialog(null); run(() => api.competitor.startCrawl(p.id), '已開始重新擷取'); }}>
         <Typography fontSize={14}>目前擷取的頁面與截圖會被取代（手動上傳的截圖保留）。已產生的分析報告會保留在歷史紀錄。</Typography>

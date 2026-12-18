@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_SETTINGS, MAX_KEY_PAGES, MAX_MANUAL_MB, MAX_MANUAL_SHOTS,
-  chapterLabel, coverageNote, hasFeatureChapter, isMarketMode, normalizeUrl, parseKeyPages, reportChapters, validateManualFiles, validateSettings,
+  chapterLabel, coverageNote, hasFeatureChapter, quotaFailure, isMarketMode, normalizeUrl, parseKeyPages, reportChapters, validateManualFiles, validateSettings,
 } from '../../src/features/competitor/constants.js';
 import { buildReportBlocks, toHtml, toMarkdown } from '../../src/features/competitor/reportMarkdown.js';
 import { buildSwot } from '../../src/features/competitor/swot.js';
@@ -261,5 +261,21 @@ describe('buildSwot', () => {
     expect([x.S.empty, x.O.empty, x.T.empty]).toEqual(['沒有競品比較結果', '尚未完成市場數據分析', '尚未分析威脅']);
     expect(buildSwot({ project: { sites: [own] }, results: {}, threats: [] }).T.empty).toBe('最近一次威脅分析沒有偵測到需要注意的威脅');
     expect(buildSwot({ project: { sites: [{ id: 'b', name: '乙' }] }, results })).toBeNull();
+  });
+});
+
+describe('quotaFailure（AI 額度不足提示）', () => {
+  const q = 'OpenAI 帳戶額度不足或已達用量上限';
+  it('最近一次執行因額度不足失敗才提示；之後重跑成功不再提示', () => {
+    const p = { id: 'p1', agentRuns: [
+      { agent: 'market', status: 'done', startedAt: 1, finishedAt: 2 },
+      { agent: 'market', status: 'failed', error: q, startedAt: 3, finishedAt: 4 },
+      { agent: 'optimize', status: 'done', startedAt: 1, finishedAt: 2 }] };
+    expect(quotaFailure(p)).toEqual({ key: 'p1:4', at: 4, items: ['AI 市場洞察'] });
+    expect(quotaFailure({ ...p, agentRuns: [...p.agentRuns, { agent: 'market', status: 'done', startedAt: 5, finishedAt: 6 }] })).toBeNull();
+    expect(quotaFailure({ id: 'p1', agentRuns: [{ agent: 'threat', status: 'failed', error: '逾時', finishedAt: 1 }] })).toBeNull();
+  });
+  it('整個分析工作因額度不足失敗也提示', () => {
+    expect(quotaFailure({ id: 'p2', agentRuns: [], analysisJob: { status: 'failed', error: q, finishedAt: 9 } })).toEqual({ key: 'p2:9', at: 9, items: [] });
   });
 });
