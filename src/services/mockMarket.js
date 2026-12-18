@@ -115,6 +115,20 @@ export function createMarketApi({ guard, delay }) {
       const index = years.length ? Array.from({ length: 12 }, (_, i) => { const v = full.filter((c) => c.month === i + 1); const avg = sum(v, 'amount') / v.length; return { month: i + 1, avgAmount: Math.round(avg), index: Math.round(avg / mean * 1000) / 1000 }; }) : [];
       return { industries: a.codes, latestMonth: LATEST, cells, completeYears: years, index, sources: SOURCES.slice(0, 1) };
     },
+    async newEntrants(industries) {
+      await guard(); await delay(80);
+      const a = args(industries);
+      if (!a.codes.length) return { industries: a.codes, hasData: false };
+      // 示範：近 24 個月每月新設家數（固定數列，非真實統計）
+      const to = '2026-11'; const months = Array.from({ length: 24 }, (_, i) => addMonths(to, i - 23));
+      const monthly = months.map((m, i) => ({ month: m, businesses: [18, 22, 15, 20, 24, 19, 17, 21, 23, 16, 20, 25, 21, 26, 19, 24, 28, 22, 20, 27, 30, 23, 25, 31][i] }));
+      const recent = monthly.slice(12).reduce((n, x) => n + x.businesses, 0); const previous = monthly.slice(0, 12).reduce((n, x) => n + x.businesses, 0);
+      const base = { recent: 41000, previous: 40000, ratio: 1.025 };
+      return { industries: a.codes, hasData: true, statDate: '2026-12-12', demo: true,
+        period: { recentFrom: months[12], recentTo: to, previousFrom: months[0], previousTo: months[11] },
+        recent, previous, ratio: r4(recent / previous), baseline: base, index: r4(recent / previous / base.ratio),
+        topCities: [{ city: '臺北市', recent: 96 }, { city: '新北市', recent: 58 }, { city: '臺中市', recent: 41 }], monthly };
+    },
     async status() {
       await guard(); await delay(60);
       return { sources: SOURCES, coverage: { consumption: { from: FIRST, to: LATEST, rows: null }, businessCounts: { statDate: '2026-12-12', snapshots: 1 } }, canManage: false, runs: [], demo: true };

@@ -625,6 +625,11 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   await expect(m.getByRole('table', { name: '各月份電子發票金額' }).getByRole('row')).toHaveCount(1 + 4 + 1); // 表頭＋4 年＋季節指數
   await expect(m.getByText(/旺季：3 月、12 月/)).toBeVisible();
   await expect(m.getByRole('table', { name: '各縣市電子發票金額' }).getByRole('row')).toHaveCount(7);
+  // 新進入者：稅籍登記近 24 個月每月新設家數；相對全部行業的倍數
+  const ent = m.getByTestId('ca-market-entrants');
+  await expect(ent).toContainText('近 12 個月（2025/12–2026/11）新設 296 家，前 12 個月 240 家（+23.3%）。相對全部行業為 1.20 倍，新設立增加得比整體快。');
+  await expect(ent.getByRole('img', { name: '近 24 個月每月新設立家數' })).toBeVisible();
+  await expect(ent).toContainText('近 12 個月新設最多的縣市：臺北市 96 家、新北市 58 家、臺中市 41 家');
   // 期間：全部（從資料最早月份開始）
   await m.getByRole('button', { name: '全部' }).click();
   await expect(m.getByText(/^2023\/01–2026\/10・電子發票口徑/)).toBeVisible();

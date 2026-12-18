@@ -417,6 +417,7 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
       trend: (industries, { from, to } = {}) => rpc('mk_trend', { p_industries: industries, p_from: from || null, p_to: to || null }),
       byCity: (industries, { from, to } = {}) => rpc('mk_by_city', { p_industries: industries, p_from: from || null, p_to: to || null }),
       seasonality: (industries) => rpc('mk_seasonality', { p_industries: industries }),
+      newEntrants: (industries) => rpc('mk_new_entrants', { p_industries: industries }),
       status: () => rpc('mk_sync_status'),
     },
     competitor: (() => {

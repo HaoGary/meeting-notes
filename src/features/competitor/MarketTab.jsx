@@ -173,6 +173,53 @@ function Cities({ data, compact }) {
   );
 }
 
+// ── 新進入者：近 24 個月每月新設立家數（稅籍登記），前 12 個月淺色、近 12 個月深色 ──
+export const ENTRANT_INDEX = 1.15; // 與 Worker 威脅偵測門檻相同
+function NewEntrants({ data, compact }) {
+  const [hover, setHover] = useState(null);
+  const rows = data.monthly || [];
+  const W = compact ? 360 : 720, H = compact ? 170 : 190, L = 36, R = 8, T = 12, B = 26;
+  const max = Math.max(1, ...rows.map((r) => r.businesses));
+  const step = 10 ** Math.floor(Math.log10(max)); const top = Math.ceil(max / step) * step;
+  const bw = (W - L - R) / Math.max(1, rows.length); const y = (v) => T + (H - T - B) * (1 - v / top);
+  const change = data.previous > 0 ? data.recent / data.previous - 1 : null;
+  const fast = data.index != null && data.index >= ENTRANT_INDEX;
+  const h = hover != null ? rows[hover] : null;
+  return (
+    <Box data-testid="ca-market-entrants">
+      <Typography fontSize={14} lineHeight={1.8}>
+        近 12 個月（{ymLabel(data.period.recentFrom)}–{ymLabel(data.period.recentTo)}）新設 <b>{data.recent.toLocaleString('zh-TW')}</b> 家，前 12 個月 {data.previous.toLocaleString('zh-TW')} 家{change != null && <>（<Pct x={change} />）</>}。
+        {data.index != null && <>相對全部行業為 <b>{data.index.toFixed(2)}</b> 倍，{fast ? '新設立增加得比整體快' : data.index < 1 ? '新設立增加得比整體慢' : '與整體相近'}。</>}
+      </Typography>
+      <Box sx={{ position: 'relative', mt: 1 }}>
+        <Box component="svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="近 24 個月每月新設立家數" sx={{ width: '100%', height: 'auto', display: 'block' }} onMouseLeave={() => setHover(null)}>
+          {[0, top / 2, top].map((t) => <g key={t}><line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke="#eceae6" /><text x={L - 6} y={y(t) + 4} textAnchor="end" fontSize="11" fill="#6b7280">{t.toLocaleString('zh-TW')}</text></g>)}
+          {rows.map((r, i) => (
+            <g key={r.month} onMouseEnter={() => setHover(i)}>
+              <rect x={L + i * bw} y={T} width={bw} height={H - T - B} fill="transparent" />
+              <rect x={L + i * bw + bw * 0.18} y={y(r.businesses)} width={bw * 0.64} height={Math.max(0, H - B - y(r.businesses))} rx="2" fill={i >= rows.length - 12 ? INK : '#c7c4f5'} opacity={hover == null || hover === i ? 1 : 0.6} />
+              {(i % (compact ? 6 : 3) === 0 || i === rows.length - 1) && <text x={i === rows.length - 1 ? W - R : L + i * bw + bw / 2} y={H - 8} textAnchor={i === rows.length - 1 ? 'end' : 'middle'} fontSize="11" fill="#6b7280">{ymLabel(r.month)}</text>}
+            </g>
+          ))}
+        </Box>
+        {h && (
+          <Box role="status" sx={{ position: 'absolute', top: 4, left: `${Math.min(72, Math.max(4, ((L + hover * bw) / W) * 100 - 8))}%`, bgcolor: '#fff', border: '1px solid #e2e0dc', borderRadius: 1, px: 1.25, py: 0.5, boxShadow: 1, pointerEvents: 'none' }}>
+            <Typography fontSize={12.5} fontWeight={700}>{ymLabel(h.month)}</Typography>
+            <Typography fontSize={12.5}>新設 {h.businesses.toLocaleString('zh-TW')} 家</Typography>
+          </Box>
+        )}
+      </Box>
+      <Stack direction="row" gap={2} mt={0.5} flexWrap="wrap">
+        {[['#c7c4f5', '前 12 個月'], [INK, '近 12 個月']].map(([c, l]) => <Stack key={l} direction="row" alignItems="center" gap={0.75}><Box sx={{ width: 10, height: 10, borderRadius: '2px', bgcolor: c }} /><Typography fontSize={12} color="text.secondary">{l}</Typography></Stack>)}
+      </Stack>
+      {data.topCities?.length > 0 && <Typography fontSize={13} mt={1}>近 12 個月新設最多的縣市：{data.topCities.map((c) => `${c.city} ${c.recent.toLocaleString('zh-TW')} 家`).join('、')}</Typography>}
+      <Typography fontSize={12.5} color="text.secondary" mt={0.5}>
+        資料來源：財政部全國營業（稅籍）登記{data.statDate ? `（${data.statDate}）` : ''}{data.demo ? '・示範資料' : ''}。只包含目前仍營業中的店家，越早的月份越容易因歇業而偏低，因此以「相對全部行業」的倍數判斷，達 {ENTRANT_INDEX} 倍以上才視為新設立明顯增加。
+      </Typography>
+    </Box>
+  );
+}
+
 function Sources({ list, latest, demo }) {
   return (
     <Stack gap={1.25}>
@@ -194,11 +241,18 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
   const [pick, setPick] = useState('all'); // 'all' = 所選產業合計，或單一產業代碼
   const [period, setPeriod] = useState('12');
   const [data, setData] = useState(null);
+  const [entrants, setEntrants] = useState(null); // 新進入者（稅籍登記）；讀取失敗不影響其他區塊
   const [err, setErr] = useState('');
   const confirmed = ind?.confirmed?.items || [];
   const codes = useMemo(() => (pick === 'all' ? confirmed.map((x) => x.code) : [pick]), [pick, confirmed.map((x) => x.code).join()]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { api.competitor.industries(project.id).then(setInd).catch(() => setInd(null)); }, [api, project.id]);
+  useEffect(() => {
+    if (!codes.length || !api.market.newEntrants) return undefined;
+    let live = true; setEntrants(null);
+    api.market.newEntrants(codes).then((r) => live && setEntrants(r?.hasData ? r : null)).catch(() => live && setEntrants(null));
+    return () => { live = false; };
+  }, [api, codes]);
   useEffect(() => {
     if (!codes.length) return undefined;
     let live = true;
@@ -279,6 +333,11 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
         <Section title="縣市分布" extra={<Typography fontSize={12.5} color="text.secondary">商家所在地・{shownPeriod}</Typography>}>
           <Box sx={{ p: { xs: 1.5, sm: 2 } }}><Cities data={data.city} compact={isMobile} /></Box>
         </Section>
+        {entrants && (
+          <Section title="新進入者" extra={<Typography fontSize={12.5} color="text.secondary">每月新設立家數・近 24 個月</Typography>}>
+            <Box sx={{ p: { xs: 1.5, sm: 2 } }}><NewEntrants data={entrants} compact={isMobile} /></Box>
+          </Section>
+        )}
         {insightCtl && <MarketInsight insight={insight} codes={confirmed.map((x) => x.code)} ctl={insightCtl} actions={actions} market={isMarketMode(project)} />}
         <Section title="資料來源">
           <Box sx={{ p: { xs: 1.5, sm: 2 } }}><Sources list={o.sources || []} latest={o.latestMonth} demo={!!o.demo} /></Box>
