@@ -8,6 +8,7 @@ import { loadPricing } from '../agents/pricing.js';
 import { buildThreatSpec } from '../agents/threat.js';
 import { DECLINE, ENTRANTS, detectEntrantEvents, detectFeatureEvents, detectMarketEvents } from './detect.js';
 import { FUNCTION_METHOD } from '../agents/function.js';
+import { NEWS, collectNews } from './news.js';
 import { scoreThreat, changeOf } from './score.js';
 
 export const MAX_EVENTS = 60; // 交給 AI 的事件上限（最新的優先）
@@ -19,7 +20,7 @@ export function threatKey(events) {
   return subjects.join('|').slice(0, 200);
 }
 
-export async function runThreatAnalysis({ store, project, runNo, budgetUsd, models, callModel, log = console.log, isCancelled, now = new Date() }) {
+export async function runThreatAnalysis({ store, project, runNo, budgetUsd, models, callModel, log = console.log, isCancelled, now = new Date(), newsApiKey = process.env.TAVILY_API_KEY, newsSearch }) {
   const T = store.threat;
   const tiRunNo = (await T.lastRunNo(project.id)) + 1;
   const runId = await T.createRun({ project_id: project.id, run_no: tiRunNo, analysis_run_no: runNo, trigger: 'manual', status: 'running' });
@@ -56,11 +57,25 @@ export async function runThreatAnalysis({ store, project, runNo, budgetUsd, mode
           threshold: ENTRANTS.index, minRecent: ENTRANTS.minRecent, triggered: evs.some((e) => e.detail?.industry === x.code) }));
       } catch (e) { log('[threat] 新進入者資料讀取失敗', e.message); checks.errors.push('entrants'); }
     }
-    const saved = await T.upsertEvents(project.id, [...featureEvents, ...marketEvents]);
+    // 新聞（Tavily）：沒有設定 API Key 時不搜尋；搜尋或篩選失敗只記錄，不影響其他事件
+    const rt = createRuntime({ store, projectId: project.id, runNo, budgetUsd, pricing: loadPricing(), callModel, log, isCancelled });
+    let newsEvents = [];
+    {
+      const inds = codes.map((code) => ({ code, name: industryNames[code] || null })).filter((i) => i.name);
+      try {
+        const n = await collectNews({ sites, industries: inds, apiKey: newsApiKey, rt, model: models.fast, log, now, ...(newsSearch ? { search: newsSearch } : {}) });
+        newsEvents = n.events;
+        checks.news = { enabled: n.enabled, queries: n.queries, found: n.found, used: n.used, error: n.error };
+      } catch (e) { log('[news] 失敗', e.message); checks.news = { enabled: !!newsApiKey, queries: 0, found: 0, used: 0, error: String(e.message || e).slice(0, 200) }; }
+    }
+    const saved = await T.upsertEvents(project.id, [...featureEvents, ...marketEvents, ...newsEvents]);
     await T.deleteStaleEvents(project.id, 'run_diff', featureEvents.map((e) => e.fingerprint)); // 回退的功能變化不再列為事件
     const since = new Date(now.getTime() - EVENT_DAYS * 864e5).toISOString().slice(0, 10);
     const marketFps = new Set(marketEvents.map((e) => e.fingerprint)); // 市場事件只用最新一期資料（下一期不再下滑時威脅解除；歷史事件保留於時間軸）
-    const events = saved.filter((e) => (e.source_key === 'run_diff' ? !e.occurred_at || e.occurred_at >= since : marketFps.has(e.fingerprint))).sort((a, b) => String(b.occurred_at || '').localeCompare(String(a.occurred_at || ''))).slice(0, MAX_EVENTS);
+    const newsSince = new Date(now.getTime() - NEWS.days * 864e5).toISOString().slice(0, 10); // 新聞事件：近 90 天（本次與先前搜尋到的）
+    const events = saved.filter((e) => (e.source_key === 'run_diff' ? !e.occurred_at || e.occurred_at >= since
+      : e.source_key === 'tavily_news' ? (e.occurred_at || String(e.detected_at || '').slice(0, 10) || newsSince) >= newsSince
+        : marketFps.has(e.fingerprint))).sort((a, b) => String(b.occurred_at || '').localeCompare(String(a.occurred_at || ''))).slice(0, MAX_EVENTS);
     log(`[threat] 事件：功能 ${featureEvents.length}、市場（消費下滑、新進入者） ${marketEvents.length}，交給 AI ${events.length} 個`);
 
     // 我方現況與產業重要功能（最新一次分析）
@@ -77,11 +92,9 @@ export async function runThreatAnalysis({ store, project, runNo, budgetUsd, mode
     const prevByKey = new Map(previous.map((t) => [t.key, t]));
     let threats = []; let cost = 0; let aiData = null;
     if (events.length) {
-      const rt = createRuntime({ store, projectId: project.id, runNo, budgetUsd, pricing: loadPricing(), callModel, log, isCancelled });
       const spec = buildThreatSpec({ project, sites, events, ownFeatures, keyFeatures, actions, model: models.strong });
       const r = await rt.runAgent(spec);
-      cost = rt.state().spent;
-      if (r.status !== 'done' || !r.data) return fail(r.note || r.error || '威脅分析沒有產生結果', cost);
+      if (r.status !== 'done' || !r.data) return fail(r.note || r.error || '威脅分析沒有產生結果', Math.round(rt.state().spent * 10000) / 10000);
       threats = r.data.threats; aiData = r.data;
     }
 
@@ -116,9 +129,13 @@ export async function runThreatAnalysis({ store, project, runNo, budgetUsd, mode
     }
     const resolved = previous.filter((t) => !t.resolved_at && !merged.has(t.key)).map((t) => t.id);
     if (resolved.length) await T.resolveThreats(resolved);
+    cost = rt.state().spent; // 含新聞篩選與 Threat Agent
     // 已檢查項目存在同一次分析的 threat 結果中（沒有事件、未呼叫 AI 時也寫入）
     await store.saveResult({ project_id: project.id, run_no: runNo, agent: 'threat', site_id: null, data: { ...(aiData || { threats: [], generatedAt: now.toISOString() }), checks } });
-    await T.finishRun(runId, { status: 'done', event_count: events.length, threat_count: merged.size, new_count: newCount, upgraded_count: upgraded, cost_usd: Math.round(cost * 10000) / 10000, finished_at: new Date().toISOString() });
+    const done = { status: 'done', event_count: events.length, threat_count: merged.size, new_count: newCount, upgraded_count: upgraded, cost_usd: Math.round(cost * 10000) / 10000, finished_at: new Date().toISOString() };
+    // news_queries（SQL 20261222）：資料庫尚未更新時改用不含此欄位的寫法
+    if (checks.news?.queries) { try { await T.finishRun(runId, { ...done, news_queries: checks.news.queries }); } catch { await T.finishRun(runId, done); } }
+    else await T.finishRun(runId, done);
     log(`[threat] 完成：威脅 ${merged.size}（新增 ${newCount}、升級 ${upgraded}、解除 ${resolved.length}）｜US$${cost.toFixed(4)}`);
     return { status: 'done', threats: merged.size, events: events.length, newCount, upgraded, resolved: resolved.length };
   } catch (e) {

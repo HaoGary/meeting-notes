@@ -26,7 +26,7 @@ export const ThreatSchema = z.object({
 
 const INSTRUCTIONS = `你是競爭情報分析師，要把系統偵測到的競品與市場事件歸納成威脅，並提出因應建議。
 資料說明：
-- 事件（E 編號）由系統偵測：競品功能變化來自比對同一專案前後兩次網站分析；市場變化來自政府公開統計。
+- 事件（E 編號）由系統偵測：競品功能變化來自比對同一專案前後兩次網站分析；市場變化來自政府公開統計；新聞事件來自新聞搜尋（單一媒體報導可信度較低，影響與策略要寫成「若屬實」的條件語氣）。
 - 「已確認」表示連續兩次分析都看到或來自官方統計；「潛在」表示只在最新一次分析看到，可能是擷取範圍不同。
 規則（必須遵守）：
 - 只能依輸入的事件判斷；不可加入輸入以外的新聞、市場資訊、對品牌的既有印象，不可推測市占率或營收。
@@ -52,6 +52,7 @@ export function buildThreatSpec({ project, sites, events, ownFeatures = new Map(
     const f = e.detail?.feature;
     const extra = [
       e.status === 'confirmed' ? '已確認' : '潛在',
+      e.source_key === 'tavily_news' ? `新聞：${e.detail?.domain || '媒體'}${e.detail?.domains?.length >= 2 ? `等 ${e.detail.domains.length} 家媒體` : '（單一媒體）'}` : null,
       e.date_estimated ? `推估發生於 ${e.occurred_from || '?'}～${e.occurred_at || '?'}` : e.occurred_at ? `資料期間至 ${e.occurred_at}` : null,
       f && keyFeatures.has(f) ? '產業重要功能' : null,
       f && own ? `我方現況：${({ yes: '有', partial: '部分', not_found: '未發現' })[ownFeatures.get(f)] || '無資料'}` : null,

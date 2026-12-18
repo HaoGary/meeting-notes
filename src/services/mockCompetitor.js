@@ -665,7 +665,8 @@ export function buildCompetitorSeed(now = Date.now()) {
   results.push(R('threat', null, { threats: [], checks: { tiRunNo: 2, checkedAt: new Date(created + 2.5 * 864e5).toISOString(), industriesConfirmed: true,
     feature: { comparableRuns: 3, required: 2, events: 3, competitors: 2 },
     market: [{ code: '79', name: '旅行及相關服務業', hasData: true, yoyPeriod: 0.048, yoyMonth: 0.021, latestMonth: '2026-10', threshold: { yoyPeriod: -0.1, yoyMonth: -0.15 }, triggered: false }],
-    entrants: [{ code: '79', name: '旅行及相關服務業', hasData: true, recent: 412, previous: 398, index: 1.04, threshold: 1.15, minRecent: 30, triggered: false }], errors: [] } }));
+    entrants: [{ code: '79', name: '旅行及相關服務業', hasData: true, recent: 412, previous: 398, index: 1.04, threshold: 1.15, minRecent: 30, triggered: false }], errors: [],
+    news: { enabled: true, queries: 3, found: 14, used: 0, error: null } } }));
   results.push(R('market', null, {
     demo: true, industries: [{ code: '79', name: '旅行及相關服務業' }], industryCodes: ['79'], period: { from: '2025-11', to: '2026-10', months: 12 },
     warnings: ['旅行及相關服務業：旅行業多數交易以代收轉付收據開立，不使用統一發票，電子發票金額會明顯低估實際市場規模；請看趨勢與淡旺季，不要當成市場規模。'],

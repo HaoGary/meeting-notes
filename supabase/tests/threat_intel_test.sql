@@ -17,6 +17,7 @@ create table if not exists public.app_settings (key text primary key, value json
 \ir ../migrations/20261215090000_ai_competitor_finish_run.sql
 \ir ../migrations/20261219090000_site_cache.sql
 \ir ../migrations/20261220090000_threat_intel.sql
+\ir ../migrations/20261222090000_threat_news.sql
 create or replace function pg_temp.expect_error(p_sql text, p_code text) returns text language plpgsql as $$
 declare st text; msg text;
 begin
@@ -35,7 +36,9 @@ insert into public.ca_projects (id, name, settings, status, run_no) values ('111
 insert into public.ca_sites (id, project_id, name, url, origin, pages_done, status) values ('22222222-2222-2222-2222-222222222222', '11111111-1111-1111-1111-111111111111', 'A', 'https://a.example/', 'https://a.example', 2, 'done');
 insert into public.ca_agent_runs (project_id, run_no, agent, status) values ('11111111-1111-1111-1111-111111111111', 1, 'threat', 'done'), ('11111111-1111-1111-1111-111111111111', 1, 'market', 'done');
 select pg_temp.expect_error($$insert into public.ca_agent_runs (project_id, run_no, agent, status) values ('11111111-1111-1111-1111-111111111111', 1, 'bogus', 'done')$$, '23514');
-select pg_temp.ok((select count(*) = 3 from public.ti_sources where enabled), '預設 3 個來源');
+select pg_temp.ok((select count(*) = 4 from public.ti_sources where enabled), '預設 4 個來源（含新聞）');
+select pg_temp.ok((select tier = 3 and kind = 'search' from public.ti_sources where key = 'tavily_news'), '新聞來源等級 3');
+insert into public.ca_agent_runs (project_id, run_no, agent, status) values ('11111111-1111-1111-1111-111111111111', 1, 'news', 'done');
 
 -- 1. 資料表：前端不能直接讀寫；Worker 可寫入；檢查條件
 set role authenticated;
@@ -45,14 +48,16 @@ select pg_temp.expect_error($$select * from public.ti_events$$, '42501');
 select pg_temp.expect_error($$insert into public.ti_sources (key, name, kind, tier) values ('x1', 'x', 'gov', 3)$$, '42501');
 reset role;
 set role service_role;
-insert into public.ti_runs (id, project_id, run_no, analysis_run_no, status, finished_at, event_count, threat_count, new_count)
-  values ('33333333-3333-3333-3333-333333333331', '11111111-1111-1111-1111-111111111111', 1, 1, 'done', now() - interval '1 day', 1, 1, 1),
-         ('33333333-3333-3333-3333-333333333332', '11111111-1111-1111-1111-111111111111', 2, 1, 'done', now(), 1, 1, 0);
+insert into public.ti_runs (id, project_id, run_no, analysis_run_no, status, finished_at, event_count, threat_count, new_count, news_queries)
+  values ('33333333-3333-3333-3333-333333333331', '11111111-1111-1111-1111-111111111111', 1, 1, 'done', now() - interval '1 day', 1, 1, 1, 3),
+         ('33333333-3333-3333-3333-333333333332', '11111111-1111-1111-1111-111111111111', 2, 1, 'done', now(), 1, 1, 0, 0);
 insert into public.ti_events (id, project_id, site_id, source_key, kind, subject, title, before_value, after_value, occurred_at, occurred_from, date_estimated, status, evidence, fingerprint)
   values ('44444444-4444-4444-4444-444444444444', '11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222', 'run_diff', 'feature_added', '線上付款', 'A 新增線上付款', 'not_found', 'yes', '2026-12-10', '2026-12-01', true, 'confirmed', '[{"type":"page","path":"/pay"}]', 'f1');
 select pg_temp.expect_error($$insert into public.ti_events (project_id, source_key, kind, title, fingerprint) values ('11111111-1111-1111-1111-111111111111', 'run_diff', 'feature_added', 'dup', 'f1')$$, '23505');
 select pg_temp.expect_error($$insert into public.ti_events (project_id, source_key, kind, title, fingerprint) values ('11111111-1111-1111-1111-111111111111', 'nope', 'feature_added', 'x', 'f2')$$, '23503');
 select pg_temp.expect_error($$insert into public.ti_events (project_id, source_key, kind, title, fingerprint) values ('11111111-1111-1111-1111-111111111111', 'run_diff', 'bogus', 'x', 'f3')$$, '23514');
+insert into public.ti_events (project_id, source_key, kind, title, fingerprint, status) values ('11111111-1111-1111-1111-111111111111', 'tavily_news', 'promotion', '雄獅推出早鳥優惠', 'news:abc', 'potential');
+select pg_temp.expect_error($$update public.ti_runs set news_queries = -1 where run_no = 1$$, '23514');
 insert into public.ti_threats (id, project_id, key, name, category, force, status, site_ids, latest_event_at)
   values ('55555555-5555-5555-5555-555555555555', '11111111-1111-1111-1111-111111111111', 'feature:線上付款', '競品新增線上付款', 'new_feature', 'rivalry', 'confirmed', array['22222222-2222-2222-2222-222222222222']::uuid[], '2026-12-10');
 select pg_temp.expect_error($$insert into public.ti_threats (project_id, key, name, category, force, status) values ('11111111-1111-1111-1111-111111111111', 'k2', 'x', 'bogus', 'rivalry', 'confirmed')$$, '23514');
@@ -69,8 +74,8 @@ do $$ declare r jsonb := public.ca_threats('11111111-1111-1111-1111-111111111111
   perform pg_temp.ok((r->'run'->>'runNo')::int = 2, 'run ' || (r->'run')::text);
   perform pg_temp.ok(jsonb_array_length(r->'threats') = 1 and t->>'level' = 'high' and (t->>'score')::int = 20 and t->>'change' = 'upgraded', 'threat ' || t::text);
   perform pg_temp.ok((t->'previous'->>'score')::int = 9 and (t->'previous'->>'runNo')::int = 1, 'previous ' || (t->'previous')::text);
-  perform pg_temp.ok(jsonb_array_length(r->'events') = 1 and r->'events'->0->>'status' = 'confirmed' and (r->'events'->0->>'dateEstimated')::boolean, 'events');
-  perform pg_temp.ok(jsonb_array_length(r->'sources') = 3, 'sources');
+  perform pg_temp.ok(jsonb_array_length(r->'events') = 2 and r->'events'->0->>'status' = 'confirmed' and (r->'events'->0->>'dateEstimated')::boolean, 'events');
+  perform pg_temp.ok(jsonb_array_length(r->'sources') = 4, 'sources');
 end $$;
 do $$ declare h jsonb := public.ca_threat_history('11111111-1111-1111-1111-111111111111'); begin
   perform pg_temp.ok(jsonb_array_length(h) = 2 and (h->0->>'medium')::int = 1 and (h->1->>'high')::int = 1, 'history ' || h::text);
@@ -105,5 +110,5 @@ reset role;
 -- 4. 刪除專案：事件、威脅、評估、執行紀錄一併刪除；來源登錄保留
 delete from public.ca_projects;
 select pg_temp.ok((select count(*) from public.ti_events) + (select count(*) from public.ti_threats) + (select count(*) from public.ti_threat_versions) + (select count(*) from public.ti_runs) = 0, '連帶刪除');
-select pg_temp.ok((select count(*) = 3 from public.ti_sources), '來源保留');
+select pg_temp.ok((select count(*) = 4 from public.ti_sources), '來源保留');
 \echo 'ALL TESTS PASSED'

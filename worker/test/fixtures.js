@@ -124,7 +124,7 @@ export function memoryStore({ project, sites }) {
     setReportPdf: async (pid, runNo, path) => { (db.reports || []).find((r) => r.project_id === pid && r.run_no === runNo).pdf_path = path; },
     functionHistory: async (pid) => db.results.filter((r) => r.project_id === pid && r.agent === 'function' && r.run_no >= 1 && r.site_id).map((r) => ({ created_at: new Date().toISOString(), ...r })).sort((a, b) => a.run_no - b.run_no),
     threat: (() => {
-      const ti = db.ti = { runs: [], events: [], threats: [], versions: [], sources: [{ key: 'run_diff', tier: 5 }, { key: 'einvoice', tier: 5 }, { key: 'tax_registry', tier: 5 }] };
+      const ti = db.ti = { runs: [], events: [], threats: [], versions: [], sources: [{ key: 'run_diff', tier: 5 }, { key: 'einvoice', tier: 5 }, { key: 'tax_registry', tier: 5 }, { key: 'tavily_news', tier: 3 }] };
       return {
         lastRunNo: async (pid) => Math.max(0, ...ti.runs.filter((r) => r.project_id === pid).map((r) => r.run_no)),
         createRun: async (row) => { const id = randomUUID(); ti.runs.push({ id, ...row }); return id; },

@@ -724,6 +724,7 @@ test('威脅預警：結論優先（優先處理、等級分布、風險矩陣�
   await expect(checks.getByRole('row').nth(1).getByRole('cell')).toHaveText(['已觸發', '競品功能變化', '可比對的分析 3 次，穩定升級 3 個', '至少 2 次 Worker 0.25.1 以後的分析']);
   await expect(checks).toContainText('近 12 個月 +4.8%、最新月 +2.1%');
   await expect(checks).toContainText('近 12 個月 412 家／前 12 個月 398 家，相對整體 1.04 倍');
+  await expect(checks.getByRole('row').last().getByRole('cell')).toHaveText(['未達門檻', '新聞（Tavily）', '搜尋 3 次，找到 14 則，採用 0 則', '確實報導競品或產業具體事件的新聞；單一媒體列為潛在']);
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   errors.assertNone();

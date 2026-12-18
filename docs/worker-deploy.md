@@ -43,7 +43,7 @@ unzip -q meeting-notes.zip && cd meeting-notes/worker
 
 ```bash
 gcloud artifacts repositories create ca --repository-format=docker --location=$REGION --description="競品分析 Worker"
-gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.26.1 .
+gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.27.0 .
 ```
 
 （第一次建置約 5–8 分鐘；之後更新只要重跑 `gcloud builds submit`，版本號改成新的）
@@ -64,11 +64,24 @@ gcloud secrets add-iam-policy-binding ca-supabase-secret \
   --member="serviceAccount:ca-worker@$PROJECT_ID.iam.gserviceaccount.com" --role="roles/secretmanager.secretAccessor"
 ```
 
+### 新聞搜尋（Tavily，可選）
+
+到 [app.tavily.com](https://app.tavily.com/home) 註冊並複製 API Key（免費方案每月 1,000 個額度；每次威脅分析約使用 3～6 個）。在 Cloud Shell 執行，**貼上金鑰後按 Enter**（畫面不會顯示，也不會留在指令紀錄）：
+
+```bash
+read -rs TV_KEY && printf '%s' "$TV_KEY" | gcloud secrets create ca-tavily-key --data-file=- && unset TV_KEY
+gcloud secrets add-iam-policy-binding ca-tavily-key \
+  --member="serviceAccount:ca-worker@$PROJECT_ID.iam.gserviceaccount.com" --role="roles/secretmanager.secretAccessor"
+gcloud run jobs update ca-worker --region=$REGION --update-secrets=TAVILY_API_KEY=ca-tavily-key:latest
+```
+
+不設定時威脅預警照常運作，「已檢查項目」的新聞顯示「未啟用」。
+
 ## 5. 建立 Cloud Run Job
 
 ```bash
 gcloud run jobs create ca-worker \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.26.1 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.27.0 --region=$REGION \
   --service-account=ca-worker@$PROJECT_ID.iam.gserviceaccount.com \
   --cpu=2 --memory=4Gi --task-timeout=3600 --max-retries=0 --tasks=1 \
   --set-env-vars=SUPABASE_URL=https://lvfpljcpyajhkdpzxcde.supabase.co,CONCURRENCY=2,MAX_RUNTIME_MIN=50 \
@@ -104,7 +117,7 @@ gcloud secrets add-iam-policy-binding ca-trigger-secret \
 
 # 部署喚醒服務
 gcloud run deploy ca-trigger \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.26.1 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.27.0 --region=$REGION \
   --service-account=ca-dispatcher@$PROJECT_ID.iam.gserviceaccount.com \
   --command=node --args=src/trigger.js \
   --cpu=1 --memory=512Mi --min-instances=0 --max-instances=1 --concurrency=10 \
@@ -241,6 +254,8 @@ unset TRIGGER_SECRET
 - 0.17.0：功能判定改由 AI 依頁面文字與截圖判定：除圖片為主的頁面外，其他擷取頁面也附截圖（每種頁面類型先取 1 張，每站最多 8 張；功能分析每站約多 US$0.003–0.01）；看完仍找不到的功能標為「無」。報告不再顯示「未擷取」「未驗證」。不需執行 SQL；需重新分析才會套用
 - 0.18.0：新增流程規劃（跨競品功能整合與建議流程）：單站功能分析後，以強模型看各站截圖（Desktop 優先、有 Mobile 一併附上，合計最多 24 張）與功能分析摘要，依使用情境整合功能並規劃建議流程；競品觀察的功能與節點附原始截圖，AI 補充的標示「AI 規劃建議」。結果與執行紀錄記在 function／site_id = null（不改資料表）。每次分析約多 US$0.10–0.35。不需執行 SQL；需重新分析
 - 0.18.1：建立專案時填寫的「說明」交給競品比較、改善建議、結論摘要與流程規劃，作為分析重點（只依擷取資料判斷，不推測看不到的內容）；不影響擷取哪些頁面。不需執行 SQL；需重新分析
+- 0.27.0：威脅預警新增新聞事件來源（Tavily）：程式組合關鍵字（每個競品一組、確認的產業一組，最多 6 次搜尋，限定新聞、台灣、近一個月），News Agent（fast 模型）判斷是否確實報導具體事件並分類；新聞事件可信度等級 3、單一媒體為潛在、2 家以上媒體可信度 +1；只保存標題、200 字摘要、連結與日期；搜尋次數記在 ti_runs.news_queries。未設定 TAVILY_API_KEY 時不搜尋。需先執行 SQL `20261222090000_threat_news.sql`，並設定 Secret（見「新聞搜尋（Tavily）」）
+- 0.26.2：市場洞察只有門市／地區、季節活動、線上交易、商品資訊類型可對應既有改善建議（加盟／招募、介面類不對應，計入略過數）；移除指標編號後只剩動詞開頭時補上主詞（「顯示…」→「數據顯示…」）。不需執行 SQL；重新產生市場洞察後生效
 - 0.26.1：威脅分析記錄「已檢查項目」（功能變化可比對的分析次數、各產業消費年增率與新進入者相對指數、門檻與是否觸發、讀取失敗的來源），寫在同一次分析的 threat 結果（ca_results.data.checks；沒有事件、未呼叫 AI 時也寫入）。不需執行 SQL；重新分析威脅後生效
 - 0.26.0：威脅預警新增「新進入者」事件：稅籍同步時解析「設立日期」，寫入 mk_business_setups（行業×縣市×設立月份、近 36 個月、只保留最新快照；設立日期無法解析只計數；資料表不存在時只記錄警告，不影響營業家數）；威脅分析以 mk_new_entrants 計算近 12 個月與前 12 個月新設立家數，相對全部行業同期比值 ≥ 1.15 且近 12 個月 ≥ 30 家列為已確認事件。需先執行 SQL `20261221090000_new_entrants.sql`，再同步一次稅籍資料
 - 0.25.4：市場洞察對應收緊（正式資料驗證：6 個改善建議有 5 個被逐項背書，依據多為營業家數、發票張數）：對應既有項目須引用與建議類型相關的特定指標（縣市、淡旺季、載具、平均每張、成長最快縣市），只引用整體產業指標（消費金額、發票張數、營業家數、整體年增率）的對應不採用並記錄略過數；新建議只有整體產業指標時依據強度為弱；修正移除指標編號後殘留「依據 ，」。不需執行 SQL；重新產生市場洞察後生效

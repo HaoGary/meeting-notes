@@ -35,7 +35,7 @@ const eventDate = (e) => (e.dateEstimated ? `${fmtDay(e.occurredFrom)}–${fmtDa
 function EvidenceLinks({ list }) {
   if (!list?.length) return null;
   return list.map((x, i) => (x.url
-    ? <Link key={i} href={x.url} target="_blank" rel="noopener noreferrer" underline="hover" sx={{ fontSize: 12.5, mr: 1 }}>{x.type === 'page' ? (x.path === '/' ? '首頁' : x.path || x.label) : x.label}</Link>
+    ? <Link key={i} href={x.url} target="_blank" rel="noopener noreferrer" underline="hover" sx={{ fontSize: 12.5, mr: 1 }} title={x.type === 'news' ? x.label : undefined}>{x.type === 'page' ? (x.path === '/' ? '首頁' : x.path || x.label) : x.type === 'news' ? `${x.domain || '新聞'}${x.publishedAt ? `・${String(x.publishedAt).slice(0, 10)}` : ''}` : x.label}</Link>
     : <Box key={i} component="span" sx={{ fontSize: 12.5, mr: 1, color: 'text.secondary' }}>{x.label}</Box>));
 }
 
@@ -51,16 +51,19 @@ export function checkRows(c) {
   const f = c.feature || {};
   rows.push({ key: 'feature', label: '競品功能變化', value: f.comparableRuns >= f.required ? `可比對的分析 ${f.comparableRuns} 次，穩定升級 ${f.events} 個` : `可比對的分析 ${f.comparableRuns || 0} 次`,
     rule: `至少 ${f.required || 2} 次 Worker 0.25.1 以後的分析`, state: f.events > 0 ? 'hit' : f.comparableRuns >= f.required ? 'clear' : 'wait' });
-  if (!c.industriesConfirmed) {
-    rows.push({ key: 'industry', label: '消費下滑、新進入者', value: '尚未確認產業', rule: '在「市場數據」確認產業後檢查', state: 'wait' });
-    return rows;
-  }
+  if (!c.industriesConfirmed) rows.push({ key: 'industry', label: '消費下滑、新進入者', value: '尚未確認產業', rule: '在「市場數據」確認產業後檢查', state: 'wait' });
   for (const m of c.market || []) rows.push({ key: `m-${m.code}`, label: `消費下滑・${m.name}`, value: m.hasData ? `近 12 個月 ${pct(m.yoyPeriod)}、最新月 ${pct(m.yoyMonth)}` : '沒有電子發票資料',
     rule: `年增率 ≤ ${pct(m.threshold?.yoyPeriod)} 或最新月 ≤ ${pct(m.threshold?.yoyMonth)}`, state: m.triggered ? 'hit' : m.hasData ? 'clear' : 'wait' });
   if (c.errors?.includes('market')) rows.push({ key: 'm-err', label: '消費下滑', value: '市場數據讀取失敗', rule: '', state: 'wait' });
   for (const e of c.entrants || []) rows.push({ key: `e-${e.code}`, label: `新進入者・${e.name}`, value: e.hasData ? `近 12 個月 ${num(e.recent)} 家／前 12 個月 ${num(e.previous)} 家，相對整體 ${e.index == null ? '—' : Number(e.index).toFixed(2)} 倍` : '尚無稅籍設立資料',
     rule: `相對整體 ≥ ${e.threshold} 倍且至少 ${e.minRecent} 家`, state: e.triggered ? 'hit' : e.hasData ? 'clear' : 'wait' });
   if (c.errors?.includes('entrants')) rows.push({ key: 'e-err', label: '新進入者', value: '稅籍設立資料讀取失敗（資料庫可能尚未更新）', rule: '', state: 'wait' });
+  if (c.news) {
+    const n = c.news;
+    rows.push({ key: 'news', label: '新聞（Tavily）',
+      value: !n.enabled ? '未啟用（Worker 未設定 Tavily API Key）' : `搜尋 ${n.queries} 次，找到 ${n.found} 則，採用 ${n.used} 則${n.error ? `；${n.error}` : ''}`,
+      rule: '確實報導競品或產業具體事件的新聞；單一媒體列為潛在', state: !n.enabled || (n.error && !n.queries) ? 'wait' : n.used > 0 ? 'hit' : 'clear' });
+  }
   return rows;
 }
 const STATE = { hit: ['已觸發', '#b91c1c', '#fee2e2'], clear: ['未達門檻', '#047857', '#d1fae5'], wait: ['無法檢查', '#4b5563', '#f3f4f6'] };
@@ -309,7 +312,7 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
                     {' '}<Tag c={STATUS[e.status].slice(1, 3)} label={STATUS[e.status][0]} title={STATUS[e.status][3]} />
                     <Box component="span" sx={{ ml: 1 }}>{e.kind === 'market_decline' && ctl.onGoMarket ? <MarketLink onGo={ctl.onGoMarket} /> : <EvidenceLinks list={e.evidence} />}</Box>
                   </Typography>
-                  {e.kind === 'new_registrations' && e.detail?.note && <Typography fontSize={12} color="text.secondary" lineHeight={1.6}>{e.detail.note}</Typography>}
+                  {(e.kind === 'new_registrations' || e.source === 'tavily_news') && e.detail?.note && <Typography fontSize={12} color="text.secondary" lineHeight={1.6}>{e.detail.note}</Typography>}
                 </Box>
               </Stack>
             ))}
@@ -322,7 +325,7 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
         </Section>
       )}
 
-      {history.length >= 2 && (
+      {history.length >= 2 && history.some((h) => h.high + h.medium + h.low > 0) && ( // 每一期都是 0 個威脅時不顯示（「已檢查項目」已說明原因）
         <Section title="各期威脅數">
           <Box sx={{ ...pad, ...DOC_TABLE_SX }} data-testid="ca-threat-history">
             <TableContainer>
@@ -354,6 +357,7 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
               <li><b>影響</b>：基礎 1；產業重要功能、我方未完整提供、2 個以上競品或產業層級、變化幅度大各 +1</li>
               <li><b>可信度</b>：最佳來源等級，多個來源 +1；2 以下最高只列為中並標示待驗證</li>
               <li><b>功能變化</b>只認穩定的升級（之前都沒有、之後都維持）；新聞提及次數或搜尋熱度不視為市占率</li>
+              <li><b>新聞</b>：以競品名稱與產業組合關鍵字搜尋近一個月台灣新聞（Tavily），由 AI 判斷是否確實報導具體事件；可信度等級 3，單一媒體列為潛在，2 家以上媒體報導同一事件可信度 +1；只保存標題、摘要與連結</li>
               <li><b>新進入者</b>：稅籍登記設立日期，近 12 個月新設立家數 ÷ 前 12 個月，再除以全部行業同期比值 ≥ 1.15，且近 12 個月至少 30 家（資料只含營業中店家）</li>
             </Box>
             {data.sources.map((s) => (

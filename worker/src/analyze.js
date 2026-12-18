@@ -256,7 +256,7 @@ async function runShots({ store, project, runNo, models, rt, results, report, al
 }
 
 // 正式分析任務（ca_jobs.kind = 'analyze'）
-export async function processAnalyzeJob(job, { store, models, callModel, log = console.log, touchMs = 60_000, concurrency }) {
+export async function processAnalyzeJob(job, { store, models, callModel, log = console.log, touchMs = 60_000, concurrency, threatOpts = {} }) {
   const project = await store.getProject(job.project_id);
   const runNo = job.run_no;
   const budgetUsd = Number(job.payload?.budgetUsd ?? project.settings?.budgetUsd) || 2;
@@ -271,7 +271,7 @@ export async function processAnalyzeJob(job, { store, models, callModel, log = c
     // 競品威脅分析：獨立流程（事件偵測 → Threat Agent → 程式評分），不重跑其他 Agent
     if (agents?.length === 1 && agents[0] === 'threat') {
       if (!store.threat) return { status: 'failed', error: '這個 Worker 版本不支援威脅分析' };
-      const r = await runThreatAnalysis({ store, project, runNo, budgetUsd, models, callModel, log, isCancelled: async () => { await touch(); return cancelled; } });
+      const r = await runThreatAnalysis({ store, project, runNo, budgetUsd, models, callModel, log, ...threatOpts, isCancelled: async () => { await touch(); return cancelled; } });
       if (cancelled) return { status: 'cancelled' };
       return r.status === 'done' ? { status: 'done' } : { status: 'failed', error: r.error };
     }

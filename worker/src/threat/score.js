@@ -13,12 +13,15 @@ const clamp = (n) => Math.max(1, Math.min(5, n));
 export function scoreThreat(events, ctx = {}) {
   const basis = [];
   const sources = [...new Set(events.map((e) => e.source_key))];
+  // 新聞：同一事件有 2 家以上不同媒體報導，視為多個來源（可信度 +1、可能性 3）
+  const newsDomains = new Set(events.filter((e) => e.source_key === 'tavily_news').flatMap((e) => e.detail?.domains || [e.detail?.domain]).filter(Boolean));
+  const multi = sources.length >= 2 || newsDomains.size >= 2;
   const sites = new Set(events.map((e) => e.site_id).filter(Boolean));
   // 可能性
   let L;
   if (!events.length) { L = 1; basis.push('可能性 1：只有 AI 推論，沒有事件依據'); }
   else if (events.some((e) => e.status === 'confirmed')) { L = 5; basis.push('可能性 5：已確認事件（連續兩次分析或官方統計）'); }
-  else if (sources.length >= 2) { L = 3; basis.push('可能性 3：多個來源的潛在事件'); }
+  else if (multi) { L = 3; basis.push(newsDomains.size >= 2 && sources.length < 2 ? `可能性 3：${newsDomains.size} 家媒體報導的潛在事件` : '可能性 3：多個來源的潛在事件'); }
   else if (sources[0] === 'run_diff') { L = 3; basis.push('可能性 3：只在最新一次分析觀察到，尚未確認'); }
   else { L = 2; basis.push('可能性 2：單一來源的潛在事件'); }
   // 影響
@@ -30,9 +33,9 @@ export function scoreThreat(events, ctx = {}) {
   I = clamp(I);
   // 證據可信度
   const best = events.length ? Math.max(...events.map((e) => ctx.tiers?.[e.source_key] ?? 1)) : 1;
-  let C = best + (sources.length >= 2 ? 1 : 0);
+  let C = best + (multi ? 1 : 0);
   C = clamp(C);
-  basis.push(`可信度 ${C}：最佳來源等級 ${best}${sources.length >= 2 ? '，多個來源 +1' : ''}`);
+  basis.push(`可信度 ${C}：最佳來源等級 ${best}${multi ? '，多個來源 +1' : ''}`);
   let score = L * I; let level = levelOf(score); let needsVerification = false;
   if (!events.length && level !== 'low') { level = 'low'; basis.push('只有 AI 推論：等級上限為低'); }
   if (C <= 2) { needsVerification = true; if (level === 'high') { level = 'medium'; basis.push('可信度 ≤ 2：等級上限為中'); } }

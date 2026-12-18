@@ -211,5 +211,10 @@ describe('威脅預警的已檢查項目（checkRows）', () => {
     expect(checkRows({ industriesConfirmed: false, feature: { comparableRuns: 2, required: 2, events: 0 } }).map((r) => r.state)).toEqual(['clear', 'wait']);
     expect(checkRows({ industriesConfirmed: true, feature: {}, market: [], entrants: [], errors: ['entrants'] }).at(-1).value).toMatch(/讀取失敗/);
     expect(checkRows(null)).toEqual([]);
+    const news = (n) => checkRows({ industriesConfirmed: false, feature: {}, news: n }).at(-1);
+    expect(news({ enabled: false })).toMatchObject({ label: '新聞（Tavily）', state: 'wait', value: '未啟用（Worker 未設定 Tavily API Key）' });
+    expect(news({ enabled: true, queries: 3, found: 12, used: 2, error: null })).toMatchObject({ state: 'hit', value: '搜尋 3 次，找到 12 則，採用 2 則' });
+    expect(news({ enabled: true, queries: 3, found: 5, used: 0, error: null }).state).toBe('clear');
+    expect(news({ enabled: true, queries: 0, found: 0, used: 0, error: 'Tavily 額度已用完' })).toMatchObject({ state: 'wait' });
   });
 });
