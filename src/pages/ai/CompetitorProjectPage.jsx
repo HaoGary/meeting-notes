@@ -256,7 +256,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
       }
       return <ResultsTab {...props} links={links} threats={threatsLinked} />;
     }
-    return <ReportTab api={api} project={p} pages={pages} results={{ ...agents, report: results.report }} threats={threatsLinked} />;
+    return <ReportTab api={api} project={p} pages={pages} results={{ ...agents, digest: agents.report, report: results.report }} threats={threatsLinked} onGoThreats={() => onTab('threats')} />;
   };
 
   function openKey(site) { setKeySite(site); setKeyText(''); setKeyErr(''); setDialog('keys'); }

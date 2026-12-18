@@ -1,0 +1,80 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildReportSpec, ReportSchema } from '../src/agents/report.js';
+import { zodTextFormat } from 'openai/helpers/zod';
+
+const sites = [{ id: 'a', name: '我方站', is_own: true }, { id: 'b', name: '競品B', is_own: false }];
+const pagesById = new Map([['p1', { id: 'p1', site_id: 'a', path: '/', title: '首頁' }], ['p2', { id: 'p2', site_id: 'b', path: '/pay', title: '付款' }]]);
+const results = {
+  compare: {
+    summary: '我方搜尋較完整', perSite: { a: { strengths: [{ text: '篩選完整', evidence: [{ pageId: 'p1', siteId: 'a' }] }], weaknesses: [{ text: '表單被遮擋', evidence: [{ pageId: 'p1', siteId: 'a' }] }] } },
+    highlights: [{ title: '會員入口', detail: '競品B 較完整', evidence: [{ pageId: 'p2', siteId: 'b' }] }],
+    matrix: [{ feature: '線上付款', values: { a: 'not_found', b: 'yes' } }, { feature: '站內搜尋', values: { a: 'yes', b: 'yes' } }],
+  },
+  optimize: { items: [
+    { id: 'o1', title: '解除表單遮擋', priority: 'P1', impact: '高', cost: '低', current: '表單被遮擋', offTopic: false, ownEvidence: [{ pageId: 'p1', siteId: 'a' }] },
+    { id: 'o2', title: '補上 App 下載', priority: 'P0', impact: '高', cost: '低', current: '未發現 App', offTopic: true },
+    { id: 'o3', title: '加入線上付款', priority: 'P2', impact: '中', cost: '高', current: '未發現付款', offTopic: false },
+  ] },
+  market: { metrics: [{ id: 'D1', industry: '旅行業', label: '旺季月份', text: '3 月、12 月', source: '財政部電子發票開放資料' }], opportunities: [{ title: '季節入口', detail: '旺季導流', metrics: [{ id: 'D1', label: '旅行業・旺季月份', text: '3 月、12 月' }] }] },
+};
+const threats = [{ id: 't1', name: '競品加碼促銷', level: 'high', score: 16, status: 'confirmed', impactText: '顧客比價流失', eventIds: ['e1'] }, { id: 't2', name: '法規變動', level: 'low', score: 2, status: 'potential', eventIds: [] }];
+const events = [{ id: 'e1', source_key: 'tavily_news', title: '競品B 早鳥優惠', occurred_at: '2026-12-04', evidence: [{ type: 'news', url: 'https://news.example/1', domain: 'news.example' }] }];
+const spec = () => buildReportSpec({ project: { name: 'P', description: '分析首頁搜尋' }, sites, results, threats, events, limitations: ['KKday 資料不足'], pagesById, model: 'm' });
+
+test('報告 Agent：輸入有來源編號（比較、功能差距、改善建議、市場、威脅、事件）', () => {
+  const s = spec();
+  const text = s.input[0].content[0].text;
+  for (const re of [/C1｜我方優點：篩選完整/, /C2｜我方缺點：表單被遮擋/, /H1｜關鍵差異：會員入口/, /G1｜功能差距：線上付款（競品B有/, /O2｜改善建議（其他）｜P0/, /D1｜市場指標｜旅行業・旺季月份｜3 月、12 月/, /P1｜市場機會（AI 推論）/,
+    /T1｜威脅｜高風險 16｜已確認｜競品加碼促銷.*相關事件：E1/, /E1｜事件｜2026-12-04｜新聞（news.example）｜競品B 早鳥優惠/, /資料限制：KKday 資料不足/, /使用者的分析說明/]) assert.match(text, re);
+  assert.ok(!/站內搜尋/.test(text.split('來源清單')[1].split('O1')[0].replace(/G\d.*\n/g, '')), '雙方都有的功能不列為差距');
+  assert.match(s.instructions, /合併重複與相似的內容/);
+  zodTextFormat(ReportSchema, 'r'); // 結構化輸出可轉換
+  assert.equal(buildReportSpec({ project: {}, sites, results: {}, pagesById, model: 'm' }).insufficient, '比較與改善建議都沒有完成，無法產生報告');
+});
+
+test('報告 Agent：來源驗證、事實降級、數字檢查、優先順序與急迫性由程式計算', () => {
+  const s = spec();
+  const out = s.postProcess({
+    headline: '我方搜尋領先，但付款與促銷落後（C1、O3）',
+    findings: [
+      { text: '表單被 Cookie 提示遮擋', type: 'fact', refs: ['c2'] },
+      { text: '旺季在 3 月、12 月', type: 'fact', refs: ['D1'] },
+      { text: '促銷威脅升高', type: 'fact', refs: ['T1'] }, // 威脅是推論來源 → 改為推論
+      { text: '沒有來源', type: 'fact', refs: ['Z9'] },
+      { text: '轉換率下降 20%', type: 'inference', refs: ['C2'] }, // 來源沒有的數字
+    ],
+    insights: [{ title: '旺季促銷放大影響', finding: '競品加碼促銷', why: '旺季比價', impact: '我方缺少入口', refs: ['T1', 'D1', 'E1'] }],
+    strengths: [{ text: '篩選完整', refs: ['C1'] }], weaknesses: [{ text: '表單被遮擋', refs: ['C2', 'O1'] }],
+    market: [{ kind: 'opportunity', text: '旺季導流', refs: ['P1'] }, { kind: 'opportunity', text: '促銷應對', refs: ['T1'] }, { kind: 'threat', text: '法規', refs: ['T2'] }],
+    recommendations: [
+      { title: '補上 App 下載', solves: '缺入口', refs: ['O2'] }, // 主題以外：P0 降為 P1
+      { title: '解除表單遮擋', solves: '表單填寫受阻', refs: ['O1', 'T1'] }, // P1＋高風險威脅 → P0
+      { title: '加入線上付款', solves: '付款缺口', refs: ['O3'] }, // P2
+      { title: '強化旺季入口', solves: '旺季導流', refs: ['P1'] }, // 沒有對應改善建議：P2
+      { title: '沒有依據', solves: 'x', refs: [] },
+    ],
+    conclusion: { situation: '搜尋領先、付款落後', nextSteps: ['解除表單遮擋', '評估線上付款', '追蹤競品促銷'] },
+  });
+  assert.equal(out.headline, '我方搜尋領先，但付款與促銷落後', '移除來源編號');
+  assert.deepEqual(out.findings.map((x) => [x.text, x.type]), [['表單被 Cookie 提示遮擋', 'fact'], ['旺季在 3 月、12 月', 'fact'], ['促銷威脅升高', 'inference']]);
+  assert.deepEqual(out.findings[0].sources, [{ type: 'page', pageId: 'p1', siteId: 'a', device: null }]);
+  assert.deepEqual(out.findings[1].sources, [{ type: 'metric', label: '旅行業・旺季月份', text: '3 月、12 月', source: '財政部電子發票開放資料' }]);
+  assert.equal(out._dropped, 3);
+  assert.deepEqual(out.insights[0].sources.map((x) => x.type), ['threat', 'metric', 'news']);
+  assert.equal(out.insights[0].sources[2].url, 'https://news.example/1');
+  assert.deepEqual(out.market.map((x) => [x.text, x.kind, x.urgency]), [['促銷應對', 'threat', 'high'], ['旺季導流', 'opportunity', 'medium'], ['法規', 'threat', 'low']]);
+  assert.deepEqual(out.recommendations.map((x) => [x.title, x.priority, x.raised, x.cost]), [['解除表單遮擋', 'P0', true, '低'], ['補上 App 下載', 'P1', false, '低'], ['強化旺季入口', 'P2', false, null], ['加入線上付款', 'P2', false, '高']]);
+  assert.deepEqual(out.recommendations[0].actionIds, ['o1']); assert.equal(out.recommendations[1].offTopic, true);
+  assert.deepEqual(out.conclusion.nextSteps, ['解除表單遮擋', '評估線上付款', '追蹤競品促銷']);
+  assert.deepEqual(out.limitations, ['KKday 資料不足']); assert.deepEqual(out.target, { siteId: 'a', name: '我方站' });
+});
+
+test('報告 Agent：P0 最多 2 項；沒有改善建議對應的不列 P0', () => {
+  const many = { ...results, optimize: { items: [1, 2, 3, 4].map((i) => ({ id: `o${i}`, title: `建議${i}`, priority: 'P0', impact: '高', cost: '低', current: 'c' })) } };
+  const s = buildReportSpec({ project: { name: 'P' }, sites, results: many, threats, events, pagesById, model: 'm' });
+  const out = s.postProcess({ headline: 'h', findings: [], insights: [], strengths: [], weaknesses: [], market: [], conclusion: { situation: 's', nextSteps: [] },
+    recommendations: [...[1, 2, 3, 4].map((i) => ({ title: `建議${i}`, solves: 's', refs: [`O${i}`] })), { title: '只有威脅', solves: 's', refs: ['T1'] }] });
+  assert.deepEqual(out.recommendations.map((x) => x.priority), ['P0', 'P0', 'P1', 'P1', 'P1']);
+  assert.equal(out.recommendations.find((x) => x.title === '只有威脅').priority, 'P1', '高風險威脅提高一級，但沒有改善建議對應最高 P1');
+});

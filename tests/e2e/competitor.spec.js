@@ -6,6 +6,7 @@ const SHOT = process.env.SHOT_DIR;
 const shot = async (page, name) => { if (SHOT) await page.screenshot({ path: `${SHOT}/${name}.png` }); };
 
 test('選單與示範專案：各分析頁籤都有內容與依據', async ({ page }) => {
+  await page.addInitScript(() => { window.__noDigest = true; }); // 舊版報告版面（沒有綜合報告）
   const errors = trackErrors(page);
   await login(page, 'competitor');
   const nav = page.getByRole('navigation');
@@ -195,6 +196,7 @@ test('預算權限：沒有「設定 AI 分析預算」的角色看不到預算�
 });
 
 test('功能流程：跨競品整合的建議功能（依使用情境分組）與建議流程；標示競品觀察／AI 規劃建議；節點可看參考截圖', async ({ page }) => {
+  await page.addInitScript(() => { window.__noDigest = true; }); // 舊版報告版面（沒有綜合報告）
   const errors = trackErrors(page);
   await login(page, 'competitor-cp_demo~function');
   // 不再依網站切換
@@ -241,6 +243,7 @@ test('功能流程：跨競品整合的建議功能（依使用情境分組）�
 });
 
 test('報告列印：網站分組、表格不超出頁寬', async ({ page }) => {
+  await page.addInitScript(() => { window.__noDigest = true; }); // 舊版報告版面（沒有綜合報告）
   const { chunkSites } = await import('../../src/features/competitor/constants.js');
   const len = (n) => chunkSites(Array.from({ length: n }, (_, i) => i)).map((g) => g.length);
   expect(len(3)).toEqual([3]); expect(len(4)).toEqual([2, 2]); expect(len(5)).toEqual([3, 2]); expect(len(1)).toEqual([1]);
@@ -552,6 +555,7 @@ test('依據已更新：分析後重新擷取使依據頁面不存在時，提�
 });
 
 test('報告列印 A4：列印時版面不重新排列（避免最後幾頁被截掉）、流程圖整張在畫布內不裁切', async ({ page }) => {
+  await page.addInitScript(() => { window.__noDigest = true; }); // 舊版報告版面（沒有綜合報告）
   await page.setViewportSize({ width: 1000, height: 900 });
   await login(page, 'competitor-cp_demo~report');
   await expect(page.getByText('1. 整體分析摘要')).toBeVisible();
@@ -608,6 +612,7 @@ test('產業（市場數據）：顯示稅籍登記辨識結果、確認產業�
 });
 
 test('市場數據：未確認產業時引導確認；確認後顯示概況、趨勢、淡旺季、縣市與來源（示範資料）', async ({ page }) => {
+  await page.addInitScript(() => { window.__noDigest = true; }); // 舊版報告版面（沒有綜合報告）
   const errors = trackErrors(page);
   await login(page, 'competitor-cp_demo~market');
   await expect(page.getByText('尚未確認產業')).toBeVisible();
@@ -654,6 +659,7 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
 });
 
 test('報告匯出到 Notion：複製（HTML＋Markdown）與下載 .md，章節與畫面一致', async ({ page, context }) => {
+  await page.addInitScript(() => { window.__noDigest = true; }); // 舊版報告版面（沒有綜合報告）
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await login(page, 'competitor-cp_demo~report');
   await page.getByTestId('ca-export-notion').click();
@@ -672,6 +678,46 @@ test('報告匯出到 Notion：複製（HTML＋Markdown）與下載 .md，章節
   const clip = await page.evaluate(async () => { const [it] = await navigator.clipboard.read(); const html = await (await it.getType('text/html')).text(); const text = await (await it.getType('text/plain')).text(); return { html, text }; });
   expect(clip.html).toContain('<table>'); expect(clip.html).toContain('<h2>2. 競品比較</h2>');
   expect(clip.text).toContain('## 1. 整體分析摘要');
+});
+
+test('綜合報告：報告 Agent 的二次分析（核心摘要、洞察、優劣勢、市場與威脅、建議、結論）；依據可追溯；明細在附錄；匯出一致', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, 'competitor-cp_demo~report');
+  const d = page.getByTestId('ca-digest');
+  for (const t of ['1. 核心摘要', '2. 關鍵洞察', '3. 競爭優劣勢', '4. 市場機會與潛在威脅', '5. 改善與策略建議', '6. 綜合結論']) await expect(d.getByRole('heading', { name: t })).toBeVisible();
+  await expect(page.getByTestId('ca-digest-headline')).toContainText('轉換流程落後');
+  const f = page.getByTestId('ca-digest-findings');
+  await expect(f.getByRole('listitem')).toHaveCount(4);
+  await expect(f.getByRole('listitem').first()).toContainText('事實行動版首屏沒有搜尋入口');
+  await expect(f.getByRole('listitem').last()).toContainText('推論旺季集中在春季與年底');
+  await expect(f.getByRole('listitem').last()).toContainText('〔財政部・旺季月份〕');
+  // 依據：點截圖開啟放大檢視
+  await f.getByRole('listitem').first().getByRole('button', { name: /示範旅行社 B截圖/ }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('ca-digest-market')).toContainText('威脅競品陸續推出線上付款〔威脅預警〕高');
+  const recs = page.getByTestId('ca-digest-recs');
+  await expect(recs).toContainText('P0加入預約後線上付款想立即成交的顧客流向競品・成本高・因高風險威脅提前');
+  await expect(page.getByTestId('ca-digest-next').getByRole('listitem')).toHaveCount(3);
+  // 舊版的章節不在正文：SWOT、其他來源建議、AI 市場洞察
+  await expect(page.getByTestId('ca-swot')).toHaveCount(0);
+  await expect(page.getByTestId('ca-other-sources')).toHaveCount(0);
+  await expect(page.getByTestId('ca-report-market')).toHaveCount(0);
+  // 附錄預設收合
+  await expect(page.getByTestId('ca-digest-appendix')).toBeHidden();
+  await page.getByTestId('ca-digest-appendix-toggle').click();
+  await expect(page.getByRole('heading', { name: '附錄 A. 比較明細' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '附錄 C. 建議功能與流程' })).toBeVisible();
+  // 匯出：與畫面相同的章節
+  await page.getByTestId('ca-export-notion').click();
+  const dl = page.waitForEvent('download');
+  await page.getByTestId('ca-export-md').click();
+  const md = await (await import('node:fs/promises')).readFile(await (await dl).path(), 'utf8');
+  for (const t of ['## 1. 核心摘要', '【事實】行動版首屏沒有搜尋入口', '## 5. 改善與策略建議', '| P0 | 加入預約後線上付款 |', '## 6. 綜合結論', '## 附錄 A. 比較明細', '## 附錄 C. 建議功能與流程']) expect(md).toContain(t);
+  // 威脅預警的依據可前往威脅頁
+  await page.getByTestId('ca-digest-market').getByRole('button', { name: '威脅預警' }).first().click();
+  await expect(page.getByRole('tab', { name: '威脅預警', selected: true })).toBeVisible();
+  errors.assertNone();
 });
 
 test('載入失敗：分析結果與擷取頁面讀取失敗時顯示錯誤與「重新載入」，重試成功後顯示內容', async ({ page }) => {
@@ -734,6 +780,7 @@ test('威脅預警：結論優先（優先處理、等級分布、風險矩陣�
 });
 
 test('跨頁連結：分析結果摘要下方顯示市場與威脅各一行，點擊前往該頁；報告不顯示；威脅「可做的功能」', async ({ page }) => {
+  await page.addInitScript(() => { window.__noDigest = true; }); // 舊版報告版面（沒有綜合報告）
   const errors = trackErrors(page);
   await login(page, 'competitor-cp_demo~results');
   await expect(page.getByTestId('ca-cross-links')).toHaveCount(0); // 摘要下方的跨頁一行結論已移除，改由 SWOT 前往
@@ -757,6 +804,7 @@ test('跨頁連結：分析結果摘要下方顯示市場與威脅各一行，�
 });
 
 test('整合行動清單：改善建議標示市場與威脅來源、展開看依據；沒有對應的列在其他來源；報告與 Notion 匯出一致；威脅可前往行動清單', async ({ page, context }) => {
+  await page.addInitScript(() => { window.__noDigest = true; }); // 舊版報告版面（沒有綜合報告）
   const errors = trackErrors(page);
   await login(page, 'competitor-cp_demo~results');
   const row = page.locator('#ca-rec-o3');

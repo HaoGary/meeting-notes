@@ -16,6 +16,8 @@ import { FlowPlanView, isFlowplan } from './FlowPlan';
 import MarketInsight from './MarketInsight';
 import { DOC_TABLE_SX, DOC_TYPE, DocContext } from './doc';
 import { buildReportBlocks, copyReport, downloadMarkdown } from './reportMarkdown';
+import ReportDigest, { usableDigest } from './ReportDigest';
+import { useEvidence } from './ResultTabs';
 
 // 報告列印版面：A4 橫式；只印報告本身（其他畫面不佔版面、不產生空白頁）；
 // 解除外框固定高度與捲動區，內容才不會只印出可視範圍；寬表格改為填滿頁寬（網站多時由 ResultsTab 分組成多張表）
@@ -52,7 +54,7 @@ const PRINT_CSS = {
 
 const fmt = (t) => new Date(t).toLocaleString('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 
-export default function ReportTab({ api, project: p, results: current, pages, threats: latestThreats = null }) {
+export default function ReportTab({ api, project: p, results: current, pages, threats: latestThreats = null, onGoThreats }) {
   const toast = useToast();
   const [history, setHistory] = useState(null);
   const [view, setView] = useState(null); // 檢視過去某次分析的報告（null＝目前）
@@ -67,7 +69,7 @@ export default function ReportTab({ api, project: p, results: current, pages, th
     setLoadingRun(runNo);
     try {
       const res = await api.competitor.results(p.id, { runNo });
-      if (pick.current === runNo) setView({ ...res.agents, report: res.report });
+      if (pick.current === runNo) setView({ ...res.agents, digest: res.agents?.report, report: res.report });
     } catch (e) { if (pick.current === runNo) toast(e.message, 'error'); } finally { if (pick.current === runNo) setLoadingRun(null); }
   };
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -75,15 +77,18 @@ export default function ReportTab({ api, project: p, results: current, pages, th
   const [exportEl, setExportEl] = useState(null);
   const doCopy = async () => {
     setExportEl(null);
-    try { await copyReport(buildReportBlocks({ project: p, results, threats })); toast('已複製報告，可直接貼到 Notion 頁面'); } catch { toast('無法複製，請改用「下載 Markdown」', 'error'); }
+    try { await copyReport(buildReportBlocks({ project: p, results, threats, digest })); toast('已複製報告，可直接貼到 Notion 頁面'); } catch { toast('無法複製，請改用「下載 Markdown」', 'error'); }
   };
-  const doDownload = () => { setExportEl(null); downloadMarkdown(buildReportBlocks({ project: p, results, threats }), `${p.name}-第${results.report?.runNo || ''}次分析`); };
+  const doDownload = () => { setExportEl(null); downloadMarkdown(buildReportBlocks({ project: p, results, threats, digest }), `${p.name}-第${results.report?.runNo || ''}次分析`); };
   const choose = async (runNo) => { await openRun(runNo); setHistoryOpen(false); };
   const results = view || current;
   const threats = view ? null : latestThreats; // 威脅只有最新一期：檢視過去的報告時不對應
   const r = results.report;
   // 章節與編號：與分析結果頁、匯出到 Notion、PDF 相同（reportChapters）
   const chapters = reportChapters({ project: p, results });
+  // 綜合報告（報告 Agent）：有結果時以二次分析的報告為主，原本的分析明細移到附錄；舊的分析沿用原版面
+  const digest = usableDigest(results.digest?.project) ? results.digest.project : null;
+  const ev = useEvidence(pages, p.sites);
   return (
     <Stack gap={1.5}>
       {/* 列印時只輸出報告內容（版面見 PRINT_CSS） */}
@@ -121,6 +126,14 @@ export default function ReportTab({ api, project: p, results: current, pages, th
         </Box>
         <DocContext.Provider value={{ level: 2 }}>
           <Box mt={{ xs: 1, sm: 2 }}>
+            {digest ? (
+              <ReportDigest digest={digest} project={p} ev={ev} onGoThreats={view ? null : onGoThreats} appendix={(
+                <DocContext.Provider value={{ level: 2 }}>
+                  <ResultsTab project={p} results={results} pages={pages} report threats={threats} sections={['compare', 'features']} labels={{ compare: '附錄 A. 比較明細', features: '附錄 B. 功能差異' }} />
+                  {isFlowplan(results.function?.project) && <Box data-testid="ca-report-flowplan"><Section title="附錄 C. 建議功能與流程"><FlowPlanView project={p} plan={results.function.project} pages={pages} /></Section></Box>}
+                </DocContext.Provider>
+              )} />
+            ) : (<>
             <ResultsTab project={p} results={results} pages={pages} report threats={threats} />
             {chapterLabel(chapters, 'flowplan') && isFlowplan(results.function?.project) && (
               <Box data-testid="ca-report-flowplan">
@@ -132,6 +145,8 @@ export default function ReportTab({ api, project: p, results: current, pages, th
                 <MarketInsight insight={results.market.project} codes={results.market.project.industryCodes} title={chapterLabel(chapters, 'market')} report actions={results.optimize?.project?.items} market={isMarketMode(p)} />
               </Box>
             )}
+            </>)}
+            {digest && ev.dialog}
           </Box>
         </DocContext.Provider>
       </Box>

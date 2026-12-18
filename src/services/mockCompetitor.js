@@ -410,6 +410,7 @@ export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }
       const rows = s.results.filter((x) => x.projectId === id && x.runNo === n);
       const out = {};
       for (const r of rows) { out[r.agent] = out[r.agent] || {}; out[r.agent][r.siteId || 'project'] = r.data; }
+      if (globalThis.__noDigest) delete out.report; // 測試舊版報告版面（沒有綜合報告的分析）
       return structuredClone({ runNo: n, demo: !!p.demo, agents: out, report: s.reports.find((x) => x.projectId === id && x.runNo === n) || null });
     },
     async history(id) {
@@ -681,6 +682,37 @@ export function buildCompetitorSeed(now = Date.now()) {
         competitorRef: null, type: '季節活動', ownStatus: '部分', ownEvidence: [{ pageId: pg('cs_a', '/'), device: 'desktop' }], strength: '弱', strengthReasons: ['沒有競品頁面依據'], priority: 'P1', reason: '目前首屏為固定輪播，未依季節調整。', value: '提高旺季主題行程的曝光', validation: '首屏點擊率', kind: 'inference' },
     ],
     toVerify: ['電子發票未涵蓋代收轉付收據，市場規模需搭配觀光署統計確認'], rejected: 1, generatedAt: new Date(runAt + 12 * 60e3).toISOString(), model: 'gpt-5.5',
+  }));
+  // 綜合報告（報告 Agent 的二次分析結果）：示範資料
+  const P = (sid, path) => ({ type: 'page', pageId: pg(sid, path), siteId: sid, device: null });
+  const MT = (label, text) => ({ type: 'metric', label: `旅行及相關服務業・${label}`, text, source: '財政部電子發票開放資料' });
+  results.push(R('report', null, {
+    headline: '我方內容完整但轉換流程落後：行動版找行程與預約付款是主要缺口，旺季前補上效益最大。',
+    findings: [
+      { text: '行動版首屏沒有搜尋入口，B、C 首屏即可搜尋', type: 'fact', refs: ['C2'], sources: [P('cs_a', '/'), P('cs_b', '/')] },
+      { text: '預約表單 14 個欄位一次填寫，錯誤送出後才提示', type: 'fact', refs: ['C3'], sources: [P('cs_a', '/booking')] },
+      { text: 'B 已提供預約後線上付款，我方只能送出預約', type: 'fact', refs: ['G1'], sources: [P('cs_b', '/booking')] },
+      { text: '旺季集中在春季與年底，轉換缺口在旺季影響更大', type: 'inference', refs: ['D1', 'C2'], sources: [MT('旺季月份', '3 月、12 月')] },
+    ],
+    insights: [
+      { title: '找不到與填不完', finding: '行動版要捲到第二屏才能搜尋，表單又一次要填 14 欄', why: '版面以品牌形象為主，轉換流程沒有針對手機設計', impact: '手機訪客在找行程與預約兩個關卡流失', refs: ['C2', 'C3'], sources: [P('cs_a', '/'), P('cs_a', '/booking')] },
+      { title: '競品先補上付款', finding: 'B 預約後可直接付款，C 新增線上客服', why: '競品把預約到成交的步驟縮短', impact: '想立即成交的顧客會轉往競品', refs: ['G1', 'T1'], sources: [P('cs_b', '/booking'), { type: 'threat', name: '競品陸續推出線上付款', level: 'high', score: 25 }] },
+    ],
+    strengths: [{ text: '品牌識別一致', refs: ['C1'], sources: [P('cs_a', '/')] }, { text: '行程卡片資訊完整（天數、價格、出發日）', refs: ['C1'], sources: [P('cs_a', '/products')] }],
+    weaknesses: [{ text: '行動版首屏缺搜尋', refs: ['C2'], sources: [P('cs_a', '/')] }, { text: '沒有線上付款', refs: ['G1'], sources: [P('cs_b', '/booking')] }, { text: '預約表單過長', refs: ['C3'], sources: [P('cs_a', '/booking')] }],
+    market: [
+      { kind: 'threat', text: '競品陸續推出線上付款', urgency: 'high', refs: ['T1'], sources: [{ type: 'threat', name: '競品陸續推出線上付款', level: 'high', score: 25 }] },
+      { kind: 'opportunity', text: '旺季前推出主題行程與早鳥方案', urgency: 'medium', refs: ['P1', 'D1'], sources: [MT('旺季月份', '3 月、12 月')] },
+      { kind: 'threat', text: '競品加入線上客服入口', urgency: 'medium', refs: ['T2'], sources: [{ type: 'threat', name: '競品加入線上客服入口', level: 'medium', score: 9 }] },
+    ],
+    recommendations: [
+      { title: '行動版首屏加入行程搜尋', solves: '手機訪客找不到搜尋入口', priority: 'P0', raised: false, urgency: null, cost: '低', offTopic: false, actionIds: ['o1'], refs: ['O1'], sources: [P('cs_a', '/')] },
+      { title: '加入預約後線上付款', solves: '想立即成交的顧客流向競品', priority: 'P0', raised: true, urgency: 'high', cost: '高', offTopic: false, actionIds: ['o3'], refs: ['O3', 'T1'], sources: [P('cs_b', '/booking'), { type: 'threat', name: '競品陸續推出線上付款', level: 'high', score: 25 }] },
+      { title: '預約表單分步驟並即時驗證', solves: '表單填寫中斷', priority: 'P1', raised: false, urgency: null, cost: '中', offTopic: false, actionIds: ['o2'], refs: ['O2'], sources: [P('cs_a', '/booking')] },
+      { title: '行程頁加入旅客評價', solves: '缺少決策信心', priority: 'P1', raised: false, urgency: null, cost: '中', offTopic: false, actionIds: ['o4'], refs: ['O4'], sources: [P('cs_c', '/')] },
+    ],
+    conclusion: { situation: '我方在內容與品牌上不輸競品，但從找行程到付款的轉換流程落後，且競品正在補齊付款與客服。', nextSteps: ['本月：行動版首屏加入行程搜尋', '本季：預約表單分步驟並加入線上付款', '持續：追蹤競品付款與客服動態'] },
+    limitations: ['C 的無障礙項目資料不足，未評分'], target: { siteId: 'cs_a', name: sites[0].name }, generatedAt: new Date(runAt + 12 * 60e3).toISOString(),
   }));
   const costUsd = agentRuns.reduce((n, r) => n + r.costUsd, 0);
   const reports = [{ id: 'rp_demo_1', projectId: pid, runNo: 1, createdAt: runAt + 10 * 60e3, costUsd, siteCount: 3, findingCount: 5 + 5, pdfPath: null }];

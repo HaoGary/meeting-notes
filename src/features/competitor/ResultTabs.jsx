@@ -82,7 +82,10 @@ export function useEvidence(pages, sites) {
     );
   };
   const dialog = <ShotDialog key={open?.page.id + open?.device} page={open?.page} device={open?.device} onClose={() => setOpen(null)} />;
-  return { chips, thumb, dialog };
+  // 開啟依據截圖（報告的來源連結用）；頁面已不存在時回傳 false
+  const show = (ev) => { const pg = byId[ev?.pageId]; if (!pg) return false; setOpen({ page: pg, device: ev.device && pg.shots?.includes(ev.device) ? ev.device : pg.shots?.[0] || 'desktop' }); return true; };
+  const hasPage = (id) => !!byId[id];
+  return { chips, thumb, dialog, show, hasPage };
 }
 
 export const Sev = ({ s }) => { const v = SEVERITY[s] || SEVERITY.low; return <Chip size="small" label={`影響${v.label}`} sx={{ height: 20, fontSize: 11, fontWeight: 600, color: v.color, bgcolor: v.bg }} />; };

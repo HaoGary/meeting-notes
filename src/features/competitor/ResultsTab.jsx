@@ -482,7 +482,9 @@ function ActionsSection({ o, items: all, others = { market: [], threats: [] }, c
  * 分析結果（分頁與報告共用）
  * results：各 Agent 結果（{ agent: { siteId | 'project': data } }）；report：報告模式（建議預設展開、不顯示篩選）
  */
-export default function ResultsTab({ project, results, pages, report = false, links = [], threats = null }) {
+// sections：只顯示部分章節（綜合報告的附錄用）；labels：章節標題覆寫
+export default function ResultsTab({ project, results, pages, report = false, links = [], threats = null, sections = null, labels = {} }) {
+  const on = (k) => !sections || sections.includes(k);
   const ev = useEvidence(pages, project.sites);
   const stale = useMemo(() => staleEvidence(results, pages), [results, pages]);
   const c = ok(results.compare?.project); const o = ok(results.optimize?.project); const m = ok(results.master?.project);
@@ -503,10 +505,10 @@ export default function ResultsTab({ project, results, pages, report = false, li
           網站已重新擷取，{stale.missing === stale.total ? '依據頁面都' : `${stale.total} 個依據頁面中有 ${stale.missing} 個`}已更新，舊截圖看不到。請按「重新分析」。
         </Alert>
       )}
-      <SummarySection c={c} m={m} items={items} sites={sites} market={market} title={chapterLabel(chapters, 'summary')} links={report ? [] : links} swot={swot} chips={ev.chips} swotLinks={report ? [] : links} />
-      <CompareSection results={results} sites={sites} c={c} chips={ev.chips} report={report} findings={!shots} title={chapterLabel(chapters, 'compare')} />
-      <FeatureSection c={c} sites={sites} report={report} title={chapterLabel(chapters, 'features')} />
-      <ActionsSection project={project} o={o} items={plan.items} others={plan.others} counts={plan.counts} report={report} thumb={ev.thumb} market={market} sites={sites} title={chapterLabel(chapters, 'actions')} />
+      {on('summary') && <SummarySection c={c} m={m} items={items} sites={sites} market={market} title={chapterLabel(chapters, 'summary')} links={report ? [] : links} swot={swot} chips={ev.chips} swotLinks={report ? [] : links} />}
+      {on('compare') && <CompareSection results={results} sites={sites} c={c} chips={ev.chips} report={report} findings={!shots} title={labels.compare || chapterLabel(chapters, 'compare')} />}
+      {on('features') && <FeatureSection c={c} sites={sites} report={report} title={labels.features || chapterLabel(chapters, 'features')} />}
+      {on('actions') && <ActionsSection project={project} o={o} items={plan.items} others={plan.others} counts={plan.counts} report={report} thumb={ev.thumb} market={market} sites={sites} title={labels.actions || chapterLabel(chapters, 'actions')} />}
       {!c && !o && !m && <Alert severity="info" sx={{ fontSize: 13 }}>沒有跨網站比較。</Alert>}
       {ev.dialog}
     </Stack>

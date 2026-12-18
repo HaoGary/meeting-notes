@@ -19,6 +19,7 @@ import { recognizeRegistry, suggestIndustries } from './industry.js';
 import { buildShotsSpec } from './agents/shots.js';
 import { buildFlowplanSpec } from './agents/flowplan.js';
 import { buildMarketSpec, buildMarketMetrics } from './agents/market.js';
+import { buildReportSpec } from './agents/report.js';
 import { runThreatAnalysis } from './threat/index.js';
 import { CACHE_AGENTS, CACHE_DAYS, fingerprintOf, originKey, pagePathsOf, remapPages } from './cache.js';
 
@@ -30,10 +31,10 @@ export const SITE_AGENTS = {
   rwd: { build: buildRwdSpec, model: 'fast', focus: 'rwd' },
 };
 export const PROJECT_AGENTS = ['compare', 'optimize', 'master'];
-const LABEL = { research: '網站架構', uiux: 'UI/UX', function: '功能', rwd: '響應式', compare: '競品比較', optimize: '優化建議', master: '結論摘要', flowplan: '流程規劃', market: '市場洞察' };
+const LABEL = { research: '網站架構', uiux: 'UI/UX', function: '功能', rwd: '響應式', compare: '競品比較', optimize: '優化建議', master: '結論摘要', flowplan: '流程規劃', market: '市場洞察', report: '綜合報告' };
 
 // 跨網站分析的保守預估（輸入 tokens、輸出上限），用來保留預算
-const PROJECT_EST = { compare: { input: 16000, maxOutput: 8000 }, optimize: { input: 14000, maxOutput: 10000 }, master: { input: 4000, maxOutput: 3000 }, flowplan: { input: 40000, maxOutput: 16000 }, market: { input: 14000, maxOutput: 6000 } };
+const PROJECT_EST = { compare: { input: 16000, maxOutput: 8000 }, optimize: { input: 14000, maxOutput: 10000 }, master: { input: 4000, maxOutput: 3000 }, flowplan: { input: 40000, maxOutput: 16000 }, market: { input: 14000, maxOutput: 6000 }, report: { input: 12000, maxOutput: 8000 } };
 export function projectReserve(pricing, models, agents = PROJECT_AGENTS) {
   return agents.reduce((n, a) => n + maxCostOf(pricing, models.strong, PROJECT_EST[a]), 0);
 }
@@ -56,6 +57,9 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
   // allowRetired（只用於測試的 runSiteAgents）：不受停用與分析重點限制
   const enabled = Object.entries(SITE_AGENTS).filter(([, d]) => allowRetired || (!d.retired && (!d.focus || focus.includes(d.focus)))).map(([k]) => k);
   const want = new Set(agents || [...enabled, ...PROJECT_AGENTS]);
+  // 綜合報告：完整分析的最後一步（截圖分析不執行）；也可單獨執行（ca_start_report → agents: ['report']）
+  if (!agents && project.settings?.mode !== 'shots') want.add('report');
+  if (agents?.includes('market') && project.settings?.mode !== 'shots') want.add('report'); // 市場洞察更新後，報告一併更新
   // 市場洞察：完整分析時，已確認產業才執行；也可單獨執行（ca_start_market_insight → agents: ['market']）
   const industryCodes = project.industries?.codes || [];
   if (!agents && industryCodes.length && store.marketMetrics && project.settings?.mode !== 'shots') want.add('market');
@@ -81,7 +85,7 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
   // 1. 單站分析（保留跨網站分析的預算）
   // 流程規劃（跨競品整合的建議流程）：分析重點含「功能流程」時執行；結果記在 function／project
   const planOn = enabled.includes('function') && (agents == null || want.has('flowplan')); // 測試模式可用 CA_TEST_AGENTS=flowplan 單獨執行
-  const reserve = Math.min(projectReserve(pricing, models, [...PROJECT_AGENTS.filter((a) => want.has(a)), ...(planOn ? ['flowplan'] : []), ...(want.has('market') ? ['market'] : [])]), budgetUsd * 0.5);
+  const reserve = Math.min(projectReserve(pricing, models, [...PROJECT_AGENTS.filter((a) => want.has(a)), ...(planOn ? ['flowplan'] : []), ...(want.has('market') ? ['market'] : []), ...(want.has('report') ? ['report'] : [])]), budgetUsd * 0.5);
   const capUsd = budgetUsd - reserve;
   for (const key of Object.keys(SITE_AGENTS).filter((k) => enabled.includes(k))) {
     const def = SITE_AGENTS[key];
@@ -187,6 +191,21 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
     }
   }
 
+  // 綜合報告：整合比較、改善建議、市場洞察與威脅做二次分析；任何一步重新執行後都重新產生
+  let reportDone = null;
+  if (want.has('report')) {
+    let threats = []; let events = [];
+    try {
+      if (store.threat?.activeThreats) {
+        threats = await store.threat.activeThreats(project.id);
+        events = await store.threat.eventsByIds(project.id, [...new Set(threats.flatMap((t) => t.eventIds || []))]);
+      }
+    } catch (e) { log('[report] 威脅讀取失敗', e.message); }
+    const proj = Object.fromEntries(['compare', 'optimize', 'market'].map((k) => [k, results[k]?.project || null]));
+    const spec = buildReportSpec({ project, sites, results: proj, threats, events, limitations: [...new Set(limitations)], pagesById, model: models.strong });
+    reportDone = await runProject('report', spec);
+  }
+
   // 3. 報告
   const st = rt.state();
   const anyDone = Object.values(results).some((m) => Object.values(m).some(usable));
@@ -200,7 +219,7 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
     pdf_path: null, // 重新產生報告時舊的 PDF 失效
   };
   if (writeReport && anyDone && !cancelled) await store.saveReport(reportRow);
-  return { results: report, reportRow, anyDone, cancelled, limitations: [...new Set(limitations)], facts: facts.facts.length, market: marketDone, ...st };
+  return { results: report, reportRow, anyDone, cancelled, limitations: [...new Set(limitations)], facts: facts.facts.length, market: marketDone, report: reportDone, ...st };
 }
 
 // 沿用單站分析快取：pageId 換成這個專案的頁面，記錄一筆費用 0 的執行紀錄
@@ -281,6 +300,7 @@ export async function processAnalyzeJob(job, { store, models, callModel, log = c
     const out = await runAnalysis({ store, project, runNo, budgetUsd, models, callModel, log, concurrency, agents, useCache, isCancelled: async () => { await touch(); return cancelled; } });
     log(`[analyze] 完成：US$${out.spent.toFixed(4)}｜${out.results.length} 個 Agent 執行｜限制 ${out.limitations.length} 項`);
     if (out.cancelled || cancelled) return { status: 'cancelled' };
+    if (agents?.length === 1 && agents[0] === 'report' && !out.report) return { status: 'failed', error: out.results.find((r) => r.agent === 'report')?.note || out.stopped || '綜合報告沒有產生結果' };
     if (agents?.includes('market') && !out.market) return { status: 'failed', error: out.results.find((r) => r.agent === 'market')?.note || out.stopped || '市場洞察沒有產生結果' };
     if (!out.anyDone) return { status: 'failed', error: out.stopped || out.results.find((r) => r.status === 'failed')?.note || '所有 Agent 都沒有產生結果' };
     return { status: 'done' };

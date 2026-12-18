@@ -136,6 +136,8 @@ export function memoryStore({ project, sites }) {
         },
         deleteStaleEvents: async (pid, key, keep) => { ti.events = ti.events.filter((e) => !(e.project_id === pid && e.source_key === key && !keep.includes(e.fingerprint))); },
         threatsOf: async (pid) => ti.threats.filter((t) => t.project_id === pid).map((t) => ({ id: t.id, key: t.key, resolved_at: t.resolved_at || null, latest: ti.versions.filter((v) => v.threat_id === t.id).at(-1) || null })),
+        activeThreats: async (pid) => ti.threats.filter((t) => t.project_id === pid && !t.resolved_at).map((t) => { const v = ti.versions.filter((x) => x.threat_id === t.id).at(-1); return v ? { id: t.id, name: t.name, category: t.category, status: t.status, score: v.score, level: v.level, impactText: v.impact_text, strategy: v.strategy, eventIds: v.event_ids || [] } : null; }).filter(Boolean),
+        eventsByIds: async (pid, ids) => ti.events.filter((e) => e.project_id === pid && ids.includes(e.id)),
         upsertThreat: async (row) => { const t = ti.threats.find((x) => x.project_id === row.project_id && x.key === row.key); if (t) { Object.assign(t, row); return t.id; } const id = randomUUID(); ti.threats.push({ id, ...row }); return id; },
         insertVersion: async (row) => { ti.versions.push(row); },
         resolveThreats: async (ids) => { for (const t of ti.threats) if (ids.includes(t.id)) t.resolved_at = new Date().toISOString(); },

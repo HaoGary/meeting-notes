@@ -155,7 +155,7 @@ test('未驗證：卡關點分 observed／unverified；無法確認的不進事�
 
 test('跨網站 Agent 輸出格式都能轉為 OpenAI 嚴格 JSON Schema', async () => {
   const { FlowplanSchema } = await import('../src/agents/flowplan.js');
-  for (const s of [compareSchema(['S1', 'S2']), OptimizeSchema, ownSchema(['find', 'detail']), MasterSchema, FlowplanSchema, (await import('../src/agents/market.js')).MarketSchema]) {
+  for (const s of [compareSchema(['S1', 'S2']), OptimizeSchema, ownSchema(['find', 'detail']), MasterSchema, FlowplanSchema, (await import('../src/agents/market.js')).MarketSchema, (await import('../src/agents/report.js')).ReportSchema]) {
     const js = z.toJSONSchema(s);
     const walk = (n) => { if (n?.type === 'object') { assert.deepEqual(Object.keys(n.properties).sort(), [...n.required].sort()); Object.values(n.properties).forEach(walk); } if (n?.items) walk(n.items); (n?.anyOf || []).forEach(walk); };
     walk(js);
@@ -188,6 +188,8 @@ const router = ({ failCompare = false } = {}) => {
       optimize: () => ({ items: [{ area: '功能', title: '補上線上付款', current: '我方擷取頁面中未發現線上付款', competitor: '競品B 提供線上付款', gap: '少了付款', solution: '串接付款', task: 'convert', metric: '線上成交數', impact: '高', cost: '高', ownFacts: ['M1'], compFacts: [] },
         { area: 'UI/UX', title: '首屏', current: '首屏問題', competitor: null, gap: '首屏較弱', solution: 's', task: 'find', metric: '跳出率', impact: '中', cost: '低', ownFacts: ['F1'], compFacts: [] }], dataGaps: [] }),
       master: () => ({ summary: '總結', keyPoints: ['重點一'] }),
+      report: () => ({ headline: '我方首屏較弱', findings: [{ text: '我方首屏較弱', type: 'fact', refs: ['C1'] }, { text: '沒有依據', type: 'fact', refs: ['Z9'] }], insights: [], strengths: [], weaknesses: [{ text: '首屏較弱', refs: ['C1'] }], market: [],
+        recommendations: [{ title: '補上線上付款', solves: '少了付款', refs: ['O1'] }], conclusion: { situation: '我方付款流程落後', nextSteps: ['串接付款'] } }),
       flowplan: () => ({ summary: '整合規劃', principles: [{ text: '付款前不強制登入。', reason: '減少流失' }],
         features: [{ key: 'F1', group: '下單', name: '線上付款', desc: '結帳頁直接付款', level: '必要', source: 'observed', shots: ['I3'], merged: ['競品B 結帳付款'] },
           { key: 'F2', group: '下單', name: '訂單追蹤', desc: '付款後可查詢', level: '輔助', source: 'observed', shots: [], merged: [] }],
@@ -207,7 +209,7 @@ test('完整分析：依分析重點執行、跨網站分析、寫入報告、�
   const call = router();
   const out = await runAnalysis({ store, project: store.db.project, runNo: 1, budgetUsd: 2, models, callModel: call, log: () => {} });
   // 舊專案設定含 uiux：UI/UX 分析已停用，不執行
-  assert.deepEqual(call.calls.map((c) => c.name), ['research', 'research', 'function', 'function', 'compare', 'optimize', 'master', 'flowplan']);
+  assert.deepEqual(call.calls.map((c) => c.name), ['research', 'research', 'function', 'function', 'compare', 'optimize', 'master', 'flowplan', 'report']);
   assert.deepEqual(call.calls.filter((c) => ['compare', 'optimize', 'master'].includes(c.name)).map((c) => c.model), ['gpt-5.5', 'gpt-5.5', 'gpt-5.5']);
   const R = (agent, site = null) => store.db.results.find((r) => r.agent === agent && (r.site_id || null) === site)?.data;
   assert.equal(R('design', 'a'), undefined, '不在分析重點的 Agent 不執行');
@@ -255,7 +257,7 @@ test('中斷重跑：已完成的 Agent 沿用，不重複呼叫；之前的費�
   assert.equal(store.db.agentRuns.find((r) => r.agent === 'compare').status, 'failed');
   const call = router();
   const out = await runAnalysis({ store, project: store.db.project, runNo: 1, budgetUsd: 2, models, callModel: call, log: () => {} });
-  assert.deepEqual(call.calls.map((c) => c.name), ['compare', 'optimize', 'master']);
+  assert.deepEqual(call.calls.map((c) => c.name), ['compare', 'optimize', 'master', 'report']);
   assert.ok(out.spent > firstCost);
   assert.equal(store.db.reports.length, 1);
 });
@@ -597,14 +599,14 @@ test('市場洞察：完整分析時已確認產業才執行；只執行市場�
   await runAnalysis({ store, project: store.db.project, runNo: 1, budgetUsd: 2, models, callModel: call, log: () => {} });
   assert.ok(!call.calls.some((c) => c.name === 'market')); assert.equal(asked.length, 0);
   const firstCost = store.db.reports[0].cost_usd;
-  const before = JSON.stringify(store.db.results.filter((r) => r.agent !== 'market'));
+  const before = JSON.stringify(store.db.results.filter((r) => !['market', 'report'].includes(r.agent)));
   // 確認產業後只執行市場洞察
   store.db.project.industries = { codes: ['56'] };
   call = marketRouter(router());
   const r = await processAnalyzeJob({ id: 'j3', project_id: 'p1', run_no: 1, payload: { budgetUsd: 2, agents: ['market'] } }, { store, models, callModel: call, log: () => {}, touchMs: 10_000 });
   assert.equal(r.status, 'done');
-  assert.deepEqual(call.calls.map((c) => c.name), ['market']); assert.deepEqual(asked, [['56']]);
-  assert.equal(JSON.stringify(store.db.results.filter((x) => x.agent !== 'market')), before, '其他結果不變');
+  assert.deepEqual(call.calls.map((c) => c.name), ['market', 'report'], '市場洞察更新後報告一併更新'); assert.deepEqual(asked, [['56']]);
+  assert.equal(JSON.stringify(store.db.results.filter((x) => !['market', 'report'].includes(x.agent))), before, '其他結果不變');
   const m = store.db.results.find((x) => x.agent === 'market').data;
   assert.equal(m.suggestions[0].metrics[0].text, '+14.8%'); assert.equal(m.model, 'gpt-5.5');
   assert.equal(store.db.reports.length, 1); assert.equal(store.db.reports[0].summary, '總結');
@@ -616,7 +618,7 @@ test('市場洞察：完整分析時已確認產業才執行；只執行市場�
   // 新一次完整分析：已確認產業時自動執行
   call = marketRouter(router());
   await runAnalysis({ store, project: store.db.project, runNo: 2, budgetUsd: 2, models, callModel: call, log: () => {} });
-  assert.deepEqual(call.calls.slice(-1).map((c) => c.name), ['market']);
+  assert.deepEqual(call.calls.slice(-2).map((c) => c.name), ['market', 'report']);
   assert.ok(store.db.results.some((x) => x.agent === 'market' && x.run_no === 2));
   // PDF：第 6 節市場數據與產品機會；數字來自市場指標
   const { buildReportHtml } = await import('../src/report.js');

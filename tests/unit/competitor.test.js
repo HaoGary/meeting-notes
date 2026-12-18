@@ -279,3 +279,19 @@ describe('quotaFailure（AI 額度不足提示）', () => {
     expect(quotaFailure({ id: 'p2', agentRuns: [], analysisJob: { status: 'failed', error: q, finishedAt: 9 } })).toEqual({ key: 'p2:9', at: 9, items: [] });
   });
 });
+
+describe('buildReportBlocks（綜合報告）', () => {
+  const project = { name: 'P', settings: {}, sites: [{ id: 'a', name: '甲站', isOwn: true }, { id: 'b', name: '乙站', isOwn: false }] };
+  const digest = { headline: '局勢', findings: [{ text: '甲首屏缺搜尋', type: 'fact', sources: [{ type: 'page', pageId: 'p1', siteId: 'a' }] }, { text: '旺季影響大', type: 'inference', sources: [{ type: 'metric', label: '旅行業・旺季月份', text: '3 月' }] }],
+    insights: [{ title: '洞察', finding: 'f', why: 'w', impact: 'i', sources: [{ type: 'news', domain: 'news.example', url: 'https://news.example/1' }] }],
+    strengths: [{ text: '優', sources: [] }], weaknesses: [{ text: '劣1', sources: [] }, { text: '劣2', sources: [] }],
+    market: [{ kind: 'threat', text: '促銷', urgency: 'high', sources: [{ type: 'threat', name: '促銷' }] }],
+    recommendations: [{ title: '加入搜尋', solves: '找不到', priority: 'P0', raised: true, cost: '低', sources: [] }],
+    conclusion: { situation: '落後', nextSteps: ['做 A', '做 B'] }, limitations: ['乙資料不足'] };
+  const md = toMarkdown(buildReportBlocks({ project, results: { report: { createdAt: 0 } }, digest }));
+  it('6 章、事實與推論標示、依據文字、優先順序', () => {
+    for (const t of ['## 1. 核心摘要', '**局勢**', '1. 【事實】甲首屏缺搜尋〔甲站截圖〕', '2. 【推論】旺季影響大〔財政部・旺季月份〕', '### 洞察', '- 影響：i〔news.example〕', '| 優 | 劣1 |', '| 劣2 |',
+      '| 威脅 | 促銷〔威脅預警〕 | 高 |', '| P0 | 加入搜尋 | 找不到（因高風險威脅提前） | 低 |', '## 6. 綜合結論', '1. 做 A', '> 資料限制：乙資料不足']) expect(md).toContain(t);
+    expect(md).not.toContain('## 2. 競品比較');
+  });
+});

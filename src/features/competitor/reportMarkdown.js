@@ -20,7 +20,8 @@ const txt = (x) => (typeof x === 'string' ? x : x?.text || '');
 const joinPts = (arr) => ((arr || []).length ? arr.map((t, i) => `${i + 1}. ${txt(t)}`).join('；') : '—');
 
 /** 依報告頁的章節產生區塊 */
-export function buildReportBlocks({ project: p, results, threats = null }) {
+export function buildReportBlocks({ project: p, results, threats = null, digest = null }) {
+  if (digest) return buildDigestBlocks({ project: p, results, threats, digest });
   const B = [];
   const h = (level, text) => B.push({ t: `h${level}`, text });
   const para = (text) => text && B.push({ t: 'p', text });
@@ -218,4 +219,59 @@ export function downloadMarkdown(blocks, name) {
   a.href = url; a.download = `${String(name || '競品分析報告').replace(/[\\/:*?"<>|]+/g, '_')}.md`;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// 綜合報告（報告 Agent）：與畫面相同的 6 章；附錄沿用原報告的比較明細、功能差異、建議流程
+const TYPE_TXT = { fact: '事實', inference: '推論' };
+const URG_TXT = { high: '高', medium: '中', low: '低' };
+const srcText = (list = [], sites = []) => {
+  const name = (id) => sites.find((s) => s.id === id)?.name || '';
+  const parts = list.map((s) => (s.type === 'page' ? `${name(s.siteId) || '頁面'}截圖` : s.type === 'metric' ? `財政部・${String(s.label || '').split('・').pop()}`
+    : s.type === 'news' || s.type === 'link' ? (s.domain || '新聞') : s.type === 'threat' ? '威脅預警' : '')).filter(Boolean);
+  return parts.length ? `〔${parts.join('・')}〕` : '';
+};
+function buildDigestBlocks({ project: p, results, threats, digest: d }) {
+  const B = [];
+  const sites = p.sites || [];
+  const s = (x) => srcText(x.sources, sites);
+  B.push({ t: 'h1', text: p.name });
+  B.push({ t: 'p', text: `產出時間 ${fmtTime(results.report?.createdAt)}・${sites.map(siteName).join('、')}` });
+  const cov = coverageNote(sites);
+  B.push({ t: 'h2', text: '1. 核心摘要' });
+  if (cov) B.push({ t: 'p', text: `**${cov}**` });
+  if (d.headline) B.push({ t: 'p', text: `**${d.headline}**` });
+  if (d.findings.length) B.push({ t: 'ol', items: d.findings.map((x) => `【${TYPE_TXT[x.type]}】${x.text}${s(x)}`) });
+  if (d.insights.length) {
+    B.push({ t: 'h2', text: '2. 關鍵洞察' });
+    for (const x of d.insights) { B.push({ t: 'h3', text: x.title }); B.push({ t: 'ul', items: [`發現：${x.finding}`, `原因：${x.why}`, `影響：${x.impact}${s(x)}`] }); }
+  }
+  if (d.strengths.length || d.weaknesses.length) {
+    B.push({ t: 'h2', text: '3. 競爭優劣勢' });
+    const n = Math.max(d.strengths.length, d.weaknesses.length);
+    B.push({ t: 'table', head: ['優勢', '劣勢'], rows: Array.from({ length: n }, (_, i) => [d.strengths[i] ? `${d.strengths[i].text}${s(d.strengths[i])}` : '', d.weaknesses[i] ? `${d.weaknesses[i].text}${s(d.weaknesses[i])}` : '']) });
+  }
+  if (d.market.length) {
+    B.push({ t: 'h2', text: '4. 市場機會與潛在威脅' });
+    B.push({ t: 'table', head: ['類型', '內容', '急迫性'], rows: d.market.map((x) => [x.kind === 'threat' ? '威脅' : '機會', `${x.text}${s(x)}`, URG_TXT[x.urgency] || '—']) });
+  }
+  if (d.recommendations.length) {
+    B.push({ t: 'h2', text: '5. 改善與策略建議' });
+    B.push({ t: 'table', head: ['優先', '建議', '解決什麼', '成本'], rows: d.recommendations.map((x) => [x.priority, x.title, `${x.solves}${x.raised ? '（因高風險威脅提前）' : ''}${s(x)}`, x.cost || '—']) });
+  }
+  B.push({ t: 'h2', text: '6. 綜合結論' });
+  if (d.conclusion?.situation) B.push({ t: 'p', text: d.conclusion.situation });
+  if (d.conclusion?.nextSteps?.length) { B.push({ t: 'p', text: '**下一步**' }); B.push({ t: 'ol', items: d.conclusion.nextSteps }); }
+  if (d.limitations?.length) B.push({ t: 'note', text: `資料限制：${d.limitations.join('；')}` });
+  // 附錄：原報告中的比較明細、功能差異、建議流程（同一份資料，不重新分析）
+  const old = buildReportBlocks({ project: p, results, threats });
+  const chapters = reportChapters({ project: p, results });
+  const keep = [['compare', '附錄 A. 比較明細'], ['features', '附錄 B. 功能差異'], ['flowplan', '附錄 C. 建議功能與流程']];
+  for (const [key, title] of keep) {
+    const label = chapterLabel(chapters, key); if (!label) continue;
+    const i = old.findIndex((b) => b.t === 'h2' && b.text === label); if (i < 0) continue;
+    const j = old.findIndex((b, k) => k > i && b.t === 'h2');
+    B.push({ t: 'h2', text: title }, ...old.slice(i + 1, j < 0 ? undefined : j));
+  }
+  B.push({ t: 'note', text: '事實取自擷取的頁面與政府公開資料；推論與建議由 AI 整合各分析結果產生，優先順序由系統依影響、急迫性與成本計算。' });
+  return B;
 }

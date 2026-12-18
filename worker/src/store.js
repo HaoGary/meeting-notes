@@ -162,6 +162,17 @@ export function createSupabaseStore({ url, key }) {
         const vs = ok(await sb.from('ti_threat_versions').select('threat_id, score, level, created_at').in('threat_id', rows.map((r) => r.id)).order('created_at', { ascending: false }), 'ti versions');
         return rows.map((r) => ({ ...r, latest: vs.find((v) => v.threat_id === r.id) || null }));
       },
+      // 報告用：未解除的威脅與最新一期評估（分數、等級、影響說明、相關事件）
+      async activeThreats(projectId) {
+        const rows = ok(await sb.from('ti_threats').select('id, name, category, status, site_ids').eq('project_id', projectId).is('resolved_at', null), 'ti active threats');
+        if (!rows.length) return [];
+        const vs = ok(await sb.from('ti_threat_versions').select('threat_id, score, level, impact_text, strategy, event_ids, created_at').in('threat_id', rows.map((r) => r.id)).order('created_at', { ascending: false }), 'ti versions');
+        return rows.map((r) => { const v = vs.find((x) => x.threat_id === r.id); return v ? { id: r.id, name: r.name, category: r.category, status: r.status, score: v.score, level: v.level, impactText: v.impact_text, strategy: v.strategy, eventIds: v.event_ids || [] } : null; }).filter(Boolean);
+      },
+      async eventsByIds(projectId, ids) {
+        if (!ids.length) return [];
+        return ok(await sb.from('ti_events').select('id, source_key, kind, title, status, occurred_at, evidence').eq('project_id', projectId).in('id', ids), 'ti events by ids');
+      },
       async upsertThreat(row) { return ok(await sb.from('ti_threats').upsert(row, { onConflict: 'project_id,key' }).select('id').single(), 'ti threat').id; },
       async insertVersion(row) { ok(await sb.from('ti_threat_versions').insert(row), 'ti version'); },
       async resolveThreats(ids) { ok(await sb.from('ti_threats').update({ resolved_at: new Date().toISOString() }).in('id', ids), 'ti resolve'); },
