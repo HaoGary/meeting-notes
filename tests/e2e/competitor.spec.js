@@ -736,6 +736,10 @@ test('跨頁連結：分析結果摘要下方顯示市場與威脅各一行，�
   const links = page.getByTestId('ca-cross-links');
   await expect(links).toContainText('市場旅遊消費在春季與年底明顯走高，北部集中度高前往市場數據');
   await expect(links).toContainText('威脅優先處理「競品陸續推出線上付款」（高 25）；共 2 個威脅');
+  // SWOT：彙整比較、市場、威脅（不另外產生）；O／T 可前往原頁
+  await expect(page.getByTestId('ca-swot-W')).toContainText('行動版首屏缺搜尋');
+  await expect(page.getByTestId('ca-swot-O')).toContainText('旺季前導購');
+  await expect(page.getByTestId('ca-swot-T')).toContainText('競品陸續推出線上付款高風險 25');
   await page.getByTestId('ca-cross-link-threats').click();
   await expect(page.getByRole('tab', { name: '威脅預警', selected: true })).toBeVisible();
   await page.getByTestId('ca-threat-item').first().getByRole('button', { name: '查看更多' }).click();
@@ -746,6 +750,8 @@ test('跨頁連結：分析結果摘要下方顯示市場與威脅各一行，�
   await page.getByRole('tab', { name: '報告' }).click();
   await expect(page.getByText('4. 優先改善建議').first()).toBeVisible();
   await expect(page.getByTestId('ca-cross-links')).toHaveCount(0);
+  await expect(page.getByTestId('ca-swot-S')).toContainText('品牌識別一致');
+  await expect(page.getByTestId('ca-swot')).not.toContainText('前往'); // 報告不顯示前往按鈕
   errors.assertNone();
 });
 

@@ -179,7 +179,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
   );
 
   const agents = results?.agents || {};
-  const threatsLinked = linkThreatActions(threatBrief?.threats || null, agents.threat?.project); // 威脅＋Threat Agent 回報的對應行動
+  const threatsLinked = linkThreatActions(threatBrief?.run ? (threatBrief.threats || []) : null, agents.threat?.project); // 威脅＋Threat Agent 回報的對應行動
   const tabMeta = tabs.find((t) => t.key === tab);
   const resultEmpty = () => (
     <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, bgcolor: 'background.paper' }}>

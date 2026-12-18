@@ -10,6 +10,7 @@ import {
 } from '@mui/material';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import { buildActionPlan } from './actionPlan';
+import { SWOT_CELLS, buildSwot } from './swot';
 import { CORE_FEATURES, PRIORITY, chapterLabel, chunkSites, coverageNote, featureValue, isMarketMode, reportChapters } from './constants';
 import { Section } from './OverviewTab';
 import { DOC_TABLE_SX, useDoc } from './doc';
@@ -60,7 +61,48 @@ function FindingItem({ item, chips }) {
 
 // ── 1. 整體分析摘要 ──
 // links：其他頁面的一行結論（市場數據、威脅預警），點擊前往該頁；只在畫面顯示，報告與 PDF 不含
-function SummarySection({ c, m, items, sites, market, title = '1. 整體分析摘要', links = [] }) {
+// SWOT 表（2×2，手機 1 欄）：內容取自比較、市場數據、威脅預警，不另外產生；S／W 附依據截圖，O／T 可前往原頁
+function SwotBlock({ swot, chips, links = [] }) {
+  const go = Object.fromEntries(links.map((l) => [l.key, l]));
+  return (
+    <Box mt={1.75} pt={1.5} sx={{ borderTop: '1px solid #eceae6' }} data-testid="ca-swot">
+      <Typography fontSize={14} fontWeight={700}>SWOT</Typography>
+      <Typography fontSize={12} color="text.secondary" mb={1}>以{swot.own}為基準，彙整競品比較、市場數據與威脅預警的結論；每格最多 4 項。</Typography>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, border: '1px solid #e2e0dc', bgcolor: '#fff', '& > div': { borderTop: '1px solid #e2e0dc' },
+        '& > div:first-of-type': { borderTop: 0 }, '@media (min-width:600px)': { '& > div:nth-of-type(2)': { borderTop: 0 }, '& > div:nth-of-type(odd)': { borderRight: '1px solid #e2e0dc' } }, breakInside: 'avoid' }}>
+        {SWOT_CELLS.map(([k, label, hint, color, bg]) => {
+          const cell = swot[k]; const link = cell.go && go[cell.go];
+          return (
+            <Box key={k} data-testid={`ca-swot-${k}`} sx={{ minWidth: 0 }}>
+              <Stack direction="row" alignItems="center" gap={1} sx={{ px: 1.5, py: 0.75, bgcolor: bg }}>
+                <Typography fontSize={14} fontWeight={800} color={color} sx={{ width: 16 }}>{k}</Typography>
+                <Typography fontSize={13.5} fontWeight={700}>{label}</Typography>
+                <Typography fontSize={12} color="text.secondary" sx={{ display: { xs: 'none', md: 'block' } }}>{hint}</Typography>
+                {link && <Button size="small" onClick={link.onGo} sx={{ ml: 'auto', px: 0.75, py: 0, minWidth: 0, fontSize: 12.5 }}>前往{link.page} →</Button>}
+              </Stack>
+              <Box sx={{ px: 1.5, py: 1 }}>
+                {!cell.items.length ? <Typography fontSize={13} color="text.disabled">{cell.empty}</Typography> : (
+                  <Stack component="ol" gap={0.75} sx={{ m: 0, pl: 2.25 }}>
+                    {cell.items.map((x, i) => (
+                      <Box component="li" key={i} sx={{ fontSize: 13.5, lineHeight: 1.6 }}>
+                        <Box component="span" sx={{ fontWeight: 600 }}>{x.text}</Box>
+                        {x.sub && <Typography fontSize={12.5} color="text.secondary" lineHeight={1.6}>{x.sub}</Typography>}
+                        {x.evidence?.length > 0 && chips && <Box mt={0.25}>{chips(x.evidence)}</Box>}
+                      </Box>
+                    ))}
+                  </Stack>
+                )}
+                {cell.more > 0 && <Typography fontSize={12} color="text.disabled" mt={0.5}>另有 {cell.more} 項</Typography>}
+              </Box>
+            </Box>
+          );
+        })}
+      </Box>
+    </Box>
+  );
+}
+
+function SummarySection({ c, m, items, sites, market, title = '1. 整體分析摘要', links = [], swot = null, chips, swotLinks = [] }) {
   const summary = m?.summary || c?.summary;
   const note = coverageNote(sites);
   return (
@@ -82,6 +124,7 @@ function SummarySection({ c, m, items, sites, market, title = '1. 整體分析�
             ))}
           </Stack>
         )}
+        {swot && <SwotBlock swot={swot} chips={chips} links={swotLinks} />}
       </Box>
     </Section>
   );
@@ -467,6 +510,7 @@ export default function ResultsTab({ project, results, pages, report = false, li
   const chapters = reportChapters({ project, results });
   // 整合行動清單：市場洞察的功能建議、威脅對應到改善建議（程式比對，不重新分析）
   const plan = useMemo(() => buildActionPlan({ items, suggestions: ok(results.market?.project)?.suggestions || [], threats: threats || [], market }), [items, results.market, threats, market]);
+  const swot = useMemo(() => (market ? null : buildSwot({ project, results, threats })), [market, project, results, threats]);
   const shots = project.settings?.mode === 'shots'; // 截圖分析：沒有單站發現，比較表不含重點發現列
   const doc = useDoc();
   return (
@@ -477,7 +521,7 @@ export default function ResultsTab({ project, results, pages, report = false, li
           分析完成後網站已重新擷取，{stale.missing === stale.total ? '結論引用的頁面都' : `結論引用的 ${stale.total} 個頁面中有 ${stale.missing} 個`}已更新，舊截圖無法顯示。結論仍依上次擷取的內容，請按「重新分析」更新結論與依據。
         </Alert>
       )}
-      <SummarySection c={c} m={m} items={items} sites={sites} market={market} title={chapterLabel(chapters, 'summary')} links={report ? [] : links} />
+      <SummarySection c={c} m={m} items={items} sites={sites} market={market} title={chapterLabel(chapters, 'summary')} links={report ? [] : links} swot={swot} chips={ev.chips} swotLinks={report ? [] : links} />
       <CompareSection results={results} sites={sites} c={c} chips={ev.chips} report={report} findings={!shots} title={chapterLabel(chapters, 'compare')} />
       <FeatureSection c={c} sites={sites} report={report} title={chapterLabel(chapters, 'features')} />
       <ActionsSection project={project} o={o} items={plan.items} others={plan.others} counts={plan.counts} report={report} thumb={ev.thumb} market={market} sites={sites} title={chapterLabel(chapters, 'actions')} />

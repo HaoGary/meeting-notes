@@ -3,6 +3,7 @@
 // - 下載：.md 檔，可用 Notion「匯入 → Markdown」
 // - 內容全部取自已存的分析結果，不另外呼叫 AI；章節編號與畫面相同
 import { buildActionPlan } from './actionPlan';
+import { SWOT_CELLS, buildSwot } from './swot';
 import { CORE_FEATURES, chapterLabel, coverageNote, hasFeatureChapter, isMarketMode, reportChapters } from './constants';
 
 const ok = (d) => (d && !d.insufficient ? d : null);
@@ -57,6 +58,12 @@ export function buildReportBlocks({ project: p, results, threats = null }) {
   if (cov) para(`**${cov}**`);
   para(m?.summary || c?.summary || '資料不足：AI 結論摘要沒有完成');
   ul((m?.keyPoints || []).slice(0, 3));
+  const swot = market ? null : buildSwot({ project: p, results, threats });
+  if (swot) {
+    h(3, 'SWOT');
+    note(`以${swot.own}為基準，彙整競品比較、市場數據與威脅預警的結論。`);
+    table(['', '重點'], SWOT_CELLS.map(([k, label]) => { const x = swot[k]; return [`${k} ${label}`, x.items.length ? x.items.map((y, i) => `${i + 1}. ${y.text}${y.sub ? `（${y.sub}）` : ''}`).join('；') + (x.more ? `；另有 ${x.more} 項` : '') : x.empty]; }));
+  }
 
   // 2. 競品比較：一個網站一組「優點／缺點」欄
   h(2, chap('compare'));

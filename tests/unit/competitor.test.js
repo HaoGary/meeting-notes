@@ -5,6 +5,7 @@ import {
   chapterLabel, coverageNote, hasFeatureChapter, isMarketMode, normalizeUrl, parseKeyPages, reportChapters, validateManualFiles, validateSettings,
 } from '../../src/features/competitor/constants.js';
 import { buildReportBlocks, toHtml, toMarkdown } from '../../src/features/competitor/reportMarkdown.js';
+import { buildSwot } from '../../src/features/competitor/swot.js';
 
 describe('normalizeUrl', () => {
   it('補上 https、主機轉小寫、去掉 fragment 與追蹤參數、去掉結尾斜線', () => {
@@ -238,5 +239,27 @@ describe('mergeNewsEvents', () => {
     expect(out.map((e) => e.ids)).toEqual([['a', 'b', 'c'], ['d'], ['e']]);
     expect(out[0].evidence.map((x) => x.url)).toEqual(['https://x/1', 'https://y/2']);
     expect(out[0].occurredAt).toBe('2026-11-30');
+  });
+});
+
+describe('buildSwot', () => {
+  const own = { id: 'a', name: '甲站', isOwn: true };
+  const results = {
+    compare: { project: { perSite: { a: { strengths: [1, 2, 3, 4, 5].map((i) => ({ text: `優${i}`, evidence: [{ pageId: 'p1' }, { pageId: 'p2' }] })), weaknesses: [{ text: '缺1', evidence: [] }] } } } },
+    market: { project: { opportunities: [{ title: '季節入口', detail: '旺季明顯' }] } },
+  };
+  it('S／W 取自比較的我方優缺點（最多 4 項、只帶 1 個依據），O 取市場機會，T 依分數排序', () => {
+    const x = buildSwot({ project: { sites: [own, { id: 'b', name: '乙' }] }, results, threats: [{ name: '小', level: 'low', score: 3, status: 'potential' }, { name: '大', level: 'high', score: 16, status: 'confirmed' }] });
+    expect(x.own).toBe('甲站');
+    expect(x.S.items.map((y) => y.text)).toEqual(['優1', '優2', '優3', '優4']); expect(x.S.more).toBe(1); expect(x.S.items[0].evidence).toEqual([{ pageId: 'p1' }]);
+    expect(x.W.items.map((y) => y.text)).toEqual(['缺1']);
+    expect(x.O.items).toEqual([{ text: '季節入口', sub: '旺季明顯' }]);
+    expect(x.T.items.map((y) => [y.text, y.sub])).toEqual([['大', '高風險 16'], ['小', '低風險 3・待確認']]);
+  });
+  it('缺少分析時標示原因；沒有我方網站不產生', () => {
+    const x = buildSwot({ project: { sites: [own] }, results: {}, threats: null });
+    expect([x.S.empty, x.O.empty, x.T.empty]).toEqual(['沒有競品比較結果', '尚未完成市場數據分析', '尚未分析威脅']);
+    expect(buildSwot({ project: { sites: [own] }, results: {}, threats: [] }).T.empty).toBe('最近一次威脅分析沒有偵測到需要注意的威脅');
+    expect(buildSwot({ project: { sites: [{ id: 'b', name: '乙' }] }, results })).toBeNull();
   });
 });
