@@ -71,7 +71,7 @@ function ProfileSection({ api, user, onUpdated }) {
     catch (e) { if (e.data?.fields) Object.entries(e.data.fields).forEach(([k, m]) => form.setFieldError(k, m)); else toast(e.message, 'error'); }
   });
   return (
-    <Section title="個人資料" desc="其他成員在會議與參與人員中看到的名稱">
+    <Section title="個人資料">
       <Stack direction="row" alignItems="center" gap={1.75} mb={{ xs: 2, sm: 2.25 }}>
         <UserAvatar user={{ ...user, name: form.values.name || user.name }} size={56} />
         <Box>
@@ -122,15 +122,15 @@ function PasswordSection({ api, onChanged }) {
     } catch (e) { if (e.data?.fields) Object.entries(e.data.fields).forEach(([k, m]) => form.setFieldError(k, m)); else toast(e.message, 'error'); }
   });
   return (
-    <Section title="變更密碼" desc="變更後，除了目前這台裝置以外的所有裝置都會被登出">
-      <Stack component="form" noValidate onSubmit={submit} gap={{ xs: 2, sm: 2.25 }} sx={{ maxWidth: 440 }}>
+    <Section title="變更密碼">
+      <Stack component="form" noValidate onSubmit={submit} gap={{ xs: 2, sm: 2.25 }}>
         <PasswordField id="acc-current" label="目前密碼" autoComplete="current-password" {...form.field('current')} />
         <PasswordField id="acc-new" label="新密碼" autoComplete="new-password" {...form.field('password')} below={<PasswordChecklist value={form.values.password} />} />
         <PasswordField id="acc-confirm" label="確認新密碼" autoComplete="new-password" {...form.field('confirm')} />
-        <Box>
+        <Stack direction="row" justifyContent="flex-end">
           <Button type="submit" variant="contained" disabled={form.submitting}
             startIcon={form.submitting && <CircularProgress size={16} sx={{ color: 'inherit' }} />}>{form.submitting ? '處理中…' : '變更密碼'}</Button>
-        </Box>
+        </Stack>
       </Stack>
     </Section>
   );
@@ -151,7 +151,7 @@ function SessionsSection({ api, refreshKey }) {
   };
   const others = (list || []).filter((s) => !s.current).length;
   return (
-    <Section title="登入裝置" desc="若發現不認得的裝置，請登出該裝置並立即變更密碼">
+    <Section title="登入裝置">
       {!list ? <Stack alignItems="center" py={2}><CircularProgress size={22} /></Stack> : (
         <>
           <List disablePadding sx={{ border: 1, borderColor: 'divider', borderRadius: 2 }}>
@@ -171,11 +171,11 @@ function SessionsSection({ api, refreshKey }) {
             ))}
           </List>
           <Stack direction="row" justifyContent="flex-end" mt={2}>
-            <Button color="error" variant="outlined" disabled={!others} onClick={() => setConfirmAll(true)}>登出全裝置{others ? `（${others}）` : ''}</Button>
+            <Button color="error" variant="outlined" disabled={!others} onClick={() => setConfirmAll(true)}>全部登出{others ? `（${others}）` : ''}</Button>
           </Stack>
         </>
       )}
-      <ConfirmDialog open={confirmAll} title="登出全裝置" onClose={() => setConfirmAll(false)}
+      <ConfirmDialog open={confirmAll} title="全部登出" onClose={() => setConfirmAll(false)}
         confirmText="全部登出" onConfirm={revokeAll}>
         <Typography>除了目前這台裝置，其他 {others} 台裝置都會立即登出，需要重新輸入密碼才能再次登入。</Typography>
       </ConfirmDialog>

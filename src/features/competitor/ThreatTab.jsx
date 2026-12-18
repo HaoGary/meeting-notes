@@ -187,7 +187,7 @@ function ThreatItem({ t, n, events, siteName, open, onToggle, onGoMarket, action
           <Stack direction="row" alignItems="center" gap={1} mt={0.25} flexWrap="wrap">
             <Typography fontSize={12.5} color="text.secondary">{[who.join('、'), CATEGORY[t.category]].filter(Boolean).join('・')}</Typography>
             <Button size="small" onClick={onToggle} aria-expanded={open} endIcon={<ExpandMore sx={{ transition: 'transform .2s', transform: open ? 'rotate(180deg)' : 'none' }} />}
-              sx={{ minWidth: 0, px: 0.75, py: 0, fontSize: 12.5, ml: 'auto' }}>{open ? '收合' : '展開查看更多'}</Button>
+              sx={{ minWidth: 0, px: 0.75, py: 0, fontSize: 12.5, ml: 'auto' }}>{open ? '收合' : '查看更多'}</Button>
           </Stack>
         </Box>
       </Box>
@@ -334,8 +334,8 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
               </Stack>
             ))}
             {events.length > EVENTS_PREVIEW && (
-              <Button size="small" onClick={() => setAllEvents((v) => !v)} endIcon={<ExpandMore sx={{ transform: allEvents ? 'rotate(180deg)' : 'none' }} />} sx={{ mt: 0.5, px: 0.75, fontSize: 12.5 }}>
-                {allEvents ? '收合' : `展開查看更多（${events.length - EVENTS_PREVIEW}）`}
+              <Button size="small" onClick={() => setAllEvents((v) => !v)} endIcon={<ExpandMore sx={{ transform: allEvents ? 'rotate(180deg)' : 'none' }} />} sx={{ mt: 0.5, px: 0.75, fontSize: 12.5, display: 'flex', ml: 'auto' }}>
+                {allEvents ? '收合' : `查看更多（${events.length - EVENTS_PREVIEW}）`}
               </Button>
             )}
           </Box>

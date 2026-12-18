@@ -23,7 +23,7 @@ import { DateInput } from '../../components/common/pickers';
 import { useDevice } from '../../hooks/useDevice';
 import { BarTrend, Donut, HBars, Legend, TREND_LEGEND, useTrendData } from '../../features/costs/Charts';
 import { RatesDialog, RecordDialog, ServicesDialog, ImportDialog } from '../../features/costs/Dialogs';
-import { CATEGORIES, CATEGORY, SOURCE, STATUS, SYNC_SOURCE, addDays, fmtTime, isoDate, money, num, twd } from '../../features/costs/constants';
+import { CATEGORIES, CATEGORY, SOURCE, STATUS, addDays, fmtTime, isoDate, money, num, twd } from '../../features/costs/constants';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
 
 const today = () => isoDate();
@@ -166,7 +166,7 @@ export default function CostsPage({ api }) {
   return (
     <Box sx={{ flex: 1, overflow: 'auto' }}>
       <PageHeader crumbs={[{ label: '系統設定' }, { label: '平台費用管理' }]} title="平台費用管理"
-        subtitle={isMobile ? undefined : '統計與追蹤平台各項服務及 API 費用。金額統一換算為新台幣；標示「估算」的金額依使用量推算，不是帳單金額。'} actions={actions} />
+        subtitle={isMobile ? undefined : '統計與追蹤平台各項服務及 API 費用。'} actions={actions} />
       <Menu anchorEl={menu} open={!!menu} onClose={() => setMenu(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
         <MenuItem sx={{ display: { sm: 'none' } }} onClick={() => { setMenu(null); sync(); }}><ListItemIcon><SyncOutlined fontSize="small" /></ListItemIcon>重新同步</MenuItem>
         <MenuItem onClick={() => { setMenu(null); setDialog({ type: 'rates' }); }}><ListItemIcon><CurrencyExchangeOutlined fontSize="small" /></ListItemIcon>匯率設定</MenuItem>
@@ -178,24 +178,22 @@ export default function CostsPage({ api }) {
         {/* 資料來源與更新時間 */}
         <Paper variant="outlined" sx={{ borderRadius: 1.5, px: 2, py: 1.25 }}>
           <Stack direction={{ xs: 'column', md: 'row' }} gap={{ xs: 0.75, md: 3 }} sx={{ fontSize: 12.5, color: 'text.secondary' }}>
-            <Typography fontSize={12.5} fontWeight={600} color="text.primary" sx={{ flex: 'none' }}>資料來源</Typography>
-            <Box>{SYNC_SOURCE.recraft_vectorize}：自動估算・更新於 {o ? fmtTime(lastSync?.ranAt) : '…'}</Box>
+            <Box>Recraft：自動估算・更新於 {o ? fmtTime(lastSync?.ranAt) : '…'}</Box>
             <Box>手動登錄／CSV 匯入：最後更新 {o ? fmtTime(o.manualUpdatedAt) : '…'}</Box>
-            <Box>匯率：依使用日期換算為新台幣（可於「匯率設定」維護）</Box>
-            {isMobile && <Box sx={{ color: '#b45309' }}>標示「估算」的金額依使用量推算，不是帳單金額。</Box>}
+            <Box>匯率：依使用日期換算為新台幣</Box>
           </Stack>
         </Paper>
         {o?.missingRates > 0 && <Alert severity="warning">有 {o.missingRates} 筆費用找不到對應匯率，未計入新台幣金額。請到「匯率設定」補上該幣別的匯率。</Alert>}
 
         {/* 費用總覽 */}
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(3, 1fr)', lg: 'repeat(5, 1fr)' }, gap: { xs: 1.5, sm: 2 } }} aria-label="費用總覽">
-          <Kpi loading={!o} label="本月累計花費" value={twd(o?.month.total)} sub={o && `其中估算 ${twd(o.month.estimated)}`} />
-          <Kpi loading={!o} label="今日花費" value={twd(o?.today.total)} sub={o && `其中估算 ${twd(o.today.estimated)}`} />
-          <Kpi loading={!o} label="上月花費" value={twd(o?.lastMonth.total)} sub={o && `其中估算 ${twd(o.lastMonth.estimated)}`} />
+          <Kpi loading={!o} label="本月累計花費" value={twd(o?.month.total)} sub={o && `估算 ${twd(o.month.estimated)}`} />
+          <Kpi loading={!o} label="今日花費" value={twd(o?.today.total)} sub={o && `估算 ${twd(o.today.estimated)}`} />
+          <Kpi loading={!o} label="上月花費" value={twd(o?.lastMonth.total)} sub={o && `估算 ${twd(o.lastMonth.estimated)}`} />
           <Kpi loading={!o} label="預估本月總花費" estimated value={twd(o?.forecast.total)} hint="已發生費用 + 按量計費服務的日平均 × 本月剩餘天數 + 尚未入帳的月費（以上月金額估算）"
             sub={o && (mom == null ? '依本月日平均推算' : `較上月 ${mom >= 0 ? '+' : ''}${Math.round(mom * 100)}%`)} />
           <Box sx={{ gridColumn: { xs: '1 / -1', md: 'auto' } }}>
-            <Kpi loading={!o} label="累計總花費" value={twd(o?.allTime.total)} sub={o && `其中估算 ${twd(o.allTime.estimated)}`} />
+            <Kpi loading={!o} label="累計總花費" value={twd(o?.allTime.total)} sub={o && `估算 ${twd(o.allTime.estimated)}`} />
           </Box>
         </Box>
 
@@ -207,9 +205,9 @@ export default function CostsPage({ api }) {
               {PRESETS.map(([k, l]) => <ToggleButton key={k} value={k}>{l}</ToggleButton>)}
             </ToggleButtonGroup>
             <Stack direction="row" alignItems="center" gap={0.75} sx={{ width: { xs: '100%', md: 'auto' } }}>
-              <Box sx={{ flex: 1, width: { md: 158 } }}><DateInput value={from} onChange={(d) => { setPreset(''); setRange([d, d > to ? d : to]); }} /></Box>
+              <Box sx={{ flex: 1, width: { md: 196 } }}><DateInput value={from} onChange={(d) => { setPreset(''); setRange([d, d > to ? d : to]); }} /></Box>
               <Typography color="text.disabled">–</Typography>
-              <Box sx={{ flex: 1, width: { md: 158 } }}><DateInput value={to} onChange={(d) => { setPreset(''); setRange([d < from ? d : from, d]); }} /></Box>
+              <Box sx={{ flex: 1, width: { md: 196 } }}><DateInput value={to} onChange={(d) => { setPreset(''); setRange([d < from ? d : from, d]); }} /></Box>
             </Stack>
             <TextField select value={category} onChange={(e) => setCategory(e.target.value)} sx={{ width: { xs: 'calc(50% - 5px)', md: 168 } }} slotProps={{ select: { displayEmpty: true, SelectDisplayProps: { 'aria-label': '服務類型' } } }}>
               <MenuItem value="">所有服務類型</MenuItem>

@@ -24,6 +24,6 @@ test('後台頁面：帳號管理、權限管理、個人帳號設定', async ({
   await expect(page.getByRole('button', { name: '新增角色' })).toBeVisible();
   await page.locator('header').getByText('Gary Chen').click();
   await page.getByRole('menuitem', { name: '帳號設定' }).click();
-  await expect(page.getByRole('button', { name: '登出全裝置' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '全部登出' })).toBeVisible();
   err.assertNone();
 });

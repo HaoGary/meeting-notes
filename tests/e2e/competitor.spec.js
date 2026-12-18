@@ -704,14 +704,14 @@ test('威脅預警：結論優先（優先處理、等級分布、風險矩陣�
   await expect(items.nth(1)).toContainText('建議若確認，評估行程頁加入即時客服'); // 沒有對應的行動：保留一句建議
   await expect(items.nth(1).locator('b').last()).toHaveText('即時客服'); // AI 標示的關鍵字粗體
   await expect(page.getByTestId('ca-threat-detail')).toHaveCount(0); // 預設只顯示重點
-  await items.first().getByRole('button', { name: '展開查看更多' }).click();
+  await items.first().getByRole('button', { name: '查看更多' }).click();
   const detail = items.first().getByTestId('ca-threat-detail');
   await expect(detail).toContainText('影響：想立即成交的顧客轉往可線上付款的網站');
   await expect(detail).toContainText('依據（2）');
   await expect(detail.getByRole('link', { name: '/booking' })).toHaveAttribute('href', /tour-b\.example/);
   await detail.getByText('計分規則').click();
   await expect(detail).toContainText('影響 +1：我方未完整提供');
-  await items.nth(1).getByRole('button', { name: '展開查看更多' }).click();
+  await items.nth(1).getByRole('button', { name: '查看更多' }).click();
   await expect(items.nth(1)).toContainText('待驗證');
   const hist = page.getByTestId('ca-threat-history').getByRole('row');
   await expect(hist.first()).toHaveText('威脅分析高中低'); // 與其他頁相同的表格（表頭）
@@ -738,7 +738,7 @@ test('跨頁連結：分析結果摘要下方顯示市場與威脅各一行，�
   await expect(links).toContainText('威脅優先處理「競品陸續推出線上付款」（高 25）；共 2 個威脅');
   await page.getByTestId('ca-cross-link-threats').click();
   await expect(page.getByRole('tab', { name: '威脅預警', selected: true })).toBeVisible();
-  await page.getByTestId('ca-threat-item').first().getByRole('button', { name: '展開查看更多' }).click();
+  await page.getByTestId('ca-threat-item').first().getByRole('button', { name: '查看更多' }).click();
   await expect(page.getByTestId('ca-threat-detail')).toContainText('可做的功能：預約後線上付款、付款狀態查詢');
   await page.getByRole('tab', { name: '分析結果' }).click();
   await page.getByTestId('ca-cross-link-market').click();
