@@ -283,3 +283,12 @@ export function reportChapters({ project, results = {} }) {
   return list.map((x, i) => ({ ...x, no: i + 1, label: `${i + 1}. ${x.title}` }));
 }
 export const chapterLabel = (chapters, key) => chapters.find((x) => x.key === key)?.label || null;
+
+// 資料覆蓋不足提示：有網站擷取失敗或沒有成功擷取的頁面時，在結論前明示（結論不含這些網站）
+export function coverageNote(sites = []) {
+  const bad = sites.filter((x) => x.status === 'failed' || x.pagesDone === 0);
+  if (!bad.length) return null;
+  const okSites = sites.filter((x) => !bad.includes(x));
+  return `資料不完整：${bad.map((x) => `${x.name} ${x.status === 'failed' ? '擷取失敗' : '沒有成功擷取的頁面'}${x.error ? `（${String(x.error).replace(/[（(].*$/, '')}）` : ''}`).join('；')}。`
+    + (okSites.length ? `以下結論只依 ${okSites.map((x) => `${x.name}（${x.pagesDone} 頁）`).join('、')}，比較結果僅供參考。` : '');
+}

@@ -114,6 +114,12 @@ test('Optimize（比較模式）：必要欄位、我方依據、假設語氣、
   const many = spec.postProcess({ items: [1, 2, 3, 4].map((i) => item(`建議${i}`, { cost: i === 4 ? '低' : '高', competitor: '競品B 做法', compFacts: [comp] })), dataGaps: [] });
   assert.deepEqual(many.items.map((x) => x.priority), ['P0', 'P0', 'P0', 'P1']);
   assert.equal(many.items[0].title, '建議4');
+  // 有分析說明：主題以外的建議標示其他發現、排在後面且不列 P0；沒有說明時不標示
+  const fspec = buildOptimizeSpec({ project: { name: 'P', description: '分析首頁搜尋功能', settings: { tasks: ['find', 'convert'] } }, sites, facts: F, compare: null, pagesById, model: 'gpt-5.5' });
+  assert.match(fspec.instructions, /回答說明指定的主題/);
+  const focused = fspec.postProcess({ items: [item('補上 App 下載', { relevance: 'other', competitor: '競品B 做法', compFacts: [comp] }), item('移動搜尋框', { relevance: 'direct' })], dataGaps: [] });
+  assert.deepEqual(focused.items.map((x) => [x.title, x.offTopic, x.priority]), [['移動搜尋框', false, 'P0'], ['補上 App 下載', true, 'P1']]);
+  assert.equal(spec.postProcess({ items: [item('補上 App 下載', { relevance: 'other' })], dataGaps: [] }).items[0].offTopic, false);
 });
 
 test('Optimize（市場研究模式）：假設語氣的做法剔除', () => {
@@ -539,8 +545,18 @@ test('市場洞察：市場指標由程式計算；沒有指標依據、自行�
   const verb = aspec.postProcess({ summary: 's', opportunities: [], hypotheses: [], toVerify: [], suggestions: [sug({ feature: '門市', type: '門市／地區', metrics: [D('topCities')], marketFinding: `${D('topCities')} 顯示消費集中於主要縣市` })] }).suggestions[0];
   assert.equal(verb.marketFinding, '數據顯示消費集中於主要縣市', '移除編號後只剩動詞開頭：補上主詞');
   // 類型不適用（加盟／招募）：即使引用特定指標也不對應既有項目
-  const fr = aspec.postProcess({ summary: 's', opportunities: [], hypotheses: [], toVerify: [], suggestions: [sug({ feature: '加盟', actionId: 'A1', type: '加盟／招募', metrics: [D('fastestCity')] }), sug({ feature: '首屏搜尋', actionId: 'A2', type: '線上交易', metrics: [D('carrierShare')] })] });
-  assert.equal(fr.weakLinks, 1); assert.deepEqual(fr.suggestions.map((x) => [x.feature, x.actionId]), [['首屏搜尋', 'o2']]);
+  const fr = aspec.postProcess({ summary: 's', opportunities: [], hypotheses: [], toVerify: [], suggestions: [sug({ feature: '加盟', actionId: 'A1', type: '加盟／招募', metrics: [D('fastestCity')] }), sug({ feature: '首屏付款', actionId: 'A2', type: '線上交易', metrics: [D('carrierShare')] })] });
+  assert.equal(fr.weakLinks, 1); assert.deepEqual(fr.suggestions.map((x) => [x.feature, x.actionId]), [['首屏付款', 'o2']]);
+  // 指標不能推論的內容：縣市分布（商家所在地）不推論目的地；載具占比只支持付款類；整條沒有可用指標時不採用
+  const mis = aspec.postProcess({ summary: 's', toVerify: [],
+    opportunities: [{ title: '強化目的地搜尋', detail: '交易集中於主要縣市', metrics: [D('topCities')], facts: [] }, { title: '門市據點', detail: '交易集中', metrics: [D('topCities'), D('peak')], facts: [] }],
+    hypotheses: [{ text: '成長縣市是熱門目的地', metrics: [D('fastestCity')], validation: 'v' }],
+    suggestions: [sug({ feature: '新增目的地捷徑', type: '門市／地區', metrics: [D('topCities')] }), sug({ feature: '優化詢問表單', type: '線上交易', metrics: [D('carrierShare')] }),
+      sug({ feature: '成長地區推薦', actionId: 'A9', type: '門市／地區', metrics: [D('fastestCity'), D('peak')], marketFinding: '前往人數增加' })] });
+  assert.deepEqual(mis.opportunities.map((o) => o.title), ['門市據點']);
+  assert.deepEqual(mis.hypotheses, []);
+  assert.deepEqual(mis.suggestions.map((x) => [x.feature, x.metrics.map((m) => m.id)]), [['成長地區推薦', [D('peak')]]]);
+  assert.equal(mis.misused, 5);
   // 2 個競品採用＋引用與類型相關的指標 → 強（沒有降級原因）
   const mF = buildFacts({ sites: sites.map((x) => ({ ...x, is_own: false })), results: siteResults, pagesById });
   const twoComp = mF.facts.filter((f) => f.kind === 'feature' && f.feature === '站內搜尋').map((f) => f.id);

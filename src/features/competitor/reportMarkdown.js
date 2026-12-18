@@ -3,7 +3,7 @@
 // - 下載：.md 檔，可用 Notion「匯入 → Markdown」
 // - 內容全部取自已存的分析結果，不另外呼叫 AI；章節編號與畫面相同
 import { buildActionPlan } from './actionPlan';
-import { CORE_FEATURES, chapterLabel, hasFeatureChapter, isMarketMode, reportChapters } from './constants';
+import { CORE_FEATURES, chapterLabel, coverageNote, hasFeatureChapter, isMarketMode, reportChapters } from './constants';
 
 const ok = (d) => (d && !d.insufficient ? d : null);
 const VAL = { yes: '有', partial: '部分', not_found: '無', no: '沒有', unverified: '未驗證' };
@@ -37,7 +37,7 @@ export function buildReportBlocks({ project: p, results, threats = null }) {
   // 整合行動清單（與畫面相同）：市場洞察的功能建議、威脅對應到改善建議
   const mkp = ok(results.market?.project);
   const actionPlan = buildActionPlan({ items: o?.items || [], suggestions: mkp?.suggestions || [], threats: threats || [], market: isMarketMode(p) });
-  const items = actionPlan.items;
+  const items = actionPlan.items.filter((x) => !x.offTopic); const extra = actionPlan.items.filter((x) => x.offTopic); // 主題以外的發現另列
   const LV = { high: '高', medium: '中', low: '低' };
   const refText = (x) => [...x.refs.market.map((m) => `市場：${m.marketFinding}${m.metrics?.length ? `（${m.metrics.map((y) => `${y.label} ${y.text}`).join('；')}）` : ''}`),
     ...x.refs.threats.map((t) => `威脅：${t.name}（${LV[t.level]} ${t.score}）`), ...(x.raisedFrom ? [`原為 ${x.raisedFrom}，因高風險威脅調升`] : [])].join('；');
@@ -53,6 +53,8 @@ export function buildReportBlocks({ project: p, results, threats = null }) {
 
   // 1. 整體分析摘要
   h(2, chap('summary'));
+  const cov = coverageNote(p.sites);
+  if (cov) para(`**${cov}**`);
   para(m?.summary || c?.summary || '資料不足：AI 結論摘要沒有完成');
   ul((m?.keyPoints || []).slice(0, 3));
 
@@ -101,7 +103,7 @@ export function buildReportBlocks({ project: p, results, threats = null }) {
   // 4. 優先改善建議／值得參考的做法
   h(2, chap('actions'));
   if (!o) para(`資料不足：AI 沒有產生${market ? '可參考的做法' : '改善建議'}`);
-  else if (!items.length) para('沒有產生有足夠依據的改善建議');
+  else if (!items.length) para(extra.length ? '沒有產生直接回應分析說明的改善建議' : '沒有產生有足夠依據的改善建議');
   else if (market) {
     const list = items.slice().sort((a, b) => (b.sites?.length || 0) - (a.sites?.length || 0));
     table(['做法', '常見缺口', '參考做法', '效益', '面向', '成本', '相關依據'], list.map((x) => [x.title, x.problem, x.solution, x.benefit, x.area, x.cost, refText(x)]));
@@ -113,6 +115,11 @@ export function buildReportBlocks({ project: p, results, threats = null }) {
     }
   } else {
     table(['優先級', '建議', '問題', '改善方案', '預期效益', '面向', '成本', '相關依據'], items.map((x) => [x.priority, x.title, x.problem, x.solution, x.benefit, x.area, x.cost, refText(x)]));
+  }
+  if (extra.length) {
+    h(3, `其他發現（${extra.length}）`);
+    note('與分析說明的主題沒有直接關係，但有頁面依據。');
+    table(['優先級', '建議', '現況', '改善做法', '面向・成本'], extra.map((x) => [x.priority, x.title, x.current || x.problem, x.solution, `${x.area}・成本${x.cost}`]));
   }
   const om = actionPlan.others;
   if (o && (om.market.length || om.threats.length)) {

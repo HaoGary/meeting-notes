@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_SETTINGS, MAX_KEY_PAGES, MAX_MANUAL_MB, MAX_MANUAL_SHOTS,
-  chapterLabel, hasFeatureChapter, isMarketMode, normalizeUrl, parseKeyPages, reportChapters, validateManualFiles, validateSettings,
+  chapterLabel, coverageNote, hasFeatureChapter, isMarketMode, normalizeUrl, parseKeyPages, reportChapters, validateManualFiles, validateSettings,
 } from '../../src/features/competitor/constants.js';
 import { buildReportBlocks, toHtml, toMarkdown } from '../../src/features/competitor/reportMarkdown.js';
 
@@ -135,6 +135,18 @@ describe('buildReportBlocks／toMarkdown／toHtml（匯出到 Notion）', () => 
   it('HTML：跳脫特殊字元，**粗體** 轉 <b>', () => {
     const html = toHtml([{ t: 'p', text: '<script>alert(1)</script> **重點**' }, { t: 'table', head: ['h'], rows: [['<b>']] }]);
     expect(html).toBe('<p>&lt;script&gt;alert(1)&lt;/script&gt; <b>重點</b></p><table><thead><tr><th>h</th></tr></thead><tbody><tr><td>&lt;b&gt;</td></tr></tbody></table>');
+  });
+  it('主題以外的建議另列「其他發現」；網站擷取失敗時摘要前提示資料不完整', () => {
+    const sites2 = [...sitesOwn.map((x) => ({ ...x, status: 'done', pagesDone: 10 })), { id: 'k', name: 'KKday', status: 'failed', pagesDone: 0, error: '網站啟用防機器人驗證，已停止擷取（不嘗試繞過）' }];
+    expect(coverageNote(sites2)).toBe('資料不完整：KKday 擷取失敗（網站啟用防機器人驗證，已停止擷取）。以下結論只依 甲站（10 頁）、乙站｜分店（10 頁），比較結果僅供參考。');
+    expect(coverageNote(sites2.slice(0, 2))).toBeNull();
+    const md3 = toMarkdown(buildReportBlocks({ project: { ...project, sites: sites2 }, results: { ...results, optimize: { project: { items: [
+      { priority: 'P0', title: '加入搜尋', problem: 'p', solution: 's', benefit: 'b', area: '功能', cost: '低' },
+      { priority: 'P1', title: '補上 App 下載', problem: '未見 App 入口', solution: '頁尾加入', benefit: 'b', area: '功能', cost: '低', offTopic: true }] } } } }));
+    expect(md3).toContain('**資料不完整：KKday 擷取失敗');
+    expect(md3).toContain('### 其他發現（1）');
+    expect(md3).toContain('| P1 | 補上 App 下載 | 未見 App 入口 | 頁尾加入 | 功能・成本低 |');
+    expect(md3).not.toMatch(/\| P1 \| 補上 App 下載 \| 未見 App 入口 \| 頁尾加入 \| b/);
   });
   it('沒有分析結果時各章顯示資料不足，不會出錯', () => {
     const md2 = toMarkdown(buildReportBlocks({ project, results: { report: null } }));

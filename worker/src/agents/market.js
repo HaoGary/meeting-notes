@@ -26,6 +26,17 @@ export const GENERIC_METRICS = ['amount', 'invoices', 'businesses', 'yoyPeriod',
 // 可對應到既有改善建議的建議類型：市場數據（縣市、淡旺季、載具、平均每張）能直接說明的類型
 // 加盟／招募與介面類（其他）只有產業層級的數字，無法說明某項介面改善值得做，不對應（不掛「市場」標籤）
 export const MAPPABLE_TYPES = ['門市／地區', '季節活動', '線上交易', '商品資訊'];
+// 指標不能推論的內容（程式檢查，引用了就移除該指標；沒有其他指標時整條不採用）
+// - 縣市分布是「商家所在地」，不是旅客要去的目的地
+// - 載具占比只說明發票開立與消費者存載具的方式，只能支持付款、結帳、電子發票類建議
+// - 低估產業（旅行業等）的平均每張發票金額混合機票、票券等，不能代表行程預算或價位
+const DEST = /目的地|旅遊地|景點|出遊地|前往|旅客去/;
+export function misusedMetric(m, text) {
+  if (['topCities', 'fastestCity'].includes(m.key)) return DEST.test(text);
+  if (m.key === 'carrierShare') return !/付款|結帳|支付|線上交易|線上購買|訂購|下單|電子發票|載具/.test(text);
+  if (m.key === 'avgPerInvoice' && UNDERCOUNT[m.code]) return /預算|價位|價格區間|團費/.test(text);
+  return false;
+}
 // 季節指數最高與最低相差小於此值：視為季節差異小
 export const WEAK_SEASON = 0.2;
 
@@ -69,6 +80,7 @@ const INSTRUCTIONS = `你是產品策略顧問，要把政府公開的市場數�
 - 電子發票只涵蓋開立統一發票的交易；輸入中標示「低估」的產業，不可用金額判斷市場大小，只看趨勢、淡旺季與地區分布。
 - 有我方網站時，以我方角度撰寫並判斷我方現況；沒有標示我方網站（市場研究）時，不可出現「我方」，ownStatus 填「無法判斷」。
 - type 選擇建議類型，並引用與類型相關的指標（門市／地區→縣市分布、營業家數；季節活動→旺季／淡季；線上交易→載具占比、張數、平均每張；加盟／招募→營業家數、年增率、成長最快縣市；商品資訊→平均每張）。
+- 縣市分布、成長最快縣市是「商家所在地」，不是旅客的目的地，不可用來推論目的地、景點或出遊地區的需求；載具占比只能支持付款、結帳、電子發票類的建議；標示「低估」產業的平均每張發票金額不能代表行程預算或價位。
 - 旺季／淡季指標標示「季節差異小」時，不可寫成淡旺季明顯，季節活動建議的優先級不可為 P0。
 - 對應既有項目必須是市場數據能直接支持的：例如門市／地區看縣市分布與成長最快縣市、季節活動看旺季淡季、線上交易看載具占比與平均每張；只引用消費金額、發票張數、營業家數、整體年增率這類整體產業指標的，不算支持，不要對應，也不要為了每一項都找依據而逐項背書。
 - 只有「門市／地區、季節活動、線上交易、商品資訊」類型可以對應既有項目；加盟／招募與介面設計類的項目，市場數據無法直接支持，不要對應（可寫在市場機會）。
@@ -176,13 +188,16 @@ export function buildMarketSpec({ project, sites, facts: F, industries, metrics,
     estInputTokens: estimateTextTokens(INSTRUCTIONS + text) + 300, meta: { metrics: metrics.length, facts: useful.length, tiles: 0, pages: [] },
     postProcess: (o) => {
       let dropped = 0; let rejected = 0; let weakLinks = 0;
+      let misused = 0;
+      // 移除不能支持此內容的指標（見 misusedMetric）
+      const usable = (ids, texts) => { const text = texts.filter(Boolean).join(' '); const ok = ids.filter((id) => !misusedMetric(metricById.get(id), text)); misused += ids.length - ok.length; return ok; };
       const metricRefs = (ids) => ids.map((id) => ({ id, label: `${metricById.get(id).industry}・${metricById.get(id).label}`, text: metricById.get(id).text }));
       const suggestions = [];
       for (const s of o.suggestions || []) {
-        const ids = pickMetrics(s.metrics);
-        if (!ids.length) { dropped++; continue; } // 沒有市場依據
         // 對應的既有改善建議（程式驗證編號）：有對應時不保留理由，優先級以該項目為準
         const action = actionByCode.get(String(s.actionId || '').trim().toUpperCase()) || null;
+        const ids = usable(pickMetrics(s.metrics), [s.feature, s.reason, s.marketFinding, action?.title]);
+        if (!ids.length) { dropped++; continue; } // 沒有市場依據（或引用的指標不能支持此建議）
         const t = { feature: clean(s.feature), marketFinding: clean(s.marketFinding), reason: action ? '' : clean(s.reason) };
         if (!t.feature || !t.marketFinding) { rejected++; continue; }
         if (!numbersOk([t.marketFinding, t.reason, t.feature], ids)) { rejected++; continue; } // 模型自己寫的數字
@@ -216,15 +231,15 @@ export function buildMarketSpec({ project, sites, facts: F, industries, metrics,
       suggestions.sort((a, b) => (order[a.priority] ?? 3) - (order[b.priority] ?? 3) || so[a.strength] - so[b.strength]);
       const opportunities = [];
       for (const x of o.opportunities || []) {
-        const ids = pickMetrics(x.metrics);
+        const ids = usable(pickMetrics(x.metrics), [x.title, x.detail]);
         const t = { title: clean(x.title), detail: clean(x.detail) };
         if (!ids.length) { dropped++; continue; }
         if (!t.title || !numbersOk([t.title, t.detail], ids)) { rejected++; continue; }
         const r = facts(x.facts);
         opportunities.push({ ...t, metrics: metricRefs(ids), sites: [...new Set(r.siteIds.map(name))], evidence: r.evidence, kind: 'inference' });
       }
-      const hypotheses = (o.hypotheses || []).map((h) => ({ text: clean(h.text), validation: clean(h.validation), metrics: metricRefs(pickMetrics(h.metrics)), kind: 'hypothesis' }))
-        .filter((h) => h.text && numbersOk([h.text, h.validation], h.metrics.map((m) => m.id)));
+      const hypotheses = (o.hypotheses || []).map((h) => ({ text: clean(h.text), validation: clean(h.validation), metrics: metricRefs(usable(pickMetrics(h.metrics), [h.text])), cited: pickMetrics(h.metrics).length, kind: 'hypothesis' }))
+        .filter((h) => h.text && (!h.cited || h.metrics.length) && numbersOk([h.text, h.validation], h.metrics.map((m) => m.id)));
       return {
         industries: industries.map((i) => ({ code: i.code, name: i.name })),
         industryCodes: industries.map((i) => i.code),
@@ -233,8 +248,8 @@ export function buildMarketSpec({ project, sites, facts: F, industries, metrics,
         warnings,
         target: own ? { siteId: own.id, name: own.name } : null,
         summary: clean(numbersOk([o.summary], []) ? o.summary : ''),
-        opportunities: opportunities.slice(0, 4), hypotheses: hypotheses.slice(0, 4), suggestions: suggestions.slice(0, 6),
-        toVerify: dedupeGaps((o.toVerify || []).map(clean)), rejected, weakLinks,
+        opportunities: opportunities.slice(0, 4), hypotheses: hypotheses.slice(0, 4).map(({ cited, ...h }) => h), suggestions: suggestions.slice(0, 6),
+        toVerify: dedupeGaps((o.toVerify || []).map(clean)), rejected, weakLinks, misused,
         generatedAt: new Date().toISOString(), _dropped: dropped,
       };
     },

@@ -10,7 +10,7 @@ import {
 } from '@mui/material';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import { buildActionPlan } from './actionPlan';
-import { CORE_FEATURES, PRIORITY, chapterLabel, chunkSites, featureValue, isMarketMode, reportChapters } from './constants';
+import { CORE_FEATURES, PRIORITY, chapterLabel, chunkSites, coverageNote, featureValue, isMarketMode, reportChapters } from './constants';
 import { Section } from './OverviewTab';
 import { DOC_TABLE_SX, useDoc } from './doc';
 import { SITE_COLORS } from './MobileResults';
@@ -62,9 +62,11 @@ function FindingItem({ item, chips }) {
 // links：其他頁面的一行結論（市場數據、威脅預警），點擊前往該頁；只在畫面顯示，報告與 PDF 不含
 function SummarySection({ c, m, items, sites, market, title = '1. 整體分析摘要', links = [] }) {
   const summary = m?.summary || c?.summary;
+  const note = coverageNote(sites);
   return (
     <Section title={title}>
       <Box p={2}>
+        {note && <Alert severity="warning" data-testid="ca-coverage-note" sx={{ fontSize: 13, mb: 1.25, py: 0.25 }}>{note}</Alert>}
         {summary ? <Typography fontSize={14.5} lineHeight={1.8}>{summary}</Typography> : <NoData>資料不足：AI 結論摘要沒有完成</NoData>}
         {m?.keyPoints?.length > 0 && (
           <Box component="ul" sx={{ m: 0, mt: 1, pl: 2.25, '& li': { fontSize: 13.5, lineHeight: 1.8 } }}>{m.keyPoints.slice(0, 3).map((t, i) => <li key={i}>{t}</li>)}</Box>
@@ -329,7 +331,7 @@ function OtherSources({ others, report }) {
           </Stack>
         ))}
       </Stack>
-      {!report && rows.length > 3 && <Button size="small" onClick={() => setAll((v) => !v)} sx={{ mt: 0.5, px: 0.75, fontSize: 12.5 }}>{all ? '收合' : `展開查看更多（${rows.length - 3}）`}</Button>}
+      {!report && rows.length > 3 && <Button size="small" onClick={() => setAll((v) => !v)} sx={{ mt: 0.5, px: 0.75, fontSize: 12.5, display: 'flex', ml: 'auto' }}>{all ? '收合' : `查看更多（${rows.length - 3}）`}</Button>}
     </Box>
   );
 }
@@ -339,7 +341,9 @@ function ActionsSection({ o, items: all, others = { market: [], threats: [] }, c
   const [open, setOpen] = useState({});
   const { isMobile } = useDevice();
   if (!o) return <Section title={title}><Box p={2}><NoData>資料不足：AI 沒有產生{market ? '可參考的做法' : '改善建議'}</NoData></Box></Section>;
-  const items = market ? all.slice().sort((a, b) => (b.sites?.length || 0) - (a.sites?.length || 0)) : all;
+  const sorted = market ? all.slice().sort((a, b) => (b.sites?.length || 0) - (a.sites?.length || 0)) : all;
+  // 主題以外的發現（offTopic）另列「其他發現」，不計入優先級篩選
+  const items = sorted.filter((x) => !x.offTopic); const extra = sorted.filter((x) => x.offTopic);
   const list = market || filter === 'all' ? items : items.filter((x) => x.priority === filter);
   // 展開後的內容（桌機表格與手機卡片共用）
   const detailOf = (it) => (
@@ -372,7 +376,7 @@ function ActionsSection({ o, items: all, others = { market: [], threats: [] }, c
     </Stack>
   );
   // 手機：窄表格（與桌機相同的格線、灰表頭），每項建議一列，點標題展開（報告一律展開）
-  const mobileList = (
+  const mobileList = (list) => (
     <Box data-testid="ca-mobile-actions" sx={{ border: '1px solid #e2e0dc', bgcolor: '#fff' }}>
       <Typography fontSize={14} fontWeight={700} sx={{ px: 1.5, py: 1, bgcolor: '#f4f3f1', borderBottom: '1px solid #e2e0dc' }}>{market ? '做法' : '優先級・建議'}</Typography>
       {list.map((it) => { const expanded = report || !!open[it.id]; const toggle = () => setOpen({ ...open, [it.id]: !open[it.id] }); return (
@@ -392,19 +396,7 @@ function ActionsSection({ o, items: all, others = { market: [], threats: [] }, c
     </Box>
   );
   const th = (label, w) => <TableCell sx={{ width: w }}>{label}</TableCell>;
-  return (
-    <Section title={title} extra={!isMobile && filters}>
-      <Box sx={{ p: { xs: 1.5, sm: 2 } }}>
-        {isMobile && filters && <Box mb={1.25}>{filters}</Box>}
-        {!market && items.some((x) => x.current) && (
-          <Typography fontSize={12} color="text.secondary" mb={1}>
-            優先順序由系統依影響程度與依據計算：影響高且可信度不是低 → P0（最多 3 項）；影響中，或影響高但可信度低 → P1；其他 → P2。{o.rejected > 0 && ` 已剔除 ${o.rejected} 項依據不足或語氣為假設的建議。`}
-          </Typography>
-        )}
-        {counts && (counts.market > 0 || counts.threats > 0) && (
-          <Typography fontSize={12} color="text.secondary" mb={1} data-testid="ca-action-merged">已整合：{[counts.market > 0 && `市場洞察 ${counts.market} 項`, counts.threats > 0 && `威脅 ${counts.threats} 項`].filter(Boolean).join('、')}對應到下方項目（系統依建議關鍵詞與引用頁面比對）。</Typography>
-        )}
-        {!items.length ? <NoData>沒有產生有足夠依據的改善建議</NoData> : isMobile ? mobileList : (
+  const renderList = (list) => (isMobile ? mobileList(list) : (
           <TableContainer>
             <Table size="small" sx={tableSx(600)}>
               <TableHead><TableRow>{!market && th('優先級', 90)}{th(market ? '做法' : '建議')}{th('面向', 110)}{th('成本', 80)}{!report && th('', 48)}</TableRow></TableHead>
@@ -434,6 +426,26 @@ function ActionsSection({ o, items: all, others = { market: [], threats: [] }, c
               </TableBody>
             </Table>
           </TableContainer>
+  ));
+  return (
+    <Section title={title} extra={!isMobile && filters}>
+      <Box sx={{ p: { xs: 1.5, sm: 2 } }}>
+        {isMobile && filters && <Box mb={1.25}>{filters}</Box>}
+        {!market && items.some((x) => x.current) && (
+          <Typography fontSize={12} color="text.secondary" mb={1}>
+            優先順序由系統依影響程度與依據計算：影響高且可信度不是低 → P0（最多 3 項）；影響中，或影響高但可信度低 → P1；其他 → P2。{o.rejected > 0 && ` 已剔除 ${o.rejected} 項依據不足或語氣為假設的建議。`}
+          </Typography>
+        )}
+        {counts && (counts.market > 0 || counts.threats > 0) && (
+          <Typography fontSize={12} color="text.secondary" mb={1} data-testid="ca-action-merged">已整合：{[counts.market > 0 && `市場洞察 ${counts.market} 項`, counts.threats > 0 && `威脅 ${counts.threats} 項`].filter(Boolean).join('、')}對應到下方項目（系統依建議關鍵詞與引用頁面比對）。</Typography>
+        )}
+        {!items.length ? <NoData>沒有產生{extra.length ? '直接回應分析說明的' : '有足夠依據的'}改善建議</NoData> : renderList(list)}
+        {extra.length > 0 && (
+          <Box mt={2} data-testid="ca-off-topic">
+            <Typography fontSize={14} fontWeight={700} mb={0.25}>其他發現（{extra.length}）</Typography>
+            <Typography fontSize={12} color="text.secondary" mb={0.75}>與分析說明的主題沒有直接關係，但有頁面依據；需要時再評估是否列入。</Typography>
+            {renderList(extra)}
+          </Box>
         )}
         <OtherSources others={others} report={report} />
       </Box>
