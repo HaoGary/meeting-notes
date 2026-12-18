@@ -56,7 +56,7 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   // 階段 B：建議顯示我方現況／競品做法縮圖、影響任務、驗證指標、判斷依據
   await expect(page.getByText('影響高・可信度高（我方 1 張、競品 1 張截圖）・成本低')).toBeVisible();
   await expect(page.getByText('搜尋使用率、進入行程頁比例')).toBeVisible();
-  await expect(page.getByText(/已剔除 1 項依據不足/)).toBeVisible();
+  await expect(page.getByText(/優先順序由系統依影響程度/)).toHaveCount(0);
   await page.getByRole('button', { name: /^放大截圖：競品做法/ }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.getByRole('dialog').getByRole('button', { name: '關閉' }).click();
@@ -637,7 +637,7 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   await expect(m.getByText(/^2023\/11–2026\/10・電子發票口徑/)).toBeVisible();
   // AI 市場洞察：數字來自市場指標；依據強度、敘述類型標示；示範專案不能重新產生
   const ins = page.getByTestId('ca-insight');
-  await expect(page.getByText('AI 市場洞察與功能建議')).toBeVisible();
+  await expect(page.getByText('AI 市場洞察', { exact: true })).toBeVisible();
   // 功能建議已整合到分析結果的行動清單：市場數據頁不再顯示功能建議（只留市場機會與待驗證）
   await expect(ins.getByTestId('ca-insight-destinations')).toHaveCount(0);
   await expect(ins.getByTestId('ca-insight-item')).toHaveCount(0);

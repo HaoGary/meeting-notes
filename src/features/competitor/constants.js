@@ -288,7 +288,5 @@ export const chapterLabel = (chapters, key) => chapters.find((x) => x.key === ke
 export function coverageNote(sites = []) {
   const bad = sites.filter((x) => x.status === 'failed' || x.pagesDone === 0);
   if (!bad.length) return null;
-  const okSites = sites.filter((x) => !bad.includes(x));
-  return `資料不完整：${bad.map((x) => `${x.name} ${x.status === 'failed' ? '擷取失敗' : '沒有成功擷取的頁面'}${x.error ? `（${String(x.error).replace(/[（(].*$/, '')}）` : ''}`).join('；')}。`
-    + (okSites.length ? `以下結論只依 ${okSites.map((x) => `${x.name}（${x.pagesDone} 頁）`).join('、')}，比較結果僅供參考。` : '');
+  return `資料不完整：${bad.map((x) => `${x.name} ${x.status === 'failed' ? '擷取失敗' : '沒有成功擷取的頁面'}`).join('；')}。`;
 }

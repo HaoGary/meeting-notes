@@ -61,7 +61,6 @@ export function buildReportBlocks({ project: p, results, threats = null }) {
   const swot = market ? null : buildSwot({ project: p, results, threats });
   if (swot) {
     h(3, 'SWOT');
-    note(`以${swot.own}為基準，彙整競品比較、市場數據與威脅預警的結論。`);
     table(['', '重點'], SWOT_CELLS.map(([k, label]) => { const x = swot[k]; return [`${k} ${label}`, x.items.length ? x.items.map((y, i) => `${i + 1}. ${y.text}${y.sub ? `（${y.sub}）` : ''}`).join('；') + (x.more ? `；另有 ${x.more} 項` : '') : x.empty]; }));
   }
 
@@ -131,7 +130,6 @@ export function buildReportBlocks({ project: p, results, threats = null }) {
   const om = actionPlan.others;
   if (o && (om.market.length || om.threats.length)) {
     h(3, `其他來源建議（${om.market.length + om.threats.length}）`);
-    note('市場洞察與威脅預警中，沒有對應到上方項目的建議。');
     table(['來源', '建議', '依據'], [...om.market.map((x) => [`市場 ${x.priority || ''}`.trim(), x.feature, `${x.reason ? `${x.reason}｜` : ''}${x.marketFinding}${x.metrics?.length ? `（${x.metrics.map((y) => `${y.label} ${y.text}`).join('；')}）` : ''}`]),
       ...om.threats.map((t) => [`威脅・${LV[t.level]} ${t.score}`, t.name, String(t.strategy || '').replace(/\*\*/g, '')])]);
   }

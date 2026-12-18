@@ -117,7 +117,7 @@ function PairTable({ head, rows, testid }) {
  * insight：ca_results agent='market' 的結果；industries：目前確認的產業代碼
  * ctl：{ canRun, running, disabledReason, onRun }
  */
-export default function MarketInsight({ insight, codes, ctl = {}, title = 'AI 市場洞察與功能建議', report = false, actions, market: marketMode }) {
+export default function MarketInsight({ insight, codes, ctl = {}, title = 'AI 市場洞察', report = false, actions, market: marketMode }) {
   const has = insight && !insight.insufficient;
   const changed = has && !sameCodes(insight.industryCodes, codes);
   const action = ctl.canRun && (

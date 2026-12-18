@@ -139,7 +139,7 @@ describe('buildReportBlocks／toMarkdown／toHtml（匯出到 Notion）', () => 
   });
   it('主題以外的建議另列「其他發現」；網站擷取失敗時摘要前提示資料不完整', () => {
     const sites2 = [...sitesOwn.map((x) => ({ ...x, status: 'done', pagesDone: 10 })), { id: 'k', name: 'KKday', status: 'failed', pagesDone: 0, error: '網站啟用防機器人驗證，已停止擷取（不嘗試繞過）' }];
-    expect(coverageNote(sites2)).toBe('資料不完整：KKday 擷取失敗（網站啟用防機器人驗證，已停止擷取）。以下結論只依 甲站（10 頁）、乙站｜分店（10 頁），比較結果僅供參考。');
+    expect(coverageNote(sites2)).toBe('資料不完整：KKday 擷取失敗。');
     expect(coverageNote(sites2.slice(0, 2))).toBeNull();
     const md3 = toMarkdown(buildReportBlocks({ project: { ...project, sites: sites2 }, results: { ...results, optimize: { project: { items: [
       { priority: 'P0', title: '加入搜尋', problem: 'p', solution: 's', benefit: 'b', area: '功能', cost: '低' },

@@ -67,7 +67,6 @@ function SwotBlock({ swot, chips, links = [] }) {
   return (
     <Box mt={1.75} pt={1.5} sx={{ borderTop: '1px solid #eceae6' }} data-testid="ca-swot">
       <Typography fontSize={14} fontWeight={700}>SWOT</Typography>
-      <Typography fontSize={12} color="text.secondary" mb={1}>以{swot.own}為基準，彙整競品比較、市場數據與威脅預警的結論；每格最多 4 項。</Typography>
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, border: '1px solid #e2e0dc', bgcolor: '#fff', '& > div': { borderTop: '1px solid #e2e0dc' },
         '& > div:first-of-type': { borderTop: 0 }, '@media (min-width:600px)': { '& > div:nth-of-type(2)': { borderTop: 0 }, '& > div:nth-of-type(odd)': { borderRight: '1px solid #e2e0dc' } }, breakInside: 'avoid' }}>
         {SWOT_CELLS.map(([k, label, hint, color, bg]) => {
@@ -351,7 +350,6 @@ function OtherSources({ others, report }) {
   return (
     <Box mt={2} data-testid="ca-other-sources">
       <Typography fontSize={14} fontWeight={700} mb={0.25}>其他來源建議（{rows.length}）</Typography>
-      <Typography fontSize={12} color="text.secondary" mb={0.75}>市場洞察與威脅預警中，沒有對應到上方項目的建議；需要時再評估是否列入。</Typography>
       <Stack sx={{ border: '1px solid #e2e0dc', bgcolor: '#fff' }}>
         {shown.map((r) => (
           <Stack key={r.key} direction="row" gap={1} alignItems="baseline" sx={{ px: 1.5, py: 1, borderTop: '1px solid #e2e0dc', '&:first-of-type': { borderTop: 0 } }}>
@@ -463,11 +461,6 @@ function ActionsSection({ o, items: all, others = { market: [], threats: [] }, c
     <Section title={title} extra={!isMobile && filters}>
       <Box sx={{ p: { xs: 1.5, sm: 2 } }}>
         {isMobile && filters && <Box mb={1.25}>{filters}</Box>}
-        {!market && items.some((x) => x.current) && (
-          <Typography fontSize={12} color="text.secondary" mb={1}>
-            優先順序由系統依影響程度與依據計算：影響高且可信度不是低 → P0（最多 3 項）；影響中，或影響高但可信度低 → P1；其他 → P2。{o.rejected > 0 && ` 已剔除 ${o.rejected} 項依據不足或語氣為假設的建議。`}
-          </Typography>
-        )}
         {!items.length ? <NoData>沒有產生{extra.length ? '直接回應分析說明的' : '有足夠依據的'}改善建議</NoData> : renderList(list)}
         {extra.length > 0 && (
           <Box mt={2} data-testid="ca-off-topic">
