@@ -40,7 +40,6 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   // 功能差異：依群組、群組列顯示覆蓋率；我方缺少的功能標示
   const fg = page.getByTestId('ca-feature-gap');
   // 只比較比較 Agent 依產業挑選的重要功能（示範矩陣中有檢核結果的 5 項）；滑過功能名稱看挑選理由
-  await expect(fg).toContainText('依旅行及相關服務業挑選的 5 項重要功能中 5 項各站結果不同');
   await expect(fg.getByTestId('ca-feature-group').first()).toHaveText('搜尋');
   await expect(fg.getByText('我方缺少')).toHaveCount(3);
   await fg.locator('tbody').getByText('即時客服／聊天', { exact: true }).hover();
@@ -733,19 +732,17 @@ test('威脅預警：結論優先（優先處理、等級分布、風險矩陣�
 test('跨頁連結：分析結果摘要下方顯示市場與威脅各一行，點擊前往該頁；報告不顯示；威脅「可做的功能」', async ({ page }) => {
   const errors = trackErrors(page);
   await login(page, 'competitor-cp_demo~results');
-  const links = page.getByTestId('ca-cross-links');
-  await expect(links).toContainText('市場旅遊消費在春季與年底明顯走高，北部集中度高前往市場數據');
-  await expect(links).toContainText('威脅優先處理「競品陸續推出線上付款」（高 25）；共 2 個威脅');
+  await expect(page.getByTestId('ca-cross-links')).toHaveCount(0); // 摘要下方的跨頁一行結論已移除，改由 SWOT 前往
   // SWOT：彙整比較、市場、威脅（不另外產生）；O／T 可前往原頁
   await expect(page.getByTestId('ca-swot-W')).toContainText('行動版首屏缺搜尋');
   await expect(page.getByTestId('ca-swot-O')).toContainText('旺季前導購');
   await expect(page.getByTestId('ca-swot-T')).toContainText('競品陸續推出線上付款高風險 25');
-  await page.getByTestId('ca-cross-link-threats').click();
+  await page.getByTestId('ca-swot-T').getByRole('button', { name: '前往威脅預警 →' }).click();
   await expect(page.getByRole('tab', { name: '威脅預警', selected: true })).toBeVisible();
   await page.getByTestId('ca-threat-item').first().getByRole('button', { name: '查看更多' }).click();
   await expect(page.getByTestId('ca-threat-detail')).toContainText('可做的功能：預約後線上付款、付款狀態查詢');
   await page.getByRole('tab', { name: '分析結果' }).click();
-  await page.getByTestId('ca-cross-link-market').click();
+  await page.getByTestId('ca-swot-O').getByRole('button', { name: '前往市場數據 →' }).click();
   await expect(page.getByRole('tab', { name: '市場數據', selected: true })).toBeVisible();
   await page.getByRole('tab', { name: '報告' }).click();
   await expect(page.getByText('4. 優先改善建議').first()).toBeVisible();
@@ -758,7 +755,6 @@ test('跨頁連結：分析結果摘要下方顯示市場與威脅各一行，�
 test('整合行動清單：改善建議標示市場與威脅來源、展開看依據；沒有對應的列在其他來源；報告與 Notion 匯出一致；威脅可前往行動清單', async ({ page, context }) => {
   const errors = trackErrors(page);
   await login(page, 'competitor-cp_demo~results');
-  await expect(page.getByTestId('ca-action-merged')).toContainText('已整合：市場洞察 2 項、威脅 1 項對應到下方項目');
   const row = page.locator('#ca-rec-o3');
   await expect(row.getByTestId('ca-action-tags')).toHaveText('市場威脅・高');
   await row.click();

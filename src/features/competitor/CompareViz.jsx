@@ -162,11 +162,11 @@ export function FeatureGap({ c, sites, compact, report }) {
   const reasonOf = (name) => c.keyFeatures?.items?.find((x) => x.feature === name)?.reason || null; // AI 挑選理由（滑過功能名稱顯示）
   return (
     <Box data-testid="ca-feature-gap">
-      <Typography fontSize={14} lineHeight={1.8} mb={1.25}>
-        {c.keyFeatures?.items?.length ? `依${c.keyFeatures.basis || '網站內容'}挑選的 ${f.total} 項重要功能中` : `核心 ${f.total} 項功能中`} {f.diff.length} 項各站結果不同。
-        {own && (f.gaps.length ? `我方有 ${f.gaps.length} 項是競品有、我方擷取頁面中未發現：${names(f.gaps)}。` : '沒有「競品有、我方未發現」的功能。')}
-        {!own && f.noneAll.length > 0 && `各站擷取頁面中都未發現：${names(f.noneAll)}。`}
-      </Typography>
+      {((own && f.gaps.length > 0) || (!own && f.noneAll.length > 0)) && (
+        <Typography fontSize={14} lineHeight={1.8} mb={1.25}>
+          {own ? `我方有 ${f.gaps.length} 項是競品有、我方擷取頁面中未發現：${names(f.gaps)}。` : `各站擷取頁面中都未發現：${names(f.noneAll)}。`}
+        </Typography>
+      )}
       <TableContainer>
         <Table size="small" sx={{ tableLayout: compact ? 'fixed' : 'auto' }}>
           <TableHead><TableRow><TableCell sx={compact ? undefined : { width: 220 }}>功能</TableCell>{sites.map((s) => <SiteTh key={s.id} site={s} sites={sites} compact={compact} />)}</TableRow></TableHead>

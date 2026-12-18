@@ -149,7 +149,7 @@ function Matrix({ threats }) {
             {[1, 2, 3, 4, 5].map((i) => {
               const lv = levelOfScore(l * i); const items = at(l, i);
               return (
-                <Box key={i} title={`可能性 ${l} × 影響 ${i} = ${l * i}（${LEVEL[lv][0]}）`} sx={{ height: { xs: 28, sm: 34 }, borderRadius: '4px', bgcolor: LEVEL[lv][2], display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: '2px' }}>
+                <Box key={i} title={`可能性 ${l} × 影響 ${i} = ${l * i}（${LEVEL[lv][0]}）`} sx={{ minHeight: { xs: 28, sm: 34 }, py: '3px', borderRadius: '4px', alignContent: 'center', bgcolor: LEVEL[lv][2], display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: '2px' }}>
                   {items.map((x) => <No key={x.t.id} n={x.n} level={x.t.level} />)}
                 </Box>
               );
@@ -302,7 +302,6 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
                     </Box>
                   </Stack>
                 )}
-                <Typography fontSize={12} color="text.secondary">第 {run.runNo} 次威脅分析・依第 {run.analysisRunNo} 次競品分析・{fmtDate(run.finishedAt)}・事件 {events.length || run.eventCount} 個・等級由系統依規則計算</Typography>
                 {!threats.length && checks && <Checks checks={checks} />}
               </Stack>
               {!!threats.length && <Matrix threats={threats} />}

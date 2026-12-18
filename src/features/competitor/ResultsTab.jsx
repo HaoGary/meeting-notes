@@ -113,17 +113,6 @@ function SummarySection({ c, m, items, sites, market, title = '1. 整體分析�
         {m?.keyPoints?.length > 0 && (
           <Box component="ul" sx={{ m: 0, mt: 1, pl: 2.25, '& li': { fontSize: 13.5, lineHeight: 1.8 } }}>{m.keyPoints.slice(0, 3).map((t, i) => <li key={i}>{t}</li>)}</Box>
         )}
-        {links.length > 0 && (
-          <Stack gap={0.5} mt={1.25} pt={1.25} sx={{ borderTop: '1px solid #eceae6' }} data-testid="ca-cross-links">
-            {links.map((l) => (
-              <Stack key={l.key} direction="row" columnGap={1} alignItems="baseline" flexWrap="wrap">
-                <Typography fontSize={13} fontWeight={700} sx={{ flex: 'none' }}>{l.label}</Typography>
-                <Typography fontSize={13.5} lineHeight={1.7} sx={{ flex: { xs: '1 1 calc(100% - 40px)', sm: 1 }, minWidth: 0 }}>{l.text}</Typography>
-                <Button size="small" onClick={l.onGo} sx={{ px: 0.75, py: 0, minWidth: 0, fontSize: 12.5, flex: 'none', ml: { xs: '28px', sm: 0 } }} data-testid={`ca-cross-link-${l.key}`}>前往{l.page} →</Button>
-              </Stack>
-            ))}
-          </Stack>
-        )}
         {swot && <SwotBlock swot={swot} chips={chips} links={swotLinks} />}
       </Box>
     </Section>
@@ -478,9 +467,6 @@ function ActionsSection({ o, items: all, others = { market: [], threats: [] }, c
           <Typography fontSize={12} color="text.secondary" mb={1}>
             優先順序由系統依影響程度與依據計算：影響高且可信度不是低 → P0（最多 3 項）；影響中，或影響高但可信度低 → P1；其他 → P2。{o.rejected > 0 && ` 已剔除 ${o.rejected} 項依據不足或語氣為假設的建議。`}
           </Typography>
-        )}
-        {counts && (counts.market > 0 || counts.threats > 0) && (
-          <Typography fontSize={12} color="text.secondary" mb={1} data-testid="ca-action-merged">已整合：{[counts.market > 0 && `市場洞察 ${counts.market} 項`, counts.threats > 0 && `威脅 ${counts.threats} 項`].filter(Boolean).join('、')}對應到下方項目（系統依建議關鍵詞與引用頁面比對）。</Typography>
         )}
         {!items.length ? <NoData>沒有產生{extra.length ? '直接回應分析說明的' : '有足夠依據的'}改善建議</NoData> : renderList(list)}
         {extra.length > 0 && (
