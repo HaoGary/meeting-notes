@@ -50,7 +50,7 @@ export function useEvidence(pages, sites) {
         const pg = byId[ev.pageId || ev];
         // 依據頁面已不存在（分析後重新擷取，頁面被取代）：標示「依據已更新」，不讓人點了才發現沒有截圖
         if (!pg) return pages ? (
-          <Tooltip key={i} title="這個依據頁面在分析後已重新擷取，舊截圖已不存在；重新分析後會更新">
+          <Tooltip key={i} title="頁面已重新擷取，重新分析後會更新">
             <Chip size="small" variant="outlined" label="依據已更新" data-testid="ca-stale-chip" sx={{ height: 22, fontSize: 11.5, color: 'text.disabled', borderStyle: 'dashed' }} />
           </Tooltip>
         ) : null;

@@ -73,20 +73,19 @@ function SwotBlock({ swot, chips, links = [] }) {
           const cell = swot[k]; const link = cell.go && go[cell.go];
           return (
             <Box key={k} data-testid={`ca-swot-${k}`} sx={{ minWidth: 0 }}>
-              <Stack direction="row" alignItems="center" gap={1} sx={{ px: 1.5, py: 0.75, bgcolor: bg }}>
+              <Stack direction="row" alignItems="center" gap={1} sx={{ px: 1.5, minHeight: 40, bgcolor: bg }}>
                 <Typography fontSize={14} fontWeight={800} color={color} sx={{ width: 16 }}>{k}</Typography>
                 <Typography fontSize={13.5} fontWeight={700}>{label}</Typography>
                 <Typography fontSize={12} color="text.secondary" sx={{ display: { xs: 'none', md: 'block' } }}>{hint}</Typography>
-                {link && <Button size="small" onClick={link.onGo} sx={{ ml: 'auto', px: 0.75, py: 0, minWidth: 0, fontSize: 12.5 }}>前往{link.page} →</Button>}
+                {link && <Button size="small" onClick={link.onGo} sx={{ ml: 'auto', px: 0.75, py: 0, minWidth: 0, minHeight: 0, height: 28, fontSize: 12.5 }}>前往{link.page} →</Button>}
               </Stack>
-              <Box sx={{ px: 1.5, py: 1 }}>
+              <Box sx={{ px: 1.5, py: { xs: 1.25, sm: 1 } }}>
                 {!cell.items.length ? <Typography fontSize={13} color="text.disabled">{cell.empty}</Typography> : (
-                  <Stack component="ol" gap={0.75} sx={{ m: 0, pl: 2.25 }}>
+                  <Stack component="ol" gap={{ xs: 1, sm: 0.75 }} sx={{ m: 0, pl: 2.5 }}>
                     {cell.items.map((x, i) => (
-                      <Box component="li" key={i} sx={{ fontSize: 13.5, lineHeight: 1.6 }}>
-                        <Box component="span" sx={{ fontWeight: 600 }}>{x.text}</Box>
+                      <Box component="li" key={i} sx={{ fontSize: { xs: 14, sm: 13.5 }, lineHeight: 1.6 }}>
+                        <Box component="span" sx={{ fontWeight: 500 }}>{x.text}</Box>
                         {x.sub && <Typography fontSize={12.5} color="text.secondary" lineHeight={1.6}>{x.sub}</Typography>}
-                        {x.evidence?.length > 0 && chips && <Box mt={0.25}>{chips(x.evidence)}</Box>}
                       </Box>
                     ))}
                   </Stack>
@@ -101,6 +100,9 @@ function SwotBlock({ swot, chips, links = [] }) {
   );
 }
 
+// 判斷依據：只留影響、可信度、成本（截圖張數不顯示）
+const basisShort = (t) => String(t || '').replace(/（[^）]*截圖）/, '');
+
 function SummarySection({ c, m, items, sites, market, title = '1. 整體分析摘要', links = [], swot = null, chips, swotLinks = [] }) {
   const summary = m?.summary || c?.summary;
   const note = coverageNote(sites);
@@ -108,7 +110,7 @@ function SummarySection({ c, m, items, sites, market, title = '1. 整體分析�
     <Section title={title}>
       <Box p={2}>
         {note && <Alert severity="warning" data-testid="ca-coverage-note" sx={{ fontSize: 13, mb: 1.25, py: 0.25 }}>{note}</Alert>}
-        {summary ? <Typography fontSize={14.5} lineHeight={1.8}>{summary}</Typography> : <NoData>資料不足：AI 結論摘要沒有完成</NoData>}
+        {summary ? <Typography fontSize={14.5} lineHeight={1.8}>{summary}</Typography> : <NoData>摘要尚未產生</NoData>}
         {m?.keyPoints?.length > 0 && (
           <Box component="ul" sx={{ m: 0, mt: 1, pl: 2.25, '& li': { fontSize: 13.5, lineHeight: 1.8 } }}>{m.keyPoints.slice(0, 3).map((t, i) => <li key={i}>{t}</li>)}</Box>
         )}
@@ -244,7 +246,7 @@ function CompareSection({ results, sites, c, chips, report, findings = true, tit
             ))}
             {c?.dimensions?.length > 0 && (
               <>
-                <Group cols={cols} title="體驗分數（0–100）" extra={<Typography component="span" fontSize={11.5} color="text.disabled" fontWeight={400}>最高分以粗體標示；滑過分數可看理由</Typography>} />
+                <Group cols={cols} title="體驗分數（0–100）" extra={<Typography component="span" fontSize={11.5} color="text.disabled" fontWeight={400}>滑過分數看理由</Typography>} />
                 {c.dimensions.map((dm) => {
                   const top = best(dm.scores);
                   return (
@@ -327,8 +329,8 @@ function SourceTags({ it }) {
   const chip = (label, c, title) => <Chip size="small" label={label} title={title} sx={{ height: 20, fontSize: 11.5, fontWeight: 600, borderRadius: 1, color: c[0], bgcolor: c[1], '& .MuiChip-label': { px: 0.75 } }} />;
   return (
     <Box component="span" sx={{ display: 'inline-flex', gap: 0.5, ml: 0.75, verticalAlign: 'middle', flexWrap: 'wrap' }} data-testid="ca-action-tags">
-      {m > 0 && chip(m > 1 ? `市場 ${m}` : '市場', ['#1d4ed8', '#dbeafe'], '市場洞察的功能建議對應到此項（展開看市場依據）')}
-      {top && chip(`威脅・${LEVEL_TXT[top.level]}`, top.level === 'high' ? ['#b91c1c', '#fee2e2'] : top.level === 'medium' ? ['#b45309', '#fef3c7'] : ['#4b5563', '#f3f4f6'], '威脅預警的威脅對應到此項（展開看威脅）')}
+      {m > 0 && chip(m > 1 ? `市場 ${m}` : '市場', ['#1d4ed8', '#dbeafe'], '有市場數據支持')}
+      {top && chip(`威脅・${LEVEL_TXT[top.level]}`, top.level === 'high' ? ['#b91c1c', '#fee2e2'] : top.level === 'medium' ? ['#b45309', '#fef3c7'] : ['#4b5563', '#f3f4f6'], '有相關威脅')}
     </Box>
   );
 }
@@ -370,7 +372,7 @@ function ActionsSection({ o, items: all, others = { market: [], threats: [] }, c
   const [filter, setFilter] = useState('all');
   const [open, setOpen] = useState({});
   const { isMobile } = useDevice();
-  if (!o) return <Section title={title}><Box p={2}><NoData>資料不足：AI 沒有產生{market ? '可參考的做法' : '改善建議'}</NoData></Box></Section>;
+  if (!o) return <Section title={title}><Box p={2}><NoData>沒有產生{market ? '可參考的做法' : '改善建議'}</NoData></Box></Section>;
   const sorted = market ? all.slice().sort((a, b) => (b.sites?.length || 0) - (a.sites?.length || 0)) : all;
   // 主題以外的發現（offTopic）另列「其他發現」，不計入優先級篩選
   const items = sorted.filter((x) => !x.offTopic); const extra = sorted.filter((x) => x.offTopic);
@@ -386,7 +388,7 @@ function ActionsSection({ o, items: all, others = { market: [], threats: [] }, c
       )}
       <Stack gap={0.5}>
         {(market ? [['常見缺口', it.problem], ['參考做法', it.solution], ['效益', it.benefit]]
-          : it.current ? [['我方現況', it.current], ...(it.competitor ? [['競品做法', it.competitor]] : []), ['差距', it.gap], ['改善做法', it.solution], ['影響任務', it.taskLabel], ['驗證指標', it.metric], ['判斷依據', it.basis]]
+          : it.current ? [['我方現況', it.current], ...(it.competitor ? [['競品做法', it.competitor]] : []), ['差距', it.gap], ['改善做法', it.solution], ['影響任務', it.taskLabel], ['驗證指標', it.metric], ['判斷依據', basisShort(it.basis)]]
           : [['問題', it.problem], ['改善方案', it.solution], ['預期效益', it.benefit]]).concat(refRows(it)).map(([k, v], i) => (
           <Stack key={`${k}-${i}`} direction="row" gap={{ xs: 1.25, sm: 2 }} alignItems="flex-start">
             <Typography fontSize={13} fontWeight={600} color="text.secondary" sx={{ width: 64, flex: 'none', lineHeight: 1.7 }}>{k}</Typography>
@@ -461,11 +463,10 @@ function ActionsSection({ o, items: all, others = { market: [], threats: [] }, c
     <Section title={title} extra={!isMobile && filters}>
       <Box sx={{ p: { xs: 1.5, sm: 2 } }}>
         {isMobile && filters && <Box mb={1.25}>{filters}</Box>}
-        {!items.length ? <NoData>沒有產生{extra.length ? '直接回應分析說明的' : '有足夠依據的'}改善建議</NoData> : renderList(list)}
+        {!items.length ? <NoData>{extra.length ? '沒有和主題相關的建議' : '沒有依據足夠的建議'}</NoData> : renderList(list)}
         {extra.length > 0 && (
           <Box mt={2} data-testid="ca-off-topic">
             <Typography fontSize={14} fontWeight={700} mb={0.25}>其他發現（{extra.length}）</Typography>
-            <Typography fontSize={12} color="text.secondary" mb={0.75}>與分析說明的主題沒有直接關係，但有頁面依據；需要時再評估是否列入。</Typography>
             {renderList(extra)}
           </Box>
         )}
@@ -497,7 +498,7 @@ export default function ResultsTab({ project, results, pages, report = false, li
     <Stack gap={doc ? 0 : 1.5} sx={doc ? undefined : DOC_TABLE_SX}>
       {stale?.missing > 0 && (
         <Alert severity="warning" data-testid="ca-stale-notice" sx={{ fontSize: 13, mb: doc ? 1 : 0, '@media print': { display: 'none' } }}>
-          分析完成後網站已重新擷取，{stale.missing === stale.total ? '結論引用的頁面都' : `結論引用的 ${stale.total} 個頁面中有 ${stale.missing} 個`}已更新，舊截圖無法顯示。結論仍依上次擷取的內容，請按「重新分析」更新結論與依據。
+          網站已重新擷取，{stale.missing === stale.total ? '依據頁面都' : `${stale.total} 個依據頁面中有 ${stale.missing} 個`}已更新，舊截圖看不到。請按「重新分析」。
         </Alert>
       )}
       <SummarySection c={c} m={m} items={items} sites={sites} market={market} title={chapterLabel(chapters, 'summary')} links={report ? [] : links} swot={swot} chips={ev.chips} swotLinks={report ? [] : links} />

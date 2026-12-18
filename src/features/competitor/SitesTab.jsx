@@ -21,6 +21,9 @@ export function SitePicker({ sites, value, onChange }) {
   );
 }
 
+// 擷取訊息精簡顯示（完整內容滑過時看）
+const shortError = (e) => (/標題相同/.test(e) ? '重複頁面，已略過' : /沒有內容/.test(e) ? '沒有內容，已略過' : e);
+
 export default function SitesTab({ project: p, pages, onManual, onRemoveManual }) {
   const { isDesktop } = useDevice();
   const [siteId, setSiteId] = useState(p.sites[0]?.id);
@@ -48,8 +51,8 @@ export default function SitesTab({ project: p, pages, onManual, onRemoveManual }
             : <Empty icon={ErrorOutline} title={site.status === 'failed' ? '無法擷取這個網站' : '尚未擷取頁面'}>{site.error || '啟動擷取後，這裡會列出探索到的頁面與截圖。'}</Empty>}
         </Paper>
       ) : (
-        <Box sx={{ display: 'grid', gridTemplateColumns: isDesktop ? '400px minmax(0, 1fr)' : '1fr', gap: 1.5, alignItems: 'start' }}>
-          <Paper variant="outlined" sx={{ borderRadius: 1.5, overflow: 'hidden' }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: isDesktop ? '400px minmax(0, 1fr)' : 'minmax(0, 1fr)', gap: 1.5, alignItems: 'start' }}>
+          <Paper variant="outlined" sx={{ borderRadius: 1.5, overflow: 'hidden', minWidth: 0 }}>
             <Box sx={{ p: 1.5, borderBottom: 1, borderColor: 'divider' }}>
               <Stack direction="row" alignItems="center" gap={1}>
                 <Box flex={1} minWidth={0}><SiteLabel site={site} /></Box>
@@ -60,8 +63,8 @@ export default function SitesTab({ project: p, pages, onManual, onRemoveManual }
                   <MenuItem value="">所有分類（{all.length}）</MenuItem>
                   {Object.entries(PAGE_CATEGORIES).filter(([k]) => counts[k]).map(([k, l]) => <MenuItem key={k} value={k}>{l}（{counts[k]}）</MenuItem>)}
                 </TextField>
-                <TextField select size="small" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ width: 140, flex: 'none' }} slotProps={{ select: { displayEmpty: true, SelectDisplayProps: { 'aria-label': '擷取狀態' } } }}>
-                  <MenuItem value="">全部狀態</MenuItem><MenuItem value="done">成功</MenuItem><MenuItem value="failed">失敗</MenuItem>
+                <TextField select size="small" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ width: { xs: 112, sm: 140 }, flex: 'none' }} slotProps={{ select: { displayEmpty: true, SelectDisplayProps: { 'aria-label': '擷取狀態' } } }}>
+                  <MenuItem value="">全部</MenuItem><MenuItem value="done">成功</MenuItem><MenuItem value="failed">失敗</MenuItem>
                 </TextField>
               </Stack>
             </Box>
@@ -74,7 +77,7 @@ export default function SitesTab({ project: p, pages, onManual, onRemoveManual }
                     <Box flex={1} minWidth={0}>
                       <Typography fontSize={13.5} fontWeight={600} noWrap color={x.status === 'failed' ? 'text.secondary' : 'text.primary'}>{x.title || x.path}</Typography>
                       <Typography fontSize={12} color="text.disabled" noWrap title={x.url || x.path} sx={{ fontFamily: 'ui-monospace, monospace' }}>{shortPath(x.path, 40)}</Typography>
-                      {x.error && <Typography fontSize={12} color="error.main" noWrap title={x.error}>{x.error}</Typography>}
+                      {x.error && <Typography fontSize={12} color={x.status === 'skipped' ? 'text.secondary' : 'error.main'} noWrap title={x.error}>{shortError(x.error)}</Typography>}
                     </Box>
                     <Stack alignItems="flex-end" gap={0.5} flex="none">
                       <Chip size="small" label={PAGE_CATEGORIES[x.category] || x.category} sx={{ height: 20, fontSize: 11 }} />
@@ -86,7 +89,7 @@ export default function SitesTab({ project: p, pages, onManual, onRemoveManual }
               {!list.length && <Box component="li" sx={{ py: 5, textAlign: 'center', color: 'text.disabled', fontSize: 13 }}>沒有符合條件的頁面</Box>}
             </Box>
           </Paper>
-          <Paper variant="outlined" sx={{ borderRadius: 1.5, p: 1.5 }}>
+          <Paper variant="outlined" sx={{ borderRadius: 1.5, p: 1.5, minWidth: 0 }}>
             {page ? (
               <>
                 <Stack direction="row" alignItems="center" gap={1} mb={1.5} flexWrap="wrap">
@@ -98,10 +101,10 @@ export default function SitesTab({ project: p, pages, onManual, onRemoveManual }
                 </Stack>
                 {/* 擷取失敗：頁面不存在改用關鍵頁面換網址；其他（被擋、需登入）可手動上傳截圖 */}
                 {page.status === 'failed' && (isGonePage(page)
-                  ? <Typography fontSize={12.5} color="text.secondary" mb={1.25} data-testid="gone-hint">頁面不存在（{page.httpStatus}），不需要上傳截圖；可以在「總覽」用「關鍵頁面」換一個正確的網址。</Typography>
+                  ? <Typography fontSize={12.5} color="text.secondary" mb={1.25} data-testid="gone-hint">頁面不存在（{page.httpStatus}），可在「總覽」的關鍵頁面換網址。</Typography>
                   : onManual && (
                     <Stack direction="row" alignItems="center" gap={1} mb={1.25} flexWrap="wrap">
-                      <Typography fontSize={12.5} color="text.secondary" flex={1} minWidth={200}>這一頁擷取失敗。如果在瀏覽器看得到（例如需要登入），可以手動上傳截圖。</Typography>
+                      <Typography fontSize={12.5} color="text.secondary" flex={1} minWidth={0}>擷取失敗，可改用手動上傳截圖。</Typography>
                       <Button size="small" variant="outlined" onClick={() => onManual(site, { category: page.category === 'other' ? undefined : page.category, forUrl: /^https?:/.test(page.url) ? page.url : '' })}>手動上傳</Button>
                     </Stack>
                   ))}
@@ -114,7 +117,7 @@ export default function SitesTab({ project: p, pages, onManual, onRemoveManual }
                 )}
                 <ShotFrame page={page} device={page.source === 'manual' ? page.shots?.[0] || device : device} />
               </>
-            ) : <Typography color="text.disabled" fontSize={13} textAlign="center" py={6}>選擇左側頁面查看截圖</Typography>}
+            ) : <Typography color="text.disabled" fontSize={13} textAlign="center" py={6}>選擇頁面查看截圖</Typography>}
           </Paper>
         </Box>
       )}

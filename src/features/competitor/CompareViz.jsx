@@ -164,7 +164,7 @@ export function FeatureGap({ c, sites, compact, report }) {
     <Box data-testid="ca-feature-gap">
       {((own && f.gaps.length > 0) || (!own && f.noneAll.length > 0)) && (
         <Typography fontSize={14} lineHeight={1.8} mb={1.25}>
-          {own ? `我方有 ${f.gaps.length} 項是競品有、我方擷取頁面中未發現：${names(f.gaps)}。` : `各站擷取頁面中都未發現：${names(f.noneAll)}。`}
+          {own ? `競品有、我方未發現：${names(f.gaps)}。` : `各站都未發現：${names(f.noneAll)}。`}
         </Typography>
       )}
       <TableContainer>

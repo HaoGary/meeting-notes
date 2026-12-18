@@ -54,7 +54,7 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   await page.locator('#ca-rec-o1').getByText('行動版首屏加入行程搜尋').click();
   await expect(page.getByText('輪播縮小，搜尋框置於首屏')).toBeVisible();
   // 階段 B：建議顯示我方現況／競品做法縮圖、影響任務、驗證指標、判斷依據
-  await expect(page.getByText('影響高・可信度高（我方 1 張、競品 1 張截圖）・成本低')).toBeVisible();
+  await expect(page.getByText('影響高・可信度高・成本低')).toBeVisible();
   await expect(page.getByText('搜尋使用率、進入行程頁比例')).toBeVisible();
   await expect(page.getByText(/優先順序由系統依影響程度/)).toHaveCount(0);
   await page.getByRole('button', { name: /^放大截圖：競品做法/ }).click();
@@ -534,7 +534,7 @@ test('依據已更新：分析後重新擷取使依據頁面不存在時，提�
   await page.reload();
   await page.getByRole('tab', { name: '分析結果', exact: true }).click();
   await expect(page.getByTestId('ca-stale-notice')).toContainText('請按「重新分析」');
-  await expect(page.getByTestId('ca-stale-notice')).toContainText(/結論引用的 \d+ 個頁面中有 1 個已更新/);
+  await expect(page.getByTestId('ca-stale-notice')).toContainText(/\d+ 個依據頁面中有 1 個已更新/);
   await shot(page, 'd-stale');
   // 全部依據頁面都被取代：提示改為「都已更新」，建議的依據縮圖標示「依據已更新」
   await page.evaluate((key) => {
@@ -545,7 +545,7 @@ test('依據已更新：分析後重新擷取使依據頁面不存在時，提�
   }, 'meeting-notes-preview-db-v6');
   await page.reload();
   await page.getByRole('tab', { name: '分析結果', exact: true }).click();
-  await expect(page.getByTestId('ca-stale-notice')).toContainText('結論引用的頁面都已更新');
+  await expect(page.getByTestId('ca-stale-notice')).toContainText('依據頁面都已更新');
   await page.locator('#ca-rec-o1').getByText('行動版首屏加入行程搜尋').click();
   await expect(page.getByText('依據已更新，請重新分析').first()).toBeVisible();
   await shot(page, 'd-stale-all');

@@ -151,7 +151,7 @@ describe('buildReportBlocks／toMarkdown／toHtml（匯出到 Notion）', () => 
   });
   it('沒有分析結果時各章顯示資料不足，不會出錯', () => {
     const md2 = toMarkdown(buildReportBlocks({ project, results: { report: null } }));
-    expect(md2).toContain('資料不足：AI 結論摘要沒有完成');
+    expect(md2).toContain('摘要尚未產生');
     expect(md2).toContain('資料不足：沒有進行競品比較');
   });
 });

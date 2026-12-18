@@ -56,7 +56,7 @@ export function buildReportBlocks({ project: p, results, threats = null }) {
   h(2, chap('summary'));
   const cov = coverageNote(p.sites);
   if (cov) para(`**${cov}**`);
-  para(m?.summary || c?.summary || '資料不足：AI 結論摘要沒有完成');
+  para(m?.summary || c?.summary || '摘要尚未產生');
   ul((m?.keyPoints || []).slice(0, 3));
   const swot = market ? null : buildSwot({ project: p, results, threats });
   if (swot) {
@@ -108,8 +108,8 @@ export function buildReportBlocks({ project: p, results, threats = null }) {
 
   // 4. 優先改善建議／值得參考的做法
   h(2, chap('actions'));
-  if (!o) para(`資料不足：AI 沒有產生${market ? '可參考的做法' : '改善建議'}`);
-  else if (!items.length) para(extra.length ? '沒有產生直接回應分析說明的改善建議' : '沒有產生有足夠依據的改善建議');
+  if (!o) para(`沒有產生${market ? '可參考的做法' : '改善建議'}`);
+  else if (!items.length) para(extra.length ? '沒有和主題相關的建議' : '沒有依據足夠的建議');
   else if (market) {
     const list = items.slice().sort((a, b) => (b.sites?.length || 0) - (a.sites?.length || 0));
     table(['做法', '常見缺口', '參考做法', '效益', '面向', '成本', '相關依據'], list.map((x) => [x.title, x.problem, x.solution, x.benefit, x.area, x.cost, refText(x)]));
@@ -117,14 +117,13 @@ export function buildReportBlocks({ project: p, results, threats = null }) {
     for (const x of items) {
       h(3, `${x.priority}｜${x.title}`);
       table(['項目', '內容'], [['我方現況', x.current], ...(x.competitor ? [['競品做法', x.competitor]] : []), ['差距', x.gap], ...(x.solution ? [['改善做法', x.solution]] : []),
-        ['影響任務', x.taskLabel || x.task], ['驗證指標', x.metric], ['判斷依據', x.basis], ['面向・成本', `${x.area}・成本${x.cost}`], ...(refText(x) ? [['相關依據', refText(x)]] : [])]);
+        ['影響任務', x.taskLabel || x.task], ['驗證指標', x.metric], ['判斷依據', String(x.basis || '').replace(/（[^）]*截圖）/, '')], ['面向・成本', `${x.area}・成本${x.cost}`], ...(refText(x) ? [['相關依據', refText(x)]] : [])]);
     }
   } else {
     table(['優先級', '建議', '問題', '改善方案', '預期效益', '面向', '成本', '相關依據'], items.map((x) => [x.priority, x.title, x.problem, x.solution, x.benefit, x.area, x.cost, refText(x)]));
   }
   if (extra.length) {
     h(3, `其他發現（${extra.length}）`);
-    note('與分析說明的主題沒有直接關係，但有頁面依據。');
     table(['優先級', '建議', '現況', '改善做法', '面向・成本'], extra.map((x) => [x.priority, x.title, x.current || x.problem, x.solution, `${x.area}・成本${x.cost}`]));
   }
   const om = actionPlan.others;
