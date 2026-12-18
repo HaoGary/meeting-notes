@@ -107,7 +107,9 @@ export default function ReportTab({ api, project: p, results: current, pages, th
         </Menu>
         <Button variant="outlined" startIcon={<PrintOutlined />} onClick={() => window.print()}>列印</Button>
       </Stack>
-      {/* 文件式排版：單一頁面、單欄連續閱讀；標題層級 H1／H2／H3，章節以留白區分（不加分隔線） */}
+      {digest ? (
+        <ReportDigest digest={digest} project={p} ev={ev} createdAt={r?.createdAt} onGoThreats={view ? null : onGoThreats} />
+      ) : (
       <Box component="article" id="ca-report" aria-label={`${p.name} 分析報告`}
         sx={{ bgcolor: 'background.paper', border: 1, borderColor: 'divider', borderRadius: { xs: 0, sm: 1 }, borderLeftWidth: { xs: 0, sm: 1 }, borderRightWidth: { xs: 0, sm: 1 }, mx: { xs: -1.5, sm: 'auto' }, width: { xs: 'auto', sm: '100%' }, maxWidth: 1080, boxSizing: 'border-box',
           // 左右間距隨裝置寬度變化（16–64px）
@@ -126,14 +128,6 @@ export default function ReportTab({ api, project: p, results: current, pages, th
         </Box>
         <DocContext.Provider value={{ level: 2 }}>
           <Box mt={{ xs: 1, sm: 2 }}>
-            {digest ? (
-              <ReportDigest digest={digest} project={p} ev={ev} onGoThreats={view ? null : onGoThreats} appendix={(
-                <DocContext.Provider value={{ level: 2 }}>
-                  <ResultsTab project={p} results={results} pages={pages} report threats={threats} sections={['compare', 'features']} labels={{ compare: '附錄 A. 比較明細', features: '附錄 B. 功能差異' }} />
-                  {isFlowplan(results.function?.project) && <Box data-testid="ca-report-flowplan"><Section title="附錄 C. 建議功能與流程"><FlowPlanView project={p} plan={results.function.project} pages={pages} /></Section></Box>}
-                </DocContext.Provider>
-              )} />
-            ) : (<>
             <ResultsTab project={p} results={results} pages={pages} report threats={threats} />
             {chapterLabel(chapters, 'flowplan') && isFlowplan(results.function?.project) && (
               <Box data-testid="ca-report-flowplan">
@@ -145,11 +139,10 @@ export default function ReportTab({ api, project: p, results: current, pages, th
                 <MarketInsight insight={results.market.project} codes={results.market.project.industryCodes} title={chapterLabel(chapters, 'market')} report actions={results.optimize?.project?.items} market={isMarketMode(p)} />
               </Box>
             )}
-            </>)}
-            {digest && ev.dialog}
           </Box>
         </DocContext.Provider>
       </Box>
+      )}
 
       {/* 歷史紀錄：點選後開啟對應的報告並關閉彈窗 */}
       <AppDialog open={historyOpen} title="歷史紀錄" onClose={() => setHistoryOpen(false)} maxWidth="sm">

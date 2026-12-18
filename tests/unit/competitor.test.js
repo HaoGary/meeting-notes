@@ -289,9 +289,9 @@ describe('buildReportBlocks（綜合報告）', () => {
     recommendations: [{ title: '加入搜尋', solves: '找不到', priority: 'P0', raised: true, cost: '低', sources: [] }],
     conclusion: { situation: '落後', nextSteps: ['做 A', '做 B'] }, limitations: ['乙資料不足'] };
   const md = toMarkdown(buildReportBlocks({ project, results: { report: { createdAt: 0 } }, digest }));
-  it('6 章、事實與推論標示、依據文字、優先順序', () => {
-    for (const t of ['## 1. 核心摘要', '**局勢**', '1. 【事實】甲首屏缺搜尋〔甲站截圖〕', '2. 【推論】旺季影響大〔財政部・旺季月份〕', '### 洞察', '- 影響：i〔news.example〕', '| 優 | 劣1 |', '| 劣2 |',
-      '| 威脅 | 促銷〔威脅預警〕 | 高 |', '| P0 | 加入搜尋 | 找不到（因高風險威脅提前） | 低 |', '## 6. 綜合結論', '1. 做 A', '> 資料限制：乙資料不足']) expect(md).toContain(t);
-    expect(md).not.toContain('## 2. 競品比較');
+  it('Notion 頁面結構（標題、屬性、提示框、清單、表格）、事實與推論標示、依據、優先順序，不含附錄', () => {
+    for (const t of ['# P', '網站：甲站（我方）、乙站', '## 核心摘要', '> **局勢**', '- 【事實】甲首屏缺搜尋〔甲站截圖〕', '- 【推論】旺季影響大〔財政部・旺季月份〕', '### 洞察', '- **影響**　i〔news.example〕', '| 優 | 劣1 |', '| 劣2 |',
+      '| 威脅 | 促銷〔威脅預警〕 | 高 |', '| P0 | 加入搜尋 | 找不到（因高風險威脅提前） | 低 |', '## 綜合結論', '### 下一步', '1. 做 A', '資料限制：乙資料不足']) expect(md).toContain(t);
+    expect(md).not.toContain('附錄'); expect(md).not.toContain('## 1.');
   });
 });
