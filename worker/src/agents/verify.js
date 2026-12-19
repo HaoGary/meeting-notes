@@ -8,6 +8,9 @@ export const stripTypeTags = (t) => String(t || '').replace(/[（(]\s*(unverifie
 export const HYPOTHETICAL = /(若|如果|假如|假設|可能|或許|也許|恐怕|建議確認|需確認|有待確認)/;
 
 export const isUnverified = (t) => UNVERIFIED.test(String(t || ''));
+// 系統擷取問題（不是網站本身的優缺點）：寫進資料限制
+export const SYSTEM_ISSUE = /(擷取|截圖|爬取|抓取|樣本|判讀|手動上傳)/;
+export const isSystemIssue = (t) => SYSTEM_ISSUE.test(String(t || ''));
 // 未驗證項目文字：去掉標記、過長截斷
 export const unverifiedText = (t, n = 80) => { const s = stripTypeTags(t); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
 export const isHypothetical = (t) => HYPOTHETICAL.test(String(t || ''));

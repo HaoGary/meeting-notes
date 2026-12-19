@@ -43,7 +43,7 @@ unzip -q meeting-notes.zip && cd meeting-notes/worker
 
 ```bash
 gcloud artifacts repositories create ca --repository-format=docker --location=$REGION --description="競品分析 Worker"
-gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.33.0 .
+gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.34.0 .
 ```
 
 （第一次建置約 5–8 分鐘；之後更新只要重跑 `gcloud builds submit`，版本號改成新的）
@@ -81,7 +81,7 @@ gcloud run jobs update ca-worker --region=$REGION --update-secrets=TAVILY_API_KE
 
 ```bash
 gcloud run jobs create ca-worker \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.33.0 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.34.0 --region=$REGION \
   --service-account=ca-worker@$PROJECT_ID.iam.gserviceaccount.com \
   --cpu=2 --memory=4Gi --task-timeout=3600 --max-retries=0 --tasks=1 \
   --set-env-vars=SUPABASE_URL=https://lvfpljcpyajhkdpzxcde.supabase.co,CONCURRENCY=2,MAX_RUNTIME_MIN=50 \
@@ -117,7 +117,7 @@ gcloud secrets add-iam-policy-binding ca-trigger-secret \
 
 # 部署喚醒服務
 gcloud run deploy ca-trigger \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.33.0 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.34.0 --region=$REGION \
   --service-account=ca-dispatcher@$PROJECT_ID.iam.gserviceaccount.com \
   --command=node --args=src/trigger.js \
   --cpu=1 --memory=512Mi --min-instances=0 --max-instances=1 --concurrency=10 \
@@ -254,6 +254,7 @@ unset TRIGGER_SECRET
 - 0.17.0：功能判定改由 AI 依頁面文字與截圖判定：除圖片為主的頁面外，其他擷取頁面也附截圖（每種頁面類型先取 1 張，每站最多 8 張；功能分析每站約多 US$0.003–0.01）；看完仍找不到的功能標為「無」。報告不再顯示「未擷取」「未驗證」。不需執行 SQL；需重新分析才會套用
 - 0.18.0：新增流程規劃（跨競品功能整合與建議流程）：單站功能分析後，以強模型看各站截圖（Desktop 優先、有 Mobile 一併附上，合計最多 24 張）與功能分析摘要，依使用情境整合功能並規劃建議流程；競品觀察的功能與節點附原始截圖，AI 補充的標示「AI 規劃建議」。結果與執行紀錄記在 function／site_id = null（不改資料表）。每次分析約多 US$0.10–0.35。不需執行 SQL；需重新分析
 - 0.18.1：建立專案時填寫的「說明」交給競品比較、改善建議、結論摘要與流程規劃，作為分析重點（只依擷取資料判斷，不推測看不到的內容）；不影響擷取哪些頁面。不需執行 SQL；需重新分析
+- 0.34.0：擷取、截圖、重複頁面等系統問題不再寫成競品缺點（改列資料限制）；威脅只列與本專案產業有關的項目，先前存下的展覽、獎項類產業新聞也不再交給 AI（仍保留在事件時間軸）；報告中「擷取頁面未見」類的劣勢不可寫成「缺少」；依分析任務自動產生資料限制（缺少搜尋結果頁、詳情頁等、只有手動截圖、重複頁面）
 - 0.33.0：綜合報告不把「延續優勢」列為建議；沒有引用威脅的項目不列為威脅；有分析說明時，無障礙類問題（替代文字、對比度等）一律算主題以外，除非說明提到無障礙；擷取時只差站內追蹤參數（fr、ref、adid、ud1…）的網址視為同一頁，重新擷取時合併重複頁面
 - 0.32.0：改善建議區分「修正缺口」與「延續優勢」，延續優勢最高 P2；綜合報告 P0 上限改為 3 項（與改善建議一致），主題以外的比較內容不列入核心發現與洞察，功能差距附競品頁面截圖；威脅預警的產業新聞排除展覽、博覽會、獎項類
 - 0.31.0：AI 市場洞察加入人口指標（全國人口與年增率、人口前 3 縣市、人口成長最快縣市、年齡結構、65 歲以上人口、高齡占比前 3 縣市；來源內政部戶政司），新增「客群／年齡」建議類型；人口不可說成需求、購買力或市場規模，也不可推論競品客群（程式檢查）；綜合報告同步採用

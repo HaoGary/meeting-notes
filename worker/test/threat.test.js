@@ -96,13 +96,16 @@ test('Threat Agent：沒有事件不呼叫；引用無效或寫數字的威脅�
   const spec = buildThreatSpec({ project: { name: 'P' }, sites, events, ownFeatures: new Map([['線上付款', 'not_found']]), keyFeatures: new Set(['線上付款']), model: 'm' });
   const text = spec.input[0].content[0].text;
   assert.match(text, /E1｜競品B 新增「線上付款」（未發現 → 有）｜已確認｜推估發生於 2026-12-01～2026-12-08｜產業重要功能｜我方現況：未發現/);
-  const t = (x) => ({ name: '競品推出線上付款', category: 'new_feature', force: 'rivalry', eventIds: ['E1'], impact: '我方轉換可能流失（E1）', strategy: '補上付款', features: ['線上付款'], validation: '追蹤', ...x });
+  const t = (x) => ({ name: '競品推出線上付款', relevant: true, category: 'new_feature', force: 'rivalry', eventIds: ['E1'], impact: '我方轉換可能流失（E1）', strategy: '補上付款', features: ['線上付款'], validation: '追蹤', ...x });
   const out = spec.postProcess({ summary: '摘要', threats: [t(), t({ eventIds: ['E9'] }), t({ impact: '流失 30%' })] });
   assert.equal(out.threats.length, 1); assert.equal(out._dropped, 2);
   assert.deepEqual(out.threats[0].eventIds, ['u1']); assert.equal(out.threats[0].impact, '我方轉換可能流失');
   const market = buildThreatSpec({ project: { name: 'P' }, sites: sites.filter((s) => !s.is_own), events, model: 'm' });
   assert.equal(market.postProcess({ summary: 's', threats: [t({ impact: '我方會受影響。競品吸引顧客。' })] }).threats[0].impact, '競品吸引顧客。');
   assert.ok(ThreatSchema.safeParse({ summary: 's', threats: [t({ actionId: '' })] }).success);
+  // 與專案無直接關係的動態不列為威脅
+  const rel = spec.postProcess({ summary: 's', threats: [t({ name: '機場餐飲選擇增加', relevant: false }), t()] });
+  assert.deepEqual([rel.threats.map((x) => x.name), rel.offTopic], [['競品推出線上付款'], 1]);
   // 既有改善建議：對應時不保留建議與可做的功能；無效編號視為沒有對應
   const aspec = buildThreatSpec({ project: { name: 'P' }, sites, events, actions: [{ id: 'o3', priority: 'P1', title: '加入線上付款' }], model: 'm' });
   assert.match(aspec.input[0].content[0].text, /A1｜P1｜加入線上付款/);
@@ -223,4 +226,14 @@ test('完整流程：新進入者事件交給 AI、歸為威脅並以產業層�
   assert.equal(c.threats.length, 1, 'AI 結果保留');
   assert.deepEqual(c.checks.market.map((m) => [m.code, m.yoyPeriod, m.triggered]), [['56', 0.1, false]]);
   assert.deepEqual(c.checks.entrants.map((m) => [m.code, m.name, m.index, m.threshold, m.triggered]), [['56', '餐飲業', 1.67, 1.15, true]]);
+});
+
+test('先前存下的產業新聞也套用篩選：展覽、獎項類不交給 AI', async () => {
+  const store = memoryStore({ project: { id: 'p1', name: 'P', settings: { budgetUsd: 2 } }, sites });
+  store.db.results.push(row(1, 'b', [f('線上付款', 'yes')], '01'));
+  store.db.ti.events.push({ id: 'n1', project_id: 'p1', fingerprint: 'n1', source_key: 'tavily_news', site_id: null, kind: 'news', title: '國際金旅獎揭曉優質行程', occurred_at: new Date().toISOString().slice(0, 10), status: 'potential', detail: { industry: '79' } });
+  const call = threatCall();
+  const r = await processAnalyzeJob({ id: 'x', project_id: 'p1', run_no: 1, payload: { agents: ['threat'] } }, { store, models, callModel: call, log: () => {}, touchMs: 10_000 });
+  assert.equal(r.status, 'done'); assert.equal(call.calls.length, 0, '只剩雜訊事件：不呼叫 AI');
+  assert.ok(store.db.ti.events.some((e) => e.id === 'n1'), '事件仍保留在時間軸');
 });

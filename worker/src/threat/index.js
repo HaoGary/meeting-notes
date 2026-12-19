@@ -8,7 +8,7 @@ import { loadPricing } from '../agents/pricing.js';
 import { buildThreatSpec } from '../agents/threat.js';
 import { DECLINE, ENTRANTS, detectEntrantEvents, detectFeatureEvents, detectMarketEvents } from './detect.js';
 import { FUNCTION_METHOD } from '../agents/function.js';
-import { NEWS, collectNews } from './news.js';
+import { EVENT_NOISE, NEWS, collectNews } from './news.js';
 import { scoreThreat, changeOf } from './score.js';
 
 export const MAX_EVENTS = 60; // 交給 AI 的事件上限（最新的優先）
@@ -73,7 +73,9 @@ export async function runThreatAnalysis({ store, project, runNo, budgetUsd, mode
     const since = new Date(now.getTime() - EVENT_DAYS * 864e5).toISOString().slice(0, 10);
     const marketFps = new Set(marketEvents.map((e) => e.fingerprint)); // 市場事件只用最新一期資料（下一期不再下滑時威脅解除；歷史事件保留於時間軸）
     const newsSince = new Date(now.getTime() - NEWS.days * 864e5).toISOString().slice(0, 10); // 新聞事件：近 90 天（本次與先前搜尋到的）
-    const events = saved.filter((e) => (e.source_key === 'run_diff' ? !e.occurred_at || e.occurred_at >= since
+    // 先前存下的產業新聞也套用目前的篩選規則（展覽、獎項類不列為競爭事件；仍保留在事件時間軸）
+    const noise = (e) => e.source_key === 'tavily_news' && !e.site_id && EVENT_NOISE.test(`${e.title || ''}${e.detail?.sourceTitle || ''}`);
+    const events = saved.filter((e) => !noise(e)).filter((e) => (e.source_key === 'run_diff' ? !e.occurred_at || e.occurred_at >= since
       : e.source_key === 'tavily_news' ? (e.occurred_at || String(e.detected_at || '').slice(0, 10) || newsSince) >= newsSince
         : marketFps.has(e.fingerprint))).sort((a, b) => String(b.occurred_at || '').localeCompare(String(a.occurred_at || ''))).slice(0, MAX_EVENTS);
     log(`[threat] 事件：功能 ${featureEvents.length}、市場（消費下滑、新進入者） ${marketEvents.length}，交給 AI ${events.length} 個`);

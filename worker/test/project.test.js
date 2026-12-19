@@ -62,7 +62,7 @@ test('Compare：引用換成依據、無效引用剔除、各站優弱勢只能�
       { topic: '引用別站', takeaway: 'x', cells: [{ site: 'S1', verdict: 'lead', pros: ['用競品的事實'], cons: [], facts: [comp] }, { site: 'S2', verdict: 'par', pros: ['x'], cons: [], facts: [comp] }] },
       { topic: '編造', takeaway: 'x', cells: [{ site: 'S1', verdict: 'lead', pros: ['x'], cons: [], facts: ['F999'] }, { site: 'S2', verdict: 'lag', pros: [], cons: ['x'], facts: ['F999'] }] },
     ],
-    perSite: [{ site: 'S1', strengths: [{ text: '引用別站', facts: [comp] }], weaknesses: [{ text: '首屏沒有搜尋', facts: [own] }] }, { site: 'S2', strengths: [{ text: '首屏搜尋', facts: [comp] }], weaknesses: [] }],
+    perSite: [{ site: 'S1', strengths: [{ text: '引用別站', facts: [comp] }], weaknesses: [{ text: '首屏沒有搜尋', facts: [own] }] }, { site: 'S2', strengths: [{ text: '首屏搜尋', facts: [comp] }], weaknesses: [{ text: '重複擷取影響判讀', facts: [comp] }] }],
     dataGaps: [],
   });
   assert.equal(out.summary, '我方首屏較弱。');
@@ -76,6 +76,8 @@ test('Compare：引用換成依據、無效引用剔除、各站優弱勢只能�
   assert.ok(out.cited.includes('a|uiux:issue:0')); assert.ok(out.cited.includes('b|uiux:strength:0')); assert.equal(out.highlights[0].detail, '競品B 首屏即可搜尋');
   assert.deepEqual(out.perSite.a.strengths, []); assert.equal(out.perSite.a.weaknesses[0].evidence[0].pageId, 'a1');
   assert.equal(out._dropped, 6);
+  // 系統擷取問題不是網站缺點：移到資料限制
+  assert.deepEqual(out.perSite.b.weaknesses, []); assert.deepEqual(out.dataGaps, ['競品B：重複擷取影響判讀']);
   assert.equal(out.dimensions, F.scores); assert.equal(out.matrix, F.matrix);
   // 少於 2 個網站有結果：資料不足
   const one = buildFacts({ sites: [sites[0]], results: siteResults, pagesById });

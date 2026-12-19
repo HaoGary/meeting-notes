@@ -39,6 +39,7 @@ const INSTRUCTIONS = `你是競品分析報告的主筆，要把各分析模組�
 - 合併重複與相似的內容：同一件事在不同模組出現時只寫一次（例如比較表的缺點與改善建議是同一件事）。
 - 找出跨模組的關聯：例如競品促銷（威脅）＋旺季月份（市場指標）＋我方缺少入口（劣勢）→ 影響放大。
 - 區分事實與推論：fact 只能是來源直接寫出的內容；綜合多個來源得出的判斷是 inference。
+- 功能差距與「未發現」類來源只代表擷取頁面中未見，不等於網站沒有；寫成「擷取頁面未見…」，不可寫成「缺少」「沒有」。
 - 標示「延續優勢」的改善建議是我方已經做得好的地方，寫在優勢，不要放進建議。
 - 有使用者的分析說明時，報告以說明的主題為主；標示「其他」的來源（主題以外）不要放進核心發現、關鍵洞察與主要建議，只能寫在優劣勢。
 - 數字只能照抄來源中的數字，不可自己計算或估計。
@@ -54,6 +55,14 @@ const numbersIn = (t) => (String(t || '').match(NUM) || []).map((x) => x.replace
 const FACT_KINDS = ['C', 'H', 'G', 'D', 'E', 'O'];
 const RANK = { P0: 0, P1: 1, P2: 2 };
 const COST = { 低: 0, 中: 1, 高: 2 };
+
+// 「未發現」類來源的結論要保留前提：只在擷取頁面中未見，不等於網站沒有
+const NOT_FOUND = /未發現|未見|未擷取|未看到/;
+export const keepNotFound = (t) => {
+  if (NOT_FOUND.test(t)) return t;
+  const m = String(t).match(/^(缺少|缺乏|沒有|欠缺|未提供|無)(.+)$/);
+  return m ? `擷取頁面未見${m[2]}` : `擷取頁面未見：${t}`;
+};
 
 // 主題判斷（有分析說明時）：比較類來源（C／H／G）與說明沒有共同的關鍵詞 → 主題以外
 // 主題詞＝分析說明＋主題內改善建議（AI 已判斷）的標題；動詞、通用詞不算
@@ -74,6 +83,7 @@ export function buildReportSpec({ project, sites, results, threats = [], events 
   const briefG = grams(String(project?.description || '').slice(0, 200));
   if (briefG.size) for (const it of results.optimize?.items || []) if (!it.offTopic) for (const g of grams(it.title)) briefG.add(g);
   const off = new Set(); // 主題以外的來源編號（程式判斷）
+  const nf = new Set(); // 「擷取頁面未發現」類來源：結論不可寫成「缺少」
   const src = new Map(); // code → { kind, text, sources: [...] }
   const add = (kind, text, sources = []) => { const code = `${kind}${[...src.keys()].filter((k) => k[0] === kind).length + 1}`; src.set(code, { kind, text, sources }); return code; };
   const pageSrc = (ev = []) => ev.slice(0, 2).map((e) => ({ type: 'page', pageId: e.pageId, siteId: e.siteId, device: e.device || null }));
@@ -85,7 +95,7 @@ export function buildReportSpec({ project, sites, results, threats = [], events 
     if (per) {
       for (const [label, list] of [['我方優點', per.strengths], ['我方缺點', per.weaknesses]]) for (const x of list || []) {
         const t = typeof x === 'string' ? x : x.text; if (!t) continue;
-        const code = add('C', `${label}：${t}`, pageSrc(x.evidence)); const o = !onTopic(briefG, t); if (o) off.add(code);
+        const code = add('C', `${label}：${t}`, pageSrc(x.evidence)); const o = !onTopic(briefG, t); if (o) off.add(code); if (NOT_FOUND.test(t)) nf.add(code);
         lines.push(`${code}｜${label}${o ? '（其他）' : ''}：${t}`);
       }
     }
@@ -99,7 +109,7 @@ export function buildReportSpec({ project, sites, results, threats = [], events 
         : (compare.matrix || []).filter((x) => x.values?.[own.id] !== 'yes' && sites.some((s) => s.id !== own.id && x.values?.[s.id] === 'yes'))
           .map((m) => ({ feature: m.feature, text: `${m.feature}（${sites.filter((s) => s.id !== own.id && m.values?.[s.id] === 'yes').map((s) => s.name).join('、')}有、我方未發現）`, evidence: [] }));
       for (const g of list.slice(0, 6)) {
-        const code = add('G', g.text, pageSrc(g.evidence)); const o = !onTopic(briefG, g.feature); if (o) off.add(code);
+        const code = add('G', g.text, pageSrc(g.evidence)); const o = !onTopic(briefG, g.feature); if (o) off.add(code); nf.add(code);
         lines.push(`${code}｜功能差距${o ? '（其他）' : ''}：${g.text}`);
       }
     }
@@ -111,6 +121,7 @@ export function buildReportSpec({ project, sites, results, threats = [], events 
     const code = add('O', it.title, pageSrc(it.ownEvidence || it.evidence));
     oByCode.set(code, it);
     if (it.offTopic) off.add(code);
+    if (NOT_FOUND.test(it.current || it.problem || '')) nf.add(code);
     lines.push(`${code}｜改善建議${it.offTopic ? '（其他）' : ''}${it.keep ? '（延續優勢）' : ''}｜${it.priority}｜影響${it.impact || '—'}｜成本${it.cost || '—'}｜${it.title}：${it.current || it.problem || ''}${it.competitor ? `；競品：${it.competitor}` : ''}`);
   }
   // 市場（D 指標、P 機會）
@@ -172,10 +183,13 @@ export function buildReportSpec({ project, sites, results, threats = [], events 
       // 核心發現：事實必須引用事實類來源（比較、指標、事件、改善建議的現況），否則改為推論
       // 核心發現、洞察：只引用主題以外來源（比較、功能差距、改善建議）的不採用；市場與威脅來源不受影響
       const offOnly = (r) => r.refs.every((c) => off.has(c));
-      const findings = (o.findings || []).map((x) => { const r = item(x, ['text']); if (!r) return null; if (offOnly(r)) { dropped++; return null; } const fact = x.type === 'fact' && r.refs.some((c) => FACT_KINDS.includes(c[0])); return { ...r, type: fact ? 'fact' : 'inference' }; }).filter(Boolean).slice(0, 5);
+      const nfOnly = (x) => x.refs.length > 0 && x.refs.every((c) => nf.has(c) || c[0] === 'H') && x.refs.some((c) => nf.has(c));
+      const findings = (o.findings || []).map((x) => { const r = item(x, ['text']); if (!r) return null; if (offOnly(r)) { dropped++; return null; } const fact = x.type === 'fact' && r.refs.some((c) => FACT_KINDS.includes(c[0])); return { ...r, text: nfOnly(r) ? keepNotFound(r.text) : r.text, type: fact ? 'fact' : 'inference' }; }).filter(Boolean).slice(0, 5);
       const insights = (o.insights || []).map((x) => item(x, ['title', 'finding', 'why', 'impact'])).filter((x) => x && !offOnly(x)).slice(0, 4);
       const strengths = (o.strengths || []).map((x) => item(x, ['text'])).filter(Boolean).slice(0, 4);
-      const weaknesses = (o.weaknesses || []).map((x) => item(x, ['text'])).filter(Boolean).slice(0, 4);
+      // 只引用「未發現」類來源的劣勢：保留「擷取頁面未見」的前提
+      const weaknesses = (o.weaknesses || []).map((x) => item(x, ['text'])).filter(Boolean).slice(0, 4)
+        .map((x) => (nfOnly(x) ? { ...x, text: keepNotFound(x.text) } : x));
       // 市場機會與威脅：威脅的急迫性依威脅等級（程式計算）；機會最高為中
       const marketItems = (o.market || []).map((x) => { const r = item(x, ['text']); if (!r) return null; if (x.kind === 'threat' && !r.refs.some((c) => c[0] === 'T')) { dropped++; return null; } /* 沒有引用威脅的不是威脅（例如資料限制、市場指標） */ const u = urgencyOf(r.refs); return { ...r, kind: x.kind === 'threat' || r.refs.some((c) => c[0] === 'T') ? 'threat' : 'opportunity', urgency: x.kind === 'threat' || u ? (u || 'low') : 'medium' }; }).filter(Boolean)
         .sort((a, b) => ({ high: 0, medium: 1, low: 2 }[a.urgency] - { high: 0, medium: 1, low: 2 }[b.urgency])).slice(0, 6);

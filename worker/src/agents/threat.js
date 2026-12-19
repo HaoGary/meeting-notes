@@ -13,6 +13,7 @@ export const ThreatSchema = z.object({
   summary: z.string().describe('1 句、50 字以內：最需要注意的威脅；不寫數字'),
   threats: z.array(z.object({
     name: z.string().describe('威脅名稱，16 字內，寫清楚誰做了什麼或什麼在變化'),
+    relevant: z.boolean().describe('是否會影響我方（或專案網站）所在產業的商品、價格、通路、顧客或競爭：false＝周邊產業或與本專案無直接關係的動態（例如機場餐飲、地方活動）'),
     category: z.enum(Object.keys(CATEGORIES)),
     force: z.enum(Object.keys(FORCES)).describe('五力分析中的歸屬'),
     eventIds: z.array(z.string()).describe('依據的事件編號（E 開頭），至少 1 個'),
@@ -30,6 +31,7 @@ const INSTRUCTIONS = `你是競爭情報分析師，要把系統偵測到的競�
 - 「已確認」表示連續兩次分析都看到或來自官方統計；「潛在」表示只在最新一次分析看到，可能是擷取範圍不同。
 規則（必須遵守）：
 - 只能依輸入的事件判斷；不可加入輸入以外的新聞、市場資訊、對品牌的既有印象，不可推測市占率或營收。
+- relevant：只有會影響本專案網站所在產業的商品、價格、通路、顧客或競爭時填 true；周邊產業、地方活動、與本專案無直接關係的動態填 false（不列為威脅，仍保留在事件時間軸）。
 - 每個威脅至少引用 1 個事件編號；同一功能、同一產業的事件歸為同一個威脅，不要拆開；沒有事件依據的威脅不要寫。
 - 不評分、不寫高中低等級（系統依規則計算）；文字中不可寫任何數字、百分比或金額。
 - 潛在事件的威脅，影響與策略要寫成「若確認」的條件語氣，驗證方式寫如何確認。
@@ -87,11 +89,12 @@ export function buildThreatSpec({ project, sites, events, ownFeatures = new Map(
     ...base, input: [{ role: 'user', content: [{ type: 'input_text', text }] }],
     estInputTokens: estimateTextTokens(INSTRUCTIONS + text) + 300, meta: { events: events.length, tiles: 0, pages: [] },
     postProcess: (o) => {
-      let dropped = 0; let weakLinks = 0;
+      let dropped = 0; let weakLinks = 0; let offTopic = 0;
       const threats = [];
       for (const t of o.threats || []) {
         const ids = [...new Set((t.eventIds || []).map((x) => String(x).trim().toUpperCase()))].filter((c) => byCode.has(c));
         if (!ids.length) { dropped++; continue; }
+        if (t.relevant === false) { offTopic++; continue; } // 與專案無直接關係：不列為威脅
         // 程式驗證編號；只有功能／需求類威脅可對應，且威脅名稱與建議標題要有共同關鍵詞（避免「促銷」對應到「公告入口」這類勉強的對應）
         let action = actionByCode.get(String(t.actionId || '').trim().toUpperCase()) || null;
         if (action && (!MAPPABLE_CATEGORIES.includes(t.category) || !sharesKeyword([t.name, ...(t.features || [])], action.title))) { action = null; weakLinks++; }
@@ -101,7 +104,7 @@ export function buildThreatSpec({ project, sites, events, ownFeatures = new Map(
         threats.push({ ...x, category: t.category, force: t.force, eventIds: ids.map((c) => byCode.get(c).id) });
       }
       const summary = clean(o.summary);
-      return { summary: NUM.test(summary) ? '' : summary, threats, weakLinks, generatedAt: new Date().toISOString(), _dropped: dropped };
+      return { summary: NUM.test(summary) ? '' : summary, threats, weakLinks, offTopic, generatedAt: new Date().toISOString(), _dropped: dropped };
     },
   };
 }

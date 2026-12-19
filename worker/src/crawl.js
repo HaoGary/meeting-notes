@@ -1,7 +1,7 @@
 // 網站探索與擷取（一個 crawl 任務 = 一個網站）
 // 流程：robots.txt → Sitemap → 首頁與內部連結（廣度優先）→ 每頁擷取文字／結構／樣式 → Desktop／Mobile 截圖 → 寫入 ca_pages
 import { randomUUID } from 'node:crypto';
-import { CONVERT_URL, TASK_CATS, bareHost, classify, crawlable, depthOf, diversify, inScope, isStoreCandidate, looksEmpty, normalizeUrl, parseExclude, parseRobots, parseSitemap, pageBaseOf, pathOf, patternOf, scopePrefixOf, shouldScope, urlPriority } from './discover.js';
+import { CONVERT_URL, TASK_CATS, bareHost, keyOf, classify, crawlable, depthOf, diversify, inScope, isStoreCandidate, looksEmpty, normalizeUrl, parseExclude, parseRobots, parseSitemap, pageBaseOf, pathOf, patternOf, scopePrefixOf, shouldScope, urlPriority } from './discover.js';
 import { interactPage } from './interact.js';
 import { extractInPage, looksLikeChallenge } from './extract.js';
 
@@ -14,15 +14,7 @@ const MAX_SHOT_HEIGHT = { desktop: 5000, mobile: 7000 };
 const NAV_TIMEOUT = 30_000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // 去重用的鍵：主機去掉 www（www 與非 www 視為同一頁）
-// 比對同一頁用：再去掉站內追蹤參數（例如雄獅的 fr=、廣告的 adid／ud1…；cid 只在有 adid 時視為廣告參數）；保存的網址不變
-const SOFT_TRACK = /^(fr|ref|adid|ud\d+)$/i;
-export const keyOf = (url) => {
-  try {
-    const u = new URL(url); const ad = u.searchParams.has('adid');
-    for (const k of [...u.searchParams.keys()]) if (SOFT_TRACK.test(k) || (ad && k === 'cid')) u.searchParams.delete(k);
-    return bareHost(u.hostname) + u.pathname + u.search;
-  } catch { return url; }
-};
+export { keyOf } from './discover.js';
 
 // 起始網址重新導向後實際使用的主機（例如 colatour.com.tw → www.colatour.com.tw）
 async function liveHostOf(url, guard) {

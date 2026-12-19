@@ -108,3 +108,25 @@ test('報告 Agent：延續優勢不列為建議；沒有引用威脅的「威�
   assert.deepEqual(out.recommendations.map((x) => x.title), ['補上評價']);
   assert.deepEqual(out.market.map((x) => x.text), ['競品促銷']);
 });
+
+test('報告 Agent：「未發現」類來源的劣勢保留「擷取頁面未見」前提', async () => {
+  const { keepNotFound } = await import('../src/agents/report.js');
+  assert.equal(keepNotFound('缺少評價／口碑資訊。'), '擷取頁面未見評價／口碑資訊。');
+  assert.equal(keepNotFound('擷取頁面未發現 App'), '擷取頁面未發現 App');
+  const gaps = [{ feature: '評價', text: '我方擷取頁面中未發現「評價」，競品B 有提供', evidence: [{ pageId: 'p2', siteId: 'b' }] }];
+  const s = buildReportSpec({ project: { name: 'P' }, sites, results, threats, events, gaps, pagesById, model: 'm' });
+  const out = s.postProcess({ headline: 'h', findings: [{ text: '缺少評價', type: 'fact', refs: ['G1'] }], insights: [], strengths: [], market: [], recommendations: [], conclusion: { situation: 's', nextSteps: [] },
+    weaknesses: [{ text: '缺少評價', refs: ['G1'] }, { text: '表單被遮擋', refs: ['C2'] }] });
+  assert.deepEqual(out.weaknesses.map((x) => x.text), ['擷取頁面未見評價', '表單被遮擋']);
+  assert.equal(out.findings[0].text, '擷取頁面未見評價');
+});
+
+test('資料完整度：缺少關鍵頁面類型、只有手動截圖、重複頁面自動列為資料限制', async () => {
+  const { coverageLimits } = await import('../src/agents/coverage.js');
+  const pages = [
+    { site_id: 'a', status: 'done', category: 'search', source: 'link', url: 'https://a.com/search' }, { site_id: 'a', status: 'done', category: 'detail', source: 'link', url: 'https://a.com/d/1' }, { site_id: 'a', status: 'done', category: 'form', source: 'link', url: 'https://a.com/form' },
+    { site_id: 'b', status: 'done', category: 'listing', source: 'link', url: 'https://b.com/c/hk?fr=1' }, { site_id: 'b', status: 'done', category: 'listing', source: 'link', url: 'https://b.com/c/hk?fr=2' },
+    { site_id: 'b', status: 'done', category: 'detail', source: 'manual', url: 'manual://1' }, { site_id: 'b', status: 'failed', category: 'form', source: 'link', url: 'https://b.com/form' },
+  ];
+  assert.deepEqual(coverageLimits({ sites, pages }), ['競品B：未擷取到搜尋結果頁（只有分類列表頁）、表單或聯絡頁；只有手動截圖（商品詳情頁 1 張）；2 個擷取頁面中有 1 頁重複']);
+});

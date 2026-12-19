@@ -192,3 +192,13 @@ export function looksEmpty({ title = '', text = '', media = 0 }) {
   return (!String(text).trim() && !media) || EMPTY_TITLE.test(title) || EMPTY_TEXT.test(String(text).slice(0, 300));
 }
 
+
+// 比對同一頁用：再去掉站內追蹤參數（例如雄獅的 fr=、廣告的 adid／ud1…；cid 只在有 adid 時視為廣告參數）；保存的網址不變
+const SOFT_TRACK = /^(fr|ref|adid|ud\d+)$/i;
+export const keyOf = (url) => {
+  try {
+    const u = new URL(url); const ad = u.searchParams.has('adid');
+    for (const k of [...u.searchParams.keys()]) if (SOFT_TRACK.test(k) || (ad && k === 'cid')) u.searchParams.delete(k);
+    return bareHost(u.hostname) + u.pathname + u.search;
+  } catch { return url; }
+};

@@ -20,6 +20,7 @@ import { buildShotsSpec } from './agents/shots.js';
 import { buildFlowplanSpec } from './agents/flowplan.js';
 import { buildMarketSpec, buildMarketMetrics, buildPopulationMetrics } from './agents/market.js';
 import { buildReportSpec } from './agents/report.js';
+import { coverageLimits } from './agents/coverage.js';
 import { runThreatAnalysis } from './threat/index.js';
 import { CACHE_AGENTS, CACHE_DAYS, fingerprintOf, originKey, pagePathsOf, remapPages } from './cache.js';
 
@@ -121,6 +122,7 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
     else if (d.insufficient) limitations.push(`${s.name} 的${LABEL[key]}分析資料不足（${d.reason}）`);
   }
   for (const s of allSites.filter((x) => !sites.includes(x))) limitations.push(`${s.name} 尚未擷取，未納入分析`);
+  limitations.push(...coverageLimits({ sites, pages, tasks: project.settings?.tasks })); // 關鍵頁面類型缺少、只有手動截圖、重複頁面
 
   // 2. 跨網站分析
   const siteResults = Object.fromEntries(Object.keys(SITE_AGENTS).map((k) => [k, Object.fromEntries(Object.entries(results[k] || {}).filter(([, d]) => usable(d)))]));
