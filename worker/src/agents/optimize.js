@@ -8,6 +8,7 @@ import { estimateTextTokens } from './context.js';
 import { factsText, resolveFacts, stripFactIds } from './facts.js';
 import { DEFAULT_TASKS, TASK_LABEL, addUnverified, basisText, confidenceOf, isHypothetical, isUnverified, rankItems } from './verify.js';
 
+export const A11Y = /無障礙|替代文字|alt 屬性|\balt\b|對比度|螢幕閱讀|讀屏|鍵盤操作|aria-/i;
 export const AREAS = ['UI/UX', '功能', '響應式', '架構', '信任', '內容'];
 export const OptimizeSchema = z.object({
   items: z.array(z.object({
@@ -68,6 +69,9 @@ export function buildOptimizeSpec({ project, sites, facts: F, compare, pagesById
   if (!own && !F.facts.some((f) => f.kind === 'strength' || f.kind === 'feature')) return { ...base, instructions: '', insufficient: '沒有可參考的競品優點' };
   const tasks = (project.settings?.tasks || DEFAULT_TASKS).filter((k) => TASK_LABEL[k]);
   const focus = !!briefText(project); // 有分析說明：主題以外的建議標示 offTopic（畫面列為「其他發現」）
+  // 無障礙類問題：分析說明沒有提到無障礙時一律算主題以外（AI 判斷不穩定，由程式決定）
+  const a11yOff = focus && !A11Y.test(briefText(project));
+  const isOff = (it, text) => focus && (it.relevance === 'other' || (a11yOff && A11Y.test(text)));
   const instructions = own
     ? `你是網站優化顧問，要為「${own.name}」（我方）提出改善建議，並參考競品做得好的地方。\n${RULES}\n- 每條建議的 ownFacts 至少引用 1 個我方的事實（我方問題、觀察或功能差距 M 編號），current 必須是這些事實中實際看到的內容；參考競品做法時，compFacts 引用該競品的事實。\n- 不要寫優先級，優先級由系統依影響程度與依據計算。\n- 我方已經做得好、不輸競品的地方不是缺口：kind 填 keep（最高列為 P2）；優先找出我方真正的問題與落後之處（kind 填 fix）。\n- 禁止假設語氣：不可使用「若、如果、假如、可能、或許、也許、建議確認、需確認」；看不到、無法確認的內容不能當成建議，寫進 dataGaps。\n- task 只能從本專案勾選的分析任務中選擇：${tasks.map((k) => TASK_LABEL[k]).join('、')}。`
     : `你是網站優化顧問。本專案沒有標示我方網站，請整理各競品值得參考的做法，作為同類網站的參考做法。\n${RULES}\n- 每條建議引用展示該做法的網站事實；problem 寫「常見的問題或缺口」，solution 寫可參考的具體做法與網站。`;
@@ -84,7 +88,7 @@ export function buildOptimizeSpec({ project, sites, facts: F, compare, pagesById
   ].filter(Boolean).join('\n\n');
   const clean = (t) => stripFactIds(cleanText(t, pagesById));
   const order = { P0: 0, P1: 1, P2: 2 };
-  if (own) return buildOwn({ base: { ...base, schema: ownSchema(tasks) }, instructions, text, own, sites, F, pagesById, clean, name, tasks, focus });
+  if (own) return buildOwn({ base: { ...base, schema: ownSchema(tasks) }, instructions, text, own, sites, F, pagesById, clean, name, tasks, focus, isOff });
   return {
     ...base, instructions, input: [{ role: 'user', content: [{ type: 'input_text', text }] }],
     estInputTokens: estimateTextTokens(instructions + text) + 200, meta: { facts: F.facts.length, tiles: 0, pages: [] },
@@ -96,7 +100,7 @@ export function buildOptimizeSpec({ project, sites, facts: F, compare, pagesById
         const r = resolveFacts(it.facts, F.factById);
         if (!r.valid.length) { dropped++; return null; }
         if (own && !r.valid.some((id) => F.factById.get(id).siteId === own.id)) { dropped++; return null; } // 我方建議必須有我方依據
-        return { offTopic: focus && it.relevance === 'other', priority: it.priority, area: it.area, title: clean(it.title), problem: clean(it.problem), solution: clean(it.solution),
+        return { offTopic: isOff(it, `${it.title}${it.problem}`), priority: it.priority, area: it.area, title: clean(it.title), problem: clean(it.problem), solution: clean(it.solution),
           benefit: clean(it.benefit), cost: it.cost, evidence: r.evidence, sites: r.siteIds.map(name) };
       }).filter(Boolean).map((x) => (x.offTopic && x.priority === 'P0' ? { ...x, priority: 'P1' } : x)).sort((a, b) => (a.offTopic - b.offTopic) || order[a.priority] - order[b.priority]);
       // 標題相同的建議合併（保留優先級較高的一條，依據合併）
@@ -114,7 +118,7 @@ export function buildOptimizeSpec({ project, sites, facts: F, compare, pagesById
 }
 
 // 比較模式：必要欄位檢查、假設語氣與未驗證檢查、可信度與優先順序由程式計算
-function buildOwn({ base, instructions, text, own, sites, F, pagesById, clean, name, tasks, focus }) {
+function buildOwn({ base, instructions, text, own, sites, F, pagesById, clean, name, tasks, focus, isOff }) {
   const hasShot = (e) => { const p = pagesById.get(e.pageId); return !!p && Object.keys(p.shots || {}).length > 0; };
   return {
     ...base, instructions, input: [{ role: 'user', content: [{ type: 'input_text', text }] }],
@@ -138,7 +142,7 @@ function buildOwn({ base, instructions, text, own, sites, F, pagesById, clean, n
         const compEvidence = all.filter((e) => e.siteId !== own.id);
         const ownShots = new Set(ownEvidence.filter(hasShot).map((e) => e.pageId)).size;
         const compShots = new Set(compEvidence.filter(hasShot).map((e) => e.pageId)).size;
-        out.push({ offTopic: focus && it.relevance === 'other', keep: it.kind === 'keep', area: it.area, ...t, task: it.task, taskLabel: TASK_LABEL[it.task], impact: it.impact, cost: it.cost, ownShots, compShots, confidence: confidenceOf(ownShots, compShots),
+        out.push({ offTopic: isOff(it, `${it.title}${it.current}`), keep: it.kind === 'keep', area: it.area, ...t, task: it.task, taskLabel: TASK_LABEL[it.task], impact: it.impact, cost: it.cost, ownShots, compShots, confidence: confidenceOf(ownShots, compShots),
           ownEvidence, compEvidence, evidence: [...ownEvidence, ...compEvidence].slice(0, 6),
           sites: [...new Set([own.id, ...compIds.map((id) => F.factById.get(id).siteId)])].map(name),
           // 相容舊畫面、結論摘要：problem／benefit

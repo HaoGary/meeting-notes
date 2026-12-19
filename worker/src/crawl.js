@@ -14,7 +14,15 @@ const MAX_SHOT_HEIGHT = { desktop: 5000, mobile: 7000 };
 const NAV_TIMEOUT = 30_000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // 去重用的鍵：主機去掉 www（www 與非 www 視為同一頁）
-export const keyOf = (url) => { try { const u = new URL(url); return bareHost(u.hostname) + u.pathname + u.search; } catch { return url; } };
+// 比對同一頁用：再去掉站內追蹤參數（例如雄獅的 fr=、廣告的 adid／ud1…；cid 只在有 adid 時視為廣告參數）；保存的網址不變
+const SOFT_TRACK = /^(fr|ref|adid|ud\d+)$/i;
+export const keyOf = (url) => {
+  try {
+    const u = new URL(url); const ad = u.searchParams.has('adid');
+    for (const k of [...u.searchParams.keys()]) if (SOFT_TRACK.test(k) || (ad && k === 'cid')) u.searchParams.delete(k);
+    return bareHost(u.hostname) + u.pathname + u.search;
+  } catch { return url; }
+};
 
 // 起始網址重新導向後實際使用的主機（例如 colatour.com.tw → www.colatour.com.tw）
 async function liveHostOf(url, guard) {

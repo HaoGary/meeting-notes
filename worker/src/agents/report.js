@@ -39,6 +39,7 @@ const INSTRUCTIONS = `你是競品分析報告的主筆，要把各分析模組�
 - 合併重複與相似的內容：同一件事在不同模組出現時只寫一次（例如比較表的缺點與改善建議是同一件事）。
 - 找出跨模組的關聯：例如競品促銷（威脅）＋旺季月份（市場指標）＋我方缺少入口（劣勢）→ 影響放大。
 - 區分事實與推論：fact 只能是來源直接寫出的內容；綜合多個來源得出的判斷是 inference。
+- 標示「延續優勢」的改善建議是我方已經做得好的地方，寫在優勢，不要放進建議。
 - 有使用者的分析說明時，報告以說明的主題為主；標示「其他」的來源（主題以外）不要放進核心發現、關鍵洞察與主要建議，只能寫在優劣勢。
 - 數字只能照抄來源中的數字，不可自己計算或估計。
 - 人口指標（全國人口，戶籍地）只能說明潛在客群住在哪裡與年齡結構，不可寫成需求、購買力或市場規模，也不可推論競品的客群。
@@ -110,7 +111,7 @@ export function buildReportSpec({ project, sites, results, threats = [], events 
     const code = add('O', it.title, pageSrc(it.ownEvidence || it.evidence));
     oByCode.set(code, it);
     if (it.offTopic) off.add(code);
-    lines.push(`${code}｜改善建議${it.offTopic ? '（其他）' : ''}｜${it.priority}｜影響${it.impact || '—'}｜成本${it.cost || '—'}｜${it.title}：${it.current || it.problem || ''}${it.competitor ? `；競品：${it.competitor}` : ''}`);
+    lines.push(`${code}｜改善建議${it.offTopic ? '（其他）' : ''}${it.keep ? '（延續優勢）' : ''}｜${it.priority}｜影響${it.impact || '—'}｜成本${it.cost || '—'}｜${it.title}：${it.current || it.problem || ''}${it.competitor ? `；競品：${it.competitor}` : ''}`);
   }
   // 市場（D 指標、P 機會）
   if (market) {
@@ -176,12 +177,13 @@ export function buildReportSpec({ project, sites, results, threats = [], events 
       const strengths = (o.strengths || []).map((x) => item(x, ['text'])).filter(Boolean).slice(0, 4);
       const weaknesses = (o.weaknesses || []).map((x) => item(x, ['text'])).filter(Boolean).slice(0, 4);
       // 市場機會與威脅：威脅的急迫性依威脅等級（程式計算）；機會最高為中
-      const marketItems = (o.market || []).map((x) => { const r = item(x, ['text']); if (!r) return null; const u = urgencyOf(r.refs); return { ...r, kind: x.kind === 'threat' || r.refs.some((c) => c[0] === 'T') ? 'threat' : 'opportunity', urgency: x.kind === 'threat' || u ? (u || 'low') : 'medium' }; }).filter(Boolean)
+      const marketItems = (o.market || []).map((x) => { const r = item(x, ['text']); if (!r) return null; if (x.kind === 'threat' && !r.refs.some((c) => c[0] === 'T')) { dropped++; return null; } /* 沒有引用威脅的不是威脅（例如資料限制、市場指標） */ const u = urgencyOf(r.refs); return { ...r, kind: x.kind === 'threat' || r.refs.some((c) => c[0] === 'T') ? 'threat' : 'opportunity', urgency: x.kind === 'threat' || u ? (u || 'low') : 'medium' }; }).filter(Boolean)
         .sort((a, b) => ({ high: 0, medium: 1, low: 2 }[a.urgency] - { high: 0, medium: 1, low: 2 }[b.urgency])).slice(0, 6);
       // 建議：優先順序由程式計算 —— 沿用對應改善建議的優先級（取最高）；對應高風險威脅提高一級；主題以外不列 P0；沒有對應改善建議的最高 P1
       const recommendations = (o.recommendations || []).map((x) => {
         const r = item(x, ['title', 'solves']); if (!r) return null;
         const os = r.refs.map((c) => oByCode.get(c)).filter(Boolean);
+        if (os.length && os.every((it) => it.keep)) { dropped++; return null; } // 延續優勢不是建議（已在優勢）
         let p = os.length ? os.map((it) => it.priority || 'P2').sort((a, b) => RANK[a] - RANK[b])[0] : 'P2';
         const urgency = urgencyOf(r.refs);
         const raised = urgency === 'high' && p !== 'P0';

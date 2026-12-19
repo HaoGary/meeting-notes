@@ -120,6 +120,10 @@ test('Optimize（比較模式）：必要欄位、我方依據、假設語氣、
   const focused = fspec.postProcess({ items: [item('補上 App 下載', { relevance: 'other', competitor: '競品B 做法', compFacts: [comp] }), item('移動搜尋框', { relevance: 'direct' })], dataGaps: [] });
   assert.deepEqual(focused.items.map((x) => [x.title, x.offTopic, x.priority]), [['移動搜尋框', false, 'P0'], ['補上 App 下載', true, 'P1']]);
   assert.equal(spec.postProcess({ items: [item('補上 App 下載', { relevance: 'other' })], dataGaps: [] }).items[0].offTopic, false);
+  // 無障礙類：分析說明沒提到無障礙時一律算主題以外；說明提到時照 AI 判斷
+  assert.equal(fspec.postProcess({ items: [item('補齊圖片替代文字', { relevance: 'direct' })], dataGaps: [] }).items[0].offTopic, true);
+  const aspec = buildOptimizeSpec({ project: { name: 'P', description: '分析網站無障礙', settings: { tasks: ['find', 'convert'] } }, sites, facts: F, compare: null, pagesById, model: 'gpt-5.5' });
+  assert.equal(aspec.postProcess({ items: [item('補齊圖片替代文字', { relevance: 'direct' })], dataGaps: [] }).items[0].offTopic, false);
 });
 
 test('Optimize（市場研究模式）：假設語氣的做法剔除', () => {

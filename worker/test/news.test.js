@@ -99,3 +99,10 @@ test('News Agent 後處理：產業新聞的展覽、獎項類不列為事件（
   const out = buildNewsSpec({ results, model: 'm' }).postProcess({ items: ['N1', 'N2', 'N3'].map((id) => ({ id, relevant: true, type: 'other', title: id, cluster: id })) });
   assert.deepEqual(out.items.map((x) => x.code), ['N2', 'N3']);
 });
+
+test('擷取比對鍵：忽略站內追蹤參數（fr、adid、ud1；有 adid 時的 cid），一般 cid 保留', async () => {
+  const { keyOf } = await import('../src/crawl.js');
+  assert.equal(keyOf('https://travel.liontravel.com/category/x?fr=cg350'), keyOf('https://travel.liontravel.com/category/x'));
+  assert.equal(keyOf('https://www.kkday.com/zh-tw?adid=1&cid=7725&ud1=E'), 'kkday.com/zh-tw');
+  assert.equal(keyOf('https://x.com/a?cid=3&page=2'), 'x.com/a?cid=3&page=2');
+});

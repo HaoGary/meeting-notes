@@ -97,3 +97,14 @@ test('改善建議排序：延續既有優勢（keep）最高 P2', async () => {
   const out = rankItems([{ title: 'a', impact: '高', confidence: '高', cost: '低', keep: true }, { title: 'b', impact: '高', confidence: '高', cost: '低' }]);
   assert.deepEqual(out.map((x) => [x.title, x.priority]), [['b', 'P0'], ['a', 'P2']]);
 });
+
+test('報告 Agent：延續優勢不列為建議；沒有引用威脅的「威脅」不採用', () => {
+  const r2 = { ...results, optimize: { items: [{ id: 'o1', title: '保留篩選', priority: 'P2', impact: '中', cost: '低', current: '篩選完整', keep: true }, { id: 'o2', title: '補上評價', priority: 'P0', impact: '高', cost: '中', current: '未見評價' }] } };
+  const s = buildReportSpec({ project: { name: 'P', description: '分析首頁搜尋' }, sites, results: r2, threats, events, pagesById, model: 'm' });
+  assert.match(s.input[0].content[0].text, /O1｜改善建議（延續優勢）｜P2/);
+  const out = s.postProcess({ headline: 'h', findings: [], insights: [], strengths: [], weaknesses: [], conclusion: { situation: 's', nextSteps: [] },
+    market: [{ kind: 'threat', text: '資料低估市場', refs: ['D1'] }, { kind: 'threat', text: '競品促銷', refs: ['T1'] }],
+    recommendations: [{ title: '保留篩選', solves: 's', refs: ['O1'] }, { title: '補上評價', solves: 's', refs: ['O2'] }] });
+  assert.deepEqual(out.recommendations.map((x) => x.title), ['補上評價']);
+  assert.deepEqual(out.market.map((x) => x.text), ['競品促銷']);
+});
