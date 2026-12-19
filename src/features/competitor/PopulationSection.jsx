@@ -36,7 +36,6 @@ function Pyramid({ bands, from, to, compact }) {
         <text x={mid - label / 2 - 4} y={H - 6} textAnchor="end" fontSize="11.5" fontWeight="600" fill={MALE}>男</text>
         <text x={mid + label / 2 + 4} y={H - 6} fontSize="11.5" fontWeight="600" fill={FEMALE}>女</text>
       </Box>
-      <Typography fontSize={12} color="text.secondary" mt={0.5}>深色為目標年齡層；滑過長條看人數。</Typography>
     </Box>
   );
 }

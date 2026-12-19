@@ -39,7 +39,7 @@ const INSTRUCTIONS = `你是競品分析報告的主筆，要把各分析模組�
 - 合併重複與相似的內容：同一件事在不同模組出現時只寫一次（例如比較表的缺點與改善建議是同一件事）。
 - 找出跨模組的關聯：例如競品促銷（威脅）＋旺季月份（市場指標）＋我方缺少入口（劣勢）→ 影響放大。
 - 區分事實與推論：fact 只能是來源直接寫出的內容；綜合多個來源得出的判斷是 inference。
-- 有使用者的分析說明時，報告以說明的主題為主；主題以外的改善建議（標示「其他」）不要放進核心發現與主要建議。
+- 有使用者的分析說明時，報告以說明的主題為主；標示「其他」的來源（主題以外）不要放進核心發現、關鍵洞察與主要建議，只能寫在優劣勢。
 - 數字只能照抄來源中的數字，不可自己計算或估計。
 - 人口指標（全國人口，戶籍地）只能說明潛在客群住在哪裡與年齡結構，不可寫成需求、購買力或市場規模，也不可推論競品的客群。
 - 資料限制（例如某競品資料不足）要在局勢判斷或結論中簡短提到。
@@ -54,15 +54,25 @@ const FACT_KINDS = ['C', 'H', 'G', 'D', 'E', 'O'];
 const RANK = { P0: 0, P1: 1, P2: 2 };
 const COST = { 低: 0, 中: 1, 高: 2 };
 
+// 主題判斷（有分析說明時）：比較類來源（C／H／G）與說明沒有共同的關鍵詞 → 主題以外
+// 主題詞＝分析說明＋主題內改善建議（AI 已判斷）的標題；動詞、通用詞不算
+const STOP = new Set(['分析', '析目', '目前', '前的', '頁的', '的搜', '尋功', '功能', '網站', '我方', '競品', '服務', '提供', '內容', '資訊', '整體',
+  '強化', '補強', '保留', '留並', '並凸', '凸顯', '顯多', '呈現', '串接', '接搜', '尋到', '到詳', '補上', '補齊', '提升', '優化', '加入', '新增', '入口', '完整', '頁面', '設計', '調整', '改善', '確認']);
+const grams = (t) => { const x = String(t || '').replace(/[\s「」（）()、，,。：:；;！？?／/・\-A-Za-z0-9]+/g, ''); const g = new Set(); for (let i = 0; i < x.length - 1; i++) { const k = x.slice(i, i + 2); if (!STOP.has(k)) g.add(k); } return g; };
+const onTopic = (brief, text) => { if (!brief.size) return true; for (const k of grams(text)) if (brief.has(k)) return true; return false; };
+
 /**
  * results：各模組結果（compare／optimize／market／master 的 project 資料）；threats：目前的威脅（含最新評分與相關事件）
  */
-export function buildReportSpec({ project, sites, results, threats = [], events = [], limitations = [], pagesById, model, maxOutputTokens = 8000 }) {
+export function buildReportSpec({ project, sites, results, threats = [], events = [], gaps = null, limitations = [], pagesById, model, maxOutputTokens = 8000 }) {
   const base = { agent: 'report', siteId: null, model, maxOutputTokens, schema: ReportSchema, instructions: INSTRUCTIONS, evidenceFields: [], pagesById, reasoningEffort: 'low' };
   const ok = (d) => (d && !d.insufficient ? d : null);
   const compare = ok(results.compare); const optimize = ok(results.optimize); const market = ok(results.market);
   if (!compare && !optimize?.items?.length) return { ...base, insufficient: '比較與改善建議都沒有完成，無法產生報告' };
   const own = sites.find((s) => s.is_own) || null;
+  const briefG = grams(String(project?.description || '').slice(0, 200));
+  if (briefG.size) for (const it of results.optimize?.items || []) if (!it.offTopic) for (const g of grams(it.title)) briefG.add(g);
+  const off = new Set(); // 主題以外的來源編號（程式判斷）
   const src = new Map(); // code → { kind, text, sources: [...] }
   const add = (kind, text, sources = []) => { const code = `${kind}${[...src.keys()].filter((k) => k[0] === kind).length + 1}`; src.set(code, { kind, text, sources }); return code; };
   const pageSrc = (ev = []) => ev.slice(0, 2).map((e) => ({ type: 'page', pageId: e.pageId, siteId: e.siteId, device: e.device || null }));
@@ -72,14 +82,24 @@ export function buildReportSpec({ project, sites, results, threats = [], events 
   if (compare) {
     const per = own ? compare.perSite?.[own.id] : null;
     if (per) {
-      for (const x of per.strengths || []) { const t = typeof x === 'string' ? x : x.text; if (t) lines.push(`${add('C', `我方優點：${t}`, pageSrc(x.evidence))}｜我方優點：${t}`); }
-      for (const x of per.weaknesses || []) { const t = typeof x === 'string' ? x : x.text; if (t) lines.push(`${add('C', `我方缺點：${t}`, pageSrc(x.evidence))}｜我方缺點：${t}`); }
+      for (const [label, list] of [['我方優點', per.strengths], ['我方缺點', per.weaknesses]]) for (const x of list || []) {
+        const t = typeof x === 'string' ? x : x.text; if (!t) continue;
+        const code = add('C', `${label}：${t}`, pageSrc(x.evidence)); const o = !onTopic(briefG, t); if (o) off.add(code);
+        lines.push(`${code}｜${label}${o ? '（其他）' : ''}：${t}`);
+      }
     }
-    for (const h of (compare.highlights || []).slice(0, 6)) lines.push(`${add('H', `${h.title}：${h.detail}`, pageSrc(h.evidence))}｜關鍵差異：${h.title}：${h.detail}`);
+    for (const h of (compare.highlights || []).slice(0, 6)) {
+      const code = add('H', `${h.title}：${h.detail}`, pageSrc(h.evidence)); const o = !onTopic(briefG, `${h.title}${h.detail}`); if (o) off.add(code);
+      lines.push(`${code}｜關鍵差異${o ? '（其他）' : ''}：${h.title}：${h.detail}`);
+    }
     if (own) {
-      for (const m of (compare.matrix || []).filter((x) => x.values?.[own.id] !== 'yes' && sites.some((s) => s.id !== own.id && x.values?.[s.id] === 'yes')).slice(0, 6)) {
-        const who = sites.filter((s) => s.id !== own.id && m.values?.[s.id] === 'yes').map((s) => s.name).join('、');
-        lines.push(`${add('G', `競品有、我方未發現：${m.feature}（${who}）`)}｜功能差距：${m.feature}（${who}有，我方擷取頁面未發現）`);
+      // 功能差距：優先用事實清單的功能差距（附競品頁面依據）；沒有時依比較矩陣
+      const list = gaps ? gaps.map((g) => ({ feature: g.feature, text: g.text, evidence: g.evidence || [] }))
+        : (compare.matrix || []).filter((x) => x.values?.[own.id] !== 'yes' && sites.some((s) => s.id !== own.id && x.values?.[s.id] === 'yes'))
+          .map((m) => ({ feature: m.feature, text: `${m.feature}（${sites.filter((s) => s.id !== own.id && m.values?.[s.id] === 'yes').map((s) => s.name).join('、')}有、我方未發現）`, evidence: [] }));
+      for (const g of list.slice(0, 6)) {
+        const code = add('G', g.text, pageSrc(g.evidence)); const o = !onTopic(briefG, g.feature); if (o) off.add(code);
+        lines.push(`${code}｜功能差距${o ? '（其他）' : ''}：${g.text}`);
       }
     }
     if (compare.summary) lines.push(`比較摘要：${compare.summary}`);
@@ -89,6 +109,7 @@ export function buildReportSpec({ project, sites, results, threats = [], events 
   for (const it of (optimize?.items || []).slice(0, 10)) {
     const code = add('O', it.title, pageSrc(it.ownEvidence || it.evidence));
     oByCode.set(code, it);
+    if (it.offTopic) off.add(code);
     lines.push(`${code}｜改善建議${it.offTopic ? '（其他）' : ''}｜${it.priority}｜影響${it.impact || '—'}｜成本${it.cost || '—'}｜${it.title}：${it.current || it.problem || ''}${it.competitor ? `；競品：${it.competitor}` : ''}`);
   }
   // 市場（D 指標、P 機會）
@@ -148,8 +169,10 @@ export function buildReportSpec({ project, sites, results, threats = [], events 
     postProcess: (o) => {
       dropped = 0;
       // 核心發現：事實必須引用事實類來源（比較、指標、事件、改善建議的現況），否則改為推論
-      const findings = (o.findings || []).map((x) => { const r = item(x, ['text']); if (!r) return null; const fact = x.type === 'fact' && r.refs.some((c) => FACT_KINDS.includes(c[0])); return { ...r, type: fact ? 'fact' : 'inference' }; }).filter(Boolean).slice(0, 5);
-      const insights = (o.insights || []).map((x) => item(x, ['title', 'finding', 'why', 'impact'])).filter(Boolean).slice(0, 4);
+      // 核心發現、洞察：只引用主題以外來源（比較、功能差距、改善建議）的不採用；市場與威脅來源不受影響
+      const offOnly = (r) => r.refs.every((c) => off.has(c));
+      const findings = (o.findings || []).map((x) => { const r = item(x, ['text']); if (!r) return null; if (offOnly(r)) { dropped++; return null; } const fact = x.type === 'fact' && r.refs.some((c) => FACT_KINDS.includes(c[0])); return { ...r, type: fact ? 'fact' : 'inference' }; }).filter(Boolean).slice(0, 5);
+      const insights = (o.insights || []).map((x) => item(x, ['title', 'finding', 'why', 'impact'])).filter((x) => x && !offOnly(x)).slice(0, 4);
       const strengths = (o.strengths || []).map((x) => item(x, ['text'])).filter(Boolean).slice(0, 4);
       const weaknesses = (o.weaknesses || []).map((x) => item(x, ['text'])).filter(Boolean).slice(0, 4);
       // 市場機會與威脅：威脅的急迫性依威脅等級（程式計算）；機會最高為中
@@ -168,7 +191,7 @@ export function buildReportSpec({ project, sites, results, threats = [], events 
         const cost = os.length ? os.map((it) => it.cost).filter(Boolean).sort((a, b) => COST[b] - COST[a])[0] || null : null;
         return { ...r, priority: p, raised, urgency, cost, offTopic, actionIds: os.map((it) => it.id) };
       }).filter(Boolean);
-      let p0 = 0; for (const x of recommendations) if (x.priority === 'P0' && ++p0 > 2) x.priority = 'P1';
+      let p0 = 0; for (const x of recommendations) if (x.priority === 'P0' && ++p0 > 3) x.priority = 'P1'; // 與改善建議相同：P0 最多 3 項
       recommendations.sort((a, b) => RANK[a.priority] - RANK[b.priority] || (COST[a.cost] ?? 1) - (COST[b.cost] ?? 1));
       const situation = clean(o.conclusion?.situation); const nextSteps = (o.conclusion?.nextSteps || []).map(clean).filter(Boolean).slice(0, 3);
       const headline = clean(o.headline);

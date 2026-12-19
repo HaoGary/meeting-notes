@@ -149,7 +149,6 @@ export default function MarketInsight({ insight, codes, ctl = {}, title = 'AI �
             </Box>
             {!!insight.opportunities?.length && (
               <Box>
-                <Typography fontSize={14} fontWeight={700} mb={1}>市場機會</Typography>
                 <PairTable testid="ca-insight-opps" head={['機會', '說明與市場指標']} rows={insight.opportunities.map((x) => [x.title,
                   <><Typography fontSize={13.5} lineHeight={1.65}>{x.detail}{x.sites?.length ? `（競品：${x.sites.join('、')}）` : ''}</Typography><Box mt={0.5}>{x.metrics.map((m) => <MetricChip key={m.id} m={m} />)}</Box></>])} />
               </Box>

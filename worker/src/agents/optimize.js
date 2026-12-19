@@ -39,6 +39,7 @@ export function ownSchema(tasks) {
       impact: z.enum(['高', '中', '低']).describe('影響程度：高＝直接影響找商品、看詳情、轉換等主要任務；中＝對體驗有明顯幫助；低＝細節'),
       cost: z.enum(['低', '中', '高']).describe('開發成本'),
       relevance: z.enum(['direct', 'other']).describe('與使用者分析說明的關係：direct＝直接回答分析說明要看的主題；other＝主題以外的發現（仍有依據，但不是這次要回答的問題）；沒有分析說明時一律填 direct'),
+      kind: z.enum(['fix', 'keep']).describe('fix＝我方有問題、缺口或明顯落後競品；keep＝我方已經做得好或不輸競品，只是延續、凸顯或微調'),
       ownFacts: z.array(z.string()).describe('支持「我方現況」的我方事實編號（F 或 M），至少 1 個'),
       compFacts: z.array(z.string()).describe('支持「競品做法」的競品事實編號；competitor 為 null 時填空陣列'),
     })).describe('3–8 條；相同或相似的建議合併成一條'),
@@ -68,7 +69,7 @@ export function buildOptimizeSpec({ project, sites, facts: F, compare, pagesById
   const tasks = (project.settings?.tasks || DEFAULT_TASKS).filter((k) => TASK_LABEL[k]);
   const focus = !!briefText(project); // 有分析說明：主題以外的建議標示 offTopic（畫面列為「其他發現」）
   const instructions = own
-    ? `你是網站優化顧問，要為「${own.name}」（我方）提出改善建議，並參考競品做得好的地方。\n${RULES}\n- 每條建議的 ownFacts 至少引用 1 個我方的事實（我方問題、觀察或功能差距 M 編號），current 必須是這些事實中實際看到的內容；參考競品做法時，compFacts 引用該競品的事實。\n- 不要寫優先級，優先級由系統依影響程度與依據計算。\n- 禁止假設語氣：不可使用「若、如果、假如、可能、或許、也許、建議確認、需確認」；看不到、無法確認的內容不能當成建議，寫進 dataGaps。\n- task 只能從本專案勾選的分析任務中選擇：${tasks.map((k) => TASK_LABEL[k]).join('、')}。`
+    ? `你是網站優化顧問，要為「${own.name}」（我方）提出改善建議，並參考競品做得好的地方。\n${RULES}\n- 每條建議的 ownFacts 至少引用 1 個我方的事實（我方問題、觀察或功能差距 M 編號），current 必須是這些事實中實際看到的內容；參考競品做法時，compFacts 引用該競品的事實。\n- 不要寫優先級，優先級由系統依影響程度與依據計算。\n- 我方已經做得好、不輸競品的地方不是缺口：kind 填 keep（最高列為 P2）；優先找出我方真正的問題與落後之處（kind 填 fix）。\n- 禁止假設語氣：不可使用「若、如果、假如、可能、或許、也許、建議確認、需確認」；看不到、無法確認的內容不能當成建議，寫進 dataGaps。\n- task 只能從本專案勾選的分析任務中選擇：${tasks.map((k) => TASK_LABEL[k]).join('、')}。`
     : `你是網站優化顧問。本專案沒有標示我方網站，請整理各競品值得參考的做法，作為同類網站的參考做法。\n${RULES}\n- 每條建議引用展示該做法的網站事實；problem 寫「常見的問題或缺口」，solution 寫可參考的具體做法與網站。`;
   const name = (id) => sites.find((s) => s.id === id)?.name;
   const text = [
@@ -137,7 +138,7 @@ function buildOwn({ base, instructions, text, own, sites, F, pagesById, clean, n
         const compEvidence = all.filter((e) => e.siteId !== own.id);
         const ownShots = new Set(ownEvidence.filter(hasShot).map((e) => e.pageId)).size;
         const compShots = new Set(compEvidence.filter(hasShot).map((e) => e.pageId)).size;
-        out.push({ offTopic: focus && it.relevance === 'other', area: it.area, ...t, task: it.task, taskLabel: TASK_LABEL[it.task], impact: it.impact, cost: it.cost, ownShots, compShots, confidence: confidenceOf(ownShots, compShots),
+        out.push({ offTopic: focus && it.relevance === 'other', keep: it.kind === 'keep', area: it.area, ...t, task: it.task, taskLabel: TASK_LABEL[it.task], impact: it.impact, cost: it.cost, ownShots, compShots, confidence: confidenceOf(ownShots, compShots),
           ownEvidence, compEvidence, evidence: [...ownEvidence, ...compEvidence].slice(0, 6),
           sites: [...new Set([own.id, ...compIds.map((id) => F.factById.get(id).siteId)])].map(name),
           // 相容舊畫面、結論摘要：problem／benefit

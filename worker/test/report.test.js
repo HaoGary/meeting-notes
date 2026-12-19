@@ -20,12 +20,12 @@ const results = {
 };
 const threats = [{ id: 't1', name: '競品加碼促銷', level: 'high', score: 16, status: 'confirmed', impactText: '顧客比價流失', eventIds: ['e1'] }, { id: 't2', name: '法規變動', level: 'low', score: 2, status: 'potential', eventIds: [] }];
 const events = [{ id: 'e1', source_key: 'tavily_news', title: '競品B 早鳥優惠', occurred_at: '2026-12-04', evidence: [{ type: 'news', url: 'https://news.example/1', domain: 'news.example' }] }];
-const spec = () => buildReportSpec({ project: { name: 'P', description: '分析首頁搜尋' }, sites, results, threats, events, limitations: ['KKday 資料不足'], pagesById, model: 'm' });
+const spec = () => buildReportSpec({ project: { name: 'P', description: '分析首頁搜尋與篩選' }, sites, results, threats, events, limitations: ['KKday 資料不足'], pagesById, model: 'm' });
 
 test('報告 Agent：輸入有來源編號（比較、功能差距、改善建議、市場、威脅、事件）', () => {
   const s = spec();
   const text = s.input[0].content[0].text;
-  for (const re of [/C1｜我方優點：篩選完整/, /C2｜我方缺點：表單被遮擋/, /H1｜關鍵差異：會員入口/, /G1｜功能差距：線上付款（競品B有/, /O2｜改善建議（其他）｜P0/, /D1｜市場指標｜旅行業・旺季月份｜3 月、12 月/, /P1｜市場機會（AI 推論）/,
+  for (const re of [/C1｜我方優點：篩選完整/, /C2｜我方缺點：表單被遮擋/, /H1｜關鍵差異（其他）：會員入口/, /G1｜功能差距：線上付款（競品B有/, /O2｜改善建議（其他）｜P0/, /D1｜市場指標｜旅行業・旺季月份｜3 月、12 月/, /P1｜市場機會（AI 推論）/,
     /T1｜威脅｜高風險 16｜已確認｜競品加碼促銷.*相關事件：E1/, /E1｜事件｜2026-12-04｜新聞（news.example）｜競品B 早鳥優惠/, /資料限制：KKday 資料不足/, /使用者的分析說明/]) assert.match(text, re);
   assert.ok(!/站內搜尋/.test(text.split('來源清單')[1].split('O1')[0].replace(/G\d.*\n/g, '')), '雙方都有的功能不列為差距');
   assert.match(s.instructions, /合併重複與相似的內容/);
@@ -43,6 +43,7 @@ test('報告 Agent：來源驗證、事實降級、數字檢查、優先順序�
       { text: '促銷威脅升高', type: 'fact', refs: ['T1'] }, // 威脅是推論來源 → 改為推論
       { text: '沒有來源', type: 'fact', refs: ['Z9'] },
       { text: '轉換率下降 20%', type: 'inference', refs: ['C2'] }, // 來源沒有的數字
+      { text: '競品會員入口較完整', type: 'fact', refs: ['H1'] }, // 只引用主題以外的來源：不列入核心發現
     ],
     insights: [{ title: '旺季促銷放大影響', finding: '競品加碼促銷', why: '旺季比價', impact: '我方缺少入口', refs: ['T1', 'D1', 'E1'] }],
     strengths: [{ text: '篩選完整', refs: ['C1'] }], weaknesses: [{ text: '表單被遮擋', refs: ['C2', 'O1'] }],
@@ -60,7 +61,7 @@ test('報告 Agent：來源驗證、事實降級、數字檢查、優先順序�
   assert.deepEqual(out.findings.map((x) => [x.text, x.type]), [['表單被 Cookie 提示遮擋', 'fact'], ['旺季在 3 月、12 月', 'fact'], ['促銷威脅升高', 'inference']]);
   assert.deepEqual(out.findings[0].sources, [{ type: 'page', pageId: 'p1', siteId: 'a', device: null }]);
   assert.deepEqual(out.findings[1].sources, [{ type: 'metric', label: '旅行業・旺季月份', text: '3 月、12 月', source: '財政部電子發票開放資料' }]);
-  assert.equal(out._dropped, 3);
+  assert.equal(out._dropped, 4);
   assert.deepEqual(out.insights[0].sources.map((x) => x.type), ['threat', 'metric', 'news']);
   assert.equal(out.insights[0].sources[2].url, 'https://news.example/1');
   assert.deepEqual(out.market.map((x) => [x.text, x.kind, x.urgency]), [['促銷應對', 'threat', 'high'], ['旺季導流', 'opportunity', 'medium'], ['法規', 'threat', 'low']]);
@@ -70,11 +71,29 @@ test('報告 Agent：來源驗證、事實降級、數字檢查、優先順序�
   assert.deepEqual(out.limitations, ['KKday 資料不足']); assert.deepEqual(out.target, { siteId: 'a', name: '我方站' });
 });
 
-test('報告 Agent：P0 最多 2 項；沒有改善建議對應的不列 P0', () => {
+test('報告 Agent：P0 最多 3 項（與改善建議一致）；沒有改善建議對應的不列 P0', () => {
   const many = { ...results, optimize: { items: [1, 2, 3, 4].map((i) => ({ id: `o${i}`, title: `建議${i}`, priority: 'P0', impact: '高', cost: '低', current: 'c' })) } };
   const s = buildReportSpec({ project: { name: 'P' }, sites, results: many, threats, events, pagesById, model: 'm' });
   const out = s.postProcess({ headline: 'h', findings: [], insights: [], strengths: [], weaknesses: [], market: [], conclusion: { situation: 's', nextSteps: [] },
     recommendations: [...[1, 2, 3, 4].map((i) => ({ title: `建議${i}`, solves: 's', refs: [`O${i}`] })), { title: '只有威脅', solves: 's', refs: ['T1'] }] });
-  assert.deepEqual(out.recommendations.map((x) => x.priority), ['P0', 'P0', 'P1', 'P1', 'P1']);
+  assert.deepEqual(out.recommendations.map((x) => x.priority), ['P0', 'P0', 'P0', 'P1', 'P1']);
   assert.equal(out.recommendations.find((x) => x.title === '只有威脅').priority, 'P1', '高風險威脅提高一級，但沒有改善建議對應最高 P1');
+});
+
+test('報告 Agent：功能差距附競品頁面依據；主題以外的洞察不採用', () => {
+  const gaps = [{ feature: '線上付款', text: '我方擷取頁面中未發現「線上付款」，競品B 有提供', evidence: [{ pageId: 'p2', siteId: 'b' }] }, { feature: '會員登入', text: '我方擷取頁面中未發現「會員登入」，競品B 有提供', evidence: [{ pageId: 'p2', siteId: 'b' }] }];
+  const s = buildReportSpec({ project: { name: 'P', description: '分析首頁搜尋與篩選' }, sites, results, threats, events, gaps, pagesById, model: 'm' });
+  const text = s.input[0].content[0].text;
+  assert.match(text, /G1｜功能差距：我方擷取頁面中未發現「線上付款」/); assert.match(text, /G2｜功能差距（其他）：我方擷取頁面中未發現「會員登入」/);
+  const out = s.postProcess({ headline: 'h', findings: [], strengths: [], market: [], recommendations: [], conclusion: { situation: 's', nextSteps: [] },
+    weaknesses: [{ text: '未發現線上付款', refs: ['G1'] }],
+    insights: [{ title: '會員', finding: '會員入口', why: 'w', impact: 'i', refs: ['G2', 'H1'] }, { title: '付款', finding: '付款', why: 'w', impact: 'i', refs: ['G1'] }] });
+  assert.deepEqual(out.weaknesses[0].sources, [{ type: 'page', pageId: 'p2', siteId: 'b', device: null }]);
+  assert.deepEqual(out.insights.map((x) => x.title), ['付款']);
+});
+
+test('改善建議排序：延續既有優勢（keep）最高 P2', async () => {
+  const { rankItems } = await import('../src/agents/verify.js');
+  const out = rankItems([{ title: 'a', impact: '高', confidence: '高', cost: '低', keep: true }, { title: 'b', impact: '高', confidence: '高', cost: '低' }]);
+  assert.deepEqual(out.map((x) => [x.title, x.priority]), [['b', 'P0'], ['a', 'P2']]);
 });

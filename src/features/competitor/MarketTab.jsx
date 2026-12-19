@@ -223,7 +223,7 @@ function NewEntrants({ data, compact }) {
       </Stack>
       {data.topCities?.length > 0 && <Typography fontSize={13} mt={1}>近 12 個月新設最多的縣市：{data.topCities.map((c) => `${c.city} ${c.recent.toLocaleString('zh-TW')} 家`).join('、')}</Typography>}
       <Typography fontSize={12.5} color="text.secondary" mt={0.5}>
-        資料來源：財政部全國營業（稅籍）登記{data.statDate ? `（${data.statDate}）` : ''}{data.demo ? '・示範資料' : ''}。只包含目前仍營業中的店家，越早的月份越容易因歇業而偏低，因此以「相對全部行業」的倍數判斷，達 {ENTRANT_INDEX} 倍以上才視為新設立明顯增加。
+        資料來源：財政部全國營業（稅籍）登記{data.statDate ? `（${data.statDate}）` : ''}{data.demo ? '・示範資料' : ''}。不含已歇業店家；相對全部行業達 {ENTRANT_INDEX} 倍才算明顯增加。
       </Typography>
     </Box>
   );

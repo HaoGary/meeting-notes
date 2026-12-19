@@ -206,7 +206,7 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
       }
     } catch (e) { log('[report] 威脅讀取失敗', e.message); }
     const proj = Object.fromEntries(['compare', 'optimize', 'market'].map((k) => [k, results[k]?.project || null]));
-    const spec = buildReportSpec({ project, sites, results: proj, threats, events, limitations: [...new Set(limitations)], pagesById, model: models.strong });
+    const spec = buildReportSpec({ project, sites, results: proj, threats, events, gaps: facts.facts.filter((f) => f.kind === 'gap'), limitations: [...new Set(limitations)], pagesById, model: models.strong });
     reportDone = await runProject('report', spec);
   }
 

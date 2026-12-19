@@ -90,3 +90,12 @@ test('完整流程：新聞搜尋與篩選費用計入、事件成為威脅；�
   assert.equal(r2.status, 'done');
   assert.equal(store.db.results.find((x) => x.agent === 'threat').data.checks.news.error, 'Tavily 額度已用完');
 });
+
+test('News Agent 後處理：產業新聞的展覽、獎項類不列為事件（競品本身的旅展促銷仍保留）', () => {
+  const ind = { target: 'industry:7911', label: '旅行業' }; const site = { target: 'site:b', label: '雄獅' };
+  const results = [{ q: ind, r: { title: '國際金旅獎揭曉102條優質行程', url: 'https://a.example/1', content: 'x' } },
+    { q: ind, r: { title: '新旅行社品牌進軍台灣', url: 'https://a.example/2', content: 'x' } },
+    { q: site, r: { title: '雄獅旅展優惠', url: 'https://a.example/3', content: 'x' } }];
+  const out = buildNewsSpec({ results, model: 'm' }).postProcess({ items: ['N1', 'N2', 'N3'].map((id) => ({ id, relevant: true, type: 'other', title: id, cluster: id })) });
+  assert.deepEqual(out.items.map((x) => x.code), ['N2', 'N3']);
+});
