@@ -41,6 +41,7 @@ const INSTRUCTIONS = `你是競品分析報告的主筆，要把各分析模組�
 - 區分事實與推論：fact 只能是來源直接寫出的內容；綜合多個來源得出的判斷是 inference。
 - 有使用者的分析說明時，報告以說明的主題為主；主題以外的改善建議（標示「其他」）不要放進核心發現與主要建議。
 - 數字只能照抄來源中的數字，不可自己計算或估計。
+- 人口指標（全國人口，戶籍地）只能說明潛在客群住在哪裡與年齡結構，不可寫成需求、購買力或市場規模，也不可推論競品的客群。
 - 資料限制（例如某競品資料不足）要在局勢判斷或結論中簡短提到。
 - 沒有標示我方網站（市場研究）時，不可出現「我方」，改寫成各網站或業界的做法。
 - 文字精簡、直接，不寫背景說明；一律使用繁體中文。`;
@@ -92,8 +93,8 @@ export function buildReportSpec({ project, sites, results, threats = [], events 
   }
   // 市場（D 指標、P 機會）
   if (market) {
-    for (const m of (market.metrics || []).slice(0, 12)) lines.push(`${add('D', `${m.industry}・${m.label} ${m.text}`, [{ type: 'metric', label: `${m.industry}・${m.label}`, text: m.text, source: m.source || '財政部' }])}｜市場指標｜${m.industry}・${m.label}｜${m.text}${m.period ? `（${m.period}）` : ''}`);
-    for (const x of (market.opportunities || []).slice(0, 4)) lines.push(`${add('P', `${x.title}：${x.detail}`, (x.metrics || []).map((m) => ({ type: 'metric', label: m.label, text: m.text, source: '財政部' })))}｜市場機會（AI 推論）｜${x.title}：${x.detail}`);
+    for (const m of (market.metrics || []).slice(0, 20)) lines.push(`${add('D', `${m.industry}・${m.label} ${m.text}`, [{ type: 'metric', label: `${m.industry}・${m.label}`, text: m.text, source: m.source || '財政部' }])}｜市場指標｜${m.industry}・${m.label}｜${m.text}${m.period ? `（${m.period}）` : ''}`);
+    for (const x of (market.opportunities || []).slice(0, 4)) lines.push(`${add('P', `${x.title}：${x.detail}`, (x.metrics || []).map((m) => ({ type: 'metric', label: m.label, text: m.text, source: String(m.label).startsWith('全國人口') ? '內政部戶政司' : '財政部' })))}｜市場機會（AI 推論）｜${x.title}：${x.detail}`);
     for (const w of market.warnings || []) lines.push(`資料限制：${w}`);
   }
   // 威脅（T）與相關事件（E）

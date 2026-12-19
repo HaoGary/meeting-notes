@@ -61,6 +61,11 @@ export function createSupabaseStore({ url, key }) {
       }
       return out;
     },
+    // 人口（戶政司）：全部年齡與 65 歲以上（mk_population，service role 讀取）；尚未同步時 hasData = false
+    async marketPopulation() {
+      const [all, old] = await Promise.all([rpc('mk_population', { p_county: null, p_age_from: 0, p_age_to: null }), rpc('mk_population', { p_county: null, p_age_from: 65, p_age_to: null })]);
+      return all?.hasData ? { all, old } : null;
+    },
     // 新進入者（稅籍設立日期）：mk_new_entrants（SQL 未執行時會丟出錯誤，呼叫端略過）
     async marketNewEntrants(codes) {
       const out = [];

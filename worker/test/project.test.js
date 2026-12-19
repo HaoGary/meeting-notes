@@ -767,3 +767,43 @@ test('報告 PDF：章節名稱與編號和前端 reportChapters 一致（各種
     assert.deepEqual(pdf, front, name);
   }
 });
+
+test('市場洞察：人口指標（戶政司）接在市場指標之後；人口不可說成需求或推論競品客群；客群／年齡類可引用年齡結構', async () => {
+  const { buildMarketMetrics, buildPopulationMetrics, buildMarketSpec, misusedMetric } = await import('../src/agents/market.js');
+  const pop = {
+    all: { hasData: true, statMonth: '2026-11', totals: { total: 23197511, target: 23197511, targetPrev: 23306085 },
+      counties: [{ county: '新北市', total: 4031966, ofNation: 0.1738, yoy: -0.002 }, { county: '臺中市', total: 2866478, ofNation: 0.1236, yoy: 0.004 }, { county: '高雄市', total: 2702714, ofNation: 0.1165, yoy: -0.006 }, { county: '連江縣', total: 14000, ofNation: 0.0006, yoy: 0.05 }],
+      bands: [{ band: 0, male: 50, female: 50 }, { band: 20, male: 100, female: 100 }, { band: 45, male: 150, female: 150 }, { band: 70, male: 100, female: 100 }] },
+    old: { hasData: true, totals: { total: 23197511, target: 4843000, targetPrev: 4700000 }, counties: [{ county: '嘉義縣', share: 0.25 }, { county: '臺北市', share: 0.25 }, { county: '新北市', share: 0.2 }, { county: '桃園市', share: 0.17 }] },
+  };
+  const base = buildMarketMetrics([mkInd('79', '旅行及相關服務業')]);
+  const pm = buildPopulationMetrics(pop, base.length);
+  assert.equal(pm[0].id, `D${base.length + 1}`);
+  const by = Object.fromEntries(pm.map((m) => [m.key, m]));
+  assert.equal(by.popTotal.text, '2,320 萬人（比去年同月 -0.5%）');
+  assert.equal(by.popTopCounties.text, '新北市 17.4%、臺中市 12.4%、高雄市 11.7%');
+  assert.equal(by.popGrowthCounty.text, '臺中市 +0.4%', '10 萬人以下的縣市不列為成長最快');
+  assert.equal(by.popAgeMix.text, '0–19 歲 12.5%、20–39 歲 25.0%、40–64 歲 37.5%、65 歲以上 25.0%');
+  assert.equal(by.popAging.text, '484 萬人，占 20.9%，比去年同月 +3.0%');
+  assert.equal(by.popOldTopCounties.text, '嘉義縣 25.0%、臺北市 25.0%、新北市 20.0%');
+  assert.ok(pm.every((m) => m.industry === '全國人口' && m.period === '2026-11'));
+  assert.deepEqual(buildPopulationMetrics(null), []);
+  // 誤用：人口不能說成需求、購買力，不能推論競品客群
+  assert.ok(misusedMetric(by.popTopCounties, '新北市需求高'));
+  assert.ok(misusedMetric(by.popAgeMix, '競品客群以高齡為主'));
+  assert.ok(!misusedMetric(by.popAging, '高齡人口增加，可加強長輩友善行程資訊'));
+  // 建議：客群／年齡類引用年齡結構可通過；來源標示戶政司
+  const F = buildFacts({ sites, results: siteResults, pagesById });
+  const metrics = [...base, ...pm];
+  const spec = buildMarketSpec({ project: { name: 'p' }, sites, facts: F, industries: [mkInd('79', '旅行及相關服務業')], metrics, pagesById, model: 'm' });
+  assert.match(spec.input[0].content[0].text, new RegExp(`${by.popAging.id}｜全國人口｜65 歲以上人口（全國）｜484 萬人`));
+  assert.match(spec.instructions, /人口指標（內政部戶政司，戶籍地）/);
+  const out = spec.postProcess({ summary: 's', opportunities: [], hypotheses: [], toVerify: [], suggestions: [
+    { feature: '加強長輩友善行程資訊', marketFinding: '高齡人口持續增加', metrics: [by.popAging.id, by.popAgeMix.id], competitorFacts: [], ownFacts: [], ownStatus: '未發現', actionId: '', reason: 'r', priority: 'P1', type: '客群／年齡' },
+    { feature: '新北市需求高要展店', marketFinding: '新北市需求高', metrics: [by.popTopCounties.id], competitorFacts: [], ownFacts: [], ownStatus: '未發現', actionId: '', reason: 'r', priority: 'P1', type: '門市／地區' },
+  ] });
+  assert.deepEqual(out.suggestions.map((x) => x.feature), ['加強長輩友善行程資訊']);
+  assert.ok(!out.suggestions[0].strengthReasons.some((r) => r.includes('關聯低')));
+  assert.equal(out.metrics.find((m) => m.key === 'popAging').source, '內政部戶政司');
+  assert.equal(out.misused, 1);
+});

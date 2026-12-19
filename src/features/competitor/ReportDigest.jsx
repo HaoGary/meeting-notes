@@ -35,7 +35,7 @@ const tableSx = { pr: '1px', pb: '1px', '& table': { borderCollapse: 'collapse',
   '& th, & td': { border: `1px solid ${N.line}`, px: 1.25, py: 1, fontSize: 14.5, lineHeight: 1.6, color: N.text, verticalAlign: 'top', textAlign: 'left' },
   '& th': { bgcolor: N.soft, fontWeight: 600, color: N.muted, fontSize: 14 } };
 
-// 依據：截圖（可放大）、市場指標（財政部）、新聞（連結）、威脅預警
+// 依據：截圖（可放大）、市場指標（財政部／內政部）、新聞（連結）、威脅預警
 function Sources({ list = [], ev, sites, onGoThreats }) {
   if (!list.length) return null;
   const siteName = (id) => sites.find((s) => s.id === id)?.name || '';
@@ -44,7 +44,7 @@ function Sources({ list = [], ev, sites, onGoThreats }) {
     if (s.type === 'page') return ev?.hasPage(s.pageId)
       ? <Link key={i} component="button" type="button" underline="always" onClick={() => ev.show(s)} sx={btn}>{siteName(s.siteId) || '頁面'}截圖</Link>
       : <span key={i}>{siteName(s.siteId) || '頁面'}截圖</span>;
-    if (s.type === 'metric') return <span key={i} title={`${s.label} ${s.text}`}>財政部・{String(s.label || '').split('・').pop()}</span>;
+    if (s.type === 'metric') return <span key={i} title={`${s.label} ${s.text}`}>{/內政部/.test(s.source || '') ? '內政部' : '財政部'}・{String(s.label || '').split('・').pop()}</span>;
     if (s.type === 'news' || s.type === 'link') return s.url ? <Link key={i} href={s.url} target="_blank" rel="noopener noreferrer" underline="always" title={s.title || ''} sx={btn}>{s.domain || hostOf(s.url) || '新聞'}</Link> : <span key={i}>{s.domain || '新聞'}</span>;
     if (s.type === 'threat') return onGoThreats ? <Link key={i} component="button" type="button" underline="always" onClick={onGoThreats} sx={btn}>威脅預警</Link> : <span key={i}>威脅預警</span>;
     return null;

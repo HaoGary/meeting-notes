@@ -226,7 +226,7 @@ const TYPE_TXT = { fact: '事實', inference: '推論' };
 const URG_TXT = { high: '高', medium: '中', low: '低' };
 const srcText = (list = [], sites = []) => {
   const name = (id) => sites.find((s) => s.id === id)?.name || '';
-  const parts = list.map((s) => (s.type === 'page' ? `${name(s.siteId) || '頁面'}截圖` : s.type === 'metric' ? `財政部・${String(s.label || '').split('・').pop()}`
+  const parts = list.map((s) => (s.type === 'page' ? `${name(s.siteId) || '頁面'}截圖` : s.type === 'metric' ? `${/內政部/.test(s.source || '') ? '內政部' : '財政部'}・${String(s.label || '').split('・').pop()}`
     : s.type === 'news' || s.type === 'link' ? (s.domain || '新聞') : s.type === 'threat' ? '威脅預警' : '')).filter(Boolean);
   return parts.length ? `〔${parts.join('・')}〕` : '';
 };

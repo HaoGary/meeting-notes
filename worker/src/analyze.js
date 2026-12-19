@@ -18,7 +18,7 @@ import { buildMasterSpec } from './agents/master.js';
 import { recognizeRegistry, suggestIndustries } from './industry.js';
 import { buildShotsSpec } from './agents/shots.js';
 import { buildFlowplanSpec } from './agents/flowplan.js';
-import { buildMarketSpec, buildMarketMetrics } from './agents/market.js';
+import { buildMarketSpec, buildMarketMetrics, buildPopulationMetrics } from './agents/market.js';
 import { buildReportSpec } from './agents/report.js';
 import { runThreatAnalysis } from './threat/index.js';
 import { CACHE_AGENTS, CACHE_DAYS, fingerprintOf, originKey, pagePathsOf, remapPages } from './cache.js';
@@ -184,7 +184,11 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
     try { industries = industryCodes.length && store.marketMetrics ? await store.marketMetrics(industryCodes) : []; }
     catch (e) { log('[market] 市場指標讀取失敗', e.message); limitations.push(`${LABEL.market}未完成（市場數據讀取失敗）`); }
     if (industries.length || !industryCodes.length) {
-      const metrics = buildMarketMetrics(industries);
+      const base = buildMarketMetrics(industries);
+      // 人口（戶政司）：尚未同步或讀取失敗時略過，不影響市場洞察
+      let pop = null;
+      if (store.marketPopulation) { try { pop = await store.marketPopulation(); } catch (e) { log('[market] 人口資料讀取失敗', e.message); } }
+      const metrics = [...base, ...(base.length ? buildPopulationMetrics(pop, base.length) : [])];
       // 既有改善建議（optimize）：市場訊號先對應到既有項目，避免重複產生建議
       const spec = buildMarketSpec({ project, sites, facts, industries, metrics, pagesById, model: models.strong, actions: optimize?.items || [] });
       marketDone = await runProject('market', spec);

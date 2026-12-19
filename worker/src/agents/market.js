@@ -11,21 +11,22 @@ import { factsText, resolveFacts, stripFactIds } from './facts.js';
 export const UNDERCOUNT = { '79': '旅行業多數交易以代收轉付收據開立，不使用統一發票，電子發票金額會明顯低估實際市場規模；請看趨勢與淡旺季，不要當成市場規模。' };
 
 // 建議類型 → 相關的市場指標（程式依此檢查引用的指標與建議是否相關）
-export const SUGGESTION_TYPES = ['門市／地區', '季節活動', '線上交易', '加盟／招募', '商品資訊', '其他'];
+export const SUGGESTION_TYPES = ['門市／地區', '季節活動', '線上交易', '加盟／招募', '商品資訊', '客群／年齡', '其他'];
 export const RELEVANT_METRICS = {
-  '門市／地區': ['topCities', 'fastestCity', 'businesses'],
+  '門市／地區': ['topCities', 'fastestCity', 'businesses', 'popTopCounties', 'popGrowthCounty', 'popOldTopCounties'],
   '季節活動': ['peak', 'low'],
   '線上交易': ['carrierShare', 'invoices', 'avgPerInvoice'],
   '加盟／招募': ['businesses', 'yoyPeriod', 'yoyMonth', 'fastestCity'],
   '商品資訊': ['avgPerInvoice'],
+  '客群／年齡': ['popAgeMix', 'popAging', 'popOldTopCounties'],
   '其他': [],
 };
 // 整體產業指標（規模、整體年增率）：對任何建議都一樣成立，不能單獨證明某一項值得做
 // 只引用這類指標的「對應既有項目」不採用；新建議的依據強度為弱
-export const GENERIC_METRICS = ['amount', 'invoices', 'businesses', 'yoyPeriod', 'yoyMonth'];
+export const GENERIC_METRICS = ['amount', 'invoices', 'businesses', 'yoyPeriod', 'yoyMonth', 'popTotal'];
 // 可對應到既有改善建議的建議類型：市場數據（縣市、淡旺季、載具、平均每張）能直接說明的類型
 // 加盟／招募與介面類（其他）只有產業層級的數字，無法說明某項介面改善值得做，不對應（不掛「市場」標籤）
-export const MAPPABLE_TYPES = ['門市／地區', '季節活動', '線上交易', '商品資訊'];
+export const MAPPABLE_TYPES = ['門市／地區', '季節活動', '線上交易', '商品資訊', '客群／年齡'];
 // 指標不能推論的內容（程式檢查，引用了就移除該指標；沒有其他指標時整條不採用）
 // - 縣市分布是「商家所在地」，不是旅客要去的目的地
 // - 載具占比只說明發票開立與消費者存載具的方式，只能支持付款、結帳、電子發票類建議
@@ -35,6 +36,8 @@ export function misusedMetric(m, text) {
   if (['topCities', 'fastestCity'].includes(m.key)) return DEST.test(text);
   if (m.key === 'carrierShare') return !/付款|結帳|支付|線上交易|線上購買|訂購|下單|電子發票|載具/.test(text);
   if (m.key === 'avgPerInvoice' && UNDERCOUNT[m.code]) return /預算|價位|價格區間|團費/.test(text);
+  // 人口是戶籍地人數與年齡結構：不能說成需求、購買力、市場規模，也不能推論競品的客群
+  if (String(m.key).startsWith('pop')) return /需求(?:高|大|強|旺|較|多|增)|購買力|消費力|市場規模|營收|客群偏好|競品(?:的)?(?:顧客|客群|客人|會員)/.test(text);
   return false;
 }
 // 季節指數最高與最低相差小於此值：視為季節差異小
@@ -70,7 +73,7 @@ export const MarketSchema = z.object({
 
 const INSTRUCTIONS = `你是產品策略顧問，要把政府公開的市場數據與競品網站分析結果交叉比對，提出產品機會與功能建議。
 資料說明：
-- 市場指標（D 編號）來自財政部電子發票開放資料（依商家所在地、產業中類統計）與稅籍登記，是系統計算好的數字。
+- 市場指標（D 編號）來自財政部電子發票開放資料（依商家所在地、產業中類統計）、稅籍登記與內政部戶政司戶籍人口（全國人口），是系統計算好的數字。
 - 競品事實（F／M 編號）來自實際擷取的網站頁面。
 規則（必須遵守）：
 - 數字只能透過引用 D 編號呈現；文字中不可自己寫任何數字、百分比、金額、月份數字或排名，系統會帶入正確數值。
@@ -79,8 +82,9 @@ const INSTRUCTIONS = `你是產品策略顧問，要把政府公開的市場數�
 - 市場發現（marketFinding）是依指標的直接解讀；建議、機會是推論，假設（hypotheses）寫資料不能直接證明的推測。
 - 電子發票只涵蓋開立統一發票的交易；輸入中標示「低估」的產業，不可用金額判斷市場大小，只看趨勢、淡旺季與地區分布。
 - 有我方網站時，以我方角度撰寫並判斷我方現況；沒有標示我方網站（市場研究）時，不可出現「我方」，ownStatus 填「無法判斷」。
-- type 選擇建議類型，並引用與類型相關的指標（門市／地區→縣市分布、營業家數；季節活動→旺季／淡季；線上交易→載具占比、張數、平均每張；加盟／招募→營業家數、年增率、成長最快縣市；商品資訊→平均每張）。
+- type 選擇建議類型，並引用與類型相關的指標（門市／地區→縣市分布、營業家數、人口前 3 縣市；客群／年齡→年齡結構、高齡人口；季節活動→旺季／淡季；線上交易→載具占比、張數、平均每張；加盟／招募→營業家數、年增率、成長最快縣市；商品資訊→平均每張）。
 - 縣市分布、成長最快縣市是「商家所在地」，不是旅客的目的地，不可用來推論目的地、景點或出遊地區的需求；載具占比只能支持付款、結帳、電子發票類的建議；標示「低估」產業的平均每張發票金額不能代表行程預算或價位。
+- 人口指標（內政部戶政司，戶籍地）只能說明潛在客群住在哪裡與年齡結構，不可寫成需求、購買力或市場規模，也不可推論競品的客群；客群／年齡類建議要引用年齡結構或高齡人口指標。
 - 旺季／淡季指標標示「季節差異小」時，不可寫成淡旺季明顯，季節活動建議的優先級不可為 P0。
 - 對應既有項目必須是市場數據能直接支持的：例如門市／地區看縣市分布與成長最快縣市、季節活動看旺季淡季、線上交易看載具占比與平均每張；只引用消費金額、發票張數、營業家數、整體年增率這類整體產業指標的，不算支持，不要對應，也不要為了每一項都找依據而逐項背書。
 - 只有「門市／地區、季節活動、線上交易、商品資訊」類型可以對應既有項目；加盟／招募與介面設計類的項目，市場數據無法直接支持，不要對應（可寫在市場機會）。
@@ -138,6 +142,32 @@ export function buildMarketMetrics(industries) {
     const growth = rows.slice(0, 10).filter((r) => r.yoy != null).sort((a, b) => b.yoy - a.yoy)[0];
     if (growth) add(ind, 'fastestCity', '前 10 名縣市中年增率最高', { city: growth.city, yoy: growth.yoy }, `${growth.city} ${fmtPct(growth.yoy)}`, p);
   }
+  return out;
+}
+
+// 人口指標（戶政司，全國；接在市場指標之後編號）：pop = { all, old }（mk_population 全部年齡、65 歲以上）
+const POP = { code: 'POP', name: '全國人口' };
+export function buildPopulationMetrics(pop, start = 0) {
+  if (!pop?.all?.hasData) return [];
+  const out = []; const { all, old } = pop;
+  const add = (key, label, value, text) => { if (value == null || text == null) return; out.push({ id: `D${start + out.length + 1}`, code: POP.code, industry: POP.name, key, label, value, text, period: all.statMonth || null }); };
+  const t = all.totals || {}; const yoy = t.targetPrev ? t.target / t.targetPrev - 1 : null;
+  const wan = (n) => `${Math.round(n / 1e4).toLocaleString('en-US')} 萬人`;
+  if (t.total) add('popTotal', '戶籍人口（全國）', t.total, `${wan(t.total)}${yoy != null ? `（比去年同月 ${fmtPct(yoy)}）` : ''}`);
+  const top = (all.counties || []).slice(0, 3);
+  if (top.length) add('popTopCounties', '人口前 3 縣市（戶籍地）', top.map((c) => ({ county: c.county, share: c.ofNation })), top.map((c) => `${c.county} ${fmtPct(c.ofNation, false)}`).join('、'));
+  const grow = (all.counties || []).filter((c) => c.yoy != null && c.total >= 1e5).sort((a, b) => b.yoy - a.yoy)[0];
+  if (grow) add('popGrowthCounty', '人口年增率最高的縣市（10 萬人以上）', { county: grow.county, yoy: grow.yoy }, `${grow.county} ${fmtPct(grow.yoy)}`);
+  const bands = all.bands || []; const sum = bands.reduce((n, b) => n + b.male + b.female, 0);
+  if (sum) {
+    const share = (a, b) => bands.filter((x) => x.band >= a && x.band <= b).reduce((n, x) => n + x.male + x.female, 0) / sum;
+    const mix = [['0–19 歲', 0, 15], ['20–39 歲', 20, 35], ['40–64 歲', 40, 60], ['65 歲以上', 65, 100]].map(([l, a, b]) => ({ label: l, share: share(a, b) }));
+    add('popAgeMix', '年齡結構（全國）', mix, mix.map((x) => `${x.label} ${fmtPct(x.share, false)}`).join('、'));
+  }
+  const o = old?.totals || {};
+  if (o.target && o.total) add('popAging', '65 歲以上人口（全國）', { count: o.target, share: o.target / o.total }, `${wan(o.target)}，占 ${fmtPct(o.target / o.total, false)}${o.targetPrev ? `，比去年同月 ${fmtPct(o.target / o.targetPrev - 1)}` : ''}`);
+  const oldTop = (old?.counties || []).filter((c) => c.share != null).sort((a, b) => b.share - a.share).slice(0, 3);
+  if (oldTop.length) add('popOldTopCounties', '65 歲以上占比最高的 3 縣市', oldTop.map((c) => ({ county: c.county, share: c.share })), oldTop.map((c) => `${c.county} ${fmtPct(c.share, false)}`).join('、'));
   return out;
 }
 
@@ -244,7 +274,7 @@ export function buildMarketSpec({ project, sites, facts: F, industries, metrics,
         industries: industries.map((i) => ({ code: i.code, name: i.name })),
         industryCodes: industries.map((i) => i.code),
         period: industries.find((i) => i.overview?.period)?.overview.period || null,
-        metrics: metrics.map((m) => ({ ...m, kind: 'fact', source: ['businesses'].includes(m.key) ? '財政部稅籍登記' : '財政部電子發票開放資料' })),
+        metrics: metrics.map((m) => ({ ...m, kind: 'fact', source: String(m.key).startsWith('pop') ? '內政部戶政司' : ['businesses'].includes(m.key) ? '財政部稅籍登記' : '財政部電子發票開放資料' })),
         warnings,
         target: own ? { siteId: own.id, name: own.name } : null,
         summary: clean(numbersOk([o.summary], []) ? o.summary : ''),
