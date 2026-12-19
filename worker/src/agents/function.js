@@ -160,7 +160,8 @@ export async function buildFunctionSpec({ site, pages, devices, store, model, ma
       const realIssue = (t) => { if (!t || /必填(數)?\s*(為|標示)?\s*0|非必填|沒有必填|無必填/.test(t)) return false; if (isUnverified(t)) { unverified.push(unverifiedText(t)); return false; } return true; };
       const issuesOf = new Map(o.formIssues.filter((x) => known.has(x.pageId)).map((x) => [x.pageId, x.issues.filter(realIssue)]));
       const formsOut = forms.slice(0, 10).map((f) => ({ name: f.title?.split(/[｜|：:–—]| - /)[0]?.trim() || f.path, pageId: f.pageId, fields: f.fields, required: f.required, submit: f.submit || null, issues: issuesOf.get(f.pageId) || [] }));
-      return { method: FUNCTION_METHOD, summary: o.summary.replace(/缺少/g, '未發現'), features, flows, forms: formsOut, unverified: [...new Set(unverified)].slice(0, 4), dataGaps: dedupeGaps(o.dataGaps, gaps), _dropped: dropped };
+      // inputPages：本次判定看到的頁面（威脅偵測用來區分「競品改版」與「擷取範圍變化」）
+      return { method: FUNCTION_METHOD, inputPages: done.map((p) => p.id), summary: o.summary.replace(/缺少/g, '未發現'), features, flows, forms: formsOut, unverified: [...new Set(unverified)].slice(0, 4), dataGaps: dedupeGaps(o.dataGaps, gaps), _dropped: dropped };
     },
   };
 }

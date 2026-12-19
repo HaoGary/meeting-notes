@@ -62,7 +62,7 @@ test('Compare：引用換成依據、無效引用剔除、各站優弱勢只能�
       { topic: '引用別站', takeaway: 'x', cells: [{ site: 'S1', verdict: 'lead', pros: ['用競品的事實'], cons: [], facts: [comp] }, { site: 'S2', verdict: 'par', pros: ['x'], cons: [], facts: [comp] }] },
       { topic: '編造', takeaway: 'x', cells: [{ site: 'S1', verdict: 'lead', pros: ['x'], cons: [], facts: ['F999'] }, { site: 'S2', verdict: 'lag', pros: [], cons: ['x'], facts: ['F999'] }] },
     ],
-    perSite: [{ site: 'S1', strengths: [{ text: '引用別站', facts: [comp] }], weaknesses: [{ text: '首屏沒有搜尋', facts: [own] }] }, { site: 'S2', strengths: [{ text: '首屏搜尋', facts: [comp] }], weaknesses: [{ text: '重複擷取影響判讀', facts: [comp] }] }],
+    perSite: [{ site: 'S1', strengths: [{ text: '引用別站', facts: [comp] }], weaknesses: [{ text: '首屏沒有搜尋', facts: [own] }] }, { site: 'S2', strengths: [{ text: '首屏搜尋', facts: [comp] }], weaknesses: [{ text: '重複擷取影響判讀', facts: [comp] }, { text: '未見完整詳情頁', facts: [comp] }] }],
     dataGaps: [],
   });
   assert.equal(out.summary, '我方首屏較弱。');
@@ -78,6 +78,7 @@ test('Compare：引用換成依據、無效引用剔除、各站優弱勢只能�
   assert.equal(out._dropped, 6);
   // 系統擷取問題不是網站缺點：移到資料限制
   assert.deepEqual(out.perSite.b.weaknesses, []); assert.deepEqual(out.dataGaps, ['競品B：重複擷取影響判讀']);
+  assert.ok(out.unverified.b.includes('未見完整詳情頁'), '「未見」不是缺點：移到未驗證項目');
   assert.equal(out.dimensions, F.scores); assert.equal(out.matrix, F.matrix);
   // 少於 2 個網站有結果：資料不足
   const one = buildFacts({ sites: [sites[0]], results: siteResults, pagesById });
@@ -95,7 +96,7 @@ test('Optimize（比較模式）：必要欄位、我方依據、假設語氣、
   const out = spec.postProcess({ items: [
     item('移動搜尋框', { competitor: '競品B 首屏即有搜尋', compFacts: [comp] }),
     item('補上付款', { ownFacts: ['M1'], impact: '高', cost: '高' }),
-    item('細節', { impact: '低' }),
+    item('搜尋框細節', { impact: '低' }),
     item('只有競品', { ownFacts: [comp] }),
     item('假設', { current: '若會員流程不清楚' }),
     item('未驗證', { current: '預訂流程無法確認' }),
@@ -103,29 +104,29 @@ test('Optimize（比較模式）：必要欄位、我方依據、假設語氣、
     item('編造', { ownFacts: ['F999'] }),
   ], dataGaps: [] });
   const by = Object.fromEntries(out.items.map((x) => [x.title, x]));
-  assert.deepEqual(out.items.map((x) => x.title), ['移動搜尋框', '補上付款', '細節']);
+  assert.deepEqual(out.items.map((x) => x.title), ['移動搜尋框', '補上付款', '搜尋框細節']);
   // 我方 a1、競品 b1 都有截圖 → 可信度高 → 影響高 → P0
   assert.equal(by['移動搜尋框'].confidence, '高'); assert.equal(by['移動搜尋框'].priority, 'P0');
   assert.match(by['移動搜尋框'].basis, /影響高・可信度高（我方 1 張、競品 1 張截圖）・成本低/);
   assert.equal(by['移動搜尋框'].taskLabel, '找到商品或內容');
   assert.equal(by['補上付款'].confidence, '中', '功能差距只有競品截圖'); assert.equal(by['補上付款'].priority, 'P0'); assert.ok(by['補上付款'].compEvidence.length, '功能差距的依據是競品頁面');
-  assert.equal(by['細節'].priority, 'P2');
+  assert.equal(by['搜尋框細節'].priority, 'P2');
   assert.equal(out.rejected, 3); assert.equal(out._dropped, 2);
   assert.deepEqual(out.unverified, { a: ['預訂流程無法確認'] });
   // P0 最多 3 項，其餘降為 P1；成本低的排前面
-  const many = spec.postProcess({ items: [1, 2, 3, 4].map((i) => item(`建議${i}`, { cost: i === 4 ? '低' : '高', competitor: '競品B 做法', compFacts: [comp] })), dataGaps: [] });
+  const many = spec.postProcess({ items: [1, 2, 3, 4].map((i) => item(`搜尋建議${i}`, { cost: i === 4 ? '低' : '高', competitor: '競品B 做法', compFacts: [comp] })), dataGaps: [] });
   assert.deepEqual(many.items.map((x) => x.priority), ['P0', 'P0', 'P0', 'P1']);
-  assert.equal(many.items[0].title, '建議4');
+  assert.equal(many.items[0].title, '搜尋建議4');
   // 有分析說明：主題以外的建議標示其他發現、排在後面且不列 P0；沒有說明時不標示
   const fspec = buildOptimizeSpec({ project: { name: 'P', description: '分析首頁搜尋功能', settings: { tasks: ['find', 'convert'] } }, sites, facts: F, compare: null, pagesById, model: 'gpt-5.5' });
   assert.match(fspec.instructions, /回答說明指定的主題/);
-  const focused = fspec.postProcess({ items: [item('補上 App 下載', { relevance: 'other', competitor: '競品B 做法', compFacts: [comp] }), item('移動搜尋框', { relevance: 'direct' })], dataGaps: [] });
+  const focused = fspec.postProcess({ items: [item('補上 App 下載', { current: '擷取頁面未發現 App 下載', relevance: 'other', competitor: '競品B 做法', compFacts: [comp] }), item('移動搜尋框', { relevance: 'direct' })], dataGaps: [] });
   assert.deepEqual(focused.items.map((x) => [x.title, x.offTopic, x.priority]), [['移動搜尋框', false, 'P0'], ['補上 App 下載', true, 'P1']]);
-  assert.equal(spec.postProcess({ items: [item('補上 App 下載', { relevance: 'other' })], dataGaps: [] }).items[0].offTopic, false);
+  assert.equal(spec.postProcess({ items: [item('補上 App 下載', { current: '擷取頁面未發現 App 下載', relevance: 'other' })], dataGaps: [] }).items[0].offTopic, false);
   // 無障礙類：分析說明沒提到無障礙時一律算主題以外；說明提到時照 AI 判斷
-  assert.equal(fspec.postProcess({ items: [item('補齊圖片替代文字', { relevance: 'direct' })], dataGaps: [] }).items[0].offTopic, true);
+  assert.equal(fspec.postProcess({ items: [item('補齊圖片替代文字', { current: '首頁圖片缺少替代文字', relevance: 'direct' })], dataGaps: [] }).items[0].offTopic, true);
   const aspec = buildOptimizeSpec({ project: { name: 'P', description: '分析網站無障礙', settings: { tasks: ['find', 'convert'] } }, sites, facts: F, compare: null, pagesById, model: 'gpt-5.5' });
-  assert.equal(aspec.postProcess({ items: [item('補齊圖片替代文字', { relevance: 'direct' })], dataGaps: [] }).items[0].offTopic, false);
+  assert.equal(aspec.postProcess({ items: [item('補齊圖片替代文字', { current: '首頁圖片缺少替代文字', relevance: 'direct' })], dataGaps: [] }).items[0].offTopic, false);
 });
 
 test('Optimize（市場研究模式）：假設語氣的做法剔除', () => {
@@ -812,4 +813,14 @@ test('市場洞察：人口指標（戶政司）接在市場指標之後；人�
   assert.ok(!out.suggestions[0].strengthReasons.some((r) => r.includes('關聯低')));
   assert.equal(out.metrics.find((m) => m.key === 'popAging').source, '內政部戶政司');
   assert.equal(out.misused, 1);
+});
+
+test('Optimize（比較模式）：「保留／延續」標題視為延續優勢；標題沒有我方依據支持的不採用', () => {
+  const F = buildFacts({ sites, results: siteResults, pagesById });
+  const own = F.facts.find((f) => f.siteId === 'a' && f.kind === 'issue').id;
+  const spec = buildOptimizeSpec({ project: { name: 'P', settings: { tasks: ['find'] } }, sites, facts: F, compare: null, pagesById, model: 'gpt-5.5' });
+  const item = (title, current) => ({ area: 'UI/UX', title, current, competitor: null, gap: 'g', solution: 's', task: 'find', metric: 'm', impact: '高', cost: '低', kind: 'fix', ownFacts: [own], compFacts: [] });
+  const out = spec.postProcess({ items: [item('保留首頁搜尋框', '首頁搜尋框在第二屏'), item('加入保障標示', '行程頁整合價格與日期')], dataGaps: [] });
+  assert.deepEqual(out.items.map((x) => [x.title, x.keep, x.priority]), [['保留首頁搜尋框', true, 'P2']]);
+  assert.equal(out.rejected, 1);
 });

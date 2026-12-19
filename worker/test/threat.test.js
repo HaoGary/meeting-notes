@@ -10,7 +10,7 @@ import { processAnalyzeJob } from '../src/analyze.js';
 
 const sites = [{ id: 'a', name: '我方', is_own: true, pages_done: 2, status: 'done' }, { id: 'b', name: '競品B', is_own: false, pages_done: 2, status: 'done' }, { id: 'c', name: '競品C', is_own: false, pages_done: 2, status: 'done' }];
 const f = (name, value, ev = value === 'not_found' ? [] : [{ pageId: 'b1' }]) => ({ name, category: 'x', value, detail: `${name} 說明`, evidence: ev });
-const row = (run, site, features, day) => ({ project_id: 'p1', run_no: run, agent: 'function', site_id: site, data: { method: 1, features }, created_at: `2026-12-${day}T00:00:00Z` });
+const row = (run, site, features, day) => ({ project_id: 'p1', run_no: run, agent: 'function', site_id: site, data: { method: 1, inputPages: ['b1', 'c1'], features }, created_at: `2026-12-${day}T00:00:00Z` });
 const models = { fast: 'gpt-5-mini', strong: 'gpt-5.5' };
 
 test('功能事件：只計競品的穩定升級；之後維持為已確認、只在最新一次為潛在、退回不列', () => {
@@ -136,7 +136,7 @@ const threatCall = ({ fail = false } = {}) => {
 
 test('完整流程：事件寫入、AI 歸納、程式評分；第二期比較升級與解除；失敗時記錄', async () => {
   const store = memoryStore({ project: { id: 'p1', name: 'P', settings: { budgetUsd: 2 }, industries: { codes: ['56'] } }, sites });
-  store.db.pages = [{ id: 'b1', site_id: 'b', url: 'https://b.example/pay', path: '/pay', title: '付款', status: 'done' }];
+  store.db.pages = [{ id: 'b1', site_id: 'b', url: 'https://b.example/pay', path: '/pay', title: '付款', status: 'done', crawled_at: '2026-12-05T00:00:00Z' }, { id: 'c1', site_id: 'c', url: 'https://c.example/pay', path: '/pay', title: '付款', status: 'done', crawled_at: '2026-12-10T00:00:00Z' }];
   store.db.results.push(
     row(1, 'a', [f('線上付款', 'not_found')], '01'), row(1, 'b', [f('線上付款', 'not_found')], '01'), row(1, 'c', [f('線上付款', 'partial')], '01'),
     row(2, 'a', [f('線上付款', 'not_found')], '08'), row(2, 'b', [f('線上付款', 'yes')], '08'), row(2, 'c', [f('線上付款', 'partial')], '08'),
@@ -236,4 +236,27 @@ test('先前存下的產業新聞也套用篩選：展覽、獎項類不交給 A
   const r = await processAnalyzeJob({ id: 'x', project_id: 'p1', run_no: 1, payload: { agents: ['threat'] } }, { store, models, callModel: call, log: () => {}, touchMs: 10_000 });
   assert.equal(r.status, 'done'); assert.equal(call.calls.length, 0, '只剩雜訊事件：不呼叫 AI');
   assert.ok(store.db.ti.events.some((e) => e.id === 'n1'), '事件仍保留在時間軸');
+});
+
+test('功能事件：新補的截圖或同一份截圖的判定起伏，不列為競品事件', () => {
+  const s2 = [{ id: 'b', name: '競品B', is_own: false }];
+  const h = (run, day, pages, value, pageId) => ({ run_no: run, site_id: 'b', created_at: `2026-12-${day}T00:00:00Z`, data: { method: 1, inputPages: pages, features: [{ name: '保障', value, evidence: [{ pageId }] }] } });
+  // 新上傳的截圖 m1（前一次分析沒有看到）
+  const newShot = [h(1, '01', ['b1'], 'partial', 'b1'), h(2, '08', ['b1', 'm1'], 'yes', 'm1')];
+  assert.equal(detectFeatureEvents({ history: newShot, sites: s2, pageTimes: new Map([['b1', '2026-11-30T00:00:00Z'], ['m1', '2026-12-05T00:00:00Z']]) }).length, 0);
+  // 同一份截圖沒有重新擷取，只是判定改變
+  const sameShot = [h(1, '01', ['b1'], 'partial', 'b1'), h(2, '08', ['b1'], 'yes', 'b1')];
+  assert.equal(detectFeatureEvents({ history: sameShot, sites: s2, pageTimes: new Map([['b1', '2026-11-30T00:00:00Z']]) }).length, 0);
+  // 同一頁面在兩次分析之間重新擷取後才看到：列為事件
+  assert.equal(detectFeatureEvents({ history: sameShot, sites: s2, pageTimes: new Map([['b1', '2026-12-05T00:00:00Z']]) }).length, 1);
+});
+
+test('威脅分析完成後：這次分析已有綜合報告時，依最新威脅重新產生', async () => {
+  const store = memoryStore({ project: { id: 'p1', name: 'P', settings: { budgetUsd: 2 } }, sites });
+  store.db.results.push(row(1, 'b', [f('線上付款', 'yes')], '01'), { project_id: 'p1', run_no: 1, agent: 'report', site_id: null, data: { headline: '舊報告' } });
+  const agents = [];
+  const call = async (args) => { agents.push(args.agent || args.schemaName || 'x'); throw Object.assign(new Error('stop'), { status: 400 }); };
+  const r = await processAnalyzeJob({ id: 'x', project_id: 'p1', run_no: 1, payload: { agents: ['threat'] } }, { store, models, callModel: call, log: () => {}, touchMs: 10_000 });
+  assert.equal(r.status, 'done', '報告更新失敗不影響威脅分析');
+  assert.ok(store.db.agentRuns.some((x) => x.agent === 'report'), '有嘗試重新產生報告');
 });

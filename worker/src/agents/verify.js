@@ -47,3 +47,20 @@ export function rankItems(items, { maxP0 = 3 } = {}) {
   return sorted.sort((a, b) => a.priority.localeCompare(b.priority) || (COST_ORDER[a.cost] ?? 1) - (COST_ORDER[b.cost] ?? 1));
 }
 export const basisText = (x) => `影響${x.impact}・可信度${x.confidence}（我方 ${x.ownShots} 張、競品 ${x.compShots} 張截圖）・成本${x.cost}`;
+
+// 「保留、延續、維持」類標題：我方已有的做法，不是缺口
+export const KEEP_TITLE = /^(保留|延續|維持|持續|保持)/;
+// 建議標題的關鍵詞要出現在我方依據中（中文雙字詞或英文單字；動詞與泛用詞不算）
+const T_VERBS = /^(?:優化|強化|簡化|建立|完善|補上|補齊|補強|新增|提供|加入|延伸|擴充|推出|改善|釐清|拆分|整合|增加|加強|提升|調整|避免|移開|修正|保留|延續|維持|凸顯|標示|呈現)+/;
+const T_GENERIC = new Set(['入口', '資訊', '內容', '功能', '頁面', '服務', '體驗', '網站', '訊號', '元件', '設計', '方式', '提示']);
+const tokens = (t) => {
+  const x = String(t || '').toLowerCase(); const out = new Set(x.match(/[a-z]{2,}/g) || []);
+  const cjk = x.replace(/[^\u4e00-\u9fff]+/g, '|').split('|').map((w) => w.replace(T_VERBS, '')).join('|');
+  for (const w of cjk.split('|')) for (let i = 0; i < w.length - 1; i++) { const g = w.slice(i, i + 2); if (!T_GENERIC.has(g)) out.add(g); }
+  return out;
+};
+export function titleSupported(title, texts) {
+  const t = tokens(title); if (!t.size) return true;
+  const all = tokens(texts.filter(Boolean).join('|'));
+  return [...t].some((g) => all.has(g));
+}

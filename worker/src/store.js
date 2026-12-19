@@ -44,6 +44,8 @@ export function createSupabaseStore({ url, key }) {
     },
 
     // ── AI 分析 ──
+    // 威脅偵測：各頁面最後擷取（或手動上傳）的時間
+    async pageTimes(projectId) { return new Map((ok(await sb.from('ca_pages').select('id, crawled_at').eq('project_id', projectId), 'page times') || []).map((p) => [p.id, p.crawled_at])); },
     async pagesForAnalysis(projectId) {
       // 固定順序（深度 → 路徑 → 網址）：同樣的頁面每次組出相同的 AI 輸入，單站分析快取才比對得到
       return ok(await sb.from('ca_pages').select('id, site_id, url, path, title, category, depth, source, status, meta, style, shots, text_excerpt').eq('project_id', projectId).order('depth').order('path').order('url'), 'pages for analysis');

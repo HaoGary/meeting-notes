@@ -30,7 +30,8 @@ export async function runThreatAnalysis({ store, project, runNo, budgetUsd, mode
     const pages = await store.pagesForAnalysis(project.id);
     const pagesById = new Map(pages.map((p) => [p.id, p]));
     const history = await store.functionHistory(project.id);
-    const featureEvents = detectFeatureEvents({ history, sites, pagesById });
+    const pageTimes = store.pageTimes ? await store.pageTimes(project.id) : null;
+    const featureEvents = detectFeatureEvents({ history, sites, pagesById, pageTimes });
     let marketEvents = [];
     const codes = project.industries?.codes || [];
     let industryNames = {};

@@ -116,6 +116,7 @@ export function memoryStore({ project, sites }) {
     updateAgentRun: async (id, patch) => Object.assign(db.agentRuns.find((r) => r.id === id), patch),
     saveResult: async (row) => { db.results = db.results.filter((r) => !(r.project_id === row.project_id && r.run_no === row.run_no && r.agent === row.agent && (r.site_id || null) === (row.site_id || null))); db.results.push(row); },
     pagesForAnalysis: async () => db.pages,
+    pageTimes: async () => new Map(db.pages.map((p) => [p.id, p.crawled_at || null])),
     sitesOf: async () => Object.values(db.sites),
     download: async (path) => db.blobs?.[path],
     resultsOf: async (pid, runNo) => db.results.filter((r) => r.project_id === pid && r.run_no === runNo),

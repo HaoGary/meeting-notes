@@ -17,9 +17,16 @@ const day = (t) => (t ? new Date(t).toISOString().slice(0, 10) : null);
  *   之後至少還有 1 次分析 → 已確認；第 i 次就是最新一次 → 潛在
  *   同一網站、同一功能、同一個值只產生 1 個事件；曾經達到又退回的值不列（判定不穩定）
  * 只比對判定方式相同（data.method = FUNCTION_METHOD）的分析；0.25.1 以前的分析沒有標記，不納入
- * 回傳事件列（不含 id），fingerprint 同一變化每次相同
+ * pageTimes（Map pageId → 最後擷取時間）：提供時只認「同一頁面重新擷取後才看到的變化」
+ *   新結果的依據頁面必須在前一次分析就已看到（前一次的 inputPages），且在前一次分析之後重新擷取過；
+ *   否則是擷取範圍變化（新補的截圖、新擷取的頁面）或同一份截圖的判定起伏，不是競品改版
  */
-export function detectFeatureEvents({ history, sites, pagesById = new Map(), method = FUNCTION_METHOD }) {
+export function detectFeatureEvents({ history, sites, pagesById = new Map(), method = FUNCTION_METHOD, pageTimes = null }) {
+  const changed = (prev, cur) => {
+    if (!pageTimes) return true;
+    const before = new Set(prev.run.data.inputPages || []); const at = new Date(prev.run.created_at).getTime();
+    return (cur.f.evidence || []).some((e) => before.has(e.pageId) && pageTimes.get(e.pageId) && new Date(pageTimes.get(e.pageId)).getTime() > at);
+  };
   const out = [];
   for (const site of sites.filter((s) => !s.is_own)) {
     const runs = history.filter((r) => r.site_id === site.id && Array.isArray(r.data?.features) && !r.data?.insufficient && r.data.method === method).sort((a, b) => a.run_no - b.run_no);
@@ -35,6 +42,7 @@ export function detectFeatureEvents({ history, sites, pagesById = new Map(), met
         if (v === 'yes') yesAt = i;
         else if (i === yesAt) continue; // 未發現→有 只產生 1 個事件
         const prev = series[i - 1]; const cur = series[i]; const next = series[i + 1] || null;
+        if (!changed(prev, cur)) continue; // 擷取範圍變化或判定起伏：不列為競品事件
         const before = prev.f.value; const after = v; // 顯示穩定維持的值（這次判定較高但之後退回的不採用）
         const kind = before === 'not_found' ? 'feature_added' : 'feature_upgraded';
         const evidence = (cur.f.evidence || []).map((e) => {

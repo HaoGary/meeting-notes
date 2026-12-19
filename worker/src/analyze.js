@@ -298,7 +298,15 @@ export async function processAnalyzeJob(job, { store, models, callModel, log = c
       if (!store.threat) return { status: 'failed', error: '這個 Worker 版本不支援威脅分析' };
       const r = await runThreatAnalysis({ store, project, runNo, budgetUsd, models, callModel, log, ...threatOpts, isCancelled: async () => { await touch(); return cancelled; } });
       if (cancelled) return { status: 'cancelled' };
-      return r.status === 'done' ? { status: 'done' } : { status: 'failed', error: r.error };
+      if (r.status !== 'done') return { status: 'failed', error: r.error };
+      // 這次分析已有綜合報告：用最新的威脅重新產生（失敗不影響威脅分析結果）
+      if ((await store.resultsOf(project.id, runNo)).some((x) => x.agent === 'report' && !x.site_id)) {
+        try {
+          const rep = await runAnalysis({ store, project, runNo, budgetUsd, models, callModel, log, concurrency, agents: ['report'], isCancelled: async () => { await touch(); return cancelled; } });
+          log(`[threat] 綜合報告已依最新威脅更新${rep.report ? '' : '（未產生）'}`);
+        } catch (e) { log('[threat] 綜合報告更新失敗', e.message); }
+      }
+      return { status: 'done' };
     }
     // payload.noCache：「不使用快取，全部重新分析」
     const useCache = !job.payload?.noCache;

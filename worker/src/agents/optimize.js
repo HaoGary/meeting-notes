@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { briefText, cleanText, dedupeGaps } from './common.js';
 import { estimateTextTokens } from './context.js';
 import { factsText, resolveFacts, stripFactIds } from './facts.js';
-import { DEFAULT_TASKS, TASK_LABEL, addUnverified, basisText, confidenceOf, isHypothetical, isUnverified, rankItems } from './verify.js';
+import { DEFAULT_TASKS, KEEP_TITLE, TASK_LABEL, addUnverified, titleSupported, basisText, confidenceOf, isHypothetical, isUnverified, rankItems } from './verify.js';
 
 export const A11Y = /無障礙|替代文字|alt 屬性|\balt\b|對比度|螢幕閱讀|讀屏|鍵盤操作|aria-/i;
 export const AREAS = ['UI/UX', '功能', '響應式', '架構', '信任', '內容'];
@@ -134,6 +134,8 @@ function buildOwn({ base, instructions, text, own, sites, F, pagesById, clean, n
         if (!t.title || !t.current || !t.gap || !t.metric || !tasks.includes(it.task) || !['高', '中', '低'].includes(it.impact)) { rejected++; continue; }
         const ownIds = resolveFacts(it.ownFacts, F.factById).valid.filter((id) => F.factById.get(id).siteId === own.id);
         if (!ownIds.length) { dropped++; continue; } // 我方現況必須有我方依據
+        // 標題要有我方依據支持（例：「加入保障標示」的我方依據沒有提到保障 → 不採用）
+        if (!titleSupported(t.title, [t.current, ...ownIds.map((id) => F.factById.get(id).text)])) { rejected++; continue; }
         const compIds = t.competitor ? resolveFacts(it.compFacts, F.factById).valid.filter((id) => F.factById.get(id).siteId !== own.id) : [];
         if (t.competitor && !compIds.length) t.competitor = null; // 競品做法沒有依據就不顯示
         // 依頁面所屬網站分開（功能差距 M 編號的依據是競品頁面）
@@ -142,7 +144,7 @@ function buildOwn({ base, instructions, text, own, sites, F, pagesById, clean, n
         const compEvidence = all.filter((e) => e.siteId !== own.id);
         const ownShots = new Set(ownEvidence.filter(hasShot).map((e) => e.pageId)).size;
         const compShots = new Set(compEvidence.filter(hasShot).map((e) => e.pageId)).size;
-        out.push({ offTopic: isOff(it, `${it.title}${it.current}`), keep: it.kind === 'keep', area: it.area, ...t, task: it.task, taskLabel: TASK_LABEL[it.task], impact: it.impact, cost: it.cost, ownShots, compShots, confidence: confidenceOf(ownShots, compShots),
+        out.push({ offTopic: isOff(it, `${it.title}${it.current}`), keep: it.kind === 'keep' || KEEP_TITLE.test(t.title), area: it.area, ...t, task: it.task, taskLabel: TASK_LABEL[it.task], impact: it.impact, cost: it.cost, ownShots, compShots, confidence: confidenceOf(ownShots, compShots),
           ownEvidence, compEvidence, evidence: [...ownEvidence, ...compEvidence].slice(0, 6),
           sites: [...new Set([own.id, ...compIds.map((id) => F.factById.get(id).siteId)])].map(name),
           // 相容舊畫面、結論摘要：problem／benefit

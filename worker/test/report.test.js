@@ -130,3 +130,18 @@ test('資料完整度：缺少關鍵頁面類型、只有手動截圖、重複�
   ];
   assert.deepEqual(coverageLimits({ sites, pages }), ['競品B：未擷取到搜尋結果頁（只有分類列表頁）、表單或聯絡頁；只有手動截圖（商品詳情頁 1 張）；2 個擷取頁面中有 1 頁重複']);
 });
+
+test('市場指標：單月年增率沒有搭配近 12 個月年增率時不能作為依據', async () => {
+  const { monthWithTrend } = await import('../src/agents/market.js');
+  const m = { D4: { key: 'yoyPeriod', code: '79' }, D5: { key: 'yoyMonth', code: '79' }, D8: { key: 'peakMonths', code: '79' } };
+  const get = (id) => m[id];
+  assert.deepEqual(monthWithTrend(['D5'], get), []);
+  assert.deepEqual(monthWithTrend(['D5', 'D8'], get), ['D8']);
+  assert.deepEqual(monthWithTrend(['D4', 'D5'], get), ['D4', 'D5']);
+  // 報告：只引用單月年增率的市場項目不採用
+  const r2 = { ...results, market: { metrics: [{ id: 'D1', industry: '旅行業', key: 'yoyMonth', code: '79', label: '最新月年增率', text: '+28.0%' }], opportunities: [] } };
+  const s = buildReportSpec({ project: { name: 'P' }, sites, results: r2, threats, events, pagesById, model: 'm' });
+  const out = s.postProcess({ headline: 'h', findings: [], insights: [], strengths: [], weaknesses: [], recommendations: [], conclusion: { situation: 's', nextSteps: [] },
+    market: [{ kind: 'opportunity', text: '最新月年增率 +28.0%，可加強承接', refs: ['D1'] }] });
+  assert.deepEqual(out.market, []);
+});

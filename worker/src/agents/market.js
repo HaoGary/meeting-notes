@@ -40,6 +40,10 @@ export function misusedMetric(m, text) {
   if (String(m.key).startsWith('pop')) return /需求(?:高|大|強|旺|較|多|增)|購買力|消費力|市場規模|營收|客群偏好|競品(?:的)?(?:顧客|客群|客人|會員)/.test(text);
   return false;
 }
+// 單月年增率波動大：沒有同時引用同產業的近 12 個月年增率時不能作為依據
+export function monthWithTrend(ids, get) {
+  return ids.filter((id) => { const m = get(id); return m?.key !== 'yoyMonth' || ids.some((x) => get(x)?.key === 'yoyPeriod' && get(x)?.code === m.code); });
+}
 // 季節指數最高與最低相差小於此值：視為季節差異小
 export const WEAK_SEASON = 0.2;
 
@@ -220,7 +224,7 @@ export function buildMarketSpec({ project, sites, facts: F, industries, metrics,
       let dropped = 0; let rejected = 0; let weakLinks = 0;
       let misused = 0;
       // 移除不能支持此內容的指標（見 misusedMetric）
-      const usable = (ids, texts) => { const text = texts.filter(Boolean).join(' '); const ok = ids.filter((id) => !misusedMetric(metricById.get(id), text)); misused += ids.length - ok.length; return ok; };
+      const usable = (ids, texts) => { const text = texts.filter(Boolean).join(' '); const ok = monthWithTrend(ids.filter((id) => !misusedMetric(metricById.get(id), text)), (id) => metricById.get(id)); misused += ids.length - ok.length; return ok; };
       const metricRefs = (ids) => ids.map((id) => ({ id, label: `${metricById.get(id).industry}・${metricById.get(id).label}`, text: metricById.get(id).text }));
       const suggestions = [];
       for (const s of o.suggestions || []) {

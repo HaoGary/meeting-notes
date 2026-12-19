@@ -16,7 +16,7 @@ export const KEY_FEATURE_COUNT = 10;
 
 const Point = z.object({ text: z.string().describe('20 字以內的關鍵字短句，不寫網站名稱與編號'), facts: z.array(z.string()).describe('支持這一點的事實編號，例如 ["F3","F12"]，至少 1 個') });
 // 比較的缺點、弱點中「X 未發現」＝擷取頁面中沒看到，不代表網站沒有：移到未驗證項目
-const NOT_FOUND = /未發現/;
+const NOT_FOUND = /未發現|未見|未看到/; // 擷取頁面中沒看到：不等於網站沒有，移到未驗證項目
 export const VERDICTS = ['lead', 'par', 'lag', 'unknown'];
 
 export function compareSchema(siteKeys) {

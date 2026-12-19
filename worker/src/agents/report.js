@@ -4,6 +4,7 @@
 // - 程式負責：來源驗證（沒有來源的事實降為推論或剔除）、數字檢查、優先順序與急迫性計算、來源連結
 import { z } from 'zod';
 import { briefText, cleanText } from './common.js';
+import { monthWithTrend } from './market.js';
 import { estimateTextTokens } from './context.js';
 
 const LV = { high: '高', medium: '中', low: '低' };
@@ -84,6 +85,7 @@ export function buildReportSpec({ project, sites, results, threats = [], events 
   if (briefG.size) for (const it of results.optimize?.items || []) if (!it.offTopic) for (const g of grams(it.title)) briefG.add(g);
   const off = new Set(); // 主題以外的來源編號（程式判斷）
   const nf = new Set(); // 「擷取頁面未發現」類來源：結論不可寫成「缺少」
+  const dMetric = new Map(); // D 編號 → 市場指標（單月年增率檢查）
   const src = new Map(); // code → { kind, text, sources: [...] }
   const add = (kind, text, sources = []) => { const code = `${kind}${[...src.keys()].filter((k) => k[0] === kind).length + 1}`; src.set(code, { kind, text, sources }); return code; };
   const pageSrc = (ev = []) => ev.slice(0, 2).map((e) => ({ type: 'page', pageId: e.pageId, siteId: e.siteId, device: e.device || null }));
@@ -126,7 +128,11 @@ export function buildReportSpec({ project, sites, results, threats = [], events 
   }
   // 市場（D 指標、P 機會）
   if (market) {
-    for (const m of (market.metrics || []).slice(0, 20)) lines.push(`${add('D', `${m.industry}・${m.label} ${m.text}`, [{ type: 'metric', label: `${m.industry}・${m.label}`, text: m.text, source: m.source || '財政部' }])}｜市場指標｜${m.industry}・${m.label}｜${m.text}${m.period ? `（${m.period}）` : ''}`);
+    for (const m of (market.metrics || []).slice(0, 20)) {
+      const code = add('D', `${m.industry}・${m.label} ${m.text}`, [{ type: 'metric', label: `${m.industry}・${m.label}`, text: m.text, source: m.source || '財政部' }]);
+      dMetric.set(code, m);
+      lines.push(`${code}｜市場指標｜${m.industry}・${m.label}｜${m.text}${m.period ? `（${m.period}）` : ''}`);
+    }
     for (const x of (market.opportunities || []).slice(0, 4)) lines.push(`${add('P', `${x.title}：${x.detail}`, (x.metrics || []).map((m) => ({ type: 'metric', label: m.label, text: m.text, source: String(m.label).startsWith('全國人口') ? '內政部戶政司' : '財政部' })))}｜市場機會（AI 推論）｜${x.title}：${x.detail}`);
     for (const w of market.warnings || []) lines.push(`資料限制：${w}`);
   }
@@ -163,7 +169,7 @@ export function buildReportSpec({ project, sites, results, threats = [], events 
   const numbersOk = (texts, codes) => { const allowed = codes.map((c) => src.get(c).text.replace(/\s|,/g, '')).join('|'); return texts.every((t) => numbersIn(t).every((n) => allowed.includes(n))); };
   let dropped = 0;
   const item = (x, fields) => {
-    const codes = valid(x.refs);
+    const codes = monthWithTrend(valid(x.refs), (c) => dMetric.get(c) || null); // 單月年增率不能單獨作為依據
     const t = Object.fromEntries(fields.map((f) => [f, clean(x[f])]));
     if (!codes.length || fields.some((f) => !t[f]) || !numbersOk(Object.values(t), codes)) { dropped++; return null; }
     return { ...t, refs: codes, sources: sourcesOf(codes) };
