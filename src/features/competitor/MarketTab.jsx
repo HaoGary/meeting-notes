@@ -10,6 +10,7 @@ import { Empty } from './common';
 import { SourceChip } from './IndustryField';
 import { DOC_TABLE_SX } from './doc';
 import MarketInsight from './MarketInsight';
+import PopulationSection from './PopulationSection';
 import { isMarketMode } from './constants';
 
 // 代收轉付比例高、電子發票金額明顯低於實際營業額的產業（實測：旅行業 2026-10 全國僅約 9,900 萬元）
@@ -232,6 +233,7 @@ function NewEntrants({ data, compact }) {
 const SOURCE_SHORT = {
   consumption: '電子發票金額與張數；未開發票的交易不含在內。',
   business_counts: '營業中的家數，依行業與縣市統計；不含已歇業。',
+  population: '戶籍人口，依鄉鎮與年齡統計；不一定是實際居住地。',
   industries: '各行業電子發票開立金額。',
 };
 function Sources({ list, latest, demo }) {
@@ -353,6 +355,9 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
             <Box sx={{ p: { xs: 1.5, sm: 2 } }}><NewEntrants data={entrants} compact={isMobile} /></Box>
           </Section>
         )}
+        <Section title="人口分布" extra={<Typography fontSize={12.5} color="text.secondary">戶籍人口・依年齡層</Typography>}>
+          <Box sx={{ p: { xs: 1.5, sm: 2 } }}><PopulationSection api={api} compact={isMobile} /></Box>
+        </Section>
         {insightCtl && <MarketInsight insight={insight} codes={confirmed.map((x) => x.code)} ctl={insightCtl} actions={actions} market={isMarketMode(project)} />}
         <Section title="資料來源">
           <Box sx={{ p: { xs: 1.5, sm: 2 } }}><Sources list={o.sources || []} latest={o.latestMonth} demo={!!o.demo} /></Box>

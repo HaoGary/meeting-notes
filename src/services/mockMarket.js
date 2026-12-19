@@ -129,6 +129,25 @@ export function createMarketApi({ guard, delay }) {
         recent, previous, ratio: r4(recent / previous), baseline: base, index: r4(recent / previous / base.ratio),
         topCities: [{ city: '臺北市', recent: 96 }, { city: '新北市', recent: 58 }, { city: '臺中市', recent: 41 }], monthly };
     },
+    async population(county, ageFrom = 0, ageTo = null) {
+      await guard(); await delay(80);
+      // 示範：縣市人口（萬人）與年齡比例（非真實統計）
+      const C = [['新北市', 400], ['臺中市', 285], ['高雄市', 272], ['臺北市', 248], ['桃園市', 233], ['臺南市', 185], ['彰化縣', 122], ['屏東縣', 79], ['雲林縣', 66], ['新竹縣', 59], ['苗栗縣', 53], ['嘉義縣', 48], ['南投縣', 48], ['宜蘭縣', 45], ['新竹市', 45], ['基隆市', 36], ['花蓮縣', 32], ['嘉義市', 26], ['臺東縣', 21], ['金門縣', 14], ['澎湖縣', 11], ['連江縣', 1]];
+      const W = [3.2, 3.8, 4.2, 4.8, 5.6, 6.6, 7.2, 7.6, 8.2, 8.0, 7.6, 7.2, 7.0, 6.2, 4.8, 3.4, 2.2, 1.2, 0.5, 0.2, 0.05]; const sumW = W.reduce((a, b) => a + b, 0);
+      const from = Math.floor(Math.min(100, ageFrom || 0) / 5) * 5; const to = ageTo == null || ageTo >= 100 ? 100 : Math.max(from, Math.floor(ageTo / 5) * 5);
+      const tilt = (i) => 1 + (i % 5) * 0.01;
+      const bandsOf = (n, i) => W.map((w, b) => { const v = Math.round((n * 1e4 * w) / sumW); return { band: b * 5, male: Math.round(v * 0.49 * tilt(i)), female: Math.round(v * 0.51) }; });
+      const rows = C.map(([c, n], i) => { const bs = bandsOf(n, i); const total = bs.reduce((x, b) => x + b.male + b.female, 0); const target = bs.filter((b) => b.band >= from && b.band <= to).reduce((x, b) => x + b.male + b.female, 0); return { county: c, total, target, bs, yoy: r4(((i % 7) - 3) / 100 + (from >= 60 ? 0.035 : 0)) }; });
+      if (county && !rows.some((r) => r.county === county)) throw Object.assign(new Error('找不到這個縣市'), { status: 400 });
+      const nat = rows.reduce((x, r) => x + r.target, 0);
+      const sel = county ? rows.filter((r) => r.county === county) : rows;
+      const bands = W.map((_, b) => ({ band: b * 5, male: sel.reduce((x, r) => x + r.bs[b].male, 0), female: sel.reduce((x, r) => x + r.bs[b].female, 0) }));
+      const target = sel.reduce((x, r) => x + r.target, 0);
+      return { hasData: true, demo: true, statMonth: '2026-11', prevMonth: '2025-11', county: county || null, ageFrom: from, ageTo: to >= 100 ? null : to + 4,
+        totals: { total: sel.reduce((x, r) => x + r.total, 0), target, targetPrev: Math.round(target / (1 + (from >= 60 ? 0.035 : 0.002))) },
+        counties: rows.sort((a, b) => b.target - a.target).map((r) => ({ county: r.county, total: r.total, target: r.target, share: r4(r.target / r.total), ofNation: r4(r.target / nat), yoy: r.yoy })),
+        bands, source: { name: '村里戶數、單一年齡人口', agency: '內政部戶政司', url: 'https://data.gov.tw/dataset/32973', note: '示範資料' } };
+    },
     async status() {
       await guard(); await delay(60);
       return { sources: SOURCES, coverage: { consumption: { from: FIRST, to: LATEST, rows: null }, businessCounts: { statDate: '2026-12-12', snapshots: 1 } }, canManage: false, runs: [], demo: true };

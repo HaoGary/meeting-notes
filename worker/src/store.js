@@ -187,6 +187,7 @@ export function createSupabaseStore({ url, key }) {
         rpc('mk_worker_finish_sync', { p_id: id, p_status: status, p_rows: rows, p_latest: latest, p_warning: warning, p_error: error, p_detail: detail }),
       async upsert(table, rows, onConflict) { if (rows.length) ok(await withRetry(() => sb.from(table).upsert(rows, { onConflict })), `${table} upsert`); },
       async industries() { return ok(await sb.from('mk_industries').select('code, name, level, parent_code').in('level', ['mid', 'group']), 'mk_industries'); },
+      async hasPopulation(month) { const r = await sb.from('mk_population').select('*', { count: 'exact', head: true }).eq('stat_month', month); ok(r, 'mk_population count'); return (r.count || 0) > 0; },
       async count(table) { const r = await sb.from(table).select('*', { count: 'exact', head: true }); ok(r, `${table} count`); return r.count || 0; },
       async setHasConsumption(codes) {
         ok(await sb.from('mk_industries').update({ has_consumption: true }).in('code', codes), 'has_consumption on');

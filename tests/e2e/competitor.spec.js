@@ -635,8 +635,19 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   await expect(ent).toContainText('近 12 個月（2025/12–2026/11）新設 296 家，前 12 個月 240 家（+23.3%）。相對全部行業為 1.20 倍，新設立增加得比整體快。');
   await expect(ent.getByRole('img', { name: '近 24 個月每月新設立家數' })).toBeVisible();
   await expect(ent).toContainText('近 12 個月新設最多的縣市：臺北市 96 家、新北市 58 家、臺中市 41 家');
+  // 人口分布：戶籍人口（示範資料）；選擇目標年齡層與縣市
+  const pop = m.getByTestId('ca-market-population');
+  await expect(pop).toContainText('2026/11 全國人口');
+  await expect(pop.getByRole('table', { name: '各縣市目標年齡層人口' }).getByRole('row')).toHaveCount(11);
+  await pop.getByRole('combobox', { name: '目標年齡層' }).click(); await page.getByRole('option', { name: '60 歲以上' }).click();
+  await expect(pop).toContainText('全國 60 歲以上人口');
+  await expect(pop.getByRole('columnheader', { name: '占縣市' })).toBeVisible();
+  await pop.getByRole('combobox', { name: '年齡結構的範圍' }).click(); await page.getByRole('option', { name: '臺北市' }).click();
+  await expect(pop).toContainText('年齡結構・臺北市');
+  await expect(pop.getByRole('img', { name: '年齡結構（男女人口）' })).toBeVisible();
+  await expect(pop).toContainText('戶籍地人口，不一定是實際居住地；人口數不等於消費需求');
   // 期間：全部（從資料最早月份開始）
-  await m.getByRole('button', { name: '全部' }).click();
+  await m.getByRole('button', { name: '全部', exact: true }).click();
   await expect(m.getByText(/^2023\/01–2026\/10・電子發票口徑/)).toBeVisible();
   await m.getByRole('button', { name: '近 36 個月' }).click();
   await expect(m.getByText(/^2023\/11–2026\/10・電子發票口徑/)).toBeVisible();

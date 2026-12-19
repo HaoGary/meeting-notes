@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CITIES, aggregateTaxCsv, setupMonthOf, syncBusinessCounts, cityOfAddress, cleanConsumption, consumptionCodeOf, getJson, nameMap, parseCsvLine, runMarketSync,
+  CITIES, aggregatePopulation, rocYm, syncPopulation, aggregateTaxCsv, setupMonthOf, syncBusinessCounts, cityOfAddress, cleanConsumption, consumptionCodeOf, getJson, nameMap, parseCsvLine, runMarketSync,
 } from '../src/market.js';
 
 const json = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
@@ -182,4 +182,48 @@ test('新進入者：同步時整批覆蓋；資料表尚未建立時只記錄�
   const r2 = await syncBusinessCounts({ db: db2, deps: {}, runId: 'run2', lines: lines(), now });
   assert.equal(r2.rows, 1, '營業家數照常寫入'); assert.match(r2.warning, /新進入者資料未更新/);
   assert.equal(db2.t.mk_business_counts.size, 1);
+});
+
+// ── 人口（戶政司 ODRP014）──
+const village = (code, site, ages) => {
+  const r = { district_code: code, site_id: site, village: 'v', people_total: '0' };
+  for (let a = 0; a <= 100; a++) { const k = a === 100 ? '100up' : String(a).padStart(3, '0'); r[`people_age_${k}_m`] = '0'; r[`people_age_${k}_f`] = '0'; }
+  for (const [a, m, f] of ages) { const k = a >= 100 ? '100up' : String(a).padStart(3, '0'); r[`people_age_${k}_m`] = String(m); r[`people_age_${k}_f`] = String(f); }
+  return r;
+};
+test('人口：村里單一年齡加總到鄉鎮 × 5 歲組；100 歲以上併入 100；不是縣市的資料略過', () => {
+  const { cells, people, skipped } = aggregatePopulation([
+    village('63000010001', '臺北市松山區', [[0, 1, 2], [4, 1, 0], [21, 5, 5], [102, 1, 1]]),
+    village('63000010002', '臺北市松山區', [[23, 2, 3]]),
+    village('65000010001', '新北市板橋區', [[60, 4, 6]]),
+    village('99999999001', '外國', [[30, 9, 9]]),
+  ]);
+  assert.equal(skipped, 1); assert.equal(people, 1 + 2 + 1 + 10 + 2 + 5 + 10);
+  const get = (code, band) => cells.find((c) => c.town_code === code && c.age_band === band);
+  assert.deepEqual([get('63000010', 0).male, get('63000010', 0).female], [2, 2]);
+  assert.deepEqual([get('63000010', 20).male, get('63000010', 20).female], [7, 8]);
+  assert.equal(get('63000010', 100).male, 1); assert.equal(get('65000010', 60).county, '新北市'); assert.equal(get('65000010', 60).town, '板橋區');
+  assert.equal(rocYm(new Date(Date.UTC(2026, 10, 1))), '11511');
+});
+test('人口同步：找最近已公布的月份（往前最多 4 個月）、分頁取得、補抓去年同月；已有去年資料就不重抓', async () => {
+  const written = []; const calls = [];
+  const db = { hasPopulation: async () => false, upsert: async (t, rows) => { assert.equal(t, 'mk_population'); written.push(...rows); } };
+  const fetchImpl = async (url) => {
+    calls.push(url); const u = new URL(url); const ym = u.pathname.split('/').pop(); const page = Number(u.searchParams.get('PAGE'));
+    if (ym === '11512') return json({ message: 'no' }, 400); // 本月尚未公布
+    if (ym === '11511') return json({ totalPage: '2', responseData: [village(`6300001000${page}`, '臺北市松山區', [[30, 1, 1]])] });
+    if (ym === '11411') return json({ totalPage: '1', responseData: [village('63000010001', '臺北市松山區', [[30, 1, 0]])] });
+    return json({}, 404);
+  };
+  const r = await syncPopulation({ db, deps: { fetchImpl, sleep: async () => {} }, runId: 'r1', now: new Date(Date.UTC(2026, 11, 18)) });
+  assert.equal(r.latest, '2026-11-01'); assert.equal(r.rows, 2); assert.equal(r.warning, null);
+  assert.deepEqual(r.detail.months.map((m) => [m.month, m.villages, m.people]), [['2026-11-01', 2, 4], ['2025-11-01', 1, 1]]);
+  assert.deepEqual(written.find((w) => w.stat_month === '2026-11-01'), { town_code: '63000010', county: '臺北市', town: '松山區', age_band: 30, male: 2, female: 2, stat_month: '2026-11-01', run_id: 'r1' });
+  assert.equal(calls.filter((c) => c.includes('/11511')).length, 2, '分頁');
+  // 已有去年同月：不重抓
+  const calls2 = [];
+  await syncPopulation({ db: { ...db, hasPopulation: async () => true }, deps: { fetchImpl: async (u) => { calls2.push(u); return fetchImpl(u); }, sleep: async () => {} }, runId: 'r2', now: new Date(Date.UTC(2026, 11, 18)) });
+  assert.ok(!calls2.some((c) => c.includes('/11411')));
+  // 都沒有資料：失敗
+  await assert.rejects(syncPopulation({ db, deps: { fetchImpl: async () => json({}, 404), sleep: async () => {} }, runId: 'r3', now: new Date(Date.UTC(2026, 11, 18)) }), /近 4 個月沒有可用的人口資料/);
 });

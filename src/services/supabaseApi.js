@@ -418,6 +418,7 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
       byCity: (industries, { from, to } = {}) => rpc('mk_by_city', { p_industries: industries, p_from: from || null, p_to: to || null }),
       seasonality: (industries) => rpc('mk_seasonality', { p_industries: industries }),
       newEntrants: (industries) => rpc('mk_new_entrants', { p_industries: industries }),
+      population: (county, ageFrom, ageTo) => rpc('mk_population', { p_county: county || null, p_age_from: ageFrom ?? 0, p_age_to: ageTo ?? null }),
       status: () => rpc('mk_sync_status'),
     },
     competitor: (() => {

@@ -3,12 +3,14 @@
 //   industries       行業別電子發票開立統計（DonateScaleByBusiCd）→ mk_industries（中類 2 碼＋合併類）
 //   consumption      消費通路發票統計（ConsumpInvoiceStatic）→ mk_consumption_monthly（月 × 縣市 × 行業 × 有無載具）
 //   business_counts  全國營業(稅籍)登記 CSV → mk_business_counts（行業代號 6 碼 × 縣市 的營業家數彙總）＋ mk_industries 細類
+//   population       戶政司 ODRP014 村里單一年齡人口 → mk_population（月 × 鄉鎮 × 5 歲年齡組 × 男女，只存加總）
 // 規則：
 //   * 不推估、不補值：API 沒有的資料就不寫入。
 //   * 筆數比資料庫現有少 30% 以上時不覆蓋（政府資料偶有缺漏），同步標記 warning。
 //   * 稅籍資料只彙總家數，不保存個別營業人。
 export const EINVOICE_API = 'https://dataset.einvoice.nat.gov.tw/ods/portal/api/v1';
 export const TAX_CSV_URL = 'https://eip.fia.gov.tw/data/BGMOPEN1.csv';
+export const POP_API = 'https://www.ris.gov.tw/rs-opendata/api/v1/datastore/ODRP014';
 export const CITIES = ['臺北市', '新北市', '桃園市', '臺中市', '臺南市', '高雄市', '基隆市', '新竹市', '嘉義市', '新竹縣', '苗栗縣', '彰化縣',
   '南投縣', '雲林縣', '嘉義縣', '屏東縣', '宜蘭縣', '花蓮縣', '臺東縣', '澎湖縣', '金門縣', '連江縣'];
 // 消費資料集以名稱表示行業，且 45／46、47／48 同名 → 合併類
@@ -226,6 +228,62 @@ export async function syncBusinessCounts({ db, deps, runId, lines, now = new Dat
   return { rows: rows.length, latest: statDate, warning, detail };
 }
 
+// ── 人口（戶政司 ODRP014）────────────────────────────────────────────
+// 西元年月 ↔ 民國年月（yyymm）
+export const rocYm = (d) => `${d.getUTCFullYear() - 1911}${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+const rocToDate = (ym) => { const s = String(ym); return `${Number(s.slice(0, -2)) + 1911}-${s.slice(-2)}-01`; };
+const addMonthsUtc = (d, n) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n, 1));
+// 村里單一年齡 → 鄉鎮 × 5 歲年齡組（100 歲以上併入 100）× 男女
+export function aggregatePopulation(rows) {
+  const out = new Map(); let people = 0; let skipped = 0;
+  for (const r of rows) {
+    const site = String(r.site_id || '').trim(); const code = String(r.district_code || '').slice(0, 8);
+    const county = normCity(site.slice(0, 3)); const town = site.slice(3);
+    if (!CITIES.includes(county) || !town || code.length !== 8) { skipped++; continue; }
+    for (let age = 0; age <= 100; age++) {
+      const k = age === 100 ? '100up' : String(age).padStart(3, '0');
+      const m = toInt(r[`people_age_${k}_m`]) || 0; const f = toInt(r[`people_age_${k}_f`]) || 0;
+      if (!m && !f) continue;
+      const band = Math.min(100, Math.floor(age / 5) * 5); const key = `${code}|${band}`;
+      const o = out.get(key) || out.set(key, { town_code: code, county, town, age_band: band, male: 0, female: 0 }).get(key);
+      o.male += m; o.female += f; people += m + f;
+    }
+  }
+  return { cells: [...out.values()], people, skipped };
+}
+// 取得某月全部村里（分頁）；該月尚未公布或沒有資料時回傳 null
+async function fetchPopulationMonth(yyymm, deps) {
+  const rows = [];
+  for (let page = 1; ; page++) {
+    let o;
+    try { o = await getJson(`${POP_API}/${yyymm}?PAGE=${page}`, deps); } catch (e) { if (page === 1 && /HTTP 4\d\d/.test(e.message)) return null; throw e; }
+    const data = Array.isArray(o?.responseData) ? o.responseData : null;
+    if (!data) { if (page === 1) return null; throw new Error(`人口資料第 ${page} 頁格式錯誤`); }
+    rows.push(...data); await deps.touch?.();
+    if (page >= Number(o.totalPage || 1)) return rows.length ? rows : null;
+  }
+}
+// 同步最新月份（往前找 4 個月內已公布的）＋ 去年同月（計算年增率用，已有就不重抓）
+export async function syncPopulation({ db, deps, runId, now = new Date() }) {
+  let latest = null; let rows = null;
+  for (let i = 0; i < 4 && !rows; i++) { latest = addMonthsUtc(now, -i); rows = await fetchPopulationMonth(rocYm(latest), deps); }
+  if (!rows) throw new Error('近 4 個月沒有可用的人口資料');
+  const months = [{ d: latest, rows }];
+  const prev = addMonthsUtc(latest, -12);
+  if (!(await db.hasPopulation(rocToDate(rocYm(prev))))) { const pr = await fetchPopulationMonth(rocYm(prev), deps); if (pr) months.push({ d: prev, rows: pr }); }
+  const detail = { months: [] }; let written = 0; let warning = null;
+  for (const m of months) {
+    const month = rocToDate(rocYm(m.d));
+    const { cells, people, skipped } = aggregatePopulation(m.rows);
+    detail.months.push({ month, villages: m.rows.length, people, towns: new Set(cells.map((c) => c.town_code)).size, skipped });
+    if (!people) { warning = `${month.slice(0, 7)} 人口資料沒有可用的資料列，未寫入`; continue; }
+    const out = cells.map((c) => ({ ...c, stat_month: month, run_id: runId }));
+    for (let i = 0; i < out.length; i += 1000) { await db.upsert('mk_population', out.slice(i, i + 1000), 'stat_month,town_code,age_band'); await deps.touch?.(); }
+    written += out.length;
+  }
+  return { rows: written, latest: rocToDate(rocYm(latest)), warning, detail };
+}
+
 // 下載稅籍 CSV 為逐行串流
 export async function* fetchLines(url, { fetchImpl = fetch } = {}) {
   const r = await fetchImpl(url, { signal: AbortSignal.timeout(20 * 60_000) });
@@ -253,7 +311,8 @@ export async function runMarketSync({ db, deadline, workerId, log = console.log,
     try {
       const r = run.dataset === 'industries' ? await syncIndustries({ db, deps })
         : run.dataset === 'consumption' ? await syncConsumption({ db, deps, runId: run.id })
-          : await syncBusinessCounts({ db, deps, runId: run.id, lines: fetchLines(TAX_CSV_URL, { fetchImpl }) });
+          : run.dataset === 'population' ? await syncPopulation({ db, deps, runId: run.id })
+            : await syncBusinessCounts({ db, deps, runId: run.id, lines: fetchLines(TAX_CSV_URL, { fetchImpl }) });
       await db.finish(run.id, 'done', { rows: r.rows, latest: r.latest, warning: r.warning || null, detail: r.detail });
       log(`[market] ${run.dataset} 完成：${r.rows} 筆${r.warning ? `（${r.warning}）` : ''}`);
     } catch (e) {
