@@ -4,13 +4,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, Link, MenuItem, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography } from '@mui/material';
 import InsightsOutlined from '@mui/icons-material/InsightsOutlined';
+import ExpandMore from '@mui/icons-material/ExpandMore';
 import { useDevice } from '../../hooks/useDevice';
 import { Section } from './OverviewTab';
 import { Empty } from './common';
 import { SourceChip } from './IndustryField';
 import { DOC_TABLE_SX } from './doc';
 import MarketInsight from './MarketInsight';
-import VocSection from './VocSection';
+import { VocBrands, VocNeeds } from './VocSection';
 import PopulationSection from './PopulationSection';
 import { isMarketMode } from './constants';
 
@@ -32,6 +33,18 @@ export const fmtPct = (x, sign = true) => (x == null ? '—' : `${sign && x > 0 
 const ymLabel = (s) => (s ? `${s.slice(0, 4)}/${s.slice(5, 7)}` : '—');
 const addMonths = (s, n) => { const [y, m] = s.split('-').map(Number); const t = y * 12 + (m - 1) + n; return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}`; };
 const Pct = ({ x }) => <Box component="span" sx={{ color: x == null ? 'text.disabled' : x >= 0 ? '#047857' : '#b91c1c', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{fmtPct(x)}</Box>;
+
+// 市場概況的一句結論（程式依數據產生，不經 AI）：趨勢方向、淡旺季
+const MONTHS = (xs) => xs.map((m) => `${m} 月`).join('、');
+export function overviewLead(o, season, period) {
+  const idx = season?.index || [];
+  const peak = idx.length ? [...idx].sort((a, b) => b.index - a.index).slice(0, 2).map((x) => x.month).sort((a, b) => a - b) : [];
+  const low = idx.length ? [...idx].sort((a, b) => a.index - b.index).slice(0, 2).map((x) => x.month).sort((a, b) => a - b) : [];
+  const parts = [];
+  if (o.yoyPeriod != null) parts.push(`${period === '12' ? '近 12 個月' : '這段期間'}比去年同期${o.yoyPeriod >= 0 ? '成長' : '減少'} ${fmtPct(Math.abs(o.yoyPeriod), false)}`);
+  if (peak.length) parts.push(`旺季在 ${MONTHS(peak)}，淡季在 ${MONTHS(low)}`);
+  return `${parts.join('；') || '資料不足以判斷趨勢'}。`; // 低估提醒已在頁首顯示，不重複
+}
 
 // ── 指標 ──
 function Kpi({ label, value, sub }) {
@@ -261,6 +274,8 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
   const [data, setData] = useState(null);
   const [entrants, setEntrants] = useState(null); // 新進入者（稅籍登記）；讀取失敗不影響其他區塊
   const [err, setErr] = useState('');
+  const [detail, setDetail] = useState(false);
+  const [showSources, setShowSources] = useState(false);
   const confirmed = ind?.confirmed?.items || [];
   const codes = useMemo(() => (pick === 'all' ? confirmed.map((x) => x.code) : [pick]), [pick, confirmed.map((x) => x.code).join()]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -327,41 +342,54 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
       {!data && !err && <CircularProgress size={24} />}
       {data && !o.hasData && <Alert severity="info">這段期間沒有資料。</Alert>}
       {data && o.hasData && (<>
+        {/* 1. 市場概況：一句結論（程式依數據產生）、重點指標、趨勢；淡旺季表與縣市收在詳細數據 */}
         <Section title="市場概況" extra={<Typography fontSize={12.5} color="text.secondary">{shownPeriod}・電子發票口徑{o.demo ? '・示範資料' : ''}</Typography>}>
           <Box sx={{ p: { xs: 1.5, sm: 2 } }}>
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: 0, '& > *': { ml: '-1px', mt: '-1px' }, pl: '1px', pt: '1px' }}>
-              <Kpi label="發票金額（元）" value={fmtMoney(o.amount)} sub={o.yoyPeriod != null ? <>比去年同期 <Pct x={o.yoyPeriod} /></> : '去年同期資料不足'} />
-              <Kpi label="發票張數" value={fmtCount(o.invoices)} sub={`${o.period.monthsWithData} 個月`} />
-              <Kpi label="平均每張（元）" value={fmtMoney(o.avgPerInvoice)} sub={o.carrierShare != null ? `載具金額占 ${fmtPct(o.carrierShare, false)}` : null} />
+            <Typography fontSize={15} lineHeight={1.7} mb={1.5} data-testid="ca-market-lead">{overviewLead(o, data.season, period)}</Typography>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: warn.length ? 'repeat(3, 1fr)' : 'repeat(4, 1fr)' }, gap: 0, '& > *': { ml: '-1px', mt: '-1px' }, pl: '1px', pt: '1px' }}>
+              {warn.length ? (<>
+                <Kpi label="比去年同期" value={<Pct x={o.yoyPeriod} />} sub={o.yoyPeriod == null ? '去年同期資料不足' : '發票金額'} />
+                <Kpi label={`最新月（${ymLabel(o.period.to)}）比去年同月`} value={<Pct x={o.yoyMonth} />} sub="單月波動大，請看長期趨勢" />
+              </>) : (<>
+                <Kpi label="發票金額（元）" value={fmtMoney(o.amount)} sub={o.yoyPeriod != null ? <>比去年同期 <Pct x={o.yoyPeriod} /></> : '去年同期資料不足'} />
+                <Kpi label="發票張數" value={fmtCount(o.invoices)} sub={`${o.period.monthsWithData} 個月`} />
+                <Kpi label="平均每張（元）" value={fmtMoney(o.avgPerInvoice)} />
+              </>)}
               <Kpi label="營業家數" value={o.businesses ? o.businesses.count.toLocaleString('zh-TW') : '—'} sub={o.businesses ? `稅籍登記・${o.businesses.statDate}` : '沒有對應的登記資料'} />
             </Box>
-            <Stack component="ul" sx={{ m: 0, mt: 1.5, pl: 2.25, '& li': { fontSize: 13.5, lineHeight: 1.8 } }}>
-              {o.peakMonth && <li>最高月份 {ymLabel(o.peakMonth.month)}（{fmtMoney(o.peakMonth.amount)} 元）；最低月份 {ymLabel(o.lowMonth.month)}（{fmtMoney(o.lowMonth.amount)} 元）</li>}
-              {o.topCity && <li>金額最高縣市（商家所在地）：{o.topCity.city}，占 {fmtPct(o.topCity.share, false)}</li>}
-              <li>最新月份 {ymLabel(o.period.to)}：比上月 <Pct x={o.mom} />、比去年同月 <Pct x={o.yoyMonth} /></li>
-            </Stack>
+            <Box mt={1.5}>{data.trend.rows.length ? <TrendChart rows={data.trend.rows} compact={isMobile} /> : <Typography fontSize={13} color="text.disabled">沒有資料</Typography>}</Box>
+            <Button size="small" onClick={() => setDetail((v) => !v)} aria-expanded={detail} endIcon={<ExpandMore sx={{ transform: detail ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />} sx={{ mt: 1, px: 0.75, fontSize: 12.5 }}>{detail ? '收合詳細數據' : '詳細數據（淡旺季、縣市）'}</Button>
+            {detail && (
+              <Stack gap={2} mt={1} data-testid="ca-market-detail">
+                <Box><Typography fontSize={13.5} fontWeight={700} mb={0.75}>淡旺季</Typography><Seasonality data={data.season} compact={isMobile} /></Box>
+                <Box>
+                  <Typography fontSize={13.5} fontWeight={700} mb={0.25}>縣市分布</Typography>
+                  <Typography fontSize={12} color="text.secondary" mb={0.75}>商家所在地・{shownPeriod}{warn.length ? '。多為總公司登記地，不代表客群所在地' : ''}</Typography>
+                  <Cities data={data.city} compact={isMobile} />
+                </Box>
+              </Stack>
+            )}
           </Box>
         </Section>
-        <Section title="消費趨勢" extra={<Typography fontSize={12.5} color="text.secondary">每月發票金額</Typography>}>
-          <Box sx={{ p: { xs: 1, sm: 2 } }}>{data.trend.rows.length ? <TrendChart rows={data.trend.rows} compact={isMobile} /> : <Typography fontSize={13} color="text.disabled">沒有資料</Typography>}</Box>
+        {/* 2. 消費者需求：市場口碑＋目標客群人口 */}
+        <Section title="消費者需求">
+          <Stack gap={2.5} sx={{ p: { xs: 1.5, sm: 2 } }}>
+            {insight?.voc && <Box><Typography fontSize={14} fontWeight={700} mb={1}>市場口碑</Typography><VocNeeds voc={insight.voc} /></Box>}
+            <Box><Typography fontSize={14} fontWeight={700} mb={1}>目標客群人口</Typography><PopulationSection api={api} compact={isMobile} audience={project.settings?.audience} /></Box>
+          </Stack>
         </Section>
-        <Section title="淡旺季" extra={<Typography fontSize={12.5} color="text.secondary">全部期間・每月發票金額</Typography>}>
-          <Box sx={{ p: { xs: 1.5, sm: 2 } }}><Seasonality data={data.season} compact={isMobile} /></Box>
-        </Section>
-        <Section title="縣市分布" extra={<Typography fontSize={12.5} color="text.secondary">商家所在地・{shownPeriod}</Typography>}>
-          <Box sx={{ p: { xs: 1.5, sm: 2 } }}><Cities data={data.city} compact={isMobile} /></Box>
-        </Section>
-        {entrants && (
-          <Section title="新進入者" extra={<Typography fontSize={12.5} color="text.secondary">每月新設立家數・近 24 個月</Typography>}>
-            <Box sx={{ p: { xs: 1.5, sm: 2 } }}><NewEntrants data={entrants} compact={isMobile} /></Box>
+        {/* 3. 競爭態勢：新進入者、各品牌口碑 */}
+        {(entrants || insight?.voc?.brands?.length > 0) && (
+          <Section title="競爭態勢">
+            <Stack gap={2.5} sx={{ p: { xs: 1.5, sm: 2 } }}>
+              {entrants && <Box><Typography fontSize={14} fontWeight={700} mb={1}>新進入者</Typography><NewEntrants data={entrants} compact={isMobile} /></Box>}
+              {insight?.voc?.brands?.length > 0 && <Box><Typography fontSize={14} fontWeight={700} mb={1}>各品牌口碑</Typography><VocBrands voc={insight.voc} /></Box>}
+            </Stack>
           </Section>
         )}
-        <Section title="人口分布" extra={<Typography fontSize={12.5} color="text.secondary">戶籍人口・依年齡層</Typography>}>
-          <Box sx={{ p: { xs: 1.5, sm: 2 } }}><PopulationSection api={api} compact={isMobile} /></Box>
-        </Section>
+        {/* 4. 市場機會（AI 市場洞察） */}
         {insightCtl && <MarketInsight insight={insight} codes={confirmed.map((x) => x.code)} ctl={insightCtl} actions={actions} market={isMarketMode(project)} />}
-        {insight?.voc && <VocSection voc={insight.voc} />}
-        <Section title="資料來源">
+        <Section title="資料來源" open={showSources} onToggle={() => setShowSources((v) => !v)}>
           <Box sx={{ p: { xs: 1.5, sm: 2 } }}><Sources list={o.sources || []} latest={o.latestMonth} demo={!!o.demo} /></Box>
         </Section>
       </>)}

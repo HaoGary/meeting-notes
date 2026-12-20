@@ -295,3 +295,18 @@ describe('buildReportBlocks（綜合報告）', () => {
     expect(md).not.toContain('附錄'); expect(md).not.toContain('## 1.');
   });
 });
+
+describe('市場數據：目標客群年齡層與概況結論', () => {
+  it('依目標客群預設年齡層', async () => {
+    const { presetFromAudience } = await import('../../src/features/competitor/PopulationSection.jsx');
+    expect(presetFromAudience('平均40歲以上')).toEqual(['40+', '40 歲以上', 40, null]);
+    expect(presetFromAudience('25-44 歲上班族')).toEqual(['25-44', '25–44 歲', 25, 44]);
+    expect(presetFromAudience('家庭客')).toBeNull();
+  });
+  it('概況結論由程式依數據產生', async () => {
+    const { overviewLead } = await import('../../src/features/competitor/MarketTab.jsx');
+    const season = { index: [{ month: 3, index: 1.73 }, { month: 12, index: 1.6 }, { month: 8, index: 0.73 }, { month: 7, index: 0.74 }, { month: 5, index: 1 }] };
+    expect(overviewLead({ yoyPeriod: -0.033 }, season, '12')).toBe('近 12 個月比去年同期減少 3.3%；旺季在 3 月、12 月，淡季在 7 月、8 月。');
+    expect(overviewLead({ yoyPeriod: null }, { index: [] }, '36')).toBe('資料不足以判斷趨勢。');
+  });
+});

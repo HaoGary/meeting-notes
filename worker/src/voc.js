@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { estimateTextTokens } from './agents/context.js';
 import { domainOf, tavilyExtract, tavilySearch } from './threat/news.js';
 
-export const VOC = { maxResults: 10, maxBrands: 4, maxIndustries: 2, timeRange: 'year', snippet: 200, extractMax: 10, minContent: 100, cacheDays: 7, multiSources: 3, multiDomains: 2, minSample: 10 };
+export const VOC = { batch: 40, maxResults: 10, maxBrands: 4, maxIndustries: 2, timeRange: 'year', snippet: 200, extractMax: 10, minContent: 100, cacheDays: 7, multiSources: 3, multiDomains: 2, minSample: 10 };
 export const FORUMS = ['ptt.cc', 'dcard.tw', 'mobile01.com'];
 export const TOPICS = ['價格', '服務', '品質', '操作流程', '客服與售後', '信任與保障', '交期', '資訊透明', '其他'];
 export const SOURCE_TYPES = { consumer: '消費者', expert: '專家評測', brand: '品牌宣傳', media: '媒體報導', ad: '廣告' };
@@ -120,7 +120,8 @@ export async function collectVoc({ sites, industries, apiKey, rt, model, search 
   const key = queriesKey(qs);
   const base = { enabled: !!apiKey, cached: false, queries: qs.map(({ kind, label, query }) => ({ kind, label, query })), queryKey: key, searches: 0, found: 0, extracted: 0, items: [], brands: [], themes: [], counts: null, error: null };
   if (!apiKey || !qs.length) return base;
-  if (!refresh && cache?.queryKey === key && cache.fetchedAt && now - new Date(cache.fetchedAt) < VOC.cacheDays * 864e5 && Array.isArray(cache.items)) {
+  // 上次失敗或部分失敗（有 error）時不沿用，重新蒐集
+  if (!refresh && cache?.queryKey === key && !cache.error && cache.fetchedAt && now - new Date(cache.fetchedAt) < VOC.cacheDays * 864e5 && Array.isArray(cache.items)) {
     log('[voc] 沿用 7 天內的搜尋結果'); return { ...cache, cached: true };
   }
   const ownHosts = new Set(sites.map((s) => domainOf(s.origin || s.url)).filter(Boolean));
@@ -149,10 +150,15 @@ export async function collectVoc({ sites, industries, apiKey, rt, model, search 
   }
   const items = rows.map((x, i) => ({ code: `R${i + 1}`, ...x })).filter((x) => `${x.r.title}${x.text}`.trim().length >= 20);
   if (!items.length) return { ...base, fetchedAt: now.toISOString() };
-  const spec = buildVocSpec({ items, sites, model });
-  const r = await rt.runAgent(spec);
-  if (r.status !== 'done' || !r.data) return { ...base, fetchedAt: now.toISOString(), error: r.note || r.error || '口碑分類失敗' };
-  const agg = aggregateVoc(r.data.items, sites);
+  // 分批分類（每批 40 筆）：一次送太多筆會讓輸出超過上限、格式不完整；某一批失敗只略過該批
+  const classified = []; let failed = 0; let lastErr = null;
+  for (let i = 0; i < items.length; i += VOC.batch) {
+    const r = await rt.runAgent(buildVocSpec({ items: items.slice(i, i + VOC.batch), sites, model }));
+    if (r.status === 'done' && r.data) classified.push(...r.data.items); else { failed++; lastErr = r.note || r.error || '口碑分類失敗'; }
+  }
+  if (!classified.length && failed) return { ...base, fetchedAt: now.toISOString(), error: lastErr };
+  const agg = aggregateVoc(classified, sites);
+  if (failed) base.error = `${failed} 批分類失敗，已略過`;
   log(`[voc] 搜尋 ${base.searches} 次、找到 ${base.found} 筆、補內文 ${base.extracted} 筆、採用 ${agg.counts.usable} 筆（消費者 ${agg.counts.consumer}）`);
-  return { ...base, fetchedAt: now.toISOString(), items: r.data.items, ...agg };
+  return { ...base, fetchedAt: now.toISOString(), items: classified, ...agg };
 }

@@ -163,3 +163,10 @@ test('技術檢測：超過門檻才列為問題（實驗室數據）；摘要�
   assert.equal(profileText({ settings: { positioning: '中高價位團體旅遊', audience: '45 歲以上家庭客' } }), '我方產品定位：中高價位團體旅遊；目標客群：45 歲以上家庭客（與定位、客群不符的競品功能是策略差異，不是我方缺點）');
   assert.equal(profileText({ settings: {} }), null);
 });
+
+test('低估產業（旅行業）的縣市指標：不交給 AI，任何主張都視為誤用', async () => {
+  const { aiHidden, misusedMetric } = await import('../src/agents/market.js');
+  const city = { key: 'topCities', code: '79', text: '臺北市 87.7%' };
+  assert.equal(aiHidden(city), true); assert.equal(misusedMetric(city, '強化北部服務提示'), true);
+  assert.equal(aiHidden({ ...city, code: '56' }), false); assert.equal(misusedMetric({ ...city, code: '56' }, '強化北部門市'), false);
+});

@@ -28,11 +28,15 @@ export const GENERIC_METRICS = ['amount', 'invoices', 'businesses', 'yoyPeriod',
 // 加盟／招募與介面類（其他）只有產業層級的數字，無法說明某項介面改善值得做，不對應（不掛「市場」標籤）
 export const MAPPABLE_TYPES = ['門市／地區', '季節活動', '線上交易', '商品資訊', '客群／年齡'];
 // 指標不能推論的內容（程式檢查，引用了就移除該指標；沒有其他指標時整條不採用）
-// - 縣市分布是「商家所在地」，不是旅客要去的目的地
+// - 縣市分布是「商家所在地」，不是旅客要去的目的地；低估產業（旅行業）的縣市分布反映總公司登記地，一律不能當依據
 // - 載具占比只說明發票開立與消費者存載具的方式，只能支持付款、結帳、電子發票類建議
 // - 低估產業（旅行業等）的平均每張發票金額混合機票、票券等，不能代表行程預算或價位
 const DEST = /目的地|旅遊地|景點|出遊地|前往|旅客去/;
+// 不交給 AI 的指標：低估產業的縣市分布（總公司效應，任何主張都無法支持）
+export const aiHidden = (m) => ['topCities', 'fastestCity'].includes(m.key) && !!UNDERCOUNT[m.code];
 export function misusedMetric(m, text) {
+  // 低估產業（旅行業）的縣市分布反映總公司登記地，不能支持任何客群、地區或服務範圍的主張
+  if (['topCities', 'fastestCity'].includes(m.key) && UNDERCOUNT[m.code]) return true;
   if (['topCities', 'fastestCity'].includes(m.key)) return DEST.test(text);
   if (m.key === 'carrierShare') return !/付款|結帳|支付|線上交易|線上購買|訂購|下單|電子發票|載具/.test(text);
   if (m.key === 'avgPerInvoice' && UNDERCOUNT[m.code]) return /預算|價位|價格區間|團費/.test(text);
@@ -219,7 +223,7 @@ export function buildMarketSpec({ project, sites, facts: F, industries, metrics,
     `網站：${sites.map((s) => `${s.name}${s.is_own ? '（我方）' : ''}`).join('、')}`,
     `確認的產業：${industries.map((i) => `${i.code} ${i.name}`).join('、')}`,
     warnings.length ? `低估提醒：\n${warnings.map((w) => `- ${w}`).join('\n')}` : null,
-    `市場指標（電子發票、稅籍登記）：\n${metrics.map(metricLine).join('\n')}`,
+    `市場指標（電子發票、稅籍登記）：\n${metrics.filter((m) => !aiHidden(m)).map(metricLine).join('\n')}`,
     useful.length ? `競品事實（功能、優點、問題、功能差距）：\n${factsText(useful, sites)}` : '競品事實：無',
     voc?.themes?.length ? `消費者口碑主題（V 編號，系統依公開評論彙整；來源數是文章數不是評論數，單一來源不可當成共識）：\n${voc.themes.map((t) => vocLine(t, voc)).join('\n')}` : null,
     actions.length ? `既有改善建議（A 編號，已由競品分析產生；市場訊號支持其中一項時填 actionId）：\n${actions.map((a, i) => `A${i + 1}｜${a.priority || '—'}｜${a.title}`).join('\n')}` : '既有改善建議：無（全部寫成新的建議，actionId 填空字串）',

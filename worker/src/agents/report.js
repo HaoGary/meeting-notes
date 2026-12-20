@@ -4,7 +4,7 @@
 // - 程式負責：來源驗證（沒有來源的事實降為推論或剔除）、數字檢查、優先順序與急迫性計算、來源連結
 import { z } from 'zod';
 import { briefText, profileText, cleanText } from './common.js';
-import { monthWithTrend } from './market.js';
+import { aiHidden, monthWithTrend } from './market.js';
 import { estimateTextTokens } from './context.js';
 
 const LV = { high: '高', medium: '中', low: '低' };
@@ -130,7 +130,7 @@ export function buildReportSpec({ project, sites, results, threats = [], events 
   }
   // 市場（D 指標、P 機會）
   if (market) {
-    for (const m of (market.metrics || []).slice(0, 20)) {
+    for (const m of (market.metrics || []).filter((x) => !aiHidden(x)).slice(0, 20)) {
       const code = add('D', `${m.industry}・${m.label} ${m.text}`, [{ type: 'metric', label: `${m.industry}・${m.label}`, text: m.text, source: m.source || '財政部' }]);
       dMetric.set(code, m);
       lines.push(`${code}｜市場指標｜${m.industry}・${m.label}｜${m.text}${m.period ? `（${m.period}）` : ''}`);

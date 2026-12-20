@@ -4,7 +4,6 @@ import { useState } from 'react';
 import { Box, Button, Chip, Link, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import { useDevice } from '../../hooks/useDevice';
-import { Section } from './OverviewTab';
 import { DOC_TABLE_SX } from './doc';
 import { mediaName } from './ThreatTab';
 
@@ -31,73 +30,75 @@ function Sentiment({ b }) {
   );
 }
 
-export default function VocSection({ voc }) {
+// 各品牌口碑（競爭態勢）：消費者來源的情緒；樣本不足只顯示個數
+export function VocBrands({ voc }) {
+  if (!voc?.brands?.length) return null;
+  return (
+    <Stack gap={1.25} data-testid="ca-voc-sentiment">
+      {voc.brands.map((b) => <Sentiment key={b.siteId} b={b} />)}
+      <Typography fontSize={12} color="text.secondary">依公開評論中的消費者心得統計（來源數，不是評論數）。</Typography>
+    </Stack>
+  );
+}
+
+// 市場口碑（消費者需求）：重點摘要、痛點排行、來源佐證
+export function VocNeeds({ voc }) {
   const { isMobile } = useDevice();
   const [open, setOpen] = useState(false);
   if (!voc) return null;
   const items = (voc.items || []).filter((x) => x.sourceType !== 'ad');
   const topic = (id) => voc.themes?.find((t) => t.id === id)?.topic;
+  if (!voc.themes?.length) return <Typography fontSize={13.5} color="text.secondary" data-testid="ca-voc">{voc.error ? `這次沒有取得市場口碑（${voc.error}）。` : '沒有找到足夠的公開評論。'}</Typography>;
   return (
-    <Section title="市場口碑" extra={<Typography fontSize={12.5} color="text.secondary">公開評論・近 12 個月{voc.fetchedAt ? `・${fmtDay(voc.fetchedAt)} 蒐集` : ''}</Typography>}>
-      <Stack gap={2} sx={{ p: { xs: 1.5, sm: 2 }, ...DOC_TABLE_SX }} data-testid="ca-voc">
-        {!voc.themes?.length ? <Typography fontSize={13.5} color="text.secondary">沒有找到足夠的公開評論。</Typography> : (<>
-          {!!voc.insights?.length && (
-            <Box component="ul" sx={{ m: 0, pl: 2.25, '& li': { fontSize: 14, lineHeight: 1.75 } }} data-testid="ca-voc-insights">
-              {voc.insights.map((x, i) => (
-                <li key={i}>
-                  <Box component="span" sx={{ color: 'text.secondary', mr: 0.75 }}>{x.kind}</Box>{x.text}
-                  <Box component="span" sx={{ color: 'text.secondary', fontSize: 12.5, ml: 0.75 }}>（{x.refs.map(topic).filter(Boolean).join('、')}{x.weak ? '・單一來源' : ''}）</Box>
-                </li>
-              ))}
-            </Box>
-          )}
-          {!!voc.brands?.length && (
-            <Stack gap={1.25} data-testid="ca-voc-sentiment">
-              <Typography fontSize={13.5} fontWeight={700}>情緒分布</Typography>
-              {voc.brands.map((b) => <Sentiment key={b.siteId} b={b} />)}
-            </Stack>
-          )}
-          <Box data-testid="ca-voc-themes">
-            <Typography fontSize={13.5} fontWeight={700} mb={0.75}>痛點排行</Typography>
-            <Table size="small">
-              <TableHead><TableRow><TableCell>主題</TableCell><TableCell sx={{ width: isMobile ? 64 : 96 }}>負面</TableCell><TableCell sx={{ width: isMobile ? 64 : 96 }}>來源</TableCell>{!isMobile && <TableCell>涉及品牌</TableCell>}<TableCell sx={{ width: isMobile ? 76 : 96 }}>依據</TableCell></TableRow></TableHead>
-              <TableBody>
-                {voc.themes.map((t) => (
-                  <TableRow key={t.id}>
-                    <TableCell>{t.topic}</TableCell>
-                    <TableCell sx={{ fontVariantNumeric: 'tabular-nums', color: t.negative ? '#b91c1c !important' : undefined, fontWeight: t.negative ? 700 : undefined }}>{t.negative}</TableCell>
-                    <TableCell sx={{ fontVariantNumeric: 'tabular-nums' }}>{t.sources}</TableCell>
-                    {!isMobile && <TableCell sx={{ color: 'text.secondary' }}>{[...t.brands.map((b) => `${b.name} ${b.sources}`), ...(t.industry ? [`產業整體 ${t.industry}`] : [])].join('、') || '—'}</TableCell>}
-                    <TableCell sx={{ whiteSpace: 'nowrap', color: t.multi ? undefined : 'text.secondary' }}>{t.multi ? '多來源' : '單一來源'}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </Box>
-          <Box>
-            <Button size="small" onClick={() => setOpen((v) => !v)} aria-expanded={open} endIcon={<ExpandMore sx={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />} sx={{ px: 0.75, fontSize: 12.5 }}>
-              {open ? '收合來源' : `查看來源（${items.length}）`}
-            </Button>
-            {open && (
-              <Stack gap={1} mt={0.75} data-testid="ca-voc-sources">
-                {items.map((x) => (
-                  <Box key={x.code} sx={{ borderTop: '1px solid #f1f0ee', pt: 0.75 }}>
-                    <Stack direction="row" gap={0.75} alignItems="center" flexWrap="wrap">
-                      <Tag c={SENT[x.sentiment].slice(1)} label={SENT[x.sentiment][0]} />
-                      <Typography fontSize={12} color="text.secondary">{TYPE[x.sourceType] || ''}{x.publishedAt ? `・${fmtDay(x.publishedAt)}` : ''}</Typography>
-                      <Link href={x.url} target="_blank" rel="noopener noreferrer" underline="hover" sx={{ fontSize: 13 }}>{mediaName(x.domain)}</Link>
-                    </Stack>
-                    <Typography fontSize={13} lineHeight={1.7}>{x.point}{x.quote && <Box component="span" sx={{ color: 'text.secondary' }}>：「{x.quote}」</Box>}</Typography>
-                  </Box>
-                ))}
-              </Stack>
-            )}
-          </Box>
-        </>)}
-        <Typography fontSize={12} color="text.secondary">
-          來源數是搜尋到的公開文章數，不是評論數或市場比例；廣告不計入，品牌自己的宣傳不計入口碑統計。{voc.themes?.some((t) => !t.multi) ? '單一來源的主題僅供參考。' : ''}
-        </Typography>
-      </Stack>
-    </Section>
+    <Stack gap={1.5} sx={DOC_TABLE_SX} data-testid="ca-voc">
+      {!!voc.insights?.length && (
+        <Box component="ul" sx={{ m: 0, pl: 2.25, '& li': { fontSize: 14, lineHeight: 1.75 } }} data-testid="ca-voc-insights">
+          {voc.insights.map((x, i) => (
+            <li key={i}>
+              <Box component="span" sx={{ color: 'text.secondary', mr: 0.75 }}>{x.kind}</Box>{x.text}
+              <Box component="span" sx={{ color: 'text.secondary', fontSize: 12.5, ml: 0.75 }}>（{x.refs.map(topic).filter(Boolean).join('、')}{x.weak ? '・單一來源' : ''}）</Box>
+            </li>
+          ))}
+        </Box>
+      )}
+      <Box data-testid="ca-voc-themes">
+        <Table size="small">
+          <TableHead><TableRow><TableCell>痛點主題</TableCell><TableCell sx={{ width: isMobile ? 64 : 96 }}>負面</TableCell><TableCell sx={{ width: isMobile ? 64 : 96 }}>來源</TableCell>{!isMobile && <TableCell>涉及品牌</TableCell>}<TableCell sx={{ width: isMobile ? 76 : 96 }}>依據</TableCell></TableRow></TableHead>
+          <TableBody>
+            {voc.themes.map((t) => (
+              <TableRow key={t.id}>
+                <TableCell>{t.topic}</TableCell>
+                <TableCell sx={{ fontVariantNumeric: 'tabular-nums', color: t.negative ? '#b91c1c !important' : undefined, fontWeight: t.negative ? 700 : undefined }}>{t.negative}</TableCell>
+                <TableCell sx={{ fontVariantNumeric: 'tabular-nums' }}>{t.sources}</TableCell>
+                {!isMobile && <TableCell sx={{ color: 'text.secondary' }}>{[...t.brands.map((b) => `${b.name} ${b.sources}`), ...(t.industry ? [`產業整體 ${t.industry}`] : [])].join('、') || '—'}</TableCell>}
+                <TableCell sx={{ whiteSpace: 'nowrap', color: t.multi ? undefined : 'text.secondary' }}>{t.multi ? '多來源' : '單一來源'}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </Box>
+      <Box>
+        <Button size="small" onClick={() => setOpen((v) => !v)} aria-expanded={open} endIcon={<ExpandMore sx={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />} sx={{ px: 0.75, fontSize: 12.5 }}>
+          {open ? '收合來源' : `查看來源（${items.length}）`}
+        </Button>
+        {open && (
+          <Stack gap={1} mt={0.75} data-testid="ca-voc-sources">
+            {items.map((x) => (
+              <Box key={x.code} sx={{ borderTop: '1px solid #f1f0ee', pt: 0.75 }}>
+                <Stack direction="row" gap={0.75} alignItems="center" flexWrap="wrap">
+                  <Tag c={SENT[x.sentiment].slice(1)} label={SENT[x.sentiment][0]} />
+                  <Typography fontSize={12} color="text.secondary">{TYPE[x.sourceType] || ''}{x.publishedAt ? `・${fmtDay(x.publishedAt)}` : ''}</Typography>
+                  <Link href={x.url} target="_blank" rel="noopener noreferrer" underline="hover" sx={{ fontSize: 13 }}>{mediaName(x.domain)}</Link>
+                </Stack>
+                <Typography fontSize={13} lineHeight={1.7}>{x.point}{x.quote && <Box component="span" sx={{ color: 'text.secondary' }}>：「{x.quote}」</Box>}</Typography>
+              </Box>
+            ))}
+          </Stack>
+        )}
+      </Box>
+      <Typography fontSize={12} color="text.secondary">
+        公開評論・近 12 個月{voc.fetchedAt ? `・${fmtDay(voc.fetchedAt)} 蒐集` : ''}。來源數是搜尋到的公開文章數，不是評論數或市場比例；廣告不計入，品牌自己的宣傳不計入口碑統計。{voc.themes.some((t) => !t.multi) ? '單一來源的主題僅供參考。' : ''}
+      </Typography>
+    </Stack>
   );
 }

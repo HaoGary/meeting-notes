@@ -63,6 +63,8 @@ test('市場口碑：去重、品牌網域標為宣傳、補內文、摘錄必�
   assert.equal(c.cached, true); assert.equal(searched.length, 0); assert.equal(r2.calls.length, 0);
   const d = await collectVoc({ sites, industries: [], apiKey: 'k', rt: rt(), model: 'm', search, extract, now: new Date('2026-12-28T00:00:00Z'), cache: v });
   assert.equal(d.cached, false, '超過 7 天重新蒐集');
+  const e = await collectVoc({ sites, industries: [], apiKey: 'k', rt: rt(), model: 'm', search, extract, now: new Date('2026-12-21T00:00:00Z'), cache: { ...v, error: '模型輸出不符合格式' } });
+  assert.equal(e.cached, false, '上次失敗不沿用');
   // 沒有 API Key：不搜尋
   assert.equal((await collectVoc({ sites, industries: [], apiKey: '', rt: rt(), model: 'm', search })).enabled, false);
 });
@@ -84,4 +86,18 @@ test('口碑結論：引用的主題必須存在、不可有數字、只引用�
   const r = s.postProcess({ headline: 'h', findings: [{ text: '客服回覆慢是痛點', type: 'fact', refs: ['V1'] }], insights: [], strengths: [], weaknesses: [], market: [], recommendations: [], conclusion: { situation: 's', nextSteps: [] } });
   assert.deepEqual([r.findings[0].type, r.findings[0].sources], ['inference', [{ type: 'link', url: 'https://www.ptt.cc/a1', title: '客服慢', domain: 'ptt.cc' }]], '口碑彙整是推論，依據為來源連結');
   assert.ok(aggregateVoc([], sites).themes.length === 0);
+});
+
+test('市場口碑：分批分類（每批 40 筆），某一批失敗只略過該批', async () => {
+  const many = Array.from({ length: 60 }, (_, i) => ({ title: `我方鞋店 心得 ${i}`, url: `https://f.example/${i}`, content: `第 ${i} 篇：我方鞋店客服回覆很慢，等很久。` }));
+  const search = async (q) => (q.includes('評價') && q.includes('我方') ? many : []);
+  let n = 0;
+  const rt2 = { runAgent: async (spec) => { n++; if (n === 2) return { status: 'failed', note: '模型輸出不符合格式' };
+    const codes = spec.input[0].content[0].text.match(/^R\d+/gm);
+    return { status: 'done', data: spec.postProcess({ items: codes.map((id) => ({ id, relevant: true, brand: 'S1', sourceType: 'consumer', sentiment: 'negative', topics: ['客服與售後'], point: '客服慢', quote: '' })) }) }; } };
+  const v = await collectVoc({ sites, industries: [], apiKey: 'k', rt: rt2, model: 'm', search, extract: async () => [], now: new Date() });
+  assert.equal(n, 2, '60 筆分 2 批');
+  assert.equal(v.items.length, 40, '第 2 批失敗只略過該批');
+  assert.equal(v.error, '1 批分類失敗，已略過');
+  assert.equal(v.themes[0].sources, 40);
 });

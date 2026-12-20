@@ -40,12 +40,21 @@ function Pyramid({ bands, from, to, compact }) {
   );
 }
 
-export default function PopulationSection({ api, compact }) {
-  const [age, setAge] = useState('all');
+// 依專案設定的目標客群預設年齡層（例如「平均40歲以上」→ 40 歲以上、「25-44 歲」→ 25–44 歲）；看不出年齡時為全部年齡
+export function presetFromAudience(text) {
+  const t = String(text || '');
+  const r = t.match(/(\d{1,2})\s*(?:歲)?\s*[-–~～至到]\s*(\d{1,2})\s*歲/); if (r) return [`${r[1]}-${r[2]}`, `${r[1]}–${r[2]} 歲`, Number(r[1]), Number(r[2])];
+  const p = t.match(/(\d{1,2})\s*歲?\s*以上/); if (p) return [`${p[1]}+`, `${p[1]} 歲以上`, Number(p[1]), null];
+  return null;
+}
+export default function PopulationSection({ api, compact, audience = '' }) {
+  const custom = presetFromAudience(audience);
+  const presets = custom && !AGE_PRESETS.some((x) => x[0] === custom[0]) ? [...AGE_PRESETS, custom] : AGE_PRESETS;
+  const [age, setAge] = useState(custom ? custom[0] : 'all');
   const [county, setCounty] = useState('');
   const [data, setData] = useState(undefined); // undefined = 載入中；null = 讀取失敗
   const [all, setAll] = useState(false);
-  const preset = AGE_PRESETS.find((x) => x[0] === age);
+  const preset = presets.find((x) => x[0] === age) || AGE_PRESETS[0];
   useEffect(() => {
     if (!api.market.population) { setData(null); return undefined; }
     let live = true; setData(undefined);
@@ -65,7 +74,7 @@ export default function PopulationSection({ api, compact }) {
     <Box data-testid="ca-market-population">
       <Stack direction="row" gap={1} flexWrap="wrap" mb={1.5}>
         <TextField select size="small" value={age} onChange={(e) => setAge(e.target.value)} sx={{ minWidth: 140 }} slotProps={{ select: { SelectDisplayProps: { 'aria-label': '目標年齡層' } } }}>
-          {AGE_PRESETS.map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
+          {presets.map(([k, l]) => <MenuItem key={k} value={k}>{l}{custom && k === custom[0] ? '（目標客群）' : ''}</MenuItem>)}
         </TextField>
         <TextField select size="small" value={county} onChange={(e) => setCounty(e.target.value)} sx={{ minWidth: 140 }} slotProps={{ select: { displayEmpty: true, SelectDisplayProps: { 'aria-label': '年齡結構的範圍' } } }}>
           <MenuItem value="">全國</MenuItem>
