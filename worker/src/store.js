@@ -44,6 +44,11 @@ export function createSupabaseStore({ url, key }) {
     },
 
     // ── AI 分析 ──
+    // 市場口碑快取：最近一次市場洞察的 voc
+    async lastVoc(projectId) {
+      const rows = ok(await sb.from('ca_results').select('data').eq('project_id', projectId).eq('agent', 'market').is('site_id', null).gt('run_no', 0).order('run_no', { ascending: false }).limit(3), 'last voc') || [];
+      return rows.map((r) => r.data?.voc).find((v) => v && v.fetchedAt) || null;
+    },
     // 威脅偵測：各頁面最後擷取（或手動上傳）的時間
     async pageTimes(projectId) { return new Map((ok(await sb.from('ca_pages').select('id, crawled_at').eq('project_id', projectId), 'page times') || []).map((p) => [p.id, p.crawled_at])); },
     async pagesForAnalysis(projectId) {

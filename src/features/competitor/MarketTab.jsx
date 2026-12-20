@@ -10,6 +10,7 @@ import { Empty } from './common';
 import { SourceChip } from './IndustryField';
 import { DOC_TABLE_SX } from './doc';
 import MarketInsight from './MarketInsight';
+import VocSection from './VocSection';
 import PopulationSection from './PopulationSection';
 import { isMarketMode } from './constants';
 
@@ -359,6 +360,7 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
           <Box sx={{ p: { xs: 1.5, sm: 2 } }}><PopulationSection api={api} compact={isMobile} /></Box>
         </Section>
         {insightCtl && <MarketInsight insight={insight} codes={confirmed.map((x) => x.code)} ctl={insightCtl} actions={actions} market={isMarketMode(project)} />}
+        {insight?.voc && <VocSection voc={insight.voc} />}
         <Section title="資料來源">
           <Box sx={{ p: { xs: 1.5, sm: 2 } }}><Sources list={o.sources || []} latest={o.latestMonth} demo={!!o.demo} /></Box>
         </Section>

@@ -47,6 +47,8 @@ export function monthWithTrend(ids, get) {
 // 季節指數最高與最低相差小於此值：視為季節差異小
 export const WEAK_SEASON = 0.2;
 
+// 市場口碑結論的類型（依 V 編號的口碑主題）
+export const VOC_KINDS = ['產業共通痛點', '消費者核心需求', '品牌口碑', '選擇品牌的原因', '競品服務差異', '未被滿足的需求', '改善機會'];
 export const MarketSchema = z.object({
   summary: z.string().describe('2–3 句、150 字以內：市場現況與最值得投入的方向；不寫數字'),
   opportunities: z.array(z.object({
@@ -73,6 +75,11 @@ export const MarketSchema = z.object({
     reason: z.string().describe('只在 actionId 為空時填寫：為什麼建議，30 字以內；有對應項目時填空字串'),
   })).describe('2–6 條：先對應到既有改善建議，沒有對應時才寫成新的建議'),
   toVerify: z.array(z.string()).describe('需要再確認的資料或問題，最多 5 條'),
+  vocInsights: z.array(z.object({
+    kind: z.enum(VOC_KINDS),
+    text: z.string().describe('一句話、40 字以內的結論；不寫數字（來源數由系統顯示）'),
+    refs: z.array(z.string()).describe('依據的口碑主題編號（V 開頭），至少 1 個'),
+  })).describe('0–8 條，依消費者回饋（V 編號）整理；沒有口碑資料時為空陣列'),
 });
 
 const INSTRUCTIONS = `你是產品策略顧問，要把政府公開的市場數據與競品網站分析結果交叉比對，提出產品機會與功能建議。
@@ -94,7 +101,8 @@ const INSTRUCTIONS = `你是產品策略顧問，要把政府公開的市場數�
 - 只有「門市／地區、季節活動、線上交易、商品資訊」類型可以對應既有項目；加盟／招募與介面設計類的項目，市場數據無法直接支持，不要對應（可寫在市場機會）。
 - 已有改善建議清單（A 編號）時：每條先判斷是否支持既有的某一項，是就填 actionId，feature 寫該市場訊號對應的功能（不要重寫那項建議的理由、價值或驗證方式）；只有清單中沒有的才寫成新的建議，填 priority 與 reason。
 - 新建議的優先級：P0＝市場訊號明確且競品已有、我方缺少；P1＝市場訊號明確但競品做法不一；P2＝長期規劃。P0 最多 2 條。
-- 文字中直接寫網站名稱，不要寫編號。一律使用繁體中文。`;
+- 文字中直接寫網站名稱，不要寫編號。一律使用繁體中文。
+- 有消費者口碑主題（V 編號）時，在 vocInsights 整理產業共通痛點、核心需求、品牌口碑、選擇原因、競品差異、未被滿足的需求與改善機會；每條引用 V 編號，只能依主題的觀點，不可編造評論；標示「單一來源」的主題不可寫成多數消費者的看法；不寫數字。`;
 
 // ── 金額、比例格式（與前端 fmtMoney／fmtPct 相同規則） ──
 export const fmtMoney = (n) => {
@@ -175,12 +183,30 @@ export function buildPopulationMetrics(pop, start = 0) {
   return out;
 }
 
+const vocLine = (t, voc) => {
+  const byCode = new Map((voc.items || []).map((x) => [x.code, x]));
+  const pts = t.samples.map((c) => byCode.get(c)?.point).filter(Boolean).slice(0, 3).join('；');
+  return `${t.id}｜${t.topic}｜來源 ${t.sources}（負面 ${t.negative}、正面 ${t.positive}、中立 ${t.neutral}）｜網域 ${t.domains}｜${t.multi ? '多來源' : '單一來源'}｜品牌：${t.brands.map((b) => `${b.name} ${b.sources}（負面 ${b.negative}）`).join('、') || '無'}${t.industry ? `｜產業整體 ${t.industry}` : ''}${pts ? `｜觀點：${pts}` : ''}`;
+};
 const metricLine = (m) => `${m.id}｜${m.industry}｜${m.label}｜${m.text}${m.period ? `（${m.period}）` : ''}`;
 // 文字中的數字（含單位）：指標以外的數字不採用
 const NUM = /\d[\d,.]*\s*(%|％|億|萬|元|家|張|倍|成)|第\s*\d+\s*名|\d+\s*月/g;
 const numbersIn = (t) => (String(t || '').match(NUM) || []).map((x) => x.replace(/\s|,/g, ''));
 
-export function buildMarketSpec({ project, sites, facts: F, industries, metrics, pagesById, model, actions = [], maxOutputTokens = 6000 }) {
+// 口碑結論：引用的主題必須存在；不可有數字或比例用語（來源數不是市場比例）；
+const VOC_QUANT = /\d|[一二三四五六七八九十]成|過半|半數|多數|大部分|多半|普遍|所有消費者/;
+//全部引用單一來源主題時標示 weak
+export function vocInsights(list, voc, clean = (t) => String(t || '').trim()) {
+  const byId = new Map((voc?.themes || []).map((t) => [t.id, t]));
+  return (list || []).map((x) => {
+    const refs = [...new Set((x.refs || []).map((r) => String(r).trim().toUpperCase()))].filter((r) => byId.has(r));
+    const text = clean(String(x.text || '').replace(/(?<![A-Za-z0-9])V\d{1,2}(?![A-Za-z0-9])/g, '').replace(/[（(]\s*[)）]/g, ''));
+    if (!refs.length || !text || VOC_QUANT.test(text) || !VOC_KINDS.includes(x.kind)) return null;
+    return { kind: x.kind, text, refs, weak: refs.every((r) => !byId.get(r).multi) };
+  }).filter(Boolean).slice(0, 8);
+}
+
+export function buildMarketSpec({ project, sites, facts: F, industries, metrics, pagesById, model, actions = [], voc = null, maxOutputTokens = 6000 }) {
   const base = { agent: 'market', siteId: null, model, maxOutputTokens, schema: MarketSchema, instructions: INSTRUCTIONS, evidenceFields: [], pagesById, reasoningEffort: 'low' };
   if (!industries.length) return { ...base, insufficient: '尚未確認產業' };
   if (!metrics.length) return { ...base, insufficient: '確認的產業沒有電子發票消費資料' };
@@ -195,6 +221,7 @@ export function buildMarketSpec({ project, sites, facts: F, industries, metrics,
     warnings.length ? `低估提醒：\n${warnings.map((w) => `- ${w}`).join('\n')}` : null,
     `市場指標（電子發票、稅籍登記）：\n${metrics.map(metricLine).join('\n')}`,
     useful.length ? `競品事實（功能、優點、問題、功能差距）：\n${factsText(useful, sites)}` : '競品事實：無',
+    voc?.themes?.length ? `消費者口碑主題（V 編號，系統依公開評論彙整；來源數是文章數不是評論數，單一來源不可當成共識）：\n${voc.themes.map((t) => vocLine(t, voc)).join('\n')}` : null,
     actions.length ? `既有改善建議（A 編號，已由競品分析產生；市場訊號支持其中一項時填 actionId）：\n${actions.map((a, i) => `A${i + 1}｜${a.priority || '—'}｜${a.title}`).join('\n')}` : '既有改善建議：無（全部寫成新的建議，actionId 填空字串）',
   ].filter(Boolean).join('\n\n');
   const actionByCode = new Map(actions.map((a, i) => [`A${i + 1}`, a]));
@@ -284,6 +311,7 @@ export function buildMarketSpec({ project, sites, facts: F, industries, metrics,
         summary: clean(numbersOk([o.summary], []) ? o.summary : ''),
         opportunities: opportunities.slice(0, 4), hypotheses: hypotheses.slice(0, 4).map(({ cited, ...h }) => h), suggestions: suggestions.slice(0, 6),
         toVerify: dedupeGaps((o.toVerify || []).map(clean)), rejected, weakLinks, misused,
+        voc: voc ? { ...voc, insights: vocInsights(o.vocInsights, voc, clean) } : null,
         generatedAt: new Date().toISOString(), _dropped: dropped,
       };
     },

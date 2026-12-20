@@ -21,6 +21,7 @@ import { buildFlowplanSpec } from './agents/flowplan.js';
 import { buildMarketSpec, buildMarketMetrics, buildPopulationMetrics } from './agents/market.js';
 import { buildReportSpec } from './agents/report.js';
 import { coverageLimits } from './agents/coverage.js';
+import { collectVoc } from './voc.js';
 import { runThreatAnalysis } from './threat/index.js';
 import { CACHE_AGENTS, CACHE_DAYS, fingerprintOf, originKey, pagePathsOf, remapPages } from './cache.js';
 
@@ -51,7 +52,7 @@ async function pool(items, size, fn) {
  * opts.agents：要執行的 Agent（預設依分析重點全部執行）；opts.reuse：沿用同 run_no 已有的結果（中斷重跑、測試模式）
  * opts.writeReport：是否寫入 ca_reports；opts.countPrevSpent：沿用結果時是否把之前的費用計入預算（測試模式不計）
  */
-export async function runAnalysis({ store, project, runNo, budgetUsd, models, callModel, log = console.log, isCancelled, agents, reuse = true, writeReport = true, countPrevSpent = true, concurrency = 3, allowRetired = false, industryLines, useCache = false }) {
+export async function runAnalysis({ store, project, runNo, budgetUsd, models, callModel, log = console.log, isCancelled, agents, reuse = true, writeReport = true, countPrevSpent = true, concurrency = 3, allowRetired = false, industryLines, useCache = false, vocKey = process.env.TAVILY_API_KEY }) {
   const pricing = loadPricing();
   const focus = project.settings?.focus || ['function', 'rwd']; // 舊專案設定中的 'design'、'uiux' 不再執行
   const devices = project.settings?.devices || ['desktop'];
@@ -193,7 +194,17 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
       if (store.marketPopulation) { try { pop = await store.marketPopulation(); } catch (e) { log('[market] 人口資料讀取失敗', e.message); } }
       const metrics = [...base, ...(base.length ? buildPopulationMetrics(pop, base.length) : [])];
       // 既有改善建議（optimize）：市場訊號先對應到既有項目，避免重複產生建議
-      const spec = buildMarketSpec({ project, sites, facts, industries, metrics, pagesById, model: models.strong, actions: optimize?.items || [] });
+      // 市場口碑（Tavily）：沒有設定 API Key 或失敗時略過，不影響市場洞察；7 天內沿用上次的搜尋結果
+      let voc = null;
+      if (metrics.length) {
+        try {
+          const cache = store.lastVoc ? await store.lastVoc(project.id).catch(() => null) : null;
+          voc = await collectVoc({ sites, industries: industries.map((i) => ({ code: i.code, name: i.name })), apiKey: vocKey, rt, model: models.fast, log, cache });
+          if (!voc.enabled) voc = null;
+          else if (voc.error && !voc.themes.length) limitations.push(`市場口碑未完成（${voc.error}）`);
+        } catch (e) { log('[voc] 失敗', e.message); voc = null; }
+      }
+      const spec = buildMarketSpec({ project, sites, facts, industries, metrics, pagesById, model: models.strong, actions: optimize?.items || [], voc });
       marketDone = await runProject('market', spec);
     }
   }

@@ -27,14 +27,23 @@ export function buildNewsQueries({ sites, industries = [] }) {
 export const domainOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return null; } };
 const safeUrl = (u) => { try { const x = new URL(u); return ['http:', 'https:'].includes(x.protocol) ? x.toString() : null; } catch { return null; } };
 
-// Tavily 搜尋（新聞、台灣、近一個月）；暫時性錯誤重試 1 次
-export async function tavilySearch(query, { apiKey, fetchImpl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
-  const body = { query, topic: 'news', time_range: 'month', country: 'taiwan', search_depth: 'basic', max_results: NEWS.maxResults, include_answer: false, include_raw_content: false, include_published_date: true };
+// Tavily 搜尋（預設：新聞、台灣、近一個月）；暫時性錯誤重試 1 次
+// 市場口碑沿用同一個函式：topic general、time_range year、includeDomains（論壇）
+export async function tavilySearch(query, { apiKey, fetchImpl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), topic = 'news', timeRange = 'month', maxResults = NEWS.maxResults, includeDomains = null } = {}) {
+  const body = { query, topic, time_range: timeRange, country: 'taiwan', search_depth: 'basic', max_results: maxResults, include_answer: false, include_raw_content: false, include_published_date: true, ...(includeDomains?.length ? { include_domains: includeDomains } : {}) };
+  return tavilyPost(ENDPOINT, body, { apiKey, fetchImpl, sleep, what: '搜尋' }).then((j) => j.results || []);
+}
+// Tavily Extract（基本）：只在摘要太短時補內文；每 5 個成功網址 1 個額度，失敗不計費
+export async function tavilyExtract(urls, { apiKey, fetchImpl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  if (!urls.length) return [];
+  return tavilyPost('https://api.tavily.com/extract', { urls, extract_depth: 'basic' }, { apiKey, fetchImpl, sleep, what: '擷取' }).then((j) => j.results || []);
+}
+async function tavilyPost(url, body, { apiKey, fetchImpl, sleep, what }) {
   for (let i = 0; ; i++) {
-    const r = await fetchImpl(ENDPOINT, { method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(30_000) }).catch((e) => ({ ok: false, status: 0, error: e }));
-    if (r.ok) return (await r.json()).results || [];
+    const r = await fetchImpl(url, { method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(30_000) }).catch((e) => ({ ok: false, status: 0, error: e }));
+    if (r.ok) return r.json();
     if (i === 0 && (!r.status || r.status === 429 || r.status >= 500)) { await sleep(2000); continue; }
-    throw new Error(r.status === 401 ? 'Tavily API Key 無效' : r.status === 432 || r.status === 433 ? 'Tavily 額度已用完' : `Tavily 搜尋失敗（HTTP ${r.status || '連線中斷'}）`);
+    throw new Error(r.status === 401 ? 'Tavily API Key 無效' : r.status === 432 || r.status === 433 ? 'Tavily 額度已用完' : `Tavily ${what}失敗（HTTP ${r.status || '連線中斷'}）`);
   }
 }
 

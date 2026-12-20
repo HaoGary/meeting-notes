@@ -682,6 +682,23 @@ export function buildCompetitorSeed(now = Date.now()) {
   results.push(R('market', null, {
     demo: true, industries: [{ code: '79', name: '旅行及相關服務業' }], industryCodes: ['79'], period: { from: '2025-11', to: '2026-10', months: 12 },
     warnings: ['旅行及相關服務業：旅行業多數交易以代收轉付收據開立，不使用統一發票，電子發票金額會明顯低估實際市場規模；請看趨勢與淡旺季，不要當成市場規模。'],
+    // 市場口碑（示範資料：虛構的來源網址）
+    voc: { enabled: true, cached: false, fetchedAt: '2026-12-18T02:00:00Z', searches: 12, found: 24, extracted: 3,
+      counts: { sources: 24, usable: 21, consumer: 14, brand: 2, ad: 3 },
+      brands: [{ siteId: 'cs_a', name: '示範旅行社 A（我方）', consumer: 11, positive: 3, negative: 6, neutral: 2, mixed: 0, sufficient: true }, { siteId: 'cs_b', name: '示範旅行社 B', consumer: 3, positive: 2, negative: 1, neutral: 0, mixed: 0, sufficient: false }],
+      themes: [
+        { id: 'V1', topic: '客服與售後', sources: 7, domains: 4, negative: 5, positive: 1, neutral: 1, industry: 1, multi: true, brands: [{ siteId: 'cs_a', name: '示範旅行社 A（我方）', sources: 5, negative: 4 }, { siteId: 'cs_b', name: '示範旅行社 B', sources: 1, negative: 1 }], samples: ['R1', 'R2'] },
+        { id: 'V2', topic: '資訊透明', sources: 4, domains: 3, negative: 3, positive: 0, neutral: 1, industry: 2, multi: true, brands: [{ siteId: 'cs_a', name: '示範旅行社 A（我方）', sources: 2, negative: 2 }], samples: ['R3'] },
+        { id: 'V3', topic: '價格', sources: 2, domains: 1, negative: 1, positive: 1, neutral: 0, industry: 0, multi: false, brands: [{ siteId: 'cs_b', name: '示範旅行社 B', sources: 2, negative: 1 }], samples: ['R4'] },
+      ],
+      items: [
+        { code: 'R1', siteId: 'cs_a', scope: 'brand', sourceType: 'consumer', sentiment: 'negative', topics: ['客服與售後'], point: '報名後客服回覆慢', quote: '等了三天才有人回電', title: '示範旅行社 A 報名心得', url: 'https://forum.example/t/1', domain: 'forum.example', publishedAt: '2026-11-02', snippet: '' },
+        { code: 'R2', siteId: 'cs_a', scope: 'brand', sourceType: 'consumer', sentiment: 'positive', topics: ['客服與售後'], point: '領隊服務細心', quote: '', title: '示範旅行社 A 出團分享', url: 'https://blog.example/a', domain: 'blog.example', publishedAt: '2026-09-15', snippet: '' },
+        { code: 'R3', siteId: null, scope: 'industry', sourceType: 'expert', sentiment: 'negative', topics: ['資訊透明'], point: '團費包含項目不易比較', quote: '', title: '跟團旅遊比較指南', url: 'https://review.example/guide', domain: 'review.example', publishedAt: '2026-08-01', snippet: '' },
+        { code: 'R4', siteId: 'cs_b', scope: 'brand', sourceType: 'consumer', sentiment: 'negative', topics: ['價格'], point: '旺季價格偏高', quote: '', title: '示範旅行社 B 價格', url: 'https://forum.example/t/2', domain: 'forum.example', publishedAt: '2026-10-20', snippet: '' },
+        { code: 'R5', siteId: null, scope: 'industry', sourceType: 'ad', sentiment: 'neutral', topics: ['價格'], point: '優惠碼整理', quote: '', title: '旅行社優惠碼', url: 'https://ad.example/p', domain: 'ad.example', publishedAt: null, snippet: '' },
+      ],
+      insights: [{ kind: '產業共通痛點', text: '報名後的客服回覆速度是最常被提到的不滿', refs: ['V1'], weak: false }, { kind: '消費者核心需求', text: '旅客希望團費包含項目能清楚比較', refs: ['V2'], weak: false }, { kind: '競品服務差異', text: '競品旺季價格被認為偏高', refs: ['V3'], weak: true }] },
     target: { siteId: 'cs_a', name: '示範旅行社 A' },
     summary: '旅遊消費在春季與年底明顯走高，北部集中度高；競品已提供線上付款與行動版首屏搜尋，建議優先補上這兩項並配合旺季檔期。',
     metrics: [], opportunities: [{ title: '旺季前導購', detail: '消費集中在春季與年底，旺季前是推出主題行程與早鳥方案的時機。', metrics: [M('D8', '旺季月份（季節指數最高）', '3 月（指數 1.68）、12 月（指數 1.63）')], sites: ['示範旅行社 B'], evidence: [], kind: 'inference' }],

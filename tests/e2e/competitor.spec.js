@@ -670,6 +670,16 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   await expect(page.getByText('AI 市場洞察', { exact: true })).toBeVisible();
   // 功能建議已整合到分析結果的行動清單：市場數據頁不再顯示功能建議（只留市場機會與待驗證）
   await expect(ins.getByTestId('ca-insight-destinations')).toHaveCount(0);
+  // 市場口碑：重點摘要、情緒分布（樣本不足只顯示個數）、痛點排行、來源佐證；只寫來源數
+  const voc = page.getByTestId('ca-voc');
+  await expect(voc.getByTestId('ca-voc-insights')).toContainText('產業共通痛點報名後的客服回覆速度是最常被提到的不滿（客服與售後）');
+  await expect(voc.getByTestId('ca-voc-insights')).toContainText('競品服務差異競品旺季價格被認為偏高（價格・單一來源）');
+  await expect(voc.getByTestId('ca-voc-sentiment')).toContainText('消費者來源 11：負面 6・中立 2・正面 3');
+  await expect(voc.getByTestId('ca-voc-sentiment')).toContainText('消費者來源 3：負面 1・中立 0・正面 2・樣本不足');
+  await expect(voc.getByTestId('ca-voc-themes').getByRole('row').nth(1)).toHaveText(/客服與售後57示範旅行社 A（我方） 5、示範旅行社 B 1、產業整體 1多來源/);
+  await expect(voc).toContainText('來源數是搜尋到的公開文章數，不是評論數或市場比例');
+  await voc.getByRole('button', { name: '查看來源（4）' }).click(); // 廣告不列
+  await expect(voc.getByTestId('ca-voc-sources')).toContainText('報名後客服回覆慢：「等了三天才有人回電」');
   await expect(ins.getByTestId('ca-insight-item')).toHaveCount(0);
   await expect(ins.getByTestId('ca-insight-opps')).toContainText('旺季前導購');
   await expect(ins.getByTestId('ca-insight-verify')).toHaveCount(0); // 待驗證已移除

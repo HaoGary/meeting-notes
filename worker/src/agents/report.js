@@ -41,6 +41,7 @@ const INSTRUCTIONS = `你是競品分析報告的主筆，要把各分析模組�
 - 找出跨模組的關聯：例如競品促銷（威脅）＋旺季月份（市場指標）＋我方缺少入口（劣勢）→ 影響放大。
 - 區分事實與推論：fact 只能是來源直接寫出的內容；綜合多個來源得出的判斷是 inference。
 - 功能差距與「未發現」類來源只代表擷取頁面中未見，不等於網站沒有；寫成「擷取頁面未見…」，不可寫成「缺少」「沒有」。
+- 消費者口碑（V 編號）是公開評論的彙整：來源數是文章數，不是評論數或市場比例；標示「單一來源」的主題不可寫成多數消費者的看法；可用來佐證優劣勢、市場機會與建議，但不可單獨證明我方網站的功能缺失。
 - 改善建議標示的類型（已確認缺點、潛在缺點、改善機會、策略差異）要照實沿用：潛在缺點寫成「待確認」，策略差異不寫成我方缺點。
 - 標示「延續優勢」的改善建議是我方已經做得好的地方，寫在優勢，不要放進建議。
 - 有使用者的分析說明時，報告以說明的主題為主；標示「其他」的來源（主題以外）不要放進核心發現、關鍵洞察與主要建議，只能寫在優劣勢。
@@ -133,6 +134,13 @@ export function buildReportSpec({ project, sites, results, threats = [], events 
       const code = add('D', `${m.industry}・${m.label} ${m.text}`, [{ type: 'metric', label: `${m.industry}・${m.label}`, text: m.text, source: m.source || '財政部' }]);
       dMetric.set(code, m);
       lines.push(`${code}｜市場指標｜${m.industry}・${m.label}｜${m.text}${m.period ? `（${m.period}）` : ''}`);
+    }
+    // 消費者口碑（V）：主題、來源數、觀點；依據為來源連結（公開評論）
+    const voc = market.voc; const vItems = new Map((voc?.items || []).map((x) => [x.code, x]));
+    for (const t of (voc?.themes || []).slice(0, 8)) {
+      const samples = t.samples.map((c) => vItems.get(c)).filter(Boolean);
+      const code = add('V', `${t.topic}：${samples.map((x) => x.point).filter(Boolean).join('；')}`, samples.slice(0, 3).map((x) => ({ type: 'link', url: x.url, title: x.title, domain: x.domain })));
+      lines.push(`${code}｜消費者口碑${t.multi ? '' : '（單一來源）'}｜${t.topic}｜來源 ${t.sources}（負面 ${t.negative}、正面 ${t.positive}）｜品牌：${t.brands.map((b) => `${b.name} ${b.sources}`).join('、') || '產業整體'}｜觀點：${samples.map((x) => x.point).filter(Boolean).slice(0, 3).join('；')}`);
     }
     for (const x of (market.opportunities || []).slice(0, 4)) lines.push(`${add('P', `${x.title}：${x.detail}`, (x.metrics || []).map((m) => ({ type: 'metric', label: m.label, text: m.text, source: String(m.label).startsWith('全國人口') ? '內政部戶政司' : '財政部' })))}｜市場機會（AI 推論）｜${x.title}：${x.detail}`);
     for (const w of market.warnings || []) lines.push(`資料限制：${w}`);
