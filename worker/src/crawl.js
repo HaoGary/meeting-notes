@@ -61,7 +61,7 @@ async function openPage(context, url) {
   const page = await context.newPage();
   page.setDefaultTimeout(NAV_TIMEOUT);
   // 技術檢測：JavaScript 錯誤（未處理的例外與主控台錯誤）
-  const jsErrors = []; page.on('pageerror', (e) => jsErrors.push(String(e?.message || e).slice(0, 160))); page.on('console', (m) => { if (m.type() === 'error') jsErrors.push(m.text().slice(0, 160)); });
+  const jsErrors = []; page.on('pageerror', (e) => jsErrors.push(String(e?.message || e).slice(0, 160))); page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|net::ERR_/i.test(m.text())) jsErrors.push(m.text().slice(0, 160)); }); // 資源載入失敗（含擷取時刻意略過的影片）不算 JavaScript 錯誤
   page.jsErrors = jsErrors;
   let res = null; let error = null;
   try {

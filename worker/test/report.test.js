@@ -113,6 +113,7 @@ test('報告 Agent：「未發現」類來源的劣勢保留「擷取頁面未�
   const { keepNotFound } = await import('../src/agents/report.js');
   assert.equal(keepNotFound('缺少評價／口碑資訊。'), '擷取頁面未見評價／口碑資訊。');
   assert.equal(keepNotFound('擷取頁面未發現 App'), '擷取頁面未發現 App');
+  assert.equal(keepNotFound('KKday 搜尋結果信任訊號最明顯'), 'KKday 搜尋結果信任訊號最明顯', '不是「我方缺少」的寫法不改寫');
   const gaps = [{ feature: '評價', text: '我方擷取頁面中未發現「評價」，競品B 有提供', evidence: [{ pageId: 'p2', siteId: 'b' }] }];
   const s = buildReportSpec({ project: { name: 'P' }, sites, results, threats, events, gaps, pagesById, model: 'm' });
   const out = s.postProcess({ headline: 'h', findings: [{ text: '缺少評價', type: 'fact', refs: ['G1'] }], insights: [], strengths: [], market: [], recommendations: [], conclusion: { situation: 's', nextSteps: [] },

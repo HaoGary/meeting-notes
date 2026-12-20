@@ -63,7 +63,7 @@ const NOT_FOUND = /未發現|未見|未擷取|未看到/;
 export const keepNotFound = (t) => {
   if (NOT_FOUND.test(t)) return t;
   const m = String(t).match(/^(缺少|缺乏|沒有|欠缺|未提供|無)(.+)$/);
-  return m ? `擷取頁面未見${m[2]}` : `擷取頁面未見：${t}`;
+  return m ? `擷取頁面未見${m[2]}` : t; // 不是「我方缺少」的寫法（例如描述競品做得好）：不改寫
 };
 
 // 主題判斷（有分析說明時）：比較類來源（C／H／G）與說明沒有共同的關鍵詞 → 主題以外
