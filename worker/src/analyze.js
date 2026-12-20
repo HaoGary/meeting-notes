@@ -122,7 +122,7 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
     else if (d.insufficient) limitations.push(`${s.name} 的${LABEL[key]}分析資料不足（${d.reason}）`);
   }
   for (const s of allSites.filter((x) => !sites.includes(x))) limitations.push(`${s.name} 尚未擷取，未納入分析`);
-  limitations.push(...coverageLimits({ sites, pages, tasks: project.settings?.tasks }));
+  limitations.push(...coverageLimits({ sites, pages, tasks: project.settings?.tasks, keyword: String(project.settings?.testKeyword || '').trim() }));
   if (!enabled.includes('uiux')) limitations.push('未執行 UX 啟發式評估，缺點判斷以功能檢核與截圖為主'); // UI/UX Agent 已停用時 // 關鍵頁面類型缺少、只有手動截圖、重複頁面
 
   // 2. 跨網站分析

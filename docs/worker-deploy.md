@@ -43,7 +43,7 @@ unzip -q meeting-notes.zip && cd meeting-notes/worker
 
 ```bash
 gcloud artifacts repositories create ca --repository-format=docker --location=$REGION --description="競品分析 Worker"
-gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.38.0 .
+gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.39.0 .
 ```
 
 （第一次建置約 5–8 分鐘；之後更新只要重跑 `gcloud builds submit`，版本號改成新的）
@@ -81,7 +81,7 @@ gcloud run jobs update ca-worker --region=$REGION --update-secrets=TAVILY_API_KE
 
 ```bash
 gcloud run jobs create ca-worker \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.38.0 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.39.0 --region=$REGION \
   --service-account=ca-worker@$PROJECT_ID.iam.gserviceaccount.com \
   --cpu=2 --memory=4Gi --task-timeout=3600 --max-retries=0 --tasks=1 \
   --set-env-vars=SUPABASE_URL=https://lvfpljcpyajhkdpzxcde.supabase.co,CONCURRENCY=2,MAX_RUNTIME_MIN=50 \
@@ -117,7 +117,7 @@ gcloud secrets add-iam-policy-binding ca-trigger-secret \
 
 # 部署喚醒服務
 gcloud run deploy ca-trigger \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.38.0 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.39.0 --region=$REGION \
   --service-account=ca-dispatcher@$PROJECT_ID.iam.gserviceaccount.com \
   --command=node --args=src/trigger.js \
   --cpu=1 --memory=512Mi --min-instances=0 --max-instances=1 --concurrency=10 \
@@ -254,6 +254,7 @@ unset TRIGGER_SECRET
 - 0.17.0：功能判定改由 AI 依頁面文字與截圖判定：除圖片為主的頁面外，其他擷取頁面也附截圖（每種頁面類型先取 1 張，每站最多 8 張；功能分析每站約多 US$0.003–0.01）；看完仍找不到的功能標為「無」。報告不再顯示「未擷取」「未驗證」。不需執行 SQL；需重新分析才會套用
 - 0.18.0：新增流程規劃（跨競品功能整合與建議流程）：單站功能分析後，以強模型看各站截圖（Desktop 優先、有 Mobile 一併附上，合計最多 24 張）與功能分析摘要，依使用情境整合功能並規劃建議流程；競品觀察的功能與節點附原始截圖，AI 補充的標示「AI 規劃建議」。結果與執行紀錄記在 function／site_id = null（不改資料表）。每次分析約多 US$0.10–0.35。不需執行 SQL；需重新分析
 - 0.18.1：建立專案時填寫的「說明」交給競品比較、改善建議、結論摘要與流程規劃，作為分析重點（只依擷取資料判斷，不推測看不到的內容）；不影響擷取哪些頁面。不需執行 SQL；需重新分析
+- 0.39.0：擷取時記錄技術檢測（首位元組、DOM 完成、完整載入、LCP、CLS、傳輸量、請求數、JavaScript 錯誤；存在 ca_pages.meta.perf，實驗室數據），超過建議值列為問題（判斷方法：技術檢測）；任務走查：設定測試關鍵字時在首頁搜尋欄輸入關鍵字（仍只送出 GET），記錄結果頁商品連結數並優先擷取第一筆詳情（ca_pages.meta.walk），整理成任務走查事實；產品定位、目標客群提供給比較、改善建議、摘要、市場、報告、流程規劃與威脅 Agent
 - 0.38.0：改善建議由程式分類為已確認缺點（我方截圖直接看到）、潛在缺點（只依據未發現或沒有截圖，最高 P1、附先確認）、改善機會（最高 P1）、策略差異（與主題無關的功能差距，最高 P2）、延續優勢；附判斷方法（啟發式評估、任務流程、功能完整性、競品差距…）、發生位置、嚴重程度、使用者影響與商業影響（不可宣稱已造成下降）；UI/UX 問題標示違反的啟發式原則；未執行 UX 啟發式評估時列入資料限制
 - 0.37.0：不同競品在同一期間推出的同類價格促銷歸為同一個威脅（影響程度依競品數加分）
 - 0.36.0：修正已移除的功能事件仍被交給 AI 產生威脅（沒有依據的「已確認」威脅）；Threat Agent 改為輸出「競品做了什麼（事實）／為什麼值得關注／對我方影響（因果）／建議做法＋目的＋負責角色／待確認」，不再使用「若確認」條件句與粗體；評分附各維度白話說明（存在 ti_threat_versions.basis：{ rules, explain, detail }，不需調整資料表）；提供我方功能現況給 Threat Agent

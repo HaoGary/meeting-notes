@@ -8,7 +8,7 @@ const NEED = { find: { cats: ['search'], label: '搜尋結果頁', alt: ['listin
  * sites：納入分析的網站；pages：各站頁面（含 category、source、status、url）；tasks：專案勾選的分析任務
  * 回傳一句一條的資料限制
  */
-export function coverageLimits({ sites, pages, tasks = DEFAULT_TASKS }) {
+export function coverageLimits({ sites, pages, tasks = DEFAULT_TASKS, keyword = '' }) {
   const out = [];
   for (const s of sites) {
     const done = pages.filter((p) => p.site_id === s.id && p.status === 'done');
@@ -26,6 +26,7 @@ export function coverageLimits({ sites, pages, tasks = DEFAULT_TASKS }) {
     const keys = done.filter((p) => p.source !== 'manual').map((p) => keyOf(p.url));
     const dup = keys.length - new Set(keys).size;
     if (dup > 0) parts.push(`${keys.length} 個擷取頁面中有 ${dup} 頁重複`);
+    if (keyword && !done.some((p) => p.meta?.walk)) parts.push(`無法自動完成搜尋走查（關鍵字「${keyword}」）`);
     if (parts.length) out.push(`${s.name}：${parts.join('；')}`);
   }
   return out;

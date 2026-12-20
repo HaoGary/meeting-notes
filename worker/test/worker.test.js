@@ -406,3 +406,26 @@ test('Storage 暫時性錯誤：上傳重試；仍失敗只影響該頁截圖；
     assert.match(store.db.sites.s1.error, /擷取中途中止：.*連線中斷/);
   } finally { await site.close(); }
 });
+
+test('P1：任務走查（搜尋欄輸入測試關鍵字 → 結果頁 → 第一筆詳情）與技術檢測數據', { timeout: 120_000 }, async () => {
+  const site = await startSite();
+  try {
+    const store = memoryStore({ project: { id: 'p1', status: 'crawling', settings: { maxPages: 4, maxDepth: 3, devices: ['desktop'], focus: ['function'], budgetUsd: 2, scopePath: true, testKeyword: '日本' } },
+      sites: [{ id: 's1', project_id: 'p1', url: `${site.origin}/walk`, origin: site.origin, name: 'A', key_pages: [] }] });
+    store.db.jobs = [{ id: 'j1', project_id: 'p1', site_id: 's1', kind: 'crawl', status: 'queued', payload: {} }];
+    await run(store, { concurrency: 1 });
+    const res = store.db.pages.find((p) => p.path.startsWith('/walk/search'));
+    assert.ok(res, `結果頁應被擷取：${store.db.pages.map((p) => p.path).join(',')}`);
+    assert.match(decodeURIComponent(res.url), /q=日本/);
+    assert.deepEqual([res.meta.walk.keyword, res.meta.walk.method, res.meta.walk.resultLinks], ['日本', 'form', 2]);
+    assert.ok(store.db.pages.some((p) => p.path === '/walk/tours/1' && p.status === 'done'), '第一筆詳情優先擷取');
+    const home = store.db.pages.find((p) => p.path === '/walk');
+    assert.ok(home.meta.perf && home.meta.perf.ttfb != null && home.meta.perf.bytes > 0 && home.meta.perf.requests >= 1, '技術檢測數據');
+    assert.ok(!site.hits.some((h) => h.startsWith('POST')));
+    // 事實清單：任務走查與技術檢測
+    const { walkFacts } = await import('../src/agents/facts.js');
+    const byId = new Map(store.db.pages.map((p) => [p.id, p]));
+    const [w] = walkFacts({ id: 's1' }, byId);
+    assert.equal(w.text, '任務走查：首頁搜尋「日本」 → 結果頁（2 個商品連結；價格有、日期有） → 第一筆詳情（價格有、報名或預訂按鈕有），共 3 步');
+  } finally { await site.close(); }
+});

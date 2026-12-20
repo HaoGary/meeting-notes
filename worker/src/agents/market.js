@@ -3,7 +3,7 @@
 // - 競品觀察沿用事實清單（F／M 編號，附頁面依據）
 // - 程式驗證：沒有市場指標依據的建議剔除；文字中出現指標以外的數字剔除；依據強度、我方現況、敘述類型由程式標示
 import { z } from 'zod';
-import { briefText, cleanText, dedupeGaps } from './common.js';
+import { briefText, profileText, cleanText, dedupeGaps } from './common.js';
 import { estimateTextTokens } from './context.js';
 import { factsText, resolveFacts, stripFactIds } from './facts.js';
 
@@ -189,7 +189,7 @@ export function buildMarketSpec({ project, sites, facts: F, industries, metrics,
   const useful = F.facts.filter((f) => ['feature', 'gap', 'strength', 'issue'].includes(f.kind));
   const text = [
     `專案：${project.name}`,
-    briefText(project),
+    briefText(project), profileText(project),
     `網站：${sites.map((s) => `${s.name}${s.is_own ? '（我方）' : ''}`).join('、')}`,
     `確認的產業：${industries.map((i) => `${i.code} ${i.name}`).join('、')}`,
     warnings.length ? `低估提醒：\n${warnings.map((w) => `- ${w}`).join('\n')}` : null,

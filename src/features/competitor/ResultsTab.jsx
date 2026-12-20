@@ -16,7 +16,7 @@ import { Section } from './OverviewTab';
 import { DOC_TABLE_SX, useDoc } from './doc';
 import { SITE_COLORS } from './MobileResults';
 import { Sev, VAL, ValIcon, scoreDetailOf, scoreTip, staleEvidence, useEvidence } from './ResultTabs';
-import { MobileDiff, MobileFindings, MobileLegend, MobileSites } from './MobileResults';
+import { MobileDiff, MobileFindings, MobileLegend, MobileSites, SiteMark } from './MobileResults';
 import { useDevice } from '../../hooks/useDevice';
 import { FeatureGap, hasVerdicts } from './CompareViz'; // VerdictOverview 保留於 CompareViz（目前未使用）
 
@@ -305,6 +305,39 @@ function CompareSection({ results, sites, c, chips, report, findings = true, tit
 }
 
 // ── 3. 功能差異：依群組列出，群組列顯示覆蓋率；預設只顯示各站不同的功能 ──
+// 技術檢測（擷取時測得的實驗室數據）：超過建議值的數字以紅字標示
+const TECH_LIMIT = { lcp: 2500, cls: 0.1, ttfb: 1800, bytes: 5e6 };
+function TechSection({ tech, sites }) {
+  const { isMobile } = useDevice();
+  const rows = sites.filter((s) => tech[s.id]);
+  if (!rows.length) return null;
+  const cell = (v, bad, text) => <TableCell sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', color: v != null && bad ? '#b91c1c !important' : undefined, fontWeight: v != null && bad ? 700 : undefined }}>{v == null ? '—' : text}</TableCell>;
+  return (
+    <Section title="技術檢測">
+      <Box sx={{ p: { xs: 1.5, sm: 2 } }} data-testid="ca-tech">
+        <TableContainer>
+          <Table size="small">
+            <TableHead><TableRow><TableCell>網站</TableCell><TableCell>主要內容載入</TableCell><TableCell>版面位移</TableCell>{!isMobile && <TableCell>伺服器回應</TableCell>}<TableCell>頁面大小</TableCell>{!isMobile && <TableCell>JS 錯誤</TableCell>}</TableRow></TableHead>
+            <TableBody>
+              {rows.map((s) => { const t = tech[s.id]; return (
+                <TableRow key={s.id}>
+                  <TableCell>{isMobile ? <SiteMark site={s} sites={sites} /> : s.name}</TableCell>
+                  {cell(t.lcp, t.lcp > TECH_LIMIT.lcp, `${(t.lcp / 1000).toFixed(1)} 秒`)}
+                  {cell(t.cls, t.cls > TECH_LIMIT.cls, t.cls)}
+                  {!isMobile && cell(t.ttfb, t.ttfb > TECH_LIMIT.ttfb, `${(t.ttfb / 1000).toFixed(1)} 秒`)}
+                  {cell(t.bytes, t.bytes > TECH_LIMIT.bytes, `${(t.bytes / 1e6).toFixed(1)} MB`)}
+                  {!isMobile && cell(t.jsErrorPages, t.jsErrorPages > 0, `${t.jsErrorPages}/${t.pages} 頁`)}
+                </TableRow>
+              ); })}
+            </TableBody>
+          </Table>
+        </TableContainer>
+        <Typography fontSize={12} color="text.secondary" mt={1}>實驗室數據（從機房以瀏覽器測得，取各頁中位數），不是實際使用者數據。建議值：主要內容載入 2.5 秒內、版面位移 0.1 以下。</Typography>
+      </Box>
+    </Section>
+  );
+}
+
 function FeatureSection({ c, sites, report, title }) {
   const { isMobile } = useDevice();
   if (!title) return null; // 舊格式（沒有判定）的功能差異仍在第 2 節表格中（章節由 reportChapters 決定）
@@ -512,6 +545,7 @@ export default function ResultsTab({ project, results, pages, report = false, li
       {on('summary') && <SummarySection c={c} m={m} items={items} sites={sites} market={market} title={chapterLabel(chapters, 'summary')} links={report ? [] : links} swot={swot} chips={ev.chips} swotLinks={report ? [] : links} />}
       {on('compare') && <CompareSection results={results} sites={sites} c={c} chips={ev.chips} report={report} findings={!shots} title={labels.compare || chapterLabel(chapters, 'compare')} />}
       {on('features') && <FeatureSection c={c} sites={sites} report={report} title={labels.features || chapterLabel(chapters, 'features')} />}
+      {on('tech') && !report && c?.tech && <TechSection tech={c.tech} sites={sites} />}
       {on('actions') && <ActionsSection project={project} o={o} items={plan.items} others={plan.others} counts={plan.counts} report={report} thumb={ev.thumb} market={market} sites={sites} title={labels.actions || chapterLabel(chapters, 'actions')} />}
       {!c && !o && !m && <Alert severity="info" sx={{ fontSize: 13 }}>沒有跨網站比較。</Alert>}
       {ev.dialog}

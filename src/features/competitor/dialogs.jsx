@@ -69,6 +69,17 @@ export function SettingsFields({ value: s, onChange, errors = {}, canBudget = tr
           ); })}
         </Box>
       </Field>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
+        <Field label="產品定位（選填）" error={errors.positioning} hint="用來判斷競品有、我方沒有的功能是缺點還是策略差異">
+          <TextField fullWidth value={s.positioning || ''} onChange={(e) => set({ positioning: e.target.value })} placeholder="例如：中高價位團體旅遊，重視行程品質" slotProps={{ htmlInput: { maxLength: 150, 'aria-label': '產品定位' } }} />
+        </Field>
+        <Field label="目標客群（選填）" error={errors.audience}>
+          <TextField fullWidth value={s.audience || ''} onChange={(e) => set({ audience: e.target.value })} placeholder="例如：45 歲以上、家庭出遊" slotProps={{ htmlInput: { maxLength: 150, 'aria-label': '目標客群' } }} />
+        </Field>
+      </Box>
+      <Field label="測試關鍵字（選填）" error={errors.testKeyword} hint="擷取時在首頁搜尋這個關鍵字，記錄搜尋、結果、詳情的步驟；只送出搜尋，不送出其他資料">
+        <TextField value={s.testKeyword || ''} onChange={(e) => set({ testKeyword: e.target.value })} placeholder="例如：日本" sx={{ width: { xs: '100%', sm: 240 } }} slotProps={{ htmlInput: { maxLength: 30, 'aria-label': '測試關鍵字' } }} />
+      </Field>
       <Field label="分析重點" error={errors.focus} hint="網站架構分析、競品比較與改善建議一律會執行">
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1 }}>
           {FOCUS.map((f) => (

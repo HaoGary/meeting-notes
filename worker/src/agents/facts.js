@@ -34,6 +34,56 @@ export function normEvidence(list, pagesById, siteId) {
   return out;
 }
 
+// 技術檢測門檻（Google 核心網頁指標：良好／需要改善／不佳）；實驗室數據，不是實際使用者數據
+export const TECH = { lcp: [2500, 4000], cls: [0.1, 0.25], ttfb: [800, 1800], bytes: 5_000_000 };
+const median = (xs) => { const a = xs.filter((x) => x != null).sort((x, y) => x - y); return a.length ? a[Math.floor((a.length - 1) / 2)] : null; };
+const sec = (ms) => `${(ms / 1000).toFixed(1)} 秒`;
+const sitePages = (s, pagesById) => [...(pagesById?.values?.() || [])].filter((p) => p.site_id === s.id);
+// 技術檢測：只列超過門檻的項目（問題），依據為數值最差的頁面
+export function techFacts(s, pagesById) {
+  const pages = sitePages(s, pagesById).filter((p) => p.status === 'done' && p.meta?.perf);
+  if (!pages.length) return [];
+  const out = []; const worst = (k) => pages.slice().sort((a, b) => (b.meta.perf[k] ?? -1) - (a.meta.perf[k] ?? -1)).slice(0, 2).map((p) => p.id);
+  const n = pages.length; const lab = `（${n} 頁，實驗室數據）`;
+  const lcp = median(pages.map((p) => p.meta.perf.lcp));
+  if (lcp != null && lcp > TECH.lcp[0]) out.push({ src: 'tech:lcp', area: '效能', kind: 'issue', severity: lcp > TECH.lcp[1] ? 'medium' : 'low', text: `主要內容載入偏慢：最大內容繪製（LCP）中位數 ${sec(lcp)}，超過建議的 2.5 秒${lab}`, evidence: worst('lcp') });
+  const cls = Math.max(...pages.map((p) => p.meta.perf.cls ?? 0));
+  if (cls > TECH.cls[0]) out.push({ src: 'tech:cls', area: '效能', kind: 'issue', severity: cls > TECH.cls[1] ? 'medium' : 'low', text: `版面載入時會跳動：版面位移（CLS）最高 ${cls}，超過建議的 0.1${lab}`, evidence: worst('cls') });
+  const ttfb = median(pages.map((p) => p.meta.perf.ttfb));
+  if (ttfb != null && ttfb > TECH.ttfb[1]) out.push({ src: 'tech:ttfb', area: '效能', kind: 'issue', severity: 'low', text: `伺服器回應偏慢：首位元組時間中位數 ${sec(ttfb)}${lab}`, evidence: worst('ttfb') });
+  const heavy = pages.filter((p) => (p.meta.perf.bytes || 0) > TECH.bytes);
+  if (heavy.length) out.push({ src: 'tech:bytes', area: '效能', kind: 'issue', severity: 'low', text: `頁面檔案偏大：${heavy.length} 頁傳輸量超過 5 MB${lab}`, evidence: heavy.slice(0, 2).map((p) => p.id) });
+  const errs = pages.filter((p) => (p.meta.perf.jsErrors || 0) > 0);
+  if (errs.length) out.push({ src: 'tech:js', area: '效能', kind: 'issue', severity: 'low', text: `${errs.length} 頁有 JavaScript 錯誤（瀏覽器主控台）${lab}`, evidence: errs.slice(0, 2).map((p) => p.id) });
+  return out;
+}
+// 任務走查：搜尋 → 結果頁 → 第一筆詳情（擷取時設定測試關鍵字才會有）
+const PRICE = /NT\$|＄|\$\s?\d|\d[\d,]*\s*元|起價|售價|團費/; const DATE = /\d{1,2}\/\d{1,2}|\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|出發日|出團/; const CTA = /報名|立即訂|預訂|訂購|購買|加入購物車|我要訂/;
+export function walkFacts(s, pagesById) {
+  const all = sitePages(s, pagesById);
+  const res = all.find((p) => p.status === 'done' && p.meta?.walk); if (!res) return [];
+  const w = res.meta.walk; const norm = (u) => String(u || '').replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
+  const detail = w.detailUrl ? all.find((p) => p.status === 'done' && norm(p.url) === norm(w.detailUrl)) : null;
+  const t = res.text_excerpt || ''; const d = detail?.text_excerpt || '';
+  const has = (re, x) => (re.test(x) ? '有' : '未見');
+  const parts = [`首頁搜尋「${w.keyword}」`, `結果頁（${w.resultLinks ? `${w.resultLinks} 個商品連結` : '未偵測到商品連結'}；價格${has(PRICE, t)}、日期${has(DATE, t)}）`];
+  if (detail) parts.push(`第一筆詳情（價格${has(PRICE, d)}、報名或預訂按鈕${has(CTA, d)}）`);
+  else if (w.detailUrl) parts.push('第一筆詳情不在這次的頁面中');
+  return [{ src: 'walk:search', area: '功能', kind: 'finding', text: `任務走查：${parts.join(' → ')}，共 ${parts.length} 步`, evidence: [res.id, ...(detail ? [detail.id] : [])] }];
+}
+
+// 技術檢測摘要（畫面表格用）：各站頁數、LCP 中位數、CLS 最高、首位元組中位數、傳輸量中位數、有 JavaScript 錯誤的頁數
+export function techSummary(sites, pagesById) {
+  const out = {};
+  for (const s of sites) {
+    const pages = sitePages(s, pagesById).filter((p) => p.status === 'done' && p.meta?.perf);
+    if (!pages.length) continue;
+    const v = (k) => pages.map((p) => p.meta.perf[k]);
+    out[s.id] = { pages: pages.length, lcp: median(v('lcp')), cls: Math.max(...v('cls').map((x) => x ?? 0)), ttfb: median(v('ttfb')), bytes: median(v('bytes')), jsErrorPages: pages.filter((p) => (p.meta.perf.jsErrors || 0) > 0).length };
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 /**
  * sites: [{ id, name, is_own }]
  * results: { [agent]: { [siteId]: data } }（單站 Agent 結果）
@@ -67,6 +117,8 @@ export function buildFacts({ sites, results, pagesById, perSiteLimit = 36 }) {
       for (const f of fn.features || []) if (f.value !== 'not_found') push({ src: `function:feature:${f.name}`, area: '功能', kind: 'feature', text: cut(`${f.name}（${f.value === 'yes' ? '有' : '部分'}）：${f.detail || ''}`, 120), evidence: f.evidence, feature: f.name });
     }
     if (usable(rs)) (rs.findings || []).forEach((x, i) => push({ src: `research:finding:${i}`, area: '架構', kind: 'finding', text: cut(`${x.title}：${x.detail || ''}`, 170), evidence: x.evidence }));
+    // 技術檢測與任務走查（擷取時記錄在頁面資料，程式整理，不經 AI）
+    for (const f of [...techFacts(s, pagesById), ...walkFacts(s, pagesById)]) push(f);
     // 每站上限：問題（依嚴重度）→ 優點 → 發現 → 功能
     const rank = (f) => (f.kind === 'issue' ? SEV_ORDER[f.severity] ?? 2 : f.kind === 'strength' ? 3 : f.kind === 'finding' ? 4 : 5);
     facts.push(...list.sort((a, b) => rank(a) - rank(b)).slice(0, perSiteLimit));
@@ -106,7 +158,7 @@ export function buildFacts({ sites, results, pagesById, perSiteLimit = 36 }) {
     }
   }
   for (const k of Object.keys(unverified)) unverified[k] = [...new Set(unverified[k])].slice(0, 8);
-  return { facts, factById: new Map(facts.map((f) => [f.id, f])), scores, matrix, siteKeys, own, unverified };
+  return { facts, factById: new Map(facts.map((f) => [f.id, f])), scores, matrix, siteKeys, own, unverified, tech: techSummary(sites, pagesById) };
 }
 
 // 判斷方法（由事實來源決定）：啟發式評估、任務流程、功能完整性、競品差距、響應式檢查、網站架構
@@ -119,6 +171,8 @@ export function methodOf(f) {
   if (src.startsWith('function:form')) return '功能完整性（表單）';
   if (src.startsWith('function:feature')) return '功能完整性';
   if (src.startsWith('research:')) return '網站架構';
+  if (src.startsWith('tech:')) return '技術檢測（實驗室數據）';
+  if (src.startsWith('walk:')) return '任務走查';
   return '網站內容';
 }
 

@@ -3,7 +3,7 @@
 // - AI 撰寫比較摘要、「競品分析矩陣」（面向 × 網站，每格一句短評＋領先／相近／落後）、各站優勢／弱點
 // - 每一格、每一點都要引用事實編號；沒有有效引用的格子改為「資料不足」，不會被當成結論
 import { z } from 'zod';
-import { briefText, cleanText, dedupeGaps } from './common.js';
+import { briefText, profileText, cleanText, dedupeGaps } from './common.js';
 import { estimateTextTokens } from './context.js';
 import { factsText, resolveFacts, stripFactIds } from './facts.js';
 import { addUnverified, isSystemIssue, isUnverified, mergeUnverified } from './verify.js';
@@ -70,7 +70,7 @@ export function buildCompareSpec({ project, sites, facts: F, pagesById, model, m
   const fmtVal = { yes: '有', partial: '部分', not_found: '未發現' };
   const text = [
     `專案：${project.name}`,
-    briefText(project),
+    briefText(project), profileText(project),
     `網站：${sites.map((s) => `${F.siteKeys[s.id]}＝${s.name}${s.is_own ? '（我方）' : ''}`).join('、')}`,
     statuses.length ? `資料不足或未完成的分析：${statuses.join('；')}` : null,
     `產業：${industry || '未確認（依專案說明與網站內容判斷）'}`,
@@ -135,7 +135,7 @@ export function buildCompareSpec({ project, sites, facts: F, pagesById, model, m
         keyFeatures = { items: picks.slice(0, KEY_FEATURE_COUNT), basis: industry || null };
       }
       return {
-        summary: clean(o.summary), rows, highlights, perSite, cited: [...cited], keyFeatures,
+        summary: clean(o.summary), rows, highlights, perSite, cited: [...cited], keyFeatures, tech: F.tech || null,
         dimensions: F.scores, matrix: F.matrix, unverified: mergeUnverified(F.unverified, moved),
         dataGaps: dedupeGaps([...(o.dataGaps || []).map(clean), ...sysGaps]), _dropped: dropped,
       };

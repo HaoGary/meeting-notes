@@ -57,6 +57,10 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   // 階段 B：建議顯示我方現況／競品做法縮圖、影響任務、驗證指標、判斷依據
   await expect(page.getByText('影響高・可信度高・成本低')).toBeVisible();
   await expect(page.getByText('搜尋使用率、進入行程頁比例')).toBeVisible();
+  // 技術檢測（實驗室數據）：超過建議值以紅字標示
+  const tech = page.getByTestId('ca-tech');
+  await expect(tech.getByRole('row').nth(1)).toHaveText(/示範旅行社 A（我方）4\.8 秒0\.180\.6 秒6\.2 MB2\/6 頁/);
+  await expect(tech).toContainText('不是實際使用者數據');
   // 缺點分類：類型、判斷方法、發生位置、嚴重程度、使用者與商業影響
   await expect(page.getByRole('cell', { name: '已確認缺點' }).first()).toBeVisible();
   for (const t of ['判斷方法啟發式評估（辨識優於記憶）、競品差距', '發生位置首頁', '嚴重程度高', '使用者影響手機使用者要先滑過輪播才找得到搜尋', '商業影響可能影響手機搜尋行程的比例（推論）']) await expect(page.locator('#ca-rec-o1 + tr')).toContainText(t);
@@ -115,6 +119,9 @@ test('建立專案：驗證、模擬擷取、失敗網站、AI 尚未啟用', as
   await dlg.getByRole('combobox', { name: '頁數上限' }).click();
   await page.getByRole('option', { name: '10 頁' }).click();
   await expect(dlg.getByText('預估')).toBeVisible();
+  await dlg.getByLabel('產品定位').fill('中高價位團體旅遊');
+  await dlg.getByLabel('目標客群').fill('45 歲以上家庭客');
+  await dlg.getByLabel('測試關鍵字').fill('日本');
   await shot(page, 'd-wizard-scope');
   await dlg.getByRole('button', { name: '建立專案' }).click();
   await expect(page.getByText('已建立「E2E 競品測試」並開始擷取')).toBeVisible();

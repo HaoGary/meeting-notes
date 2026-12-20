@@ -223,6 +223,9 @@ export function validateSettings(s) {
   const b = Number(s.budgetUsd);
   if (!Number.isFinite(b) || b < 0.5 || b > 20) errors.budgetUsd = '預算需介於 US$0.5～20';
   if (!(s.tasks || DEFAULT_SETTINGS.tasks).some((k) => TASK[k])) errors.tasks = '至少選擇一個分析任務';
+  if (String(s.positioning || '').length > 150) errors.positioning = '最多 150 字';
+  if (String(s.audience || '').length > 150) errors.audience = '最多 150 字';
+  if (String(s.testKeyword || '').length > 30) errors.testKeyword = '最多 30 字';
   const bad = String(s.exclude || '').split('\n').map((x) => x.trim()).filter(Boolean).find((x) => !x.startsWith('/'));
   if (bad) errors.exclude = `「${bad}」需以 / 開頭`;
   return errors;

@@ -60,6 +60,9 @@ async function readSitemaps(origin, robots, guard, ctx, limit) {
 async function openPage(context, url) {
   const page = await context.newPage();
   page.setDefaultTimeout(NAV_TIMEOUT);
+  // 技術檢測：JavaScript 錯誤（未處理的例外與主控台錯誤）
+  const jsErrors = []; page.on('pageerror', (e) => jsErrors.push(String(e?.message || e).slice(0, 160))); page.on('console', (m) => { if (m.type() === 'error') jsErrors.push(m.text().slice(0, 160)); });
+  page.jsErrors = jsErrors;
   let res = null; let error = null;
   try {
     res = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: NAV_TIMEOUT });
@@ -68,6 +71,21 @@ async function openPage(context, url) {
   } catch (e) { error = e; }
   return { page, res, error };
 }
+
+// 技術檢測（實驗室數據：從 Worker 所在機房以無頭瀏覽器測得，不是實際使用者數據）
+// 首位元組時間、DOM 完成、完整載入、最大內容繪製（LCP）、版面位移（CLS）、傳輸量與請求數
+export const PERF_SCRIPT = () => new Promise((resolve) => {
+  const nav = performance.getEntriesByType('navigation')[0];
+  const res = performance.getEntriesByType('resource');
+  let lcp = null; let cls = 0;
+  try { new PerformanceObserver((l) => { const e = l.getEntries().at(-1); if (e) lcp = e.startTime; }).observe({ type: 'largest-contentful-paint', buffered: true }); } catch { /* 不支援 */ }
+  try { new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) cls += e.value; }).observe({ type: 'layout-shift', buffered: true }); } catch { /* 不支援 */ }
+  setTimeout(() => {
+    const r = (n) => (n == null || !Number.isFinite(n) ? null : Math.round(n));
+    const bytes = (nav?.transferSize || 0) + res.reduce((n, x) => n + (x.transferSize || 0), 0);
+    resolve({ ttfb: r(nav?.responseStart), dcl: r(nav?.domContentLoadedEventEnd), load: r(nav?.loadEventEnd || null), lcp: r(lcp), cls: Math.round(cls * 1000) / 1000, bytes, requests: res.length + 1 });
+  }, 150);
+});
 
 // 等內容載入完成再擷取（方案 1）：
 // 1. 由程式產生內容的頁面：等主要文字長度穩定（最多 4 秒）
@@ -174,10 +192,10 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
     if (!url || !crawlable(url, ctx) || !robots.allowed(url)) return;
     if (source !== 'key' && depth > maxDepth) return;
     const k = keyOf(url);
-    if (seen.has(k)) { const q = queue.find((x) => keyOf(x.url) === k); if (q && !q.done) { if (extra.hinted) q.hinted = true; if (extra.convert) q.convert = true; if (extra.store) q.store = true; } return; }
+    if (seen.has(k)) { const q = queue.find((x) => keyOf(x.url) === k); if (q && !q.done) { if (extra.walk) q.walk = extra.walk; if (extra.walkDetail) q.walkDetail = true; if (extra.hinted) q.hinted = true; if (extra.convert) q.convert = true; if (extra.store) q.store = true; } return; }
     // 同一路徑的查詢參數變化（搜尋、篩選）最多 2 個，避免佔滿頁數
     const u = new URL(url);
-    if (source !== 'key' && u.search) { const vk = bareHost(u.hostname) + u.pathname; const n = variants.get(vk) || 0; if (n >= 2) return; variants.set(vk, n + 1); }
+    if (source !== 'key' && u.search && !extra.walk) { const vk = bareHost(u.hostname) + u.pathname; const n = variants.get(vk) || 0; if (n >= 2) return; variants.set(vk, n + 1); }
     seen.add(k); queue.push({ url, depth, source, ...extra });
   };
   for (const kp of keyPages) push(kp, 0, 'key');
@@ -195,6 +213,7 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
   // 覆蓋率：分析任務需要的頁面類型還沒擷取到時，可能是該類型的頁面優先；同一種網址樣式最多 2 頁（避免新聞、出發日佔滿頁數）
   const tasks = (Array.isArray(s.tasks) && s.tasks.length ? s.tasks : ['find', 'detail', 'convert']).filter((k) => TASK_CATS[k]);
   const interactLeft = { forms: 3, clicks: 10 }; // 方案 2：每個網站的互動上限
+  let walked = false; // 任務走查（設定測試關鍵字時）：起始頁搜尋一次
   const gotCat = {}; const patCount = {}; const childCount = {}; const capturedPaths = new Set(); let gotStore = false; // 已擷取門市據點頁
   const homePath = startPath.replace(/\/$/, '') || '/';
   // 分頁的列表本頁或其上層已擷取（/list/all/all/all/2 → /list/all 已擷取）；首頁與根目錄不算
@@ -209,6 +228,7 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
       if (q.done) continue;
       if (scope && q.source !== 'key' && !inScope(q.url, scope)) { q.done = true; continue; }
       let v = urlPriority(q);
+      if (q.walk) v += 1000; else if (q.walkDetail) v += 900; // 任務走查的結果頁與第一筆詳情優先擷取
       if (retry && existing.get(keyOf(q.url))?.status === 'failed') v += 500; // 重新擷取：先處理之前失敗的頁面
       if (q.source === 'sitemap' && sitemapCount >= cap) v -= 100;
       const t = classify(q.url);
@@ -292,9 +312,18 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
           const html = await page.content().catch(() => null);
           const htmlPath = html && html.length < 3_000_000 ? await store.upload(`${base}.html`, Buffer.from(html, 'utf8'), 'text/html').catch((e) => { log(`[crawl] HTML 上傳失敗 ${item.url}: ${e.message}`); return null; }) : null;
           const sameLinks = [...new Set(data.links.map((l) => normalizeUrl(l)).filter((l) => l && crawlable(l, ctx)))];
+          const perf = await page.evaluate(PERF_SCRIPT).catch(() => null);
+          if (perf) perf.jsErrors = (page.jsErrors || []).length;
+          // 任務走查：搜尋結果頁記錄關鍵字、行程（詳情）連結數，並把第一筆詳情排入擷取
+          let walk;
+          if (item.walk) {
+            const details = [...new Set(data.links.map((l) => normalizeUrl(l)).filter((l) => l && crawlable(l, ctx) && classify(l, undefined, { startPath }) === 'detail'))];
+            walk = { ...item.walk, resultLinks: details.length, detailUrl: details[0] || null };
+            if (details[0]) push(details[0], item.depth + 1, 'link', { hinted: true, parentCat: 'search', walkDetail: true });
+          }
           const meta = { description: data.description, lang: data.lang, headings: data.headings, nav: data.nav, forms: data.forms.length, formsDetail: data.forms, ctas: data.ctas,
             links: data.links.length, internalLinks: sameLinks.length, images: data.images, imagesNoAlt: data.imagesNoAlt, textLength: data.text.length, media: data.media,
-            viewportMeta: data.viewportMeta, scrollHeight: data.scrollHeight, finalUrl: finalUrl !== item.url ? finalUrl : undefined, via: item.via || undefined, shotError: shotError ? '截圖上傳失敗' : undefined };
+            viewportMeta: data.viewportMeta, scrollHeight: data.scrollHeight, perf: perf || undefined, walk, finalUrl: finalUrl !== item.url ? finalUrl : undefined, via: item.via || undefined, shotError: shotError ? '截圖上傳失敗' : undefined };
           await store.upsertPage({
             ...row, status: 'done', http_status: status, error: null, title: data.title || null,
             category: classify(item.url, data.features, { startPath }),
@@ -318,10 +347,12 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
           // 方案 2：首頁、列表頁、搜尋頁做安全互動（截圖與 HTML 已存，互動不影響這一頁的截圖）
           if (!keyOnly && ['home', 'listing', 'search'].includes(cat) && (interactLeft.forms > 0 || interactLeft.clicks > 0)) {
             const allowed = (u) => { const n = normalizeUrl(u); return !!n && crawlable(n, ctx) && robots.allowed(n) && !seen.has(keyOf(n)); };
-            const r = await interactPage(page, { allow: interactLeft, isAllowedUrl: allowed, log }).catch((e) => { log(`[interact] ${item.url} 失敗：${e.message}`); return null; });
+            const keyword = !walked && item.source === 'start' ? String(s.testKeyword || '').trim().slice(0, 30) : '';
+            const r = await interactPage(page, { allow: interactLeft, isAllowedUrl: allowed, log, keyword }).catch((e) => { log(`[interact] ${item.url} 失敗：${e.message}`); return null; });
             if (r) {
               interactLeft.forms -= r.used.forms; interactLeft.clicks -= r.used.clicks;
               for (const x of r.urls) push(normalizeUrl(x.url), item.depth + 1, 'link', { hinted: true, parentCat: x.via === 'search' ? 'search' : cat, via: x.via });
+              if (r.walk) { walked = true; push(normalizeUrl(r.walk.url), item.depth + 1, 'link', { hinted: true, parentCat: 'search', via: 'search', walk: { keyword: r.walk.keyword, method: r.walk.method, from: item.url } }); log(`[walk] 搜尋「${r.walk.keyword}」→ ${r.walk.url}`); }
               if (r.text) await store.upsertPage({ ...row, status: 'done', text_excerpt: `${data.text}\n[互動後出現的內容]\n${r.text}`.slice(0, 10_000), meta: { ...meta, interacted: { text: r.text.length, urls: r.urls.length } } });
               if (r.urls.length || r.text) log(`[interact] ${item.url}：新網址 ${r.urls.length}、新內容 ${r.text.length} 字`);
             }

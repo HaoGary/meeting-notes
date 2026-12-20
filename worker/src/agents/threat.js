@@ -3,7 +3,7 @@
 // - 每個威脅必須引用至少 1 個事件編號；沒有有效引用的威脅剔除
 // - 文字中不可自己寫數字（事件中的數字由系統顯示）；不可加入事件以外的市場資訊
 import { z } from 'zod';
-import { briefText, dropOwnSentences } from './common.js';
+import { briefText, profileText, dropOwnSentences } from './common.js';
 import { estimateTextTokens } from './context.js';
 
 export const CATEGORIES = { new_feature: '新功能', new_entrant: '新進入者', pricing: '價格策略', exposure: '曝光與流量', user_needs: '使用者需求', industry_trend: '產業趨勢', technology: '技術', regulation: '法規', expansion: '市場擴張', supply_chain: '供應鏈' };
@@ -79,7 +79,7 @@ export function buildThreatSpec({ project, sites, events, ownFeatures = new Map(
     return `${code}｜${e.title}${e.before_value ? `（${e.before_value} → ${e.after_value}）` : e.after_value ? `（${e.after_value}）` : ''}｜${extra}`;
   });
   const text = [
-    `專案：${project.name}`, briefText(project),
+    `專案：${project.name}`, briefText(project), profileText(project),
     `網站：${sites.map((s) => `${s.name}${s.is_own ? '（我方）' : ''}`).join('、')}`,
     own && ownFeatures.size ? `我方現況（最新一次功能分析；未發現＝擷取頁面中沒看到，不等於沒有）：${[...ownFeatures].map(([k, v]) => `${k}：${({ yes: '有', partial: '部分', not_found: '未發現' })[v] || v}`).join('、')}` : null,
     `事件：\n${lines.join('\n')}`,

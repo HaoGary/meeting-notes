@@ -145,3 +145,19 @@ test('市場指標：單月年增率沒有搭配近 12 個月年增率時不能�
     market: [{ kind: 'opportunity', text: '最新月年增率 +28.0%，可加強承接', refs: ['D1'] }] });
   assert.deepEqual(out.market, []);
 });
+
+test('技術檢測：超過門檻才列為問題（實驗室數據）；摘要；走查失敗列入資料限制；產品定位提供給 Agent', async () => {
+  const { techFacts, techSummary, methodOf } = await import('../src/agents/facts.js');
+  const { coverageLimits } = await import('../src/agents/coverage.js');
+  const { profileText } = await import('../src/agents/common.js');
+  const pg = (id, perf) => ({ id, site_id: 'a', status: 'done', url: `https://a.com/${id}`, category: 'home', source: 'start', meta: { perf } });
+  const byId = new Map([pg('x1', { lcp: 5200, cls: 0.3, ttfb: 400, bytes: 6e6, jsErrors: 2 }), pg('x2', { lcp: 4800, cls: 0.02, ttfb: 300, bytes: 1e6, jsErrors: 0 }), pg('x3', { lcp: 1200, cls: 0, ttfb: 200, bytes: 1e6, jsErrors: 0 })].map((p) => [p.id, p]));
+  const f = techFacts({ id: 'a' }, byId);
+  assert.deepEqual(f.map((x) => [x.src, x.severity]), [['tech:lcp', 'medium'], ['tech:cls', 'medium'], ['tech:bytes', 'low'], ['tech:js', 'low']]);
+  assert.equal(f[0].text, '主要內容載入偏慢：最大內容繪製（LCP）中位數 4.8 秒，超過建議的 2.5 秒（3 頁，實驗室數據）');
+  assert.deepEqual(f[0].evidence, ['x1', 'x2']); assert.equal(methodOf(f[0]), '技術檢測（實驗室數據）');
+  assert.deepEqual(techSummary([{ id: 'a' }, { id: 'b' }], byId), { a: { pages: 3, lcp: 4800, cls: 0.3, ttfb: 300, bytes: 1e6, jsErrorPages: 1 } });
+  assert.deepEqual(coverageLimits({ sites: [{ id: 'a', name: 'A' }], pages: [...byId.values()].map((p) => ({ ...p, category: 'search' })), tasks: ['find'], keyword: '日本' }), ['A：無法自動完成搜尋走查（關鍵字「日本」）']);
+  assert.equal(profileText({ settings: { positioning: '中高價位團體旅遊', audience: '45 歲以上家庭客' } }), '我方產品定位：中高價位團體旅遊；目標客群：45 歲以上家庭客（與定位、客群不符的競品功能是策略差異，不是我方缺點）');
+  assert.equal(profileText({ settings: {} }), null);
+});

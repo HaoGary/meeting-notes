@@ -2,10 +2,11 @@
 // 在首頁、列表頁、搜尋頁做「不會在對方系統產生資料」的互動，取得互動後才出現的網址與內容：
 // 1. 展開：<details>、分頁籤（role=tab）、手風琴（aria-expanded=false）→ 展開後的文字併入該頁內容
 // 2. 更多：「更多／查看更多／載入更多」按鈕（不是連到其他頁的連結），最多點 2 次 → 新出現的連結
-// 3. 搜尋：判定為搜尋的 GET 表單（沒有個資欄位、送出鈕為搜尋等），不輸入文字、下拉選單用第一個有值的選項 → 結果頁網址
+// 3. 搜尋：判定為搜尋的 GET 表單（沒有個資欄位、送出鈕為搜尋等），下拉選單用第一個有值的選項 → 結果頁網址
+//    任務走查（專案設定測試關鍵字時）：只在搜尋欄輸入該關鍵字；沒有 GET 搜尋表單時，在搜尋欄輸入後按 Enter（非 GET 請求一律攔截）
 // 安全規則（程式強制）：
 // - 互動期間攔截所有非 GET 請求（POST、PUT…），確保不會送出任何資料
-// - 不點擊黑名單文字的按鈕（送出、報名、購買、登入…）；不在文字欄位輸入任何內容
+// - 不點擊黑名單文字的按鈕（送出、報名、購買、登入…）；文字欄位只在搜尋欄輸入測試關鍵字，其他欄位不輸入
 // - 不送出含姓名、電話、Email、地址、密碼等欄位的表單；不送出 POST 表單
 
 export const BLOCK_TEXT = /(送出|確認|報名|預訂|預約|購買|立即訂|加入購物車|購物車|結帳|付款|登入|登錄|註冊|登出|刪除|訂閱|下載|submit|send|buy|order|checkout|pay|log ?in|sign ?in|sign ?up|register|log ?out|delete|subscribe|download)/i;
@@ -17,11 +18,12 @@ const PERSONAL = /(name|email|e-mail|mail|phone|tel|mobile|cellphone|address|pas
  * page：已載入完成的頁面；allow：{ forms, clicks } 本站剩餘次數；isAllowedUrl(url)：同網域、robots、排除路徑
  * 回傳 { urls: [{ url, via }], text: 互動後新增的文字, used: { forms, clicks } }
  */
-export async function interactPage(page, { allow = { forms: 3, clicks: 10 }, isAllowedUrl = () => true, timeoutMs = 15_000, log = () => {} } = {}) {
+export const SEARCH_FIELD = /(搜尋|搜索|關鍵字|關鍵詞|目的地|想去|search|keyword|query|destination|^q$|^kw$|^s$)/i;
+export async function interactPage(page, { allow = { forms: 3, clicks: 10 }, isAllowedUrl = () => true, timeoutMs = 15_000, log = () => {}, keyword = '' } = {}) {
   const started = Date.now();
   const left = () => timeoutMs - (Date.now() - started);
   const used = { forms: 0, clicks: 0 };
-  const urls = []; const seenUrls = new Set();
+  const urls = []; const seenUrls = new Set(); let walk = null;
   const addUrl = (u, via) => { if (u && !seenUrls.has(u) && isAllowedUrl(u)) { seenUrls.add(u); urls.push({ url: u, via }); } };
   // 互動期間攔截非 GET 請求（不送出任何資料）
   const guard = async (route) => { if (route.request().method() !== 'GET') { log(`[interact] 攔截 ${route.request().method()} ${route.request().url()}`); return route.abort(); } return route.fallback(); };
@@ -73,14 +75,31 @@ export async function interactPage(page, { allow = { forms: 3, clicks: 10 }, isA
         return { personal, text, method, visible, hasBtn: !!btn, textarea: fields.some((i) => i.tagName === 'TEXTAREA') };
       }, { personal: PERSONAL.source, search: SEARCH_SUBMIT.source }).catch(() => null);
       if (!info || !info.visible || !info.hasBtn || info.personal || info.textarea || info.method !== 'get' || !SEARCH_SUBMIT.test(info.text)) continue;
+      let typed = false;
+      if (keyword && !walk) {
+        const input = await f.evaluateHandle((form, args) => { const F = new RegExp(args.field, 'i'); return [...form.querySelectorAll('input[type=search], input[type=text], input:not([type])')].find((i) => i.getBoundingClientRect().height > 0 && F.test(`${i.name || ''} ${i.id || ''} ${i.placeholder || ''} ${i.getAttribute('aria-label') || ''} ${i.type}`)) || null; }, { field: SEARCH_FIELD.source }).catch(() => null);
+        const el = input?.asElement?.(); if (el) { await el.fill(keyword, { timeout: 2000 }).then(() => { typed = true; }).catch(() => {}); }
+      }
       await f.evaluate((form) => form.querySelectorAll('select').forEach((s) => { if (!s.value) { const o = [...s.options].find((x) => x.value); if (o) { s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); } } })).catch(() => {});
       const btn = await f.$('button[type=submit], input[type=submit], button:not([type])');
       used.forms++;
       await Promise.all([page.waitForLoadState('domcontentloaded', { timeout: 8000 }).catch(() => {}), btn.click({ timeout: 3000 }).catch(() => {})]);
       await page.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => {});
-      if (page.url() !== startUrl) { addUrl(page.url(), 'search'); await page.goBack({ timeout: 8000 }).catch(() => {}); }
+      if (page.url() !== startUrl) { if (typed && !walk) walk = { keyword, url: page.url(), method: 'form' }; addUrl(page.url(), 'search'); await page.goBack({ timeout: 8000 }).catch(() => {}); }
     }
-    return { urls, text: extra, used };
+    // 任務走查：沒有可用的 GET 搜尋表單時，找頁面上的搜尋欄輸入關鍵字後按 Enter
+    if (keyword && !walk && used.forms < allow.forms && left() > 4000) {
+      const box = await page.evaluateHandle((args) => { const F = new RegExp(args.field, 'i'); const P = new RegExp(args.personal, 'i'); return [...document.querySelectorAll('input[type=search], input[type=text], input:not([type])')].find((i) => { const l = `${i.name || ''} ${i.id || ''} ${i.placeholder || ''} ${i.getAttribute('aria-label') || ''} ${i.type}`; const f = i.closest('form'); return i.getBoundingClientRect().height > 0 && F.test(l) && !P.test(l) && (!f || (f.getAttribute('method') || 'get').toLowerCase() === 'get'); }) || null; }, { field: SEARCH_FIELD.source, personal: PERSONAL.source }).catch(() => null);
+      const el = box?.asElement?.();
+      if (el) {
+        used.forms++;
+        await el.fill(keyword, { timeout: 2000 }).catch(() => {});
+        await Promise.all([page.waitForLoadState('domcontentloaded', { timeout: 8000 }).catch(() => {}), el.press('Enter', { timeout: 2000 }).catch(() => {})]);
+        await page.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => {});
+        if (page.url() !== startUrl) { walk = { keyword, url: page.url(), method: 'enter' }; addUrl(page.url(), 'search'); await page.goBack({ timeout: 8000 }).catch(() => {}); }
+      }
+    }
+    return { urls, text: extra, used, walk };
   } finally {
     await page.unroute('**/*', guard).catch(() => {});
   }

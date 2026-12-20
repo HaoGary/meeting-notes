@@ -622,6 +622,7 @@ export function buildCompetitorSeed(now = Date.now()) {
     highlights: [{ title: '首屏搜尋入口', detail: 'B 首屏即可搜尋目的地；我方（A）行動版搜尋在第二屏。', evidence: [{ siteId: 'cs_a', pageId: pg('cs_a', '/'), device: 'mobile' }, { siteId: 'cs_b', pageId: pg('cs_b', '/'), device: 'mobile' }] }],
     perSite: { cs_a: { strengths: ux.cs_a.strengths, weaknesses: ['行動版首屏缺搜尋', '沒有線上付款'] }, cs_b: { strengths: ux.cs_b.strengths, weaknesses: ['付款前強制登入'] }, cs_c: { strengths: ux.cs_c.strengths, weaknesses: ['無法直接預訂'] } },
     unverified: { cs_a: ['預約行程：送出後是否寄確認信無法確認'], cs_b: ['信任與保障：擷取頁面中沒有評價或保障頁，無法確認'] },
+    tech: { cs_a: { pages: 6, lcp: 4800, cls: 0.18, ttfb: 620, bytes: 6.2e6, jsErrorPages: 2 }, cs_b: { pages: 7, lcp: 2100, cls: 0.02, ttfb: 410, bytes: 2.4e6, jsErrorPages: 0 }, cs_c: { pages: 5, lcp: 2900, cls: 0.05, ttfb: 880, bytes: 3.1e6, jsErrorPages: 1 } },
   }));
   // 比較模式的建議（P0 階段 B）：我方現況、競品做法、差距、影響任務、驗證指標；優先順序依影響程度與可信度計算
   const rec = (x) => ({ ...x, problem: x.current, benefit: x.metric, evidence: [...x.ownEvidence, ...x.compEvidence], basis: `影響${x.impact}・可信度${x.confidence}（我方 ${x.ownShots} 張、競品 ${x.compShots} 張截圖）・成本${x.cost}` });

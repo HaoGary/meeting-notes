@@ -3,7 +3,7 @@
 // - 每項輸入有來源編號（C／H／G／O／D／P／T／E）；AI 只能引用這些編號，不能自己產生事實或數字
 // - 程式負責：來源驗證（沒有來源的事實降為推論或剔除）、數字檢查、優先順序與急迫性計算、來源連結
 import { z } from 'zod';
-import { briefText, cleanText } from './common.js';
+import { briefText, profileText, cleanText } from './common.js';
 import { monthWithTrend } from './market.js';
 import { estimateTextTokens } from './context.js';
 
@@ -153,7 +153,7 @@ export function buildReportSpec({ project, sites, results, threats = [], events 
   }
   const text = [
     `專案：${project.name}`,
-    briefText(project),
+    briefText(project), profileText(project),
     `網站：${sites.map((s) => `${s.name}${s.is_own ? '（我方）' : ''}`).join('、')}`,
     `資料限制：${limitations.length ? limitations.slice(0, 6).join('；') : '無'}`,
     `來源清單：\n${lines.join('\n')}`,
