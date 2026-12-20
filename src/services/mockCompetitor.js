@@ -473,6 +473,8 @@ function demoThreats(p, pages) {
     { id: 'te1', siteId: 'cs_b', source: 'run_diff', kind: 'feature_added', subject: 'feature:線上付款', title: '示範旅行社 B 新增「線上付款」', before: '未發現', after: '有', detail: { feature: '線上付款', observed: '預約後可直接以信用卡付款', fromRun: 1, toRun: 2, confirmedRun: 3, magnitude: 'full' }, occurredFrom: day(0), occurredAt: day(1), dateEstimated: true, status: 'confirmed', evidence: [pe('cs_b', '/booking')], detectedAt: at(1) },
     { id: 'te2', siteId: 'cs_c', source: 'run_diff', kind: 'feature_upgraded', subject: 'feature:線上付款', title: '示範旅行社 C 的「線上付款」由部分提供變為完整提供', before: '部分提供', after: '有', detail: { feature: '線上付款', observed: '行程頁新增立即付款按鈕', fromRun: 2, toRun: 3, confirmedRun: null, magnitude: 'partial' }, occurredFrom: day(1), occurredAt: day(2.5), dateEstimated: true, status: 'potential', evidence: [pe('cs_c', '/products/featured')], detectedAt: at(2.5) },
     { id: 'te3', siteId: 'cs_c', source: 'run_diff', kind: 'feature_added', subject: 'feature:即時客服／聊天', title: '示範旅行社 C 新增「即時客服／聊天」', before: '未發現', after: '部分提供', detail: { feature: '即時客服／聊天', observed: '頁面右下角出現線上客服入口', fromRun: 2, toRun: 3, confirmedRun: null, magnitude: 'partial' }, occurredFrom: day(1), occurredAt: day(2.5), dateEstimated: true, status: 'potential', evidence: [pe('cs_c', '/')], detectedAt: at(2.5) },
+    { id: 'te4', siteId: 'cs_b', source: 'tavily_news', kind: 'promotion', subject: 'news:cs_b', title: '示範旅行社 B 推機票買一送一', before: null, after: null, detail: { cluster: '機票買一送一', domains: ['udn.com', 'ctee.com.tw'], note: '2 家媒體報導' }, occurredFrom: null, occurredAt: day(2), dateEstimated: false, status: 'potential',
+      evidence: [{ type: 'news', url: 'https://udn.com/news/demo', domain: 'udn.com', label: '示範旅行社 B 推機票買一送一', tier: 3 }, { type: 'news', url: 'https://www.ctee.com.tw/news/demo', domain: 'ctee.com.tw', label: '示範旅行社 B 機票優惠', tier: 3 }], detectedAt: at(2) },
   ];
   const threats = [
     { id: 'tt1', key: 'feature:線上付款', name: '競品陸續推出線上付款', category: 'new_feature', force: 'rivalry', status: 'confirmed', siteIds: ['cs_b', 'cs_c'], markets: [], firstDetectedAt: at(1), latestEventAt: day(2.5), resolvedAt: null,
@@ -487,8 +489,14 @@ function demoThreats(p, pages) {
       basis: ['可能性 3：只在最新一次分析觀察到，尚未確認', '影響 基礎 1', '影響 +1：我方未完整提供', '影響 +1：產業重要功能', '可信度 5：最佳來源等級 5'],
       impactText: '若確認，詢問行程的顧客偏好**即時回覆**', strategy: '若確認，評估行程頁加入**即時客服**', features: ['行程頁即時客服'], validation: '下次分析確認入口是否仍在',
       eventIds: ['te3'], previous: null },
+    { id: 'tt3', key: 'news:cs_b', name: '示範旅行社 B 推機票買一送一', category: 'pricing', force: 'rivalry', status: 'potential', siteIds: ['cs_b'], markets: [], firstDetectedAt: at(2), latestEventAt: day(2), resolvedAt: null,
+      likelihood: 3, impact: 1, credibility: 4, score: 3, level: 'low', needsVerification: true, change: 'new',
+      basis: { rules: [], explain: { likelihood: '2 家媒體報導，尚未核對競品官網', impact: '只有 1 個競品', credibility: '新聞媒體，多個來源互相印證' },
+        detail: { change: '示範旅行社 B 推出限時機票買一送一', why: '我方搜尋結果未見優惠標籤', purpose: '讓比價旅客在搜尋階段看到我方優惠', owner: '行銷', gap: '示範旅行社 B 官網活動頁是否上線' } },
+      impactText: '比價中的旅客先看到機票優惠，因此可能不再搜尋我方行程', strategy: '搜尋結果加入「優惠中」標籤與篩選', features: [], validation: '追蹤優惠標籤點擊與詢問數',
+      eventIds: ['te4'], previous: null },
   ];
-  return { run: { id: 'tr2', runNo: 2, analysisRunNo: p.runNo, trigger: 'manual', eventCount: 3, threatCount: 2, newCount: 1, upgradedCount: 1, costUsd: 0.03, finishedAt: at(2.5) },
+  return { run: { id: 'tr2', runNo: 2, analysisRunNo: p.runNo, trigger: 'manual', eventCount: 4, threatCount: 3, newCount: 2, upgradedCount: 1, costUsd: 0.03, finishedAt: at(2.5) },
     lastRun: { runNo: 2, status: 'done', error: null, startedAt: at(2.5), finishedAt: at(2.5) }, threats, events, sources: THREAT_SOURCES };
 }
 

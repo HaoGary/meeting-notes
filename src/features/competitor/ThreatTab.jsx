@@ -50,10 +50,17 @@ export function mergeNewsEvents(events) {
   return out;
 }
 
+// 新聞來源顯示媒體名稱（常見台灣媒體；其他顯示網域）
+const MEDIA = { 'udn.com': '聯合新聞網', 'travel.udn.com': '聯合新聞網旅遊', 'money.udn.com': '經濟日報', 'ctee.com.tw': '工商時報', 'moneydj.com': 'MoneyDJ', 'cna.com.tw': '中央社', 'ltn.com.tw': '自由時報', 'ec.ltn.com.tw': '自由財經',
+  'chinatimes.com': '中時新聞網', 'ettoday.net': 'ETtoday', 'setn.com': '三立新聞網', 'tvbs.com.tw': 'TVBS', 'cardu.com.tw': '卡優新聞網', 'businesstoday.com.tw': '今周刊', 'cw.com.tw': '天下雜誌', 'bnext.com.tw': '數位時代',
+  'storm.mg': '風傳媒', 'nownews.com': 'NOWnews', 'mirrormedia.mg': '鏡週刊', 'cnyes.com': '鉅亨網', 'news.cnyes.com': '鉅亨網', 'yahoo.com': 'Yahoo 新聞', 'tw.news.yahoo.com': 'Yahoo 新聞', 'pts.org.tw': '公視新聞', 'rti.org.tw': '中央廣播電臺' };
+export const mediaName = (domain) => { const d = String(domain || '').replace(/^www\./, ''); return MEDIA[d] || MEDIA[d.split('.').slice(-2).join('.')] || MEDIA[d.split('.').slice(-3).join('.')] || d || '新聞'; };
+// 頁面依據顯示頁面名稱（標題第一段），沒有標題才顯示路徑
+const pageName = (x) => { const t = String(x.label || '').split(/[｜|–—]| - /)[0].trim(); return t && t !== '擷取頁面' ? t : x.path === '/' ? '首頁' : x.path || '頁面'; };
 function EvidenceLinks({ list }) {
   if (!list?.length) return null;
   return list.map((x, i) => (x.url
-    ? <Link key={i} href={x.url} target="_blank" rel="noopener noreferrer" underline="hover" sx={{ fontSize: 12.5, mr: 1 }} title={x.type === 'news' ? x.label : undefined}>{x.type === 'page' ? (x.path === '/' ? '首頁' : x.path || x.label) : x.type === 'news' ? (x.domain || '新聞') : x.label}</Link>
+    ? <Link key={i} href={x.url} target="_blank" rel="noopener noreferrer" underline="hover" sx={{ fontSize: 12.5, mr: 1 }} title={x.type === 'news' ? x.label : x.type === 'page' ? x.url || x.path : undefined}>{x.type === 'page' ? pageName(x) : x.type === 'news' ? mediaName(x.domain) : x.label}</Link>
     : <Box key={i} component="span" sx={{ fontSize: 12.5, mr: 1, color: 'text.secondary' }}>{x.label}</Box>));
 }
 
@@ -167,7 +174,7 @@ function eventSummary(evs) {
   const news = evs.filter((e) => e.source === 'tavily_news');
   if (news.length) {
     const links = news.flatMap((e) => (e.evidence || []).filter((x) => x.url)).length;
-    const media = new Set(news.flatMap((e) => (e.evidence || []).map((x) => x.domain).filter(Boolean))).size;
+    const media = new Set(news.flatMap((e) => (e.evidence || []).map((x) => x.domain && mediaName(x.domain)).filter(Boolean))).size;
     return [range, `${Math.max(links, news.length)} 則報導${media ? `（${media} 家媒體）` : ''}`].filter(Boolean).join('・');
   }
   return range;
@@ -293,6 +300,7 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
   const [open, setOpen] = useState({});
   const [allEvents, setAllEvents] = useState(false);
   const [showMethod, setShowMethod] = useState(false);
+  const [watchOpen, setWatchOpen] = useState(null); // null：依有無中高風險決定
   const load = useCallback(async () => {
     try {
       const [d, h] = await Promise.all([api.threats(p.id), api.threatHistory(p.id)]);
@@ -321,6 +329,12 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
   const topAction = top ? actionFor(top) : null;
   const pad = { px: { xs: 1.5, sm: 2 }, py: { xs: 1.5, sm: 1.75 } };
   const shownEvents = allEvents ? events : events.slice(0, EVENTS_PREVIEW);
+  // 編號依整體排序（與風險矩陣一致）；中高風險列在「需處理」，低風險列在「觀察中」
+  const numOf = new Map(threats.map((t, i) => [t.id, i + 1]));
+  const main = threats.filter((t) => t.level !== 'low'); const watch = threats.filter((t) => t.level === 'low');
+  const showWatch = watchOpen ?? !main.length;
+  const setWatch = (f) => setWatchOpen(f(showWatch));
+  const item = (t) => <ThreatItem key={t.id} t={t} n={numOf.get(t.id)} events={events} siteName={siteName} open={!!open[t.id]} onToggle={() => setOpen((o) => ({ ...o, [t.id]: !o[t.id] }))} onGoMarket={ctl.onGoMarket} action={actionFor(t)} onGoResults={ctl.onGoResults} />;
 
   return (
     <Stack gap={1.5} data-testid="ca-threats">
@@ -366,9 +380,15 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
         </Box>
       </Section>
 
-      {!!threats.length && (
-        <Section title={`威脅清單（${threats.length}）`}>
-          {threats.map((t, i) => <ThreatItem key={t.id} t={t} n={i + 1} events={events} siteName={siteName} open={!!open[t.id]} onToggle={() => setOpen((o) => ({ ...o, [t.id]: !o[t.id] }))} onGoMarket={ctl.onGoMarket} action={actionFor(t)} onGoResults={ctl.onGoResults} />)}
+      {!!main.length && (
+        <Section title={`需處理（${main.length}）`}>
+          {main.map((t) => item(t))}
+        </Section>
+      )}
+
+      {!!watch.length && ( // 低風險：觀察中，預設收合（沒有中高風險時預設展開）
+        <Section title={`觀察中（${watch.length}）`} open={showWatch} onToggle={() => setWatch((v) => !v)}>
+          <Box data-testid="ca-threat-watch">{watch.map((t) => item(t))}</Box>
         </Section>
       )}
 
