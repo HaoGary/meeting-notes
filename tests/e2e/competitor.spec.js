@@ -750,26 +750,35 @@ test('載入失敗：分析結果與擷取頁面讀取失敗時顯示錯誤與�
 test('威脅預警：結論優先（優先處理、等級分布、風險矩陣）；清單預設一行建議，展開看影響、評分與依據；時間軸與趨勢；示範專案不能重新分析', async ({ page }) => {
   const errors = trackErrors(page);
   await login(page, 'competitor-cp_demo~threats');
-  await expect(page.getByTestId('ca-threat-headline')).toContainText('優先處理：競品陸續推出線上付款（高 25・已確認）對應行動 P1 加入線上付款');
+  await expect(page.getByTestId('ca-threat-headline')).toContainText('優先處理：競品陸續推出線上付款（高風險 25/25・已確認）對應行動 P1 加入線上付款');
   await expect(page.getByTestId('ca-threat-stats')).toContainText('1高風險1中風險0低風險1/1本期新增／升級');
   await expect(page.getByTestId('ca-threat-run')).toHaveCount(0); // 示範專案
   const matrix = page.getByTestId('ca-threat-matrix');
-  await expect(matrix.getByTitle(/可能性 5 × 影響 5 = 25（高）/)).toContainText('1');
-  await expect(matrix.getByTitle(/可能性 3 × 影響 3 = 9（中）/)).toContainText('2');
+  await expect(matrix.getByTitle(/事件確定度 5 × 影響 5 = 25（高）/)).toContainText('1');
+  await expect(matrix.getByTitle(/事件確定度 3 × 影響 3 = 9（中）/)).toContainText('2');
   const items = page.getByTestId('ca-threat-item');
   await expect(items).toHaveCount(2);
   await expect(items.first()).toContainText('↑ 升級（上期 12）');
-  await expect(items.first().getByTestId('ca-threat-action')).toContainText('對應行動P1 加入線上付款前往行動清單');
-  await expect(items.nth(1)).toContainText('建議若確認，評估行程頁加入即時客服'); // 沒有對應的行動：保留一句建議
-  await expect(items.nth(1).locator('b').last()).toHaveText('即時客服'); // AI 標示的關鍵字粗體
+  // 預設：發生什麼（事實）、對我方（推論）、建議行動
+  await expect(items.first().getByTestId('ca-threat-what')).toContainText('發生什麼事實示範旅行社 B、C 在預約流程加入線上付款');
+  await expect(items.first().getByTestId('ca-threat-impact')).toContainText('對我方推論想立即成交的顧客會選擇可直接付款的網站');
+  await expect(items.first().getByTestId('ca-threat-action')).toContainText('建議行動P1 加入線上付款前往行動清單');
+  await expect(items.first()).toContainText('高風險 25/25');
+  await expect(items.nth(1).getByTestId('ca-threat-action')).toContainText('建議行動評估行程頁加入即時客服'); // 舊資料：沒有對應的行動保留原本的建議；開頭的「若確認」不顯示
+  await expect(items.nth(1)).toContainText('待確認');
   await expect(page.getByTestId('ca-threat-detail')).toHaveCount(0); // 預設只顯示重點
   await items.first().getByRole('button', { name: '查看更多' }).click();
   const detail = items.first().getByTestId('ca-threat-detail');
-  await expect(detail).toContainText('影響：想立即成交的顧客轉往可線上付款的網站');
-  await expect(detail).toContainText('依據（2）');
+  await expect(detail).toContainText('變更前後示範旅行社 B「線上付款」：未發現 → 有');
+  await expect(detail).toContainText('值得關注推論我方擷取頁面未發現線上付款');
+  await expect(detail).toContainText('25/25・高風險');
+  await expect(detail).toContainText('事件確定度5/5連續兩次分析都看到這項變化');
+  await expect(detail).toContainText('影響程度5/5屬於產業重要功能；我方未完整提供；2 個競品都有；變化幅度大');
+  await expect(detail).toContainText('證據（2）');
   await expect(detail.getByRole('link', { name: '/booking' })).toHaveAttribute('href', /tour-b\.example/);
   await expect(detail.getByText('計分規則')).toHaveCount(0);
   await items.nth(1).getByRole('button', { name: '查看更多' }).click();
+  await expect(items.nth(1).getByTestId('ca-threat-detail')).toContainText('事件確定度3/5只在最新一次分析觀察到，尚未確認'); // 舊版規則字串改寫成說明
   await expect(items.nth(1)).not.toContainText('待驗證');
   const hist = page.getByTestId('ca-threat-history').getByRole('row');
   await expect(hist.first()).toHaveText('威脅分析高中低'); // 與其他頁相同的表格（表頭）
@@ -782,7 +791,7 @@ test('威脅預警：結論優先（優先處理、等級分布、風險矩陣�
   await expect(checks.getByRole('row').nth(1).getByRole('cell')).toHaveText(['已觸發', '競品功能變化', '可比對的分析 3 次，穩定升級 3 個', '至少 2 次 Worker 0.25.1 以後的分析']);
   await expect(checks).toContainText('近 12 個月 +4.8%、最新月 +2.1%');
   await expect(checks).toContainText('近 12 個月 412 家／前 12 個月 398 家，相對整體 1.04 倍');
-  await expect(checks.getByRole('row').last().getByRole('cell')).toHaveText(['未達門檻', '新聞（Tavily）', '搜尋 3 次，找到 14 則，採用 0 則', '確實報導競品或產業具體事件的新聞；單一媒體列為潛在']);
+  await expect(checks.getByRole('row').last().getByRole('cell')).toHaveText(['未達門檻', '新聞（Tavily）', '搜尋 3 次，找到 14 則，採用 0 則', '確實報導競品或產業具體事件的新聞；單一媒體列為待確認']);
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   errors.assertNone();
@@ -800,7 +809,7 @@ test('跨頁連結：分析結果摘要下方顯示市場與威脅各一行，�
   await page.getByTestId('ca-swot-T').getByRole('button', { name: '前往威脅預警 →' }).click();
   await expect(page.getByRole('tab', { name: '威脅預警', selected: true })).toBeVisible();
   await page.getByTestId('ca-threat-item').first().getByRole('button', { name: '查看更多' }).click();
-  await expect(page.getByTestId('ca-threat-detail')).toContainText('可做的功能：預約後線上付款、付款狀態查詢');
+  await expect(page.getByTestId('ca-threat-detail')).toContainText('可做的功能預約後線上付款、付款狀態查詢');
   await page.getByRole('tab', { name: '分析結果' }).click();
   await page.getByTestId('ca-swot-O').getByRole('button', { name: '前往市場數據 →' }).click();
   await expect(page.getByRole('tab', { name: '市場數據', selected: true })).toBeVisible();

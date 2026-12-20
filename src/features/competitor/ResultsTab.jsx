@@ -320,7 +320,7 @@ const PRI_CHIP = { P0: ['#dc2626', '#fee2e2'], P1: ['#b45309', '#fef3c7'], P2: [
 
 // market：市場研究模式（沒有我方網站）→ 標題改為「值得參考的做法」、不分 P0–P2，依採用網站數排序
 const LEVEL_TXT = { high: '高', medium: '中', low: '低' };
-const STATUS_TXT = { confirmed: '已確認', potential: '潛在', inferred: 'AI 推論' };
+const STATUS_TXT = { confirmed: '已確認', potential: '待確認', inferred: 'AI 推論' };
 // 整合行動清單的來源標籤：市場（市場洞察的功能建議對應到此項）、威脅（威脅對應到此項，顯示最高等級）
 function SourceTags({ it }) {
   const m = it.refs?.market?.length || 0; const t = it.refs?.threats || [];

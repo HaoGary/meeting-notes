@@ -96,7 +96,7 @@ test('Threat Agent：沒有事件不呼叫；引用無效或寫數字的威脅�
   const spec = buildThreatSpec({ project: { name: 'P' }, sites, events, ownFeatures: new Map([['線上付款', 'not_found']]), keyFeatures: new Set(['線上付款']), model: 'm' });
   const text = spec.input[0].content[0].text;
   assert.match(text, /E1｜競品B 新增「線上付款」（未發現 → 有）｜已確認｜推估發生於 2026-12-01～2026-12-08｜產業重要功能｜我方現況：未發現/);
-  const t = (x) => ({ name: '競品推出線上付款', relevant: true, category: 'new_feature', force: 'rivalry', eventIds: ['E1'], impact: '我方轉換可能流失（E1）', strategy: '補上付款', features: ['線上付款'], validation: '追蹤', ...x });
+  const t = (x) => ({ name: '競品推出線上付款', relevant: true, category: 'new_feature', force: 'rivalry', eventIds: ['E1'], change: '競品B 新增線上付款', why: '我方未發現線上付款', impact: '我方轉換可能流失（E1）', strategy: '補上付款', purpose: '讓顧客直接付款', owner: '產品', gap: '', features: ['線上付款'], validation: '追蹤', ...x });
   const out = spec.postProcess({ summary: '摘要', threats: [t(), t({ eventIds: ['E9'] }), t({ impact: '流失 30%' })] });
   assert.equal(out.threats.length, 1); assert.equal(out._dropped, 2);
   assert.deepEqual(out.threats[0].eventIds, ['u1']); assert.equal(out.threats[0].impact, '我方轉換可能流失');
@@ -221,7 +221,8 @@ test('完整流程：新進入者事件交給 AI、歸為威脅並以產業層�
   assert.deepEqual([t.key, t.force, t.status], ['market:56:entrants', 'new_entrants', 'confirmed']);
   // 已確認 5；影響 1＋產業層級＋變化幅度大 = 3 → 15 高
   assert.deepEqual([v.likelihood, v.impact, v.score, v.level], [5, 3, 15, 'high']);
-  assert.ok(v.basis.includes('影響 +1：產業層級變化'));
+  assert.ok(v.basis.rules.includes('影響 +1：產業層級變化'));
+  assert.deepEqual(v.basis.explain, { likelihood: '政府統計資料', impact: '產業整體的變化；變化幅度大', credibility: '實際擷取的網站頁面或政府統計' });
   const c = store.db.results.find((x) => x.agent === 'threat' && x.run_no === 1).data;
   assert.equal(c.threats.length, 1, 'AI 結果保留');
   assert.deepEqual(c.checks.market.map((m) => [m.code, m.yoyPeriod, m.triggered]), [['56', 0.1, false]]);
@@ -259,4 +260,28 @@ test('威脅分析完成後：這次分析已有綜合報告時，依最新威�
   const r = await processAnalyzeJob({ id: 'x', project_id: 'p1', run_no: 1, payload: { agents: ['threat'] } }, { store, models, callModel: call, log: () => {}, touchMs: 10_000 });
   assert.equal(r.status, 'done', '報告更新失敗不影響威脅分析');
   assert.ok(store.db.agentRuns.some((x) => x.agent === 'report'), '有嘗試重新產生報告');
+});
+
+test('已移除的功能事件不交給 AI；說明不用條件句與粗體；結構化內容存進評分依據', async () => {
+  const store = memoryStore({ project: { id: 'p1', name: 'P', settings: { budgetUsd: 2 } }, sites });
+  store.db.results.push(row(1, 'b', [f('線上付款', 'yes')], '01'));
+  const today = new Date().toISOString().slice(0, 10);
+  store.db.ti.events.push(
+    { id: 'old', project_id: 'p1', fingerprint: 'feat:b:保障:yes', source_key: 'run_diff', site_id: 'b', kind: 'feature_upgraded', title: '競品B 的「保障」由部分提供變為完整提供', occurred_at: today, status: 'confirmed', detail: { feature: '保障' } },
+    { id: 'n1', project_id: 'p1', fingerprint: 'n1', source_key: 'tavily_news', site_id: 'b', kind: 'promotion', title: '競品B 推機票買一送一', occurred_at: today, status: 'potential', detail: { domains: ['udn.com', 'ctee.com.tw'] } },
+  );
+  const call = async (args) => {
+    call.calls.push(args);
+    const text = args.input[0].content[0].text;
+    const code = text.match(/(E\d+)｜競品B 推機票買一送一/)[1];
+    return { output: { summary: 's', threats: [{ name: '競品B 推機票買一送一', relevant: true, category: 'pricing', force: 'rivalry', eventIds: [code], actionId: '', change: '競品B 推出機票買一送一', why: '我方搜尋結果未見優惠標籤', impact: '若確認，比價旅客先被**機票優惠**吸引', strategy: '若確認，搜尋結果加入優惠標籤', purpose: '讓比價旅客看到我方優惠', owner: '產品', features: [], validation: '看優惠標籤點擊', gap: '競品B 官網活動頁是否上線' }] }, usage: { input: 1000, cached: 0, output: 200 } };
+  };
+  call.calls = [];
+  const r = await processAnalyzeJob({ id: 'x', project_id: 'p1', run_no: 1, payload: { agents: ['threat'] } }, { store, models, callModel: call, log: () => {}, touchMs: 10_000 });
+  assert.equal(r.status, 'done');
+  assert.ok(!/保障/.test(call.calls[0].input[0].content[0].text), '已移除的功能事件不交給 AI');
+  const v = store.db.ti.versions[0];
+  assert.equal(v.impact_text, '比價旅客先被機票優惠吸引'); assert.equal(v.strategy, '搜尋結果加入優惠標籤');
+  assert.deepEqual(v.basis.detail, { change: '競品B 推出機票買一送一', why: '我方搜尋結果未見優惠標籤', purpose: '讓比價旅客看到我方優惠', owner: '產品', gap: '競品B 官網活動頁是否上線' });
+  assert.deepEqual(v.basis.explain, { likelihood: '2 家媒體報導，尚未核對競品官網', impact: '只有 1 個競品', credibility: '新聞媒體，多個來源互相印證' });
 });

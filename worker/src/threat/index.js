@@ -76,7 +76,9 @@ export async function runThreatAnalysis({ store, project, runNo, budgetUsd, mode
     const newsSince = new Date(now.getTime() - NEWS.days * 864e5).toISOString().slice(0, 10); // 新聞事件：近 90 天（本次與先前搜尋到的）
     // 先前存下的產業新聞也套用目前的篩選規則（展覽、獎項類不列為競爭事件；仍保留在事件時間軸）
     const noise = (e) => e.source_key === 'tavily_news' && !e.site_id && EVENT_NOISE.test(`${e.title || ''}${e.detail?.sourceTitle || ''}`);
-    const events = saved.filter((e) => !noise(e)).filter((e) => (e.source_key === 'run_diff' ? !e.occurred_at || e.occurred_at >= since
+    // 功能事件只用本次仍成立的（已移除的事件不可再交給 AI；saved 是刪除前讀出的清單）
+    const liveFeature = new Set(featureEvents.map((e) => e.fingerprint));
+    const events = saved.filter((e) => !noise(e) && (e.source_key !== 'run_diff' || liveFeature.has(e.fingerprint))).filter((e) => (e.source_key === 'run_diff' ? !e.occurred_at || e.occurred_at >= since
       : e.source_key === 'tavily_news' ? (e.occurred_at || String(e.detected_at || '').slice(0, 10) || newsSince) >= newsSince
         : marketFps.has(e.fingerprint))).sort((a, b) => String(b.occurred_at || '').localeCompare(String(a.occurred_at || ''))).slice(0, MAX_EVENTS);
     log(`[threat] 事件：功能 ${featureEvents.length}、市場（消費下滑、新進入者） ${marketEvents.length}，交給 AI ${events.length} 個`);
@@ -114,7 +116,7 @@ export async function runThreatAnalysis({ store, project, runNo, budgetUsd, mode
     for (const t of merged.values()) {
       const feature = t.evs.map((e) => e.detail?.feature).find(Boolean);
       const s = scoreThreat(t.evs, {
-        tiers, keyFeature: !!feature && keyFeatures.has(feature), hasOwn: !!own,
+        tiers, feature: feature || null, keyFeature: !!feature && keyFeatures.has(feature), hasOwn: !!own,
         ownLacks: !!own && !!feature && ownFeatures.get(feature) !== 'yes', marketLevel: t.evs.some((e) => ['market_decline', 'new_registrations'].includes(e.kind)),
       });
       const prev = prevByKey.get(t.key);
@@ -128,7 +130,9 @@ export async function runThreatAnalysis({ store, project, runNo, budgetUsd, mode
         latest_event_at: t.evs.map((e) => e.occurred_at).filter(Boolean).sort().pop() || null, resolved_at: null, updated_at: new Date().toISOString(),
       });
       await T.insertVersion({ threat_id: threatId, run_id: runId, likelihood: s.likelihood, impact: s.impact, credibility: s.credibility, score: s.score, level: s.level,
-        needs_verification: s.needsVerification, change, basis: s.basis, impact_text: t.impact, strategy: t.strategy, features: t.features, validation: t.validation, event_ids: t.evs.map((e) => e.id) });
+        needs_verification: s.needsVerification, change, impact_text: t.impact, strategy: t.strategy, features: t.features, validation: t.validation,
+        // basis：規則（舊格式的字串清單）＋各維度說明＋ AI 的結構化內容（新欄位不需調整資料表）
+        basis: { rules: s.basis, explain: s.explain, detail: { change: t.change || '', why: t.why || '', purpose: t.purpose || '', owner: t.owner || '', gap: t.gap || '' } }, event_ids: t.evs.map((e) => e.id) });
     }
     const resolved = previous.filter((t) => !t.resolved_at && !merged.has(t.key)).map((t) => t.id);
     if (resolved.length) await T.resolveThreats(resolved);

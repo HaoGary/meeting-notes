@@ -477,8 +477,10 @@ function demoThreats(p, pages) {
   const threats = [
     { id: 'tt1', key: 'feature:線上付款', name: '競品陸續推出線上付款', category: 'new_feature', force: 'rivalry', status: 'confirmed', siteIds: ['cs_b', 'cs_c'], markets: [], firstDetectedAt: at(1), latestEventAt: day(2.5), resolvedAt: null,
       likelihood: 5, impact: 5, credibility: 5, score: 25, level: 'high', needsVerification: false, change: 'upgraded',
-      basis: ['可能性 5：已確認事件（連續兩次分析或官方統計）', '影響 基礎 1', '影響 +1：產業重要功能', '影響 +1：我方未完整提供', '影響 +1：2 個競品', '影響 +1：變化幅度大（從未發現到完整提供，或年增率下滑超過 20%）', '可信度 5：最佳來源等級 5'],
-      impactText: '想立即成交的顧客轉往**可線上付款**的網站', strategy: '在預約流程加入**線上付款**，保留人工確認', features: ['預約後線上付款', '付款狀態查詢'], validation: '追蹤預約後的**付款完成率**',
+      basis: { rules: ['可能性 5：已確認事件（連續兩次分析或官方統計）', '影響 基礎 1', '影響 +1：產業重要功能', '影響 +1：我方未完整提供', '影響 +1：2 個競品', '影響 +1：變化幅度大（從未發現到完整提供，或年增率下滑超過 20%）', '可信度 5：最佳來源等級 5'],
+        explain: { likelihood: '連續兩次分析都看到這項變化', impact: '屬於產業重要功能；我方未完整提供；2 個競品都有；變化幅度大', credibility: '實際擷取的網站頁面或政府統計' },
+        detail: { change: '示範旅行社 B、C 在預約流程加入線上付款', why: '我方擷取頁面未發現線上付款，預約後仍需人工聯絡', purpose: '讓想立即成交的顧客直接完成付款', owner: '產品', gap: '' } },
+      impactText: '想立即成交的顧客會選擇可直接付款的網站，因此我方的預約可能在等待聯絡時流失', strategy: '在預約流程加入線上付款，保留人工確認', features: ['預約後線上付款', '付款狀態查詢'], validation: '追蹤預約後的付款完成率',
       eventIds: ['te1', 'te2'], previous: { score: 12, level: 'medium', runNo: 1 } },
     { id: 'tt2', key: 'feature:即時客服／聊天', name: '競品加入線上客服入口', category: 'user_needs', force: 'rivalry', status: 'potential', siteIds: ['cs_c'], markets: [], firstDetectedAt: at(2.5), latestEventAt: day(2.5), resolvedAt: null,
       likelihood: 3, impact: 3, credibility: 5, score: 9, level: 'medium', needsVerification: true, change: 'new',

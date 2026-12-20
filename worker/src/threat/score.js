@@ -8,7 +8,7 @@ const clamp = (n) => Math.max(1, Math.min(5, n));
 
 /**
  * events: [{ status, source_key, site_id, kind, detail }]
- * ctx: { tiers: { sourceKey: tier }, keyFeature, ownLacks, hasOwn, marketLevel }
+ * ctx: { tiers: { sourceKey: tier }, keyFeature, ownLacks, hasOwn, marketLevel, feature }
  */
 export function scoreThreat(events, ctx = {}) {
   const basis = [];
@@ -36,12 +36,28 @@ export function scoreThreat(events, ctx = {}) {
   let C = best + (multi ? 1 : 0);
   C = clamp(C);
   basis.push(`可信度 ${C}：最佳來源等級 ${best}${multi ? '，多個來源 +1' : ''}`);
+  // 各維度的白話說明（畫面顯示；不含規則代號）
+  const official = events.some((e) => ['einvoice', 'tax_registry'].includes(e.source_key));
+  const explain = {
+    likelihood: !events.length ? '只有 AI 推論，沒有事件依據'
+      : events.some((e) => e.status === 'confirmed') ? (official ? '政府統計資料' : '連續兩次分析都看到這項變化')
+        : newsDomains.size >= 2 ? `${newsDomains.size} 家媒體報導，尚未核對競品官網`
+          : sources.includes('tavily_news') ? '只有 1 家媒體報導，尚未核對競品官網'
+            : '只在最新一次分析看到，下次分析確認',
+    impact: [
+      ctx.keyFeature ? '屬於產業重要功能' : null,
+      ctx.hasOwn && ctx.feature ? (ctx.ownLacks ? '我方未完整提供' : '我方已提供') : null,
+      ctx.marketLevel ? '產業整體的變化' : sites.size >= 2 ? `${sites.size} 個競品都有` : sites.size === 1 ? '只有 1 個競品' : null,
+      events.some((e) => e.detail?.magnitude === 'full') ? '變化幅度大' : null,
+    ].filter(Boolean).join('；') || '沒有加分條件',
+    credibility: `${best >= 5 ? '實際擷取的網站頁面或政府統計' : best >= 3 ? '新聞媒體' : '來源等級較低'}${multi ? '，多個來源互相印證' : ''}`,
+  };
   let score = L * I; let level = levelOf(score); let needsVerification = false;
   if (!events.length && level !== 'low') { level = 'low'; basis.push('只有 AI 推論：等級上限為低'); }
   if (C <= 2) { needsVerification = true; if (level === 'high') { level = 'medium'; basis.push('可信度 ≤ 2：等級上限為中'); } }
   if (events.length && events.every((e) => e.status === 'potential')) needsVerification = true;
   score = Math.max(1, Math.min(25, score));
-  return { likelihood: L, impact: I, credibility: C, score, level, needsVerification, basis };
+  return { likelihood: L, impact: I, credibility: C, score, level, needsVerification, basis, explain };
 }
 
 /** 與上一期比較：等級上升或分數增加 ≥ 3 為升級；下降同理 */
