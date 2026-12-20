@@ -158,6 +158,7 @@ test('技術檢測：超過門檻才列為問題（實驗室數據）；摘要�
   assert.deepEqual(f[0].evidence, ['x1', 'x2']); assert.equal(methodOf(f[0]), '技術檢測（實驗室數據）');
   assert.deepEqual(techSummary([{ id: 'a' }, { id: 'b' }], byId), { a: { pages: 3, lcp: 4800, cls: 0.3, ttfb: 300, bytes: 1e6, jsErrorPages: 1 } });
   assert.deepEqual(coverageLimits({ sites: [{ id: 'a', name: 'A' }], pages: [...byId.values()].map((p) => ({ ...p, category: 'search' })), tasks: ['find'], keyword: '日本' }), ['A：無法自動完成搜尋走查（關鍵字「日本」）']);
+  assert.deepEqual(coverageLimits({ sites: [{ id: 'a', name: 'A' }], pages: [...byId.values()].map((p) => ({ ...p, category: 'search', meta: {} })), tasks: ['find'], keyword: '日本' }), [], '還沒以新版重新擷取：不判斷走查');
   assert.equal(profileText({ settings: { positioning: '中高價位團體旅遊', audience: '45 歲以上家庭客' } }), '我方產品定位：中高價位團體旅遊；目標客群：45 歲以上家庭客（與定位、客群不符的競品功能是策略差異，不是我方缺點）');
   assert.equal(profileText({ settings: {} }), null);
 });

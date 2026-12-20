@@ -26,7 +26,8 @@ export function coverageLimits({ sites, pages, tasks = DEFAULT_TASKS, keyword = 
     const keys = done.filter((p) => p.source !== 'manual').map((p) => keyOf(p.url));
     const dup = keys.length - new Set(keys).size;
     if (dup > 0) parts.push(`${keys.length} 個擷取頁面中有 ${dup} 頁重複`);
-    if (keyword && !done.some((p) => p.meta?.walk)) parts.push(`無法自動完成搜尋走查（關鍵字「${keyword}」）`);
+    // 走查只在新版擷取（有技術檢測數據）後才判斷；還沒重新擷取的網站不列
+    if (keyword && done.some((p) => p.meta?.perf) && !done.some((p) => p.meta?.walk)) parts.push(`無法自動完成搜尋走查（關鍵字「${keyword}」）`);
     if (parts.length) out.push(`${s.name}：${parts.join('；')}`);
   }
   return out;
