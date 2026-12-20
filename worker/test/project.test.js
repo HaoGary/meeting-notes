@@ -623,6 +623,7 @@ test('市場洞察：完整分析時已確認產業才執行；只執行市場�
   assert.ok(store.db.reports[0].cost_usd > firstCost, '報告費用含之前的費用');
   assert.equal(store.db.agentRuns.filter((x) => x.agent === 'market').length, 1);
   // 市場洞察失敗：任務回報失敗（其他結果與報告保留）
+  store.db.results.find((x) => x.agent === 'market').data._fp = 'old'; // 輸入相同會沿用快取；模擬輸入有變
   const r2 = await processAnalyzeJob({ id: 'j4', project_id: 'p1', run_no: 1, payload: { budgetUsd: 2, agents: ['market'] } }, { store, models, callModel: marketRouter(router(), { fail: true }), log: () => {}, touchMs: 10_000 });
   assert.equal(r2.status, 'failed'); assert.ok(store.db.reports.length === 1);
   // 新一次完整分析：已確認產業時自動執行

@@ -64,7 +64,8 @@ test('報告 Agent：來源驗證、事實降級、數字檢查、優先順序�
   assert.equal(out._dropped, 4);
   assert.deepEqual(out.insights[0].sources.map((x) => x.type), ['threat', 'metric', 'news']);
   assert.equal(out.insights[0].sources[2].url, 'https://news.example/1');
-  assert.deepEqual(out.market.map((x) => [x.text, x.kind, x.urgency]), [['促銷應對', 'threat', 'high'], ['旺季導流', 'opportunity', 'medium'], ['法規', 'threat', 'low']]);
+  // 市場章節由程式帶入原文（市場機會、威脅），不由 AI 重寫
+  assert.deepEqual(out.market.map((x) => [x.text, x.kind, x.urgency]), [['競品加碼促銷：顧客比價流失', 'threat', 'high'], ['季節入口：旺季導流', 'opportunity', 'medium'], ['法規變動', 'threat', 'low']]);
   assert.deepEqual(out.recommendations.map((x) => [x.title, x.priority, x.raised, x.cost]), [['解除表單遮擋', 'P0', true, '低'], ['補上 App 下載', 'P1', false, '低'], ['強化旺季入口', 'P2', false, null], ['加入線上付款', 'P2', false, '高']]);
   assert.deepEqual(out.recommendations[0].actionIds, ['o1']); assert.equal(out.recommendations[1].offTopic, true);
   assert.deepEqual(out.conclusion.nextSteps, ['解除表單遮擋', '評估線上付款', '追蹤競品促銷']);
@@ -106,7 +107,7 @@ test('報告 Agent：延續優勢不列為建議；沒有引用威脅的「威�
     market: [{ kind: 'threat', text: '資料低估市場', refs: ['D1'] }, { kind: 'threat', text: '競品促銷', refs: ['T1'] }],
     recommendations: [{ title: '保留篩選', solves: 's', refs: ['O1'] }, { title: '補上評價', solves: 's', refs: ['O2'] }] });
   assert.deepEqual(out.recommendations.map((x) => x.title), ['補上評價']);
-  assert.deepEqual(out.market.map((x) => x.text), ['競品促銷']);
+  assert.ok(!out.market.some((x) => x.text === '資料低估市場'), 'AI 寫的市場項目不採用（市場章節由程式帶入）');
 });
 
 test('報告 Agent：「未發現」類來源的劣勢保留「擷取頁面未見」前提', async () => {
@@ -142,9 +143,9 @@ test('市場指標：單月年增率沒有搭配近 12 個月年增率時不能�
   // 報告：只引用單月年增率的市場項目不採用
   const r2 = { ...results, market: { metrics: [{ id: 'D1', industry: '旅行業', key: 'yoyMonth', code: '79', label: '最新月年增率', text: '+28.0%' }], opportunities: [] } };
   const s = buildReportSpec({ project: { name: 'P' }, sites, results: r2, threats, events, pagesById, model: 'm' });
-  const out = s.postProcess({ headline: 'h', findings: [], insights: [], strengths: [], weaknesses: [], recommendations: [], conclusion: { situation: 's', nextSteps: [] },
-    market: [{ kind: 'opportunity', text: '最新月年增率 +28.0%，可加強承接', refs: ['D1'] }] });
-  assert.deepEqual(out.market, []);
+  const out = s.postProcess({ headline: 'h', insights: [], strengths: [], weaknesses: [], recommendations: [], conclusion: { situation: 's', nextSteps: [] },
+    market: [], findings: [{ text: '最新月年增率 +28.0%，可加強承接', type: 'fact', refs: ['D1'] }] });
+  assert.deepEqual(out.findings, []);
 });
 
 test('技術檢測：超過門檻才列為問題（實驗室數據）；摘要；走查失敗列入資料限制；產品定位提供給 Agent', async () => {
@@ -169,4 +170,34 @@ test('低估產業（旅行業）的縣市指標：不交給 AI，任何主張�
   const city = { key: 'topCities', code: '79', text: '臺北市 87.7%' };
   assert.equal(aiHidden(city), true); assert.equal(misusedMetric(city, '強化北部服務提示'), true);
   assert.equal(aiHidden({ ...city, code: '56' }), false); assert.equal(misusedMetric({ ...city, code: '56' }, '強化北部門市'), false);
+});
+
+test('報告：口碑結論中的改善機會帶入市場章節（V 編號換成報告的編號）', () => {
+  const voc = { themes: [{ id: 'V1', topic: '資訊透明', sources: 3, views: 1, negative: 2, positive: 0, neutral: 1, domains: 3, multi: true, brands: [], samples: ['R1'] }],
+    items: [{ code: 'R1', point: '費用明細不清楚', url: 'https://f.example/1', title: 't', domain: 'f.example' }],
+    insights: [{ kind: '改善機會', text: '搜尋結果前置費用明細', refs: ['V1'], weak: false }, { kind: '產業共通痛點', text: '費用不透明', refs: ['V1'], weak: false }] };
+  const s = buildReportSpec({ project: { name: 'P' }, sites, results: { ...results, market: { metrics: [], opportunities: [], voc } }, threats: [], events: [], pagesById, model: 'm' });
+  const out = s.postProcess({ headline: 'h', findings: [], insights: [], strengths: [], weaknesses: [], recommendations: [], conclusion: { situation: 's', nextSteps: [] } });
+  assert.deepEqual(out.market.map((x) => [x.kind, x.text, x.refs]), [['opportunity', '搜尋結果前置費用明細', ['V1']]]);
+  assert.equal(out.market[0].sources[0].url, 'https://f.example/1');
+});
+
+test('跨網站 Agent 快取：輸入相同時沿用上次的結果（費用 0），輸入不同或版本不同時重新分析', async () => {
+  const { createRuntime, projectFingerprint } = await import('../src/agents/runtime.js');
+  const { loadPricing } = await import('../src/agents/pricing.js'); const pricing = loadPricing({});
+  const { memoryStore } = await import('./fixtures.js');
+  const store = memoryStore({ project: { id: 'p1', name: 'P', settings: {} }, sites: [] });
+  const { z } = await import('zod');
+  let calls = 0;
+  const callModel = async () => { calls++; return { output: { a: 'x' }, usage: { input: 100, cached: 0, output: 10 } }; };
+  const spec = (text) => ({ agent: 'compare', siteId: null, model: 'gpt-5.5', schema: z.object({ a: z.string() }), instructions: 'i', input: [{ role: 'user', content: [{ type: 'input_text', text }] }], maxOutputTokens: 100, estInputTokens: 100, reuse: true });
+  const rt1 = createRuntime({ store, projectId: 'p1', runNo: 1, budgetUsd: 2, pricing, callModel });
+  await rt1.runAgent(spec('same'));
+  const rt2 = createRuntime({ store, projectId: 'p1', runNo: 2, budgetUsd: 2, pricing, callModel });
+  const r = await rt2.runAgent(spec('same'));
+  assert.deepEqual([calls, r.cached, r.costUsd], [1, true, 0]);
+  assert.match(store.db.agentRuns.at(-1).note, /沿用第 1 次分析的結果/);
+  await createRuntime({ store, projectId: 'p1', runNo: 3, budgetUsd: 2, pricing, callModel }).runAgent(spec('changed'));
+  assert.equal(calls, 2, '輸入不同：重新分析');
+  const fp = projectFingerprint(spec('same')); process.env.CA_WORKER_VERSION = 'new'; assert.notEqual(projectFingerprint(spec('same')), fp, '版本不同：比對碼不同'); delete process.env.CA_WORKER_VERSION;
 });

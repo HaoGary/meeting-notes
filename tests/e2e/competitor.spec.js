@@ -685,7 +685,7 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   await expect(voc.getByTestId('ca-voc-insights')).toContainText('競品服務差異競品旺季價格被認為偏高（價格・單一來源）');
   await expect(page.getByTestId('ca-voc-sentiment')).toContainText('消費者來源 11：負面 6・中立 2・正面 3'); // 各品牌口碑在競爭態勢
   await expect(page.getByTestId('ca-voc-sentiment')).toContainText('消費者來源 3：負面 1・中立 0・正面 2・樣本不足');
-  await expect(voc.getByTestId('ca-voc-themes').getByRole('row').nth(1)).toHaveText(/客服與售後57示範旅行社 A（我方） 5、示範旅行社 B 1、產業整體 1多來源/);
+  await expect(voc.getByTestId('ca-voc-themes').getByRole('row').nth(1)).toHaveText(/客服與售後571示範旅行社 A（我方） 5、示範旅行社 B 1、產業整體 1多來源/);
   await expect(voc).not.toContainText('來源數是搜尋到的公開文章數');
   await voc.getByRole('button', { name: '查看來源（4）' }).click(); // 廣告不列
   await expect(voc.getByTestId('ca-voc-sources')).toContainText('報名後客服回覆慢：「等了三天才有人回電」');

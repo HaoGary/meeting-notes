@@ -12,9 +12,20 @@ import { domainOf, tavilyExtract, tavilySearch } from './threat/news.js';
 
 export const VOC = { batch: 40, maxResults: 10, maxBrands: 4, maxIndustries: 2, timeRange: 'year', snippet: 200, extractMax: 10, minContent: 100, cacheDays: 7, multiSources: 3, multiDomains: 2, minSample: 10 };
 export const FORUMS = ['ptt.cc', 'dcard.tw', 'mobile01.com'];
-export const TOPICS = ['價格', '服務', '品質', '操作流程', '客服與售後', '信任與保障', '交期', '資訊透明', '其他'];
+export const TOPICS = ['價格', '產品與體驗', '人員服務', '操作流程', '客服與售後', '信任與保障', '交期', '資訊透明', '其他'];
+// 主題定義（給 AI；不限產業）
+const TOPIC_DEF = '價格＝價格高低、划算與否；產品與體驗＝商品或服務本身的內容、品質與使用體驗；人員服務＝第一線人員（店員、領隊、導遊、技師等）的態度與專業；操作流程＝查詢、下單、預約、付款等操作；客服與售後＝客服回覆、退換貨、取消與申訴處理；信任與保障＝保證、保險、資格、詐騙疑慮；交期＝出貨、到貨、出發與等待時間；資訊透明＝費用明細、規則與條款是否清楚';
+export const AD_TEXT = /優惠碼|折扣碼|推薦碼|邀請碼|折價券|領券|序號整理/;
 export const SOURCE_TYPES = { consumer: '消費者', expert: '專家評測', brand: '品牌宣傳', media: '媒體報導', ad: '廣告' };
 const clean = (n) => String(n || '').replace(/[（(].*?[)）]/g, '').trim();
+
+/** 品牌別名：首頁標題第一段含品牌名、而且比品牌名長（例如「喜鴻」→「喜鴻假期」），12 字內 */
+export function brandAlias(site, pages = []) {
+  const name = clean(site.name);
+  const home = pages.find((p) => p.site_id === site.id && p.category === 'home' && p.status === 'done' && p.source !== 'manual' && p.title);
+  const t = home ? String(home.title).split(/[｜|–—:：]| - |-/)[0].trim() : '';
+  return t && name && t.includes(name) && t.length > name.length && t.length <= 12 ? t : null;
+}
 
 /** 搜尋關鍵字：每個品牌評價、抱怨、論壇；我方對各競品比較；產業痛點與評測 */
 export function buildVocQueries({ sites, industries = [] }) {
@@ -22,12 +33,12 @@ export function buildVocQueries({ sites, industries = [] }) {
   const brands = [...(own ? [own] : []), ...sites.filter((s) => !s.is_own)].slice(0, VOC.maxBrands);
   const out = [];
   for (const s of brands) {
-    const b = clean(s.name); if (!b) continue;
+    const b = clean(s.alias || s.name); if (!b) continue; // 別名（首頁標題中含品牌名的較長名稱，例如「喜鴻假期」）較不易搜到同名的其他對象
     out.push({ kind: 'review', siteId: s.id, label: b, query: `"${b}" 評價 OR 心得 OR 推薦` });
     out.push({ kind: 'complaint', siteId: s.id, label: b, query: `"${b}" 缺點 OR 抱怨 OR 客訴` });
     out.push({ kind: 'forum', siteId: s.id, label: b, query: `"${b}"`, includeDomains: FORUMS });
   }
-  if (own) for (const s of brands.filter((x) => !x.is_own)) out.push({ kind: 'compare', siteId: s.id, label: `${clean(own.name)} vs ${clean(s.name)}`, query: `"${clean(own.name)}" "${clean(s.name)}" 比較` });
+  if (own) for (const s of brands.filter((x) => !x.is_own)) out.push({ kind: 'compare', siteId: s.id, label: `${clean(own.alias || own.name)} vs ${clean(s.alias || s.name)}`, query: `"${clean(own.alias || own.name)}" "${clean(s.alias || s.name)}" 比較` });
   for (const i of industries.filter((x) => x.name).slice(0, VOC.maxIndustries)) {
     out.push({ kind: 'industry_pain', siteId: null, label: i.name, query: `${i.name} 消費者 抱怨 OR 痛點` });
     out.push({ kind: 'industry_review', siteId: null, label: i.name, query: `${i.name} 比較 推薦 評測` });
@@ -43,7 +54,7 @@ const VocSchema = z.object({
     brand: z.string().describe('談論的品牌代號（S 開頭）；談整個產業填 industry；其他填 other'),
     sourceType: z.enum(Object.keys(SOURCE_TYPES)).describe('consumer＝個人心得、論壇或社群發文；expert＝評測、比較文；brand＝品牌自己的宣傳；media＝新聞報導；ad＝業配、廣告、導購'),
     sentiment: z.enum(['positive', 'negative', 'neutral', 'mixed']),
-    topics: z.array(z.enum(TOPICS)).describe('談到的主題，1–3 個'),
+    topics: z.array(z.enum(TOPICS)).describe(`談到的主題，1–3 個；選最具體的主題，不要全部歸為產品與體驗。${TOPIC_DEF}`),
     point: z.string().describe('這則來源的主要觀點，25 字以內；只能依來源內容'),
     quote: z.string().describe('支持觀點的原文摘錄，一字不改地從來源文字複製，40 字以內；找不到適合的原文填空字串'),
   })),
@@ -64,7 +75,7 @@ export function buildVocSpec({ items, sites, model }) {
   const keys = Object.fromEntries(sites.map((s, i) => [`S${i + 1}`, s.id]));
   const text = [
     `品牌代號：${sites.map((s, i) => `S${i + 1}＝${clean(s.name)}${s.is_own ? '（我方）' : ''}`).join('、')}`,
-    items.map((x) => `${x.code}｜搜尋：${x.q.label}｜${domainOf(x.r.url)}｜${String(x.r.published_date || '').slice(0, 10) || '日期不明'}\n標題：${String(x.r.title || '').slice(0, 120)}\n內容：${x.text.slice(0, 600)}`).join('\n\n'),
+    items.map((x) => `${x.code}｜搜尋：${x.q.label}｜${domainOf(x.r.url)}｜${String(x.r.published_date || '').slice(0, 10) || '日期不明'}\n標題：${String(x.r.title || '').slice(0, 120)}\n內容：${x.text.slice(0, 350)}`).join('\n\n'),
   ].join('\n\n');
   const byCode = new Map(items.map((x) => [x.code, x]));
   const norm = (t) => String(t || '').replace(/\s+/g, '');
@@ -89,26 +100,31 @@ export function buildVocSpec({ items, sites, model }) {
   };
 }
 
-/** 彙整（程式）：各品牌的消費者來源情緒、各主題的來源數；不把文章數當評論數 */
-export function aggregateVoc(items, sites) {
+/** 彙整（程式）：痛點與情緒只用消費者心得計算；媒體報導與評測另計「業界觀點」；不把文章數當評論數 */
+export function aggregateVoc(items, sites, prefilteredAds = 0) {
   const usable = items.filter((x) => x.sourceType !== 'ad');
   const opinion = usable.filter((x) => x.sourceType !== 'brand'); // 品牌宣傳不納入口碑統計
+  const consumer = opinion.filter((x) => x.sourceType === 'consumer');
+  const views = opinion.filter((x) => ['expert', 'media'].includes(x.sourceType));
   const brands = sites.map((s) => {
-    const c = opinion.filter((x) => x.siteId === s.id && x.sourceType === 'consumer');
+    const c = consumer.filter((x) => x.siteId === s.id);
     const n = (k) => c.filter((x) => x.sentiment === k).length;
     return { siteId: s.id, name: s.name, consumer: c.length, positive: n('positive'), negative: n('negative'), neutral: n('neutral'), mixed: n('mixed'), sufficient: c.length >= VOC.minSample };
   }).filter((b) => b.consumer > 0);
   const themes = TOPICS.map((topic) => {
-    const xs = opinion.filter((x) => x.topics.includes(topic));
-    if (!xs.length) return null;
+    const xs = consumer.filter((x) => x.topics.includes(topic));
+    const vs = views.filter((x) => x.topics.includes(topic));
+    if (!xs.length && !vs.length) return null;
     const domains = new Set(xs.map((x) => x.domain).filter(Boolean));
     const by = (k) => xs.filter((x) => x.sentiment === k).length;
     const perBrand = sites.map((s) => ({ siteId: s.id, name: s.name, sources: xs.filter((x) => x.siteId === s.id).length, negative: xs.filter((x) => x.siteId === s.id && x.sentiment === 'negative').length })).filter((b) => b.sources);
-    return { topic, sources: xs.length, domains: domains.size, negative: by('negative'), positive: by('positive'), neutral: by('neutral') + by('mixed'), industry: xs.filter((x) => x.scope === 'industry').length,
+    const pick = (list) => list.slice().sort((a, b) => (b.quote ? 1 : 0) - (a.quote ? 1 : 0) || (a.sentiment === 'negative' ? -1 : 1));
+    return { topic, sources: xs.length, views: vs.length, domains: domains.size, negative: by('negative'), positive: by('positive'), neutral: by('neutral') + by('mixed'), industry: xs.filter((x) => x.scope === 'industry').length,
       multi: xs.length >= VOC.multiSources && domains.size >= VOC.multiDomains, brands: perBrand,
-      samples: xs.slice().sort((a, b) => (b.quote ? 1 : 0) - (a.quote ? 1 : 0) || (a.sentiment === 'negative' ? -1 : 1)).slice(0, 4).map((x) => x.code) };
-  }).filter(Boolean).sort((a, b) => b.negative - a.negative || b.sources - a.sources).map((t, i) => ({ id: `V${i + 1}`, ...t }));
-  return { brands, themes, counts: { sources: items.length, usable: usable.length, consumer: opinion.filter((x) => x.sourceType === 'consumer').length, brand: usable.length - opinion.length, ad: items.length - usable.length } };
+      samples: [...pick(xs).slice(0, 3), ...pick(vs).slice(0, xs.length ? 1 : 3)].map((x) => x.code) };
+  }).filter(Boolean).sort((a, b) => b.negative - a.negative || b.sources - a.sources || b.views - a.views).map((t, i) => ({ id: `V${i + 1}`, ...t }));
+  const ads = items.length - usable.length + prefilteredAds;
+  return { brands, themes, counts: { sources: items.length + prefilteredAds, usable: usable.length, consumer: consumer.length, views: views.length, brand: usable.length - opinion.length, ad: ads } };
 }
 
 /**
@@ -148,7 +164,10 @@ export async function collectVoc({ sites, industries, apiKey, rt, model, search 
       for (const g of got || []) { const x = short.find((y) => y.r.url === g.url); if (x && g.raw_content) { x.text = String(g.raw_content).replace(/\s+/g, ' ').slice(0, 1500); base.extracted++; } }
     } catch (e) { log('[voc] 擷取失敗', e.message); }
   }
-  const items = rows.map((x, i) => ({ code: `R${i + 1}`, ...x })).filter((x) => `${x.r.title}${x.text}`.trim().length >= 20);
+  // 優惠碼、折扣碼這類導購文由程式直接排除，不交給 AI（計入廣告數）
+  const isAd = (x) => AD_TEXT.test(`${x.r.title} ${x.text}`);
+  const adCount = rows.filter(isAd).length;
+  const items = rows.filter((x) => !isAd(x)).map((x, i) => ({ code: `R${i + 1}`, ...x })).filter((x) => `${x.r.title}${x.text}`.trim().length >= 20);
   if (!items.length) return { ...base, fetchedAt: now.toISOString() };
   // 分批分類（每批 40 筆）：一次送太多筆會讓輸出超過上限、格式不完整；某一批失敗只略過該批
   const classified = []; let failed = 0; let lastErr = null;
@@ -157,7 +176,7 @@ export async function collectVoc({ sites, industries, apiKey, rt, model, search 
     if (r.status === 'done' && r.data) classified.push(...r.data.items); else { failed++; lastErr = r.note || r.error || '口碑分類失敗'; }
   }
   if (!classified.length && failed) return { ...base, fetchedAt: now.toISOString(), error: lastErr };
-  const agg = aggregateVoc(classified, sites);
+  const agg = aggregateVoc(classified, sites, adCount);
   if (failed) base.error = `${failed} 批分類失敗，已略過`;
   log(`[voc] 搜尋 ${base.searches} 次、找到 ${base.found} 筆、補內文 ${base.extracted} 筆、採用 ${agg.counts.usable} 筆（消費者 ${agg.counts.consumer}）`);
   return { ...base, fetchedAt: now.toISOString(), items: classified, ...agg };

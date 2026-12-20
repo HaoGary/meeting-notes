@@ -62,15 +62,16 @@ export function VocNeeds({ voc }) {
       )}
       <Box data-testid="ca-voc-themes">
         <Table size="small">
-          <TableHead><TableRow><TableCell>痛點主題</TableCell><TableCell sx={{ width: isMobile ? 64 : 96 }}>負面</TableCell><TableCell sx={{ width: isMobile ? 64 : 96 }}>來源</TableCell>{!isMobile && <TableCell>涉及品牌</TableCell>}<TableCell sx={{ width: isMobile ? 76 : 96 }}>依據</TableCell></TableRow></TableHead>
+          <TableHead><TableRow><TableCell>痛點主題</TableCell><TableCell sx={{ width: isMobile ? 64 : 96 }}>負面</TableCell><TableCell sx={{ width: isMobile ? 64 : 96 }}>消費者</TableCell>{!isMobile && <TableCell sx={{ width: 96 }}>業界觀點</TableCell>}{!isMobile && <TableCell>涉及品牌</TableCell>}<TableCell sx={{ width: isMobile ? 76 : 96 }}>依據</TableCell></TableRow></TableHead>
           <TableBody>
             {voc.themes.map((t) => (
               <TableRow key={t.id}>
                 <TableCell>{t.topic}</TableCell>
                 <TableCell sx={{ fontVariantNumeric: 'tabular-nums', color: t.negative ? '#b91c1c !important' : undefined, fontWeight: t.negative ? 700 : undefined }}>{t.negative}</TableCell>
                 <TableCell sx={{ fontVariantNumeric: 'tabular-nums' }}>{t.sources}</TableCell>
+                {!isMobile && <TableCell sx={{ fontVariantNumeric: 'tabular-nums', color: 'text.secondary' }}>{t.views || 0}</TableCell>}
                 {!isMobile && <TableCell sx={{ color: 'text.secondary' }}>{[...t.brands.map((b) => `${b.name} ${b.sources}`), ...(t.industry ? [`產業整體 ${t.industry}`] : [])].join('、') || '—'}</TableCell>}
-                <TableCell sx={{ whiteSpace: 'nowrap', color: t.multi ? undefined : 'text.secondary' }}>{t.multi ? '多來源' : '單一來源'}</TableCell>
+                <TableCell sx={{ whiteSpace: 'nowrap', color: t.multi ? undefined : 'text.secondary' }}>{t.multi ? '多來源' : t.sources ? '單一來源' : '業界觀點'}</TableCell>
               </TableRow>
             ))}
           </TableBody>

@@ -21,7 +21,6 @@ export const ReportSchema = z.object({
   })).describe('2–4 則；優先寫跨模組的關聯（例如競品動態＋市場季節），不要重述單一發現'),
   strengths: z.array(z.object({ text: z.string().describe('我方相對競品的優勢，40 字以內'), refs: ref })).describe('最多 4 項，合併相似內容'),
   weaknesses: z.array(z.object({ text: z.string().describe('我方相對競品的劣勢，40 字以內'), refs: ref })).describe('最多 4 項，合併相似內容'),
-  market: z.array(z.object({ kind: z.enum(['opportunity', 'threat']), text: z.string().describe('機會或威脅，50 字以內'), refs: ref })).describe('最多 6 項；整合市場數據、新聞與競品動態，相似的合併'),
   recommendations: z.array(z.object({
     title: z.string().describe('建議，動詞開頭，18 字以內'),
     solves: z.string().describe('解決什麼問題或掌握什麼機會，40 字以內'),
@@ -45,14 +44,15 @@ const INSTRUCTIONS = `你是競品分析報告的主筆，要把各分析模組�
 - 改善建議標示的類型（已確認缺點、潛在缺點、改善機會、策略差異）要照實沿用：潛在缺點寫成「待確認」，策略差異不寫成我方缺點。
 - 標示「延續優勢」的改善建議是我方已經做得好的地方，寫在優勢，不要放進建議。
 - 有使用者的分析說明時，報告以說明的主題為主；標示「其他」的來源（主題以外）不要放進核心發現、關鍵洞察與主要建議，只能寫在優劣勢。
+- 市場機會與威脅由系統直接帶入報告，不用另外整理；可以在洞察與建議中引用它們的編號。
 - 數字只能照抄來源中的數字，不可自己計算或估計。
 - 人口指標（全國人口，戶籍地）只能說明潛在客群住在哪裡與年齡結構，不可寫成需求、購買力或市場規模，也不可推論競品的客群。
 - 資料限制（例如某競品資料不足）要在局勢判斷或結論中簡短提到。
 - 沒有標示我方網站（市場研究）時，不可出現「我方」，改寫成各網站或業界的做法。
 - 文字精簡、直接，不寫背景說明；一律使用繁體中文。`;
 
-const CODE = /(?<![A-Za-z0-9])([CGHOPDTE])(\d{1,2})(?![A-Za-z0-9])/g;
-const stripCodes = (t) => String(t || '').replace(/[（(]\s*(?:見|依據|來源)?\s*[CGHOPDTE]\d{1,2}(?:\s*[、,，/／及和與]\s*[CGHOPDTE]\d{1,2})*\s*[)）]/g, '').replace(CODE, '').replace(/\s{2,}/g, ' ').replace(/\s+([，。、；：])/g, '$1').trim();
+const CODE = /(?<![A-Za-z0-9])([CGHOPDTEV])(\d{1,2})(?![A-Za-z0-9])/g;
+const stripCodes = (t) => String(t || '').replace(/[（(]\s*(?:見|依據|來源)?\s*[CGHOPDTEV]\d{1,2}(?:\s*[、,，/／及和與]\s*[CGHOPDTEV]\d{1,2})*\s*[)）]/g, '').replace(CODE, '').replace(/\s{2,}/g, ' ').replace(/\s+([，。、；：])/g, '$1').trim();
 const NUM = /\d[\d,.]*\s*(%|％|億|萬|元|家|張|倍|成|天|個|項)?/g;
 const numbersIn = (t) => (String(t || '').match(NUM) || []).map((x) => x.replace(/\s|,/g, '').replace(/[%％]$/, ''));
 const FACT_KINDS = ['C', 'H', 'G', 'D', 'E', 'O'];
@@ -128,6 +128,8 @@ export function buildReportSpec({ project, sites, results, threats = [], events 
     if (NOT_FOUND.test(it.current || it.problem || '')) nf.add(code);
     lines.push(`${code}｜改善建議${it.offTopic ? '（其他）' : ''}${it.keep ? '（延續優勢）' : it.defectType ? `（${it.defectType}）` : ''}｜${it.priority}｜影響${it.impact || '—'}｜成本${it.cost || '—'}｜${it.title}：${it.current || it.problem || ''}${it.competitor ? `；競品：${it.competitor}` : ''}`);
   }
+  // 市場機會（P）、口碑主題（V）的編號：市場章節由程式直接帶入原文，不由 AI 重寫
+  const pList = []; const pPush = (x, code) => { pList.push({ x, code }); return code; }; const vCodeOf = new Map(); let vocData = null;
   // 市場（D 指標、P 機會）
   if (market) {
     for (const m of (market.metrics || []).filter((x) => !aiHidden(x)).slice(0, 20)) {
@@ -136,13 +138,14 @@ export function buildReportSpec({ project, sites, results, threats = [], events 
       lines.push(`${code}｜市場指標｜${m.industry}・${m.label}｜${m.text}${m.period ? `（${m.period}）` : ''}`);
     }
     // 消費者口碑（V）：主題、來源數、觀點；依據為來源連結（公開評論）
-    const voc = market.voc; const vItems = new Map((voc?.items || []).map((x) => [x.code, x]));
+    const voc = market.voc; vocData = voc || null; const vItems = new Map((voc?.items || []).map((x) => [x.code, x]));
     for (const t of (voc?.themes || []).slice(0, 8)) {
+      vCodeOf.set(t.id, `V${vCodeOf.size + 1}`);
       const samples = t.samples.map((c) => vItems.get(c)).filter(Boolean);
       const code = add('V', `${t.topic}：${samples.map((x) => x.point).filter(Boolean).join('；')}`, samples.slice(0, 3).map((x) => ({ type: 'link', url: x.url, title: x.title, domain: x.domain })));
-      lines.push(`${code}｜消費者口碑${t.multi ? '' : '（單一來源）'}｜${t.topic}｜來源 ${t.sources}（負面 ${t.negative}、正面 ${t.positive}）｜品牌：${t.brands.map((b) => `${b.name} ${b.sources}`).join('、') || '產業整體'}｜觀點：${samples.map((x) => x.point).filter(Boolean).slice(0, 3).join('；')}`);
+      lines.push(`${code}｜消費者口碑${t.multi ? '' : t.sources ? '（單一來源）' : '（只有業界觀點）'}｜${t.topic}｜消費者心得 ${t.sources}（負面 ${t.negative}、正面 ${t.positive}）｜業界觀點 ${t.views || 0}｜品牌：${t.brands.map((b) => `${b.name} ${b.sources}`).join('、') || '產業整體'}｜觀點：${samples.map((x) => x.point).filter(Boolean).slice(0, 3).join('；')}`);
     }
-    for (const x of (market.opportunities || []).slice(0, 4)) lines.push(`${add('P', `${x.title}：${x.detail}`, (x.metrics || []).map((m) => ({ type: 'metric', label: m.label, text: m.text, source: String(m.label).startsWith('全國人口') ? '內政部戶政司' : '財政部' })))}｜市場機會（AI 推論）｜${x.title}：${x.detail}`);
+    for (const x of (market.opportunities || []).slice(0, 4)) lines.push(`${pPush(x, add('P', `${x.title}：${x.detail}`, (x.metrics || []).map((m) => ({ type: 'metric', label: m.label, text: m.text, source: String(m.label).startsWith('全國人口') ? '內政部戶政司' : '財政部' }))))}｜市場機會（AI 推論）｜${x.title}：${x.detail}`);
     for (const w of market.warnings || []) lines.push(`資料限制：${w}`);
   }
   // 威脅（T）與相關事件（E）
@@ -206,8 +209,14 @@ export function buildReportSpec({ project, sites, results, threats = [], events 
       const weaknesses = (o.weaknesses || []).map((x) => item(x, ['text'])).filter(Boolean).slice(0, 4)
         .map((x) => (nfOnly(x) ? { ...x, text: keepNotFound(x.text) } : x));
       // 市場機會與威脅：威脅的急迫性依威脅等級（程式計算）；機會最高為中
-      const marketItems = (o.market || []).map((x) => { const r = item(x, ['text']); if (!r) return null; if (x.kind === 'threat' && !r.refs.some((c) => c[0] === 'T')) { dropped++; return null; } /* 沒有引用威脅的不是威脅（例如資料限制、市場指標） */ const u = urgencyOf(r.refs); return { ...r, kind: x.kind === 'threat' || r.refs.some((c) => c[0] === 'T') ? 'threat' : 'opportunity', urgency: x.kind === 'threat' || u ? (u || 'low') : 'medium' }; }).filter(Boolean)
-        .sort((a, b) => ({ high: 0, medium: 1, low: 2 }[a.urgency] - { high: 0, medium: 1, low: 2 }[b.urgency])).slice(0, 6);
+      // 市場機會與威脅（程式帶入原文）：市場洞察的機會、口碑結論中的改善機會與未被滿足的需求、威脅預警
+      const vocOpps = (vocData?.insights || []).filter((x) => ['改善機會', '未被滿足的需求'].includes(x.kind)).slice(0, 2)
+        .map((x) => { const refs = x.refs.map((r) => vCodeOf.get(r)).filter(Boolean); return refs.length ? { kind: 'opportunity', text: x.text, refs, sources: sourcesOf(refs), urgency: 'medium', weak: !!x.weak } : null; }).filter(Boolean);
+      const marketItems = [
+        ...pList.slice(0, 3).map(({ x, code }) => ({ kind: 'opportunity', text: `${x.title}：${x.detail}`, refs: [code], sources: sourcesOf([code]), urgency: 'medium' })),
+        ...vocOpps,
+        ...[...tByCode.entries()].slice(0, 3).map(([code, t]) => ({ kind: 'threat', text: `${t.name}${t.impactText ? `：${String(t.impactText).replace(/\*\*/g, '').replace(/^(若確認|若屬實)[，,、\s]*/, '')}` : ''}`, refs: [code], sources: sourcesOf([code]), urgency: t.level || 'low' })),
+      ].sort((a, b) => ({ high: 0, medium: 1, low: 2 }[a.urgency] - { high: 0, medium: 1, low: 2 }[b.urgency])).slice(0, 6);
       // 建議：優先順序由程式計算 —— 沿用對應改善建議的優先級（取最高）；對應高風險威脅提高一級；主題以外不列 P0；沒有對應改善建議的最高 P1
       const recommendations = (o.recommendations || []).map((x) => {
         const r = item(x, ['title', 'solves']); if (!r) return null;

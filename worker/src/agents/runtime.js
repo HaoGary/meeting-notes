@@ -7,6 +7,16 @@
 // - 資料不足：不呼叫模型，標記 skipped 並寫明原因
 import { costOf, maxCostOf } from './pricing.js';
 import { filterByEvidence } from './evidence.js';
+import { createHash } from 'node:crypto';
+import { z } from 'zod';
+
+// 跨網站 Agent 快取：送給 AI 的文字、指令、輸出格式、模型與 Worker 版本都相同時，沿用上一次的結果，不再呼叫 AI
+// 截圖不列入比對（與單站快取相同）；Worker 版本不同（程式更新後）一律重新分析
+export function projectFingerprint(spec) {
+  const texts = (spec.input || []).flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((c) => c.type === 'input_text').map((c) => c.text);
+  let schema = ''; try { schema = JSON.stringify(z.toJSONSchema(spec.schema)); } catch { schema = ''; }
+  return createHash('sha256').update(JSON.stringify([process.env.CA_WORKER_VERSION || '', spec.agent, spec.model, spec.instructions, schema, texts])).digest('hex');
+}
 
 export class BudgetExceeded extends Error {}
 
@@ -91,6 +101,19 @@ export function createRuntime({ store, projectId, runNo, budgetUsd, pricing, cal
     if (stopped) { await finish({ status: 'skipped', note: stopped }); return { status: 'skipped', costUsd: 0, note: stopped }; }
     if (await isCancelled()) { stopped = '分析已取消'; await finish({ status: 'skipped', note: stopped }); return { status: 'skipped', costUsd: 0, note: stopped }; }
 
+    // 跨網站 Agent 快取（spec.reuse）：輸入完全相同時沿用上一次的結果，記錄一筆費用 0 的執行紀錄
+    if (spec.reuse && store.lastProjectResult) {
+      spec._fp = projectFingerprint(spec);
+      const prev = await store.lastProjectResult(projectId, spec.agent, runNo).catch(() => null);
+      if (prev?.data?._fp === spec._fp) {
+        const note = `沿用第 ${prev.run_no} 次分析的結果（輸入內容相同）`;
+        const now = new Date().toISOString();
+        await store.saveResult({ project_id: projectId, run_no: runNo, agent: spec.agent, site_id: null, data: prev.data });
+        await finish({ status: 'done', started_at: now, cost_usd: 0, tokens_in: 0, tokens_out: 0, tokens_cached: 0, note, error: null });
+        log(`[cache] ${spec.agent} ${note}`);
+        return { status: 'done', data: prev.data, costUsd: 0, note, cached: true };
+      }
+    }
     // 預算預檢（以輸出上限計），超過就停止整次分析的後續呼叫
     const worst = maxCostOf(pricing, spec.model, { input: spec.estInputTokens || 0, maxOutput: spec.maxOutputTokens });
     // 階段上限（例如單站分析要保留預算給比較與建議）：只跳過這一步，不停止後續
@@ -132,7 +155,7 @@ export function createRuntime({ store, projectId, runNo, budgetUsd, pricing, cal
         if (data?._dropped) { notes.push(`剔除或降級 ${data._dropped} 條沒有有效依據的內容`); }
         if (data && '_dropped' in data) { const { _dropped, ...rest } = data; data = rest; }
         const gaps = [...(spec.gaps || []), ...(Array.isArray(data?.dataGaps) ? data.dataGaps : [])];
-        data = { ...data, dataGaps: [...new Set(gaps)], model: spec.model };
+        data = { ...data, dataGaps: [...new Set(gaps)], model: spec.model, ...(spec._fp ? { _fp: spec._fp } : {}) };
         await store.saveResult({ project_id: projectId, run_no: runNo, agent: spec.agent, site_id: spec.siteId || null, data });
         await finish({ status: 'done', tokens_in: tokens.input, tokens_cached: tokens.cached, tokens_out: tokens.output, cost_usd: round(cost), note: notes.join('；') || null, error: null });
         log(`[agent] ${spec.agent}${spec.siteId ? ` ${spec.siteId}` : ''} 完成 US$${cost.toFixed(4)}（in ${tokens.input} / cached ${tokens.cached} / out ${tokens.output}）${notes.length ? `｜${notes.join('；')}` : ''}`);

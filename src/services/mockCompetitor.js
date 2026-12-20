@@ -684,12 +684,12 @@ export function buildCompetitorSeed(now = Date.now()) {
     warnings: ['旅行及相關服務業：旅行業多數交易以代收轉付收據開立，不使用統一發票，電子發票金額會明顯低估實際市場規模；請看趨勢與淡旺季，不要當成市場規模。'],
     // 市場口碑（示範資料：虛構的來源網址）
     voc: { enabled: true, cached: false, fetchedAt: '2026-12-18T02:00:00Z', searches: 12, found: 24, extracted: 3,
-      counts: { sources: 24, usable: 21, consumer: 14, brand: 2, ad: 3 },
+      counts: { sources: 24, usable: 21, consumer: 14, views: 5, brand: 2, ad: 3 },
       brands: [{ siteId: 'cs_a', name: '示範旅行社 A（我方）', consumer: 11, positive: 3, negative: 6, neutral: 2, mixed: 0, sufficient: true }, { siteId: 'cs_b', name: '示範旅行社 B', consumer: 3, positive: 2, negative: 1, neutral: 0, mixed: 0, sufficient: false }],
       themes: [
-        { id: 'V1', topic: '客服與售後', sources: 7, domains: 4, negative: 5, positive: 1, neutral: 1, industry: 1, multi: true, brands: [{ siteId: 'cs_a', name: '示範旅行社 A（我方）', sources: 5, negative: 4 }, { siteId: 'cs_b', name: '示範旅行社 B', sources: 1, negative: 1 }], samples: ['R1', 'R2'] },
-        { id: 'V2', topic: '資訊透明', sources: 4, domains: 3, negative: 3, positive: 0, neutral: 1, industry: 2, multi: true, brands: [{ siteId: 'cs_a', name: '示範旅行社 A（我方）', sources: 2, negative: 2 }], samples: ['R3'] },
-        { id: 'V3', topic: '價格', sources: 2, domains: 1, negative: 1, positive: 1, neutral: 0, industry: 0, multi: false, brands: [{ siteId: 'cs_b', name: '示範旅行社 B', sources: 2, negative: 1 }], samples: ['R4'] },
+        { id: 'V1', topic: '客服與售後', sources: 7, views: 1, domains: 4, negative: 5, positive: 1, neutral: 1, industry: 1, multi: true, brands: [{ siteId: 'cs_a', name: '示範旅行社 A（我方）', sources: 5, negative: 4 }, { siteId: 'cs_b', name: '示範旅行社 B', sources: 1, negative: 1 }], samples: ['R1', 'R2'] },
+        { id: 'V2', topic: '資訊透明', sources: 4, views: 2, domains: 3, negative: 3, positive: 0, neutral: 1, industry: 2, multi: true, brands: [{ siteId: 'cs_a', name: '示範旅行社 A（我方）', sources: 2, negative: 2 }], samples: ['R3'] },
+        { id: 'V3', topic: '價格', sources: 2, views: 0, domains: 1, negative: 1, positive: 1, neutral: 0, industry: 0, multi: false, brands: [{ siteId: 'cs_b', name: '示範旅行社 B', sources: 2, negative: 1 }], samples: ['R4'] },
       ],
       items: [
         { code: 'R1', siteId: 'cs_a', scope: 'brand', sourceType: 'consumer', sentiment: 'negative', topics: ['客服與售後'], point: '報名後客服回覆慢', quote: '等了三天才有人回電', title: '示範旅行社 A 報名心得', url: 'https://forum.example/t/1', domain: 'forum.example', publishedAt: '2026-11-02', snippet: '' },

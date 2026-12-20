@@ -21,7 +21,7 @@ import { buildFlowplanSpec } from './agents/flowplan.js';
 import { buildMarketSpec, buildMarketMetrics, buildPopulationMetrics } from './agents/market.js';
 import { buildReportSpec } from './agents/report.js';
 import { coverageLimits } from './agents/coverage.js';
-import { collectVoc } from './voc.js';
+import { brandAlias, collectVoc } from './voc.js';
 import { runThreatAnalysis } from './threat/index.js';
 import { CACHE_AGENTS, CACHE_DAYS, fingerprintOf, originKey, pagePathsOf, remapPages } from './cache.js';
 
@@ -133,6 +133,7 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
   const runProject = async (agent, spec) => {
     if (!want.has(agent) || (reuse && agents == null && has(agent) && !rerun)) return results[agent]?.project || null;
     rerun = true;
+    spec.reuse = runNo > 0; // 輸入與上次相同時沿用（不再呼叫 AI）
     // 市場研究模式（沒有我方網站）：輸出中不可出現「我方」
     const market = !sites.some((x) => x.is_own);
     const r = await rt.runAgent(market && spec.postProcess !== undefined ? { ...spec, postProcess: (o) => marketClean(agent, spec.postProcess(o)) } : market ? { ...spec, postProcess: (o) => marketClean(agent, o) } : spec);
@@ -174,6 +175,7 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
   if (planOn && !(reuse && agents == null && has('function'))) { // 只依單站功能分析，不受比較等步驟重跑影響
     const fnResults = Object.fromEntries(Object.entries(results.function || {}).filter(([k, d]) => k !== 'project' && usable(d)));
     const spec = await buildFlowplanSpec({ project, sites, pages, fnResults, store, model: models.strong });
+    spec.reuse = runNo > 0;
     const market = !sites.some((x) => x.is_own);
     const r = await rt.runAgent(market ? { ...spec, postProcess: (o) => marketClean('flowplan', spec.postProcess(o)) } : spec);
     record('flowplan', null, r, spec.meta);
@@ -199,7 +201,7 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
       if (metrics.length) {
         try {
           const cache = store.lastVoc ? await store.lastVoc(project.id).catch(() => null) : null;
-          voc = await collectVoc({ sites, industries: industries.map((i) => ({ code: i.code, name: i.name })), apiKey: vocKey, rt, model: models.fast, log, cache });
+          voc = await collectVoc({ sites: sites.map((x) => ({ ...x, alias: brandAlias(x, pages) })), industries: industries.map((i) => ({ code: i.code, name: i.name })), apiKey: vocKey, rt, model: models.fast, log, cache });
           if (!voc.enabled) voc = null;
           else if (voc.error && !voc.themes.length) limitations.push(`市場口碑未完成（${voc.error}）`);
         } catch (e) { log('[voc] 失敗', e.message); voc = null; }

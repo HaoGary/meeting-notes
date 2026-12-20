@@ -25,12 +25,13 @@ const rows = [
   { title: '鞋店客服比較', url: 'https://forum.example/c1', content: '很多鞋店客服都很慢，' + '我方鞋店也是。'.repeat(3) },
 ];
 const model = (spec) => {
-  const codes = spec.input[0].content[0].text.match(/R\d+/g);
-  const pick = (title) => codes[rows.filter((r, i, a) => a.findIndex((x) => x.title.replace(/\s+/g, '') === r.title.replace(/\s+/g, '')) === i).findIndex((r) => r.title === title)];
+  const text = spec.input[0].content[0].text;
+  const codeOf = Object.fromEntries([...text.matchAll(/(R\d+)｜[^\n]*\n標題：([^\n]*)/g)].map((m) => [m[2], m[1]]));
+  const pick = (title) => codeOf[title] || 'R99';
   return { items: [
     { id: pick('我方鞋店 客服回覆很慢'), relevant: true, brand: 'S1', sourceType: 'consumer', sentiment: 'negative', topics: ['客服與售後'], point: '客服回覆慢', quote: '客服回覆很慢，等了三天才有人回' },
     { id: pick('競品鞋 退貨心得'), relevant: true, brand: 'S2', sourceType: 'consumer', sentiment: 'positive', topics: ['客服與售後'], point: '退貨流程順', quote: '這句原文裡沒有' },
-    { id: pick('我方鞋店官網：新品上市'), relevant: true, brand: 'S1', sourceType: 'consumer', sentiment: 'positive', topics: ['品質'], point: '新品', quote: '' },
+    { id: pick('我方鞋店官網：新品上市'), relevant: true, brand: 'S1', sourceType: 'consumer', sentiment: 'positive', topics: ['產品與體驗'], point: '新品', quote: '' },
     { id: pick('鞋子推薦 優惠碼整理'), relevant: true, brand: 'industry', sourceType: 'ad', sentiment: 'neutral', topics: ['價格'], point: '優惠碼', quote: '' },
     { id: pick('鞋店客服比較'), relevant: true, brand: 'S1', sourceType: 'consumer', sentiment: 'negative', topics: ['客服與售後'], point: '客服都很慢', quote: '很多鞋店客服都很慢' },
   ] };
@@ -41,7 +42,8 @@ test('市場口碑：去重、品牌網域標為宣傳、補內文、摘錄必�
   const searched = []; const extracted = [];
   const search = async (q, o) => { searched.push([q, o.topic, o.timeRange, o.includeDomains]); return q.includes('評價') && q.includes('我方') ? rows : []; };
   const extract = async (urls) => { extracted.push(...urls); return []; };
-  const r1 = rt(); const now = new Date('2026-12-20T00:00:00Z');
+  const r1 = rt(); const now = new Date('2026-12-20T00:00:00Z'); let r1Text = '';
+  const r1run = r1.runAgent; r1.runAgent = async (spec) => { r1Text += spec.input[0].content[0].text; return r1run(spec); };
   const v = await collectVoc({ sites, industries: [], apiKey: 'k', rt: r1, model: 'm', search, extract, now });
   assert.equal(v.searches, 7); assert.deepEqual(searched[0].slice(1), ['general', 'year', null]); assert.deepEqual(searched[2][3], ['ptt.cc', 'dcard.tw', 'mobile01.com']);
   assert.equal(v.found, 5, '同標題去重'); assert.deepEqual(r1.calls, ['voc']);
@@ -53,10 +55,11 @@ test('市場口碑：去重、品牌網域標為宣傳、補內文、摘錄必�
   const t = v.themes.find((x) => x.topic === '客服與售後');
   assert.deepEqual([t.id, t.sources, t.negative, t.positive, t.domains, t.multi], ['V1', 3, 2, 1, 3, true]);
   assert.ok(!v.themes.some((x) => x.topic === '價格'), '廣告不納入');
-  assert.ok(!v.themes.some((x) => x.topic === '品質'), '品牌宣傳不納入口碑統計');
+  assert.ok(!v.themes.some((x) => x.topic === '產品與體驗'), '品牌宣傳不納入口碑統計');
   const a = v.brands.find((b) => b.siteId === 'a');
   assert.deepEqual([a.consumer, a.negative, a.sufficient], [2, 2, false], '樣本不足：不顯示比例');
-  assert.deepEqual(v.counts, { sources: 5, usable: 4, consumer: 3, brand: 1, ad: 1 });
+  assert.deepEqual(v.counts, { sources: 5, usable: 4, consumer: 3, views: 0, brand: 1, ad: 1 }, '優惠碼文章由程式排除，計入廣告');
+  assert.ok(!r1Text.includes('優惠碼整理'), '導購文不交給 AI');
   // 快取：同一組關鍵字、7 天內不再搜尋
   const r2 = rt(); searched.length = 0;
   const c = await collectVoc({ sites, industries: [], apiKey: 'k', rt: r2, model: 'm', search, extract, now: new Date('2026-12-25T00:00:00Z'), cache: v });
@@ -81,7 +84,7 @@ test('口碑結論：引用的主題必須存在、不可有數字、只引用�
   assert.deepEqual(out, [{ kind: '產業共通痛點', text: '客服回覆速度是共通痛點', refs: ['V1'], weak: false }, { kind: '品牌口碑', text: '價格偏高', refs: ['V2'], weak: true }]);
   const s = buildReportSpec({ project: { name: 'P' }, sites, results: { optimize: { items: [{ id: 'o1', title: '加快客服回覆', priority: 'P1', impact: '中', cost: '低', current: 'c' }] }, market: { metrics: [], opportunities: [], voc } }, threats: [], events: [], pagesById: new Map(), model: 'm' });
   const text = s.input[0].content[0].text;
-  assert.match(text, /V1｜消費者口碑｜客服與售後｜來源 3（負面 2、正面 1）｜品牌：我方鞋店 2｜觀點：客服回覆慢/);
+  assert.match(text, /V1｜消費者口碑｜客服與售後｜消費者心得 3（負面 2、正面 1）｜業界觀點 0｜品牌：我方鞋店 2｜觀點：客服回覆慢/);
   assert.match(text, /V2｜消費者口碑（單一來源）｜價格/);
   const r = s.postProcess({ headline: 'h', findings: [{ text: '客服回覆慢是痛點', type: 'fact', refs: ['V1'] }], insights: [], strengths: [], weaknesses: [], market: [], recommendations: [], conclusion: { situation: 's', nextSteps: [] } });
   assert.deepEqual([r.findings[0].type, r.findings[0].sources], ['inference', [{ type: 'link', url: 'https://www.ptt.cc/a1', title: '客服慢', domain: 'ptt.cc' }]], '口碑彙整是推論，依據為來源連結');
@@ -100,4 +103,20 @@ test('市場口碑：分批分類（每批 40 筆），某一批失敗只略過�
   assert.equal(v.items.length, 40, '第 2 批失敗只略過該批');
   assert.equal(v.error, '1 批分類失敗，已略過');
   assert.equal(v.themes[0].sources, 40);
+});
+
+test('市場口碑：媒體與評測另計業界觀點；只有業界觀點的主題不可寫成痛點；品牌別名取自首頁標題', async () => {
+  const { aggregateVoc: agg, brandAlias } = await import('../src/voc.js');
+  const it = (code, sourceType, sentiment, topics, siteId = 'a', domain = `${code}.example`) => ({ code, sourceType, sentiment, topics, siteId, scope: 'brand', domain, quote: '', point: code });
+  const a = agg([it('R1', 'media', 'negative', ['資訊透明']), it('R2', 'expert', 'negative', ['資訊透明']), it('R3', 'consumer', 'negative', ['客服與售後'])], sites);
+  const info = a.themes.find((t) => t.topic === '資訊透明');
+  assert.deepEqual([info.sources, info.views, info.negative, info.multi], [0, 2, 0, false], '業界觀點不計入消費者痛點');
+  assert.equal(a.themes[0].topic, '客服與售後', '消費者負面優先');
+  const voc = { themes: a.themes };
+  const out = vocInsights([{ kind: '產業共通痛點', text: '費用資訊不清楚', refs: [info.id] }, { kind: '改善機會', text: '前置費用明細', refs: [info.id] }], voc);
+  assert.deepEqual(out.map((x) => [x.kind, x.weak]), [['改善機會', true]], '只有業界觀點：不可當痛點，改善機會標示單一來源');
+  const pages = [{ site_id: 'a', category: 'home', status: 'done', source: 'start', title: '我方鞋店旗艦館｜官方網站' }, { site_id: 'b', category: 'home', status: 'done', source: 'manual', title: '首頁' }];
+  assert.equal(brandAlias(sites[0], pages), '我方鞋店旗艦館');
+  assert.equal(brandAlias(sites[1], pages), null);
+  assert.match(buildVocQueries({ sites: [{ ...sites[0], alias: '我方鞋店旗艦館' }, sites[1]] })[0].query, /^"我方鞋店旗艦館" 評價/);
 });
