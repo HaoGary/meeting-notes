@@ -69,7 +69,7 @@ export async function interactPage(page, { allow = { forms: 3, clicks: 10 }, isA
         const label = (i) => `${i.name || ''} ${i.id || ''} ${i.placeholder || ''} ${i.getAttribute('aria-label') || ''} ${i.labels?.[0]?.innerText || ''}`;
         const personal = fields.some((i) => ['email', 'tel', 'password'].includes(i.type) || P.test(label(i)));
         const btn = form.querySelector('button[type=submit], input[type=submit], button:not([type])');
-        const text = (btn?.innerText || btn?.value || '').trim();
+        const text = (btn?.innerText || btn?.value || '').replace(/\s+/g, '');
         const method = (form.getAttribute('method') || 'get').toLowerCase();
         const visible = form.getBoundingClientRect().height > 0;
         return { personal, text, method, visible, hasBtn: !!btn, textarea: fields.some((i) => i.tagName === 'TEXTAREA') };
@@ -87,16 +87,45 @@ export async function interactPage(page, { allow = { forms: 3, clicks: 10 }, isA
       await page.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => {});
       if (page.url() !== startUrl) { if (typed && !walk) walk = { keyword, url: page.url(), method: 'form' }; addUrl(page.url(), 'search'); await page.goBack({ timeout: 8000 }).catch(() => {}); }
     }
-    // 任務走查：沒有可用的 GET 搜尋表單時，找頁面上的搜尋欄輸入關鍵字後按 Enter
-    if (keyword && !walk && used.forms < allow.forms && left() > 4000) {
-      const box = await page.evaluateHandle((args) => { const F = new RegExp(args.field, 'i'); const P = new RegExp(args.personal, 'i'); return [...document.querySelectorAll('input[type=search], input[type=text], input:not([type])')].find((i) => { const l = `${i.name || ''} ${i.id || ''} ${i.placeholder || ''} ${i.getAttribute('aria-label') || ''} ${i.type}`; const f = i.closest('form'); return i.getBoundingClientRect().height > 0 && F.test(l) && !P.test(l) && (!f || (f.getAttribute('method') || 'get').toLowerCase() === 'get'); }) || null; }, { field: SEARCH_FIELD.source, personal: PERSONAL.source }).catch(() => null);
+    // 任務走查：沒有可用的 GET 搜尋表單時（例如沒有 <form> 的搜尋元件），在搜尋欄輸入關鍵字後按 Enter；
+    // 網址沒變再點同一區塊內的「搜尋」按鈕（改在同一頁開啟結果，不另開分頁）；非 GET 請求一律攔截
+    if (keyword && !walk && used.forms < allow.forms && left() > 5000) {
+      const box = await page.evaluateHandle((args) => {
+        const F = new RegExp(args.field, 'i'); const P = new RegExp(args.personal, 'i');
+        return [...document.querySelectorAll('input[type=search], input[type=text], input:not([type])')].find((i) => {
+          const l = `${i.name || ''} ${i.id || ''} ${i.placeholder || ''} ${i.getAttribute('aria-label') || ''} ${i.title || ''} ${i.labels?.[0]?.innerText || ''} ${i.type}`;
+          const f = i.closest('form');
+          return i.getBoundingClientRect().height > 0 && F.test(l) && !P.test(l) && (!f || (f.getAttribute('method') || 'get').toLowerCase() === 'get');
+        }) || null;
+      }, { field: SEARCH_FIELD.source, personal: PERSONAL.source }).catch(() => null);
       const el = box?.asElement?.();
       if (el) {
         used.forms++;
+        const done = async (method) => { if (page.url() !== startUrl) { walk = { keyword, url: page.url(), method }; addUrl(page.url(), 'search'); await page.goBack({ timeout: 8000 }).catch(() => {}); return true; } return false; };
         await el.fill(keyword, { timeout: 2000 }).catch(() => {});
-        await Promise.all([page.waitForLoadState('domcontentloaded', { timeout: 8000 }).catch(() => {}), el.press('Enter', { timeout: 2000 }).catch(() => {})]);
-        await page.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => {});
-        if (page.url() !== startUrl) { walk = { keyword, url: page.url(), method: 'enter' }; addUrl(page.url(), 'search'); await page.goBack({ timeout: 8000 }).catch(() => {}); }
+        await Promise.all([page.waitForLoadState('domcontentloaded', { timeout: 6000 }).catch(() => {}), el.press('Enter', { timeout: 2000 }).catch(() => {})]);
+        await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => {});
+        if (!(await done('enter')) && left() > 3000) {
+          // 同一區塊（往上最多 6 層）內文字為搜尋的按鈕
+          const btn = await el.evaluateHandle((input, args) => {
+            const S = new RegExp(args.search, 'i'); const B = new RegExp(args.block, 'i');
+            for (let n = input.parentElement, d = 0; n && d < 6; n = n.parentElement, d++) {
+              const b = [...n.querySelectorAll('button, a, input[type=submit], input[type=button], [role=button]')].find((x) => { const t = (x.innerText || x.value || x.getAttribute('aria-label') || '').replace(/\s+/g, ''); return x.getBoundingClientRect().height > 0 && S.test(t) && !B.test(t); });
+              if (b) return b;
+            }
+            return null;
+          }, { search: SEARCH_SUBMIT.source, block: BLOCK_TEXT.source }).catch(() => null);
+          const b = btn?.asElement?.();
+          if (b) {
+            await el.fill(keyword, { timeout: 2000 }).catch(() => {});
+            // 不另開分頁：結果在同一頁開啟（同一頁才有非 GET 攔截）
+            await b.evaluate((x) => { x.removeAttribute('target'); x.closest('form')?.removeAttribute('target'); }).catch(() => {});
+            await page.evaluate(() => { window.open = (u) => { if (u) location.href = u; return null; }; }).catch(() => {});
+            await Promise.all([page.waitForLoadState('domcontentloaded', { timeout: 6000 }).catch(() => {}), b.click({ timeout: 3000 }).catch(() => {})]);
+            await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => {});
+            await done('button');
+          }
+        }
       }
     }
     return { urls, text: extra, used, walk };

@@ -429,3 +429,17 @@ test('P1：任務走查（搜尋欄輸入測試關鍵字 → 結果頁 → 第�
     assert.equal(w.text, '任務走查：首頁搜尋「日本」 → 結果頁（2 個商品連結；價格有、日期有） → 第一筆詳情（價格有、報名或預訂按鈕有），共 3 步');
   } finally { await site.close(); }
 });
+
+test('P1：任務走查 — 沒有 form 的搜尋元件：Enter 沒反應時點同一區塊的「搜 尋」按鈕，結果在同一頁開啟', { timeout: 120_000 }, async () => {
+  const site = await startSite();
+  try {
+    const store = memoryStore({ project: { id: 'p1', status: 'crawling', settings: { maxPages: 3, maxDepth: 3, devices: ['desktop'], focus: ['function'], budgetUsd: 2, scopePath: true, testKeyword: '日本' } },
+      sites: [{ id: 's1', project_id: 'p1', url: `${site.origin}/walk2`, origin: site.origin, name: 'A', key_pages: [] }] });
+    store.db.jobs = [{ id: 'j1', project_id: 'p1', site_id: 's1', kind: 'crawl', status: 'queued', payload: {} }];
+    await run(store, { concurrency: 1 });
+    const res = store.db.pages.find((p) => p.path.startsWith('/walk2/search'));
+    assert.ok(res, `結果頁應被擷取：${store.db.pages.map((p) => p.path).join(',')}`);
+    assert.deepEqual([res.meta.walk.keyword, res.meta.walk.method, res.meta.walk.resultLinks], ['日本', 'button', 1]);
+    assert.ok(!site.hits.some((h) => h.startsWith('POST')));
+  } finally { await site.close(); }
+});

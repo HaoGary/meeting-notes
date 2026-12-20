@@ -67,6 +67,8 @@ async function openPage(context, url) {
   try {
     res = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: NAV_TIMEOUT });
     await page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {});
+    // 技術檢測要在捲動載入（settle）之前量：捲動會觸發延遲載入的圖片，讓 LCP、CLS 被高估
+    page.perf = await page.evaluate(PERF_SCRIPT).catch(() => null);
     await settle(page);
   } catch (e) { error = e; }
   return { page, res, error };
@@ -312,7 +314,7 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
           const html = await page.content().catch(() => null);
           const htmlPath = html && html.length < 3_000_000 ? await store.upload(`${base}.html`, Buffer.from(html, 'utf8'), 'text/html').catch((e) => { log(`[crawl] HTML 上傳失敗 ${item.url}: ${e.message}`); return null; }) : null;
           const sameLinks = [...new Set(data.links.map((l) => normalizeUrl(l)).filter((l) => l && crawlable(l, ctx)))];
-          const perf = await page.evaluate(PERF_SCRIPT).catch(() => null);
+          const perf = page.perf || null;
           if (perf) perf.jsErrors = (page.jsErrors || []).length;
           // 任務走查：搜尋結果頁記錄關鍵字、行程（詳情）連結數，並把第一筆詳情排入擷取
           let walk;

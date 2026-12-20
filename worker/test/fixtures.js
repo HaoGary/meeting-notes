@@ -55,6 +55,9 @@ export function startSite({ blocked = false, refuseAfterHome = false } = {}) {
       // 任務走查：搜尋欄輸入關鍵字 → 結果頁 → 第一筆詳情
       case '/walk': return send(200, layout('走查首頁', '<form action="/walk/search" method="get"><input name="q" placeholder="搜尋目的地"><button type="submit">搜尋</button></form>'));
       case '/walk/search': return send(200, layout(`搜尋結果 ${url.searchParams.get('q') || ''}`, `<p>找到 2 個行程</p><a href="/walk/tours/1">日本五日 NT$ 32,900 起 12/20 出發</a><a href="/walk/tours/2">日本六日</a>`));
+      case '/walk2': return send(200, layout('走查首頁（沒有 form 的搜尋元件）', '<div class="sb"><input id="kw" placeholder="旅遊關鍵字 / 團號"><a href="#" target="_blank" onclick="window.open(\'/walk2/search?q=\' + encodeURIComponent(document.getElementById(\'kw\').value)); return false;">搜 尋</a></div>'));
+      case '/walk2/search': return send(200, layout(`搜尋結果 ${url.searchParams.get('q') || ''}`, '<a href="/walk2/tours/1">日本五日 NT$ 32,900</a>'));
+      case '/walk2/tours/1': return send(200, layout('日本五日', '<p>團費 NT$ 32,900</p>'));
       case '/walk/tours/1': return send(200, layout('日本五日', '<p>團費 NT$ 32,900</p><button>立即報名</button>'));
       case '/walk/tours/2': return send(200, layout('日本六日', '<p>行程內容</p>'));
       case '/i/stores': return send(200, layout(`門市搜尋結果 ${url.searchParams.get('city') || ''}`, '<ul>' + [1, 2, 3, 4, 5, 6].map((i) => `<li><div class="item">門市 ${i}</div></li>`).join('') + '</ul>'));
