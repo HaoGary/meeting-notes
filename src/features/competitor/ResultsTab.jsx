@@ -332,7 +332,6 @@ function TechSection({ tech, sites }) {
             </TableBody>
           </Table>
         </TableContainer>
-        <Typography fontSize={12} color="text.secondary" mt={1}>實驗室數據（從機房以瀏覽器測得，取各頁中位數），不是實際使用者數據。建議值：主要內容載入 2.5 秒內、版面位移 0.1 以下。</Typography>
       </Box>
     </Section>
   );

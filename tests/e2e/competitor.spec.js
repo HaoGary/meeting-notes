@@ -60,7 +60,7 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   // 技術檢測（實驗室數據）：超過建議值以紅字標示
   const tech = page.getByTestId('ca-tech');
   await expect(tech.getByRole('row').nth(1)).toHaveText(/示範旅行社 A（我方）4\.8 秒0\.180\.6 秒6\.2 MB2\/6 頁/);
-  await expect(tech).toContainText('不是實際使用者數據');
+  await expect(tech).not.toContainText('實驗室數據');
   // 缺點分類：類型、判斷方法、發生位置、嚴重程度、使用者與商業影響
   await expect(page.getByRole('cell', { name: '已確認缺點' }).first()).toBeVisible();
   for (const t of ['判斷方法啟發式評估（辨識優於記憶）、競品差距', '發生位置首頁', '嚴重程度高', '使用者影響手機使用者要先滑過輪播才找得到搜尋', '商業影響可能影響手機搜尋行程的比例（推論）']) await expect(page.locator('#ca-rec-o1 + tr')).toContainText(t);
@@ -686,7 +686,7 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   await expect(page.getByTestId('ca-voc-sentiment')).toContainText('消費者來源 11：負面 6・中立 2・正面 3'); // 各品牌口碑在競爭態勢
   await expect(page.getByTestId('ca-voc-sentiment')).toContainText('消費者來源 3：負面 1・中立 0・正面 2・樣本不足');
   await expect(voc.getByTestId('ca-voc-themes').getByRole('row').nth(1)).toHaveText(/客服與售後57示範旅行社 A（我方） 5、示範旅行社 B 1、產業整體 1多來源/);
-  await expect(voc).toContainText('來源數是搜尋到的公開文章數，不是評論數或市場比例');
+  await expect(voc).not.toContainText('來源數是搜尋到的公開文章數');
   await voc.getByRole('button', { name: '查看來源（4）' }).click(); // 廣告不列
   await expect(voc.getByTestId('ca-voc-sources')).toContainText('報名後客服回覆慢：「等了三天才有人回電」');
   await expect(ins.getByTestId('ca-insight-item')).toHaveCount(0);

@@ -36,7 +36,6 @@ export function VocBrands({ voc }) {
   return (
     <Stack gap={1.25} data-testid="ca-voc-sentiment">
       {voc.brands.map((b) => <Sentiment key={b.siteId} b={b} />)}
-      <Typography fontSize={12} color="text.secondary">依公開評論中的消費者心得統計（來源數，不是評論數）。</Typography>
     </Stack>
   );
 }
@@ -96,9 +95,6 @@ export function VocNeeds({ voc }) {
           </Stack>
         )}
       </Box>
-      <Typography fontSize={12} color="text.secondary">
-        公開評論・近 12 個月{voc.fetchedAt ? `・${fmtDay(voc.fetchedAt)} 蒐集` : ''}。來源數是搜尋到的公開文章數，不是評論數或市場比例；廣告不計入，品牌自己的宣傳不計入口碑統計。{voc.themes.some((t) => !t.multi) ? '單一來源的主題僅供參考。' : ''}
-      </Typography>
     </Stack>
   );
 }
