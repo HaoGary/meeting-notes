@@ -52,7 +52,7 @@ export function buildFacts({ sites, results, pagesById, perSiteLimit = 36 }) {
     };
     const ux = results.uiux?.[s.id]; const rwd = results.rwd?.[s.id]; const fn = results.function?.[s.id]; const rs = results.research?.[s.id];
     if (usable(ux)) {
-      (ux.issues || []).forEach((x, i) => push({ src: `uiux:issue:${i}`, area: 'UI/UX', kind: 'issue', severity: x.severity, text: cut(`${x.title}：${x.detail || ''}`, 170), evidence: x.evidence }));
+      (ux.issues || []).forEach((x, i) => push({ src: `uiux:issue:${i}`, area: 'UI/UX', kind: 'issue', severity: x.severity, heuristic: x.heuristic || null, text: cut(`${x.title}：${x.detail || ''}`, 170), evidence: x.evidence }));
       (ux.strengths || []).forEach((x, i) => push({ src: `uiux:strength:${i}`, area: 'UI/UX', kind: 'strength', text: cut(x.text ?? x, 140), evidence: x.evidence }));
     }
     if (usable(rwd)) {
@@ -107,6 +107,19 @@ export function buildFacts({ sites, results, pagesById, perSiteLimit = 36 }) {
   }
   for (const k of Object.keys(unverified)) unverified[k] = [...new Set(unverified[k])].slice(0, 8);
   return { facts, factById: new Map(facts.map((f) => [f.id, f])), scores, matrix, siteKeys, own, unverified };
+}
+
+// 判斷方法（由事實來源決定）：啟發式評估、任務流程、功能完整性、競品差距、響應式檢查、網站架構
+export function methodOf(f) {
+  if (f.kind === 'gap') return '競品差距';
+  const src = String(f.src || '');
+  if (src.startsWith('uiux:')) return f.heuristic ? `啟發式評估（${f.heuristic}）` : '啟發式評估';
+  if (src.startsWith('rwd:')) return '響應式檢查';
+  if (src.startsWith('function:friction')) return '任務流程';
+  if (src.startsWith('function:form')) return '功能完整性（表單）';
+  if (src.startsWith('function:feature')) return '功能完整性';
+  if (src.startsWith('research:')) return '網站架構';
+  return '網站內容';
 }
 
 // 事實清單文字（給模型）

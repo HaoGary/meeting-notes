@@ -57,6 +57,13 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   // 階段 B：建議顯示我方現況／競品做法縮圖、影響任務、驗證指標、判斷依據
   await expect(page.getByText('影響高・可信度高・成本低')).toBeVisible();
   await expect(page.getByText('搜尋使用率、進入行程頁比例')).toBeVisible();
+  // 缺點分類：類型、判斷方法、發生位置、嚴重程度、使用者與商業影響
+  await expect(page.getByRole('cell', { name: '已確認缺點' }).first()).toBeVisible();
+  for (const t of ['判斷方法啟發式評估（辨識優於記憶）、競品差距', '發生位置首頁', '嚴重程度高', '使用者影響手機使用者要先滑過輪播才找得到搜尋', '商業影響可能影響手機搜尋行程的比例（推論）']) await expect(page.locator('#ca-rec-o1 + tr')).toContainText(t);
+  await page.locator('#ca-rec-o3').getByText('加入線上付款').click();
+  await expect(page.locator('#ca-rec-o3 + tr')).toContainText('類型潛在缺點');
+  await expect(page.locator('#ca-rec-o3 + tr')).toContainText('先確認我方是否已有「線上付款」（擷取頁面中未見）');
+  await page.locator('#ca-rec-o3').getByText('加入線上付款').click();
   await expect(page.getByText(/優先順序由系統依影響程度/)).toHaveCount(0);
   await page.getByRole('button', { name: /^放大截圖：競品做法/ }).click();
   await expect(page.getByRole('dialog')).toBeVisible();

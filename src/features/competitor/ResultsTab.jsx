@@ -390,10 +390,14 @@ function ActionsSection({ o, items: all, others = { market: [], threats: [] }, c
       )}
       <Stack gap={0.5}>
         {(market ? [['常見缺口', it.problem], ['參考做法', it.solution], ['效益', it.benefit]]
-          : it.current ? [['我方現況', it.current], ...(it.competitor ? [['競品做法', it.competitor]] : []), ['差距', it.gap], ['改善做法', it.solution], ['影響任務', it.taskLabel], ['驗證指標', it.metric], ['判斷依據', basisShort(it.basis)]]
+          : it.current ? [
+            ...(it.defectType ? [['類型', it.defectType], ['判斷方法', (it.methods || []).join('、')], ...(it.location?.length ? [['發生位置', it.location.join('、')]] : []), ...(it.severity ? [['嚴重程度', it.severity]] : [])] : []),
+            ['我方現況', it.current], ...(it.competitor ? [['競品做法', it.competitor]] : []), ['差距', it.gap],
+            ...(it.userImpact ? [['使用者影響', it.userImpact]] : []), ...(it.businessImpact ? [['商業影響', `${it.businessImpact}（推論）`]] : []), ...(it.verify ? [['先確認', it.verify]] : []),
+            ['改善做法', it.solution], ['影響任務', it.taskLabel], ['驗證指標', it.metric], ['判斷依據', basisShort(it.basis)]]
           : [['問題', it.problem], ['改善方案', it.solution], ['預期效益', it.benefit]]).concat(refRows(it)).map(([k, v], i) => (
           <Stack key={`${k}-${i}`} direction="row" gap={{ xs: 1.25, sm: 2 }} alignItems="flex-start">
-            <Typography fontSize={13} fontWeight={600} color="text.secondary" sx={{ width: 64, flex: 'none', lineHeight: 1.7 }}>{k}</Typography>
+            <Typography fontSize={13} fontWeight={600} color="text.secondary" sx={{ width: 72, flex: 'none', lineHeight: 1.7 }}>{k}</Typography>
             <Typography fontSize={13} lineHeight={1.7} sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>{v || '資料不足'}</Typography>
           </Stack>
         ))}
@@ -420,7 +424,7 @@ function ActionsSection({ o, items: all, others = { market: [], threats: [] }, c
             {!market && <Box sx={{ flex: 'none', pt: 0.1 }}>{priChip(it)}</Box>}
             <Box flex={1} minWidth={0}>
               <Typography fontSize={14} fontWeight={600} lineHeight={1.5}>{it.title}<SourceTags it={it} /></Typography>
-              <Typography fontSize={12.5} color="text.secondary" mt={0.25}>{it.area}・成本{it.cost}</Typography>
+              <Typography fontSize={12.5} color="text.secondary" mt={0.25}>{it.defectType || it.area}・成本{it.cost}</Typography>
             </Box>
             {!report && <ExpandMore aria-hidden sx={{ flex: 'none', mt: 0.25, fontSize: 20, color: 'text.secondary', transform: expanded ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }} />}
           </Box>
@@ -433,7 +437,7 @@ function ActionsSection({ o, items: all, others = { market: [], threats: [] }, c
   const renderList = (list) => (isMobile ? mobileList(list) : (
           <TableContainer>
             <Table size="small" sx={tableSx(600)}>
-              <TableHead><TableRow>{!market && th('優先級', 90)}{th(market ? '做法' : '建議')}{th('面向', 110)}{th('成本', 80)}{!report && th('', 48)}</TableRow></TableHead>
+              <TableHead><TableRow>{!market && th('優先級', 90)}{th(market ? '做法' : '建議')}{th(list.some((x) => x.defectType) ? '類型' : '面向', 110)}{th('成本', 80)}{!report && th('', 48)}</TableRow></TableHead>
               <TableBody>
                 {list.map((it) => {
                   const pr = PRIORITY[it.priority]; const expanded = report || !!open[it.id];
@@ -443,7 +447,7 @@ function ActionsSection({ o, items: all, others = { market: [], threats: [] }, c
                       <TableRow id={`ca-rec-${it.id}`} className={expanded ? 'ca-keep-next' : undefined} hover={!report} onClick={report ? undefined : toggle} sx={{ cursor: report ? 'default' : 'pointer' }}>
                         {!market && <TableCell><Chip size="small" label={it.priority} sx={{ height: 22, fontWeight: 600, fontSize: 12, borderRadius: 1, color: PRI_CHIP[it.priority]?.[0] || pr.color, bgcolor: PRI_CHIP[it.priority]?.[1] || pr.bg }} /></TableCell>}
                         <TableCell><Typography fontSize={14} fontWeight={500}>{it.title}<SourceTags it={it} /></Typography></TableCell>
-                        <TableCell sx={{ color: 'text.secondary' }}>{it.area}</TableCell>
+                        <TableCell sx={{ color: 'text.secondary' }}>{it.defectType || it.area}</TableCell>
                         <TableCell sx={{ color: 'text.secondary' }}>{it.cost}</TableCell>
                         {!report && <TableCell><IconButton size="small" aria-label={expanded ? '收合' : '展開'} aria-expanded={expanded} onClick={(e) => { e.stopPropagation(); toggle(); }}><ExpandMore sx={{ fontSize: 18, transform: expanded ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }} /></IconButton></TableCell>}
                       </TableRow>

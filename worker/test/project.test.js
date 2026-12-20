@@ -109,7 +109,10 @@ test('Optimize（比較模式）：必要欄位、我方依據、假設語氣、
   assert.equal(by['移動搜尋框'].confidence, '高'); assert.equal(by['移動搜尋框'].priority, 'P0');
   assert.match(by['移動搜尋框'].basis, /影響高・可信度高（我方 1 張、競品 1 張截圖）・成本低/);
   assert.equal(by['移動搜尋框'].taskLabel, '找到商品或內容');
-  assert.equal(by['補上付款'].confidence, '中', '功能差距只有競品截圖'); assert.equal(by['補上付款'].priority, 'P0'); assert.ok(by['補上付款'].compEvidence.length, '功能差距的依據是競品頁面');
+  assert.equal(by['補上付款'].confidence, '中', '功能差距只有競品截圖'); assert.equal(by['補上付款'].priority, 'P1', '只依據「未發現」：潛在缺點，最高 P1');
+  assert.deepEqual([by['補上付款'].defectType, by['補上付款'].methods.includes('競品差距'), by['補上付款'].location], ['潛在缺點', true, ['擷取頁面中未見']]);
+  assert.match(by['補上付款'].verify, /我方是否已有「線上付款」/);
+  assert.deepEqual([by['移動搜尋框'].defectType, by['移動搜尋框'].verify], ['已確認缺點', ''], '我方截圖直接看到的問題'); assert.ok(by['補上付款'].compEvidence.length, '功能差距的依據是競品頁面');
   assert.equal(by['搜尋框細節'].priority, 'P2');
   assert.equal(out.rejected, 3); assert.equal(out._dropped, 2);
   assert.deepEqual(out.unverified, { a: ['預訂流程無法確認'] });
@@ -225,8 +228,8 @@ test('完整分析：依分析重點執行、跨網站分析、寫入報告、�
   assert.equal(cmp.summary, '比較摘要'); assert.deepEqual(cmp.dimensions, []);
   assert.equal(cmp.perSite.a.weaknesses[0].evidence[0].pageId, 'a1');
   const opt = R('optimize');
-  assert.deepEqual(opt.items.map((x) => x.title), ['補上線上付款', '首屏']);
-  assert.equal(opt.items[0].evidence[0].pageId, 'b2');
+  assert.deepEqual(opt.items.map((x) => x.title), ['首屏', '補上線上付款']); // 已確認缺點排在只依據「未發現」的潛在缺點前面
+  assert.equal(opt.items[1].evidence[0].pageId, 'b2');
   assert.equal(R('master').summary, '總結');
   assert.ok(R('master').limitations.includes('未擷取 尚未擷取，未納入分析'));
   const rep = store.db.reports[0];
@@ -318,7 +321,7 @@ test('報告 PDF：內容取自分析結果、附依據、跳脫 HTML、上傳�
   const agents = {}; for (const r of rows) (agents[r.agent] ||= {})[r.site_id || 'project'] = r.data;
   const html = buildReportHtml({ project: store.db.project, sites: Object.values(store.db.sites).filter((s) => s.pages_done), report: store.db.reports[0], agents, pages: new Map(store.db.pages.map((p) => [p.id, p])) });
   assert.ok(!html.includes('<script>')); assert.ok(html.includes('我方&lt;script&gt;'));
-  assert.match(html, /總結/); assert.match(html, /補上線上付款/); assert.ok(!html.slice(html.indexOf('4. 優先改善建議'), html.indexOf('附錄')).includes('依據：'), '改善建議不附依據'); assert.match(html, /P0<\/span>/);
+  assert.match(html, /總結/); assert.match(html, /補上線上付款/); assert.ok(!html.slice(html.indexOf('4. 優先改善建議'), html.indexOf('附錄')).includes('依據：'), '改善建議不附依據'); assert.match(html, /P[01]<\/span>/);
   assert.match(html, /未擷取 尚未擷取，未納入分析/); assert.match(html, /A. 網站概覽/); assert.match(html, /B. 完整功能檢核/); assert.match(html, /2. 競品比較/); assert.match(html, /3. 功能差異/); assert.ok(!html.includes('各競品主要優勢與待改善項目')); assert.ok(!html.includes('響應式、功能及流程重點發現')); assert.match(html, /<th class="pro">優點<\/th>/); assert.match(html, /首屏問題/); assert.match(html, /4. 優先改善建議/); assert.match(html, /2026\/12\/01\s16:00/);
   // 視覺化（沿用既有結果）：摘要關鍵數字、比較總覽矩陣、功能群組覆蓋率、優先級矩陣
   assert.ok(!html.includes('<div class="kn">'), '不顯示摘要關鍵數字'); assert.ok(!/比較面向中領先/.test(html));
@@ -823,4 +826,23 @@ test('Optimize（比較模式）：「保留／延續」標題視為延續優勢
   const out = spec.postProcess({ items: [item('保留首頁搜尋框', '首頁搜尋框在第二屏'), item('加入保障標示', '行程頁整合價格與日期')], dataGaps: [] });
   assert.deepEqual(out.items.map((x) => [x.title, x.keep, x.priority]), [['保留首頁搜尋框', true, 'P2']]);
   assert.equal(out.rejected, 1);
+});
+
+test('缺點分類：依依據類型由程式判定；判斷方法依事實來源；商業影響不可宣稱已造成下降', async () => {
+  const { classifyDefect, OVERCLAIM } = await import('../src/agents/optimize.js');
+  const { methodOf } = await import('../src/agents/facts.js');
+  const shot = (e) => e.pageId === 'p1';
+  const issue = { kind: 'issue', severity: 'high', src: 'uiux:issue:0', heuristic: '一致性與標準', text: '按鈕樣式不一致', evidence: [{ pageId: 'p1' }] };
+  const gap = { kind: 'gap', feature: '評價／口碑', text: '我方擷取頁面中未發現「評價／口碑」', evidence: [{ pageId: 'c1' }] };
+  const finding = { kind: 'finding', src: 'research:finding:0', text: '搜尋頁提供地區、日期篩選', evidence: [{ pageId: 'p2' }] };
+  const c = (ownFs, o = {}) => classifyDefect({ ownFs, hasComp: true, keep: false, offTopic: false, hasShot: shot, ...o });
+  assert.deepEqual(c([issue]), { defectType: '已確認缺點', cap: 'P0', severity: '高', verify: '' });
+  assert.deepEqual([c([{ ...issue, evidence: [{ pageId: 'p9' }] }]).defectType, c([{ ...issue, evidence: [{ pageId: 'p9' }] }]).verify], ['潛在缺點', '補截圖確認問題是否存在']);
+  assert.deepEqual(c([gap]), { defectType: '潛在缺點', cap: 'P1', severity: null, verify: '我方是否已有「評價／口碑」（擷取頁面中未見）' });
+  assert.equal(c([gap], { offTopic: true }).defectType, '策略差異', '與主題無關的功能差距');
+  assert.equal(c([gap], { offTopic: true }).cap, 'P2');
+  assert.equal(c([finding]).defectType, '改善機會');
+  assert.equal(c([finding], { keep: true }).defectType, '延續優勢');
+  assert.deepEqual([issue, gap, finding, { kind: 'issue', src: 'function:friction:0:0' }].map(methodOf), ['啟發式評估（一致性與標準）', '競品差距', '網站架構', '任務流程']);
+  assert.ok(OVERCLAIM.test('已造成轉換率下降')); assert.ok(OVERCLAIM.test('流失 20%')); assert.ok(!OVERCLAIM.test('可能影響諮詢轉換'));
 });

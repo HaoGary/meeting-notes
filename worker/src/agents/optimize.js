@@ -5,7 +5,7 @@
 import { z } from 'zod';
 import { briefText, cleanText, dedupeGaps } from './common.js';
 import { estimateTextTokens } from './context.js';
-import { factsText, resolveFacts, stripFactIds } from './facts.js';
+import { factsText, methodOf, resolveFacts, stripFactIds } from './facts.js';
 import { DEFAULT_TASKS, KEEP_TITLE, TASK_LABEL, addUnverified, titleSupported, basisText, confidenceOf, isHypothetical, isUnverified, rankItems } from './verify.js';
 
 export const A11Y = /無障礙|替代文字|alt 屬性|\balt\b|對比度|螢幕閱讀|讀屏|鍵盤操作|aria-/i;
@@ -39,6 +39,8 @@ export function ownSchema(tasks) {
       metric: z.string().describe('驗證指標：上線後看什麼（例如搜尋使用率、表單完成率），定性描述，不寫數字預測'),
       impact: z.enum(['高', '中', '低']).describe('影響程度：高＝直接影響找商品、看詳情、轉換等主要任務；中＝對體驗有明顯幫助；低＝細節'),
       cost: z.enum(['低', '中', '高']).describe('開發成本'),
+      userImpact: z.string().describe('使用者影響：使用者在哪個步驟會遇到什麼困難，30 字以內'),
+      businessImpact: z.string().describe('潛在商業影響：可能影響的業務環節（例如諮詢轉換、比價決策），定性描述，30 字以內；不可寫數字，也不可說已經造成下降'),
       relevance: z.enum(['direct', 'other']).describe('與使用者分析說明的關係：direct＝直接回答分析說明要看的主題；other＝主題以外的發現（仍有依據，但不是這次要回答的問題）；沒有分析說明時一律填 direct'),
       kind: z.enum(['fix', 'keep']).describe('fix＝我方有問題、缺口或明顯落後競品；keep＝我方已經做得好或不輸競品，只是延續、凸顯或微調'),
       ownFacts: z.array(z.string()).describe('支持「我方現況」的我方事實編號（F 或 M），至少 1 個'),
@@ -73,7 +75,7 @@ export function buildOptimizeSpec({ project, sites, facts: F, compare, pagesById
   const a11yOff = focus && !A11Y.test(briefText(project));
   const isOff = (it, text) => focus && (it.relevance === 'other' || (a11yOff && A11Y.test(text)));
   const instructions = own
-    ? `你是網站優化顧問，要為「${own.name}」（我方）提出改善建議，並參考競品做得好的地方。\n${RULES}\n- 每條建議的 ownFacts 至少引用 1 個我方的事實（我方問題、觀察或功能差距 M 編號），current 必須是這些事實中實際看到的內容；參考競品做法時，compFacts 引用該競品的事實。\n- 不要寫優先級，優先級由系統依影響程度與依據計算。\n- 我方已經做得好、不輸競品的地方不是缺口：kind 填 keep（最高列為 P2）；優先找出我方真正的問題與落後之處（kind 填 fix）。\n- 禁止假設語氣：不可使用「若、如果、假如、可能、或許、也許、建議確認、需確認」；看不到、無法確認的內容不能當成建議，寫進 dataGaps。\n- task 只能從本專案勾選的分析任務中選擇：${tasks.map((k) => TASK_LABEL[k]).join('、')}。`
+    ? `你是網站優化顧問，要為「${own.name}」（我方）提出改善建議，並參考競品做得好的地方。\n${RULES}\n- 每條建議的 ownFacts 至少引用 1 個我方的事實（我方問題、觀察或功能差距 M 編號），current 必須是這些事實中實際看到的內容；參考競品做法時，compFacts 引用該競品的事實。\n- 不要寫優先級，優先級由系統依影響程度與依據計算。\n- 競品有、我方擷取頁面未發現的功能，不等於我方缺點：要考量分析說明的主題與分析任務；與主題無關的功能差距是產品策略差異，relevance 填 other。\n- userImpact 寫使用者會遇到的困難；businessImpact 寫可能影響的業務環節，只能定性，不可說已造成轉換或營收下降。\n- 我方已經做得好、不輸競品的地方不是缺口：kind 填 keep（最高列為 P2）；優先找出我方真正的問題與落後之處（kind 填 fix）。\n- 禁止假設語氣：不可使用「若、如果、假如、可能、或許、也許、建議確認、需確認」；看不到、無法確認的內容不能當成建議，寫進 dataGaps。\n- task 只能從本專案勾選的分析任務中選擇：${tasks.map((k) => TASK_LABEL[k]).join('、')}。`
     : `你是網站優化顧問。本專案沒有標示我方網站，請整理各競品值得參考的做法，作為同類網站的參考做法。\n${RULES}\n- 每條建議引用展示該做法的網站事實；problem 寫「常見的問題或缺口」，solution 寫可參考的具體做法與網站。`;
   const name = (id) => sites.find((s) => s.id === id)?.name;
   const text = [
@@ -117,6 +119,28 @@ export function buildOptimizeSpec({ project, sites, facts: F, compare, pagesById
   };
 }
 
+// 缺點分類（程式判定，依據類型決定）：
+// - 已確認缺點：我方頁面截圖直接看到的問題（UI/UX、流程卡關、表單問題）→ 可列 P0
+// - 潛在缺點：問題沒有截圖，或只依據「擷取頁面未發現」→ 最高 P1，附「先確認」
+// - 改善機會：我方已有，但可參考競品做得更完整 → 最高 P1
+// - 策略差異：與分析主題無關的功能差距（競品有、我方未發現）→ 最高 P2
+// - 延續優勢：我方已做得好 → 最高 P2
+const NOT_SEEN = /未發現|未見/;
+const SEV = { high: '高', medium: '中', low: '低' };
+const CAP = { 已確認缺點: 'P0', 潛在缺點: 'P1', 改善機會: 'P1', 策略差異: 'P2', 延續優勢: 'P2' };
+export const OVERCLAIM = /已(經)?(造成|導致|使)|\d+\s*(%|％)|下降了|減少了/;
+export function classifyDefect({ ownFs, hasComp, keep, offTopic, hasShot }) {
+  const issues = ownFs.filter((f) => f.kind === 'issue');
+  const notSeen = ownFs.length > 0 && ownFs.every((f) => f.kind === 'gap' || NOT_SEEN.test(f.text));
+  const defectType = keep ? '延續優勢' : issues.some((f) => f.evidence.some(hasShot)) ? '已確認缺點' : issues.length ? '潛在缺點'
+    : notSeen ? (offTopic ? '策略差異' : '潛在缺點') : hasComp ? '改善機會' : '改善機會';
+  const sev = issues.map((f) => f.severity).sort((a, b) => ['high', 'medium', 'low'].indexOf(a) - ['high', 'medium', 'low'].indexOf(b))[0];
+  const features = [...new Set(ownFs.filter((f) => f.kind === 'gap' && f.feature).map((f) => f.feature))];
+  const verify = defectType !== '潛在缺點' ? '' : notSeen ? `我方是否已有${features.length ? features.map((x) => `「${x}」`).join('、') : '這項功能'}（擷取頁面中未見）` : '補截圖確認問題是否存在';
+  return { defectType, cap: CAP[defectType], severity: sev ? SEV[sev] : null, verify };
+}
+const pageLabel = (p) => { if (!p) return ''; const t = String(p.title || '').split(/[｜|–—]| - /)[0].trim(); return t || (p.path === '/' ? '首頁' : p.path || ''); };
+
 // 比較模式：必要欄位檢查、假設語氣與未驗證檢查、可信度與優先順序由程式計算
 function buildOwn({ base, instructions, text, own, sites, F, pagesById, clean, name, tasks, focus, isOff }) {
   const hasShot = (e) => { const p = pagesById.get(e.pageId); return !!p && Object.keys(p.shots || {}).length > 0; };
@@ -144,7 +168,12 @@ function buildOwn({ base, instructions, text, own, sites, F, pagesById, clean, n
         const compEvidence = all.filter((e) => e.siteId !== own.id);
         const ownShots = new Set(ownEvidence.filter(hasShot).map((e) => e.pageId)).size;
         const compShots = new Set(compEvidence.filter(hasShot).map((e) => e.pageId)).size;
-        out.push({ offTopic: isOff(it, `${it.title}${it.current}`), keep: it.kind === 'keep' || KEEP_TITLE.test(t.title), area: it.area, ...t, task: it.task, taskLabel: TASK_LABEL[it.task], impact: it.impact, cost: it.cost, ownShots, compShots, confidence: confidenceOf(ownShots, compShots),
+        const offTopic = isOff(it, `${it.title}${it.current}`); const keep = it.kind === 'keep' || KEEP_TITLE.test(t.title);
+        const c = classifyDefect({ ownFs: ownIds.map((id) => F.factById.get(id)), hasComp: compIds.length > 0, keep, offTopic, hasShot });
+        const location = [...new Set(ownEvidence.map((e) => pageLabel(pagesById.get(e.pageId))).filter(Boolean))].slice(0, 3);
+        out.push({ offTopic, keep, area: it.area, ...t, ...c, location: location.length ? location : c.defectType === '潛在缺點' ? ['擷取頁面中未見'] : [],
+          methods: [...new Set([...ownIds.map((id) => methodOf(F.factById.get(id))), ...(compIds.length ? ['競品差距'] : [])])],
+          userImpact: clean(it.userImpact || ''), businessImpact: OVERCLAIM.test(it.businessImpact || '') ? '' : clean(it.businessImpact || ''), task: it.task, taskLabel: TASK_LABEL[it.task], impact: it.impact, cost: it.cost, ownShots, compShots, confidence: confidenceOf(ownShots, compShots),
           ownEvidence, compEvidence, evidence: [...ownEvidence, ...compEvidence].slice(0, 6),
           sites: [...new Set([own.id, ...compIds.map((id) => F.factById.get(id).siteId)])].map(name),
           // 相容舊畫面、結論摘要：problem／benefit

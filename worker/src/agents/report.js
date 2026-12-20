@@ -41,6 +41,7 @@ const INSTRUCTIONS = `你是競品分析報告的主筆，要把各分析模組�
 - 找出跨模組的關聯：例如競品促銷（威脅）＋旺季月份（市場指標）＋我方缺少入口（劣勢）→ 影響放大。
 - 區分事實與推論：fact 只能是來源直接寫出的內容；綜合多個來源得出的判斷是 inference。
 - 功能差距與「未發現」類來源只代表擷取頁面中未見，不等於網站沒有；寫成「擷取頁面未見…」，不可寫成「缺少」「沒有」。
+- 改善建議標示的類型（已確認缺點、潛在缺點、改善機會、策略差異）要照實沿用：潛在缺點寫成「待確認」，策略差異不寫成我方缺點。
 - 標示「延續優勢」的改善建議是我方已經做得好的地方，寫在優勢，不要放進建議。
 - 有使用者的分析說明時，報告以說明的主題為主；標示「其他」的來源（主題以外）不要放進核心發現、關鍵洞察與主要建議，只能寫在優劣勢。
 - 數字只能照抄來源中的數字，不可自己計算或估計。
@@ -124,7 +125,7 @@ export function buildReportSpec({ project, sites, results, threats = [], events 
     oByCode.set(code, it);
     if (it.offTopic) off.add(code);
     if (NOT_FOUND.test(it.current || it.problem || '')) nf.add(code);
-    lines.push(`${code}｜改善建議${it.offTopic ? '（其他）' : ''}${it.keep ? '（延續優勢）' : ''}｜${it.priority}｜影響${it.impact || '—'}｜成本${it.cost || '—'}｜${it.title}：${it.current || it.problem || ''}${it.competitor ? `；競品：${it.competitor}` : ''}`);
+    lines.push(`${code}｜改善建議${it.offTopic ? '（其他）' : ''}${it.keep ? '（延續優勢）' : it.defectType ? `（${it.defectType}）` : ''}｜${it.priority}｜影響${it.impact || '—'}｜成本${it.cost || '—'}｜${it.title}：${it.current || it.problem || ''}${it.competitor ? `；競品：${it.competitor}` : ''}`);
   }
   // 市場（D 指標、P 機會）
   if (market) {

@@ -38,8 +38,10 @@ export function confidenceOf(ownShots, compShots) {
   return '低';
 }
 export function rankItems(items, { maxP0 = 3 } = {}) {
-  // 延續既有優勢（keep）不是缺口：最高 P2
-  const base = (x) => (x.keep ? 'P2' : x.impact === '高' && x.confidence !== '低' ? 'P0' : x.impact === '中' || x.impact === '高' ? 'P1' : 'P2');
+  // 延續既有優勢（keep）不是缺口：最高 P2；缺點分類的上限（cap：潛在缺點、改善機會 P1，策略差異 P2）
+  const capped = (x, p) => (x.cap && x.cap > p ? x.cap : p);
+  const base0 = (x) => (x.keep ? 'P2' : x.impact === '高' && x.confidence !== '低' ? 'P0' : x.impact === '中' || x.impact === '高' ? 'P1' : 'P2');
+  const base = (x) => capped(x, base0(x));
   const sorted = items.map((x) => ({ ...x, priority: base(x) }))
     .sort((a, b) => a.priority.localeCompare(b.priority) || (COST_ORDER[a.cost] ?? 1) - (COST_ORDER[b.cost] ?? 1));
   let p0 = 0;

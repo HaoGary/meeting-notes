@@ -117,7 +117,7 @@ export function buildReportBlocks({ project: p, results, threats = null, digest 
   } else if (items.some((x) => x.current)) {
     for (const x of items) {
       h(3, `${x.priority}｜${x.title}`);
-      table(['項目', '內容'], [['我方現況', x.current], ...(x.competitor ? [['競品做法', x.competitor]] : []), ['差距', x.gap], ...(x.solution ? [['改善做法', x.solution]] : []),
+      table(['項目', '內容'], [...(x.defectType ? [['類型', x.defectType], ['判斷方法', (x.methods || []).join('、')]] : []), ['我方現況', x.current], ...(x.competitor ? [['競品做法', x.competitor]] : []), ['差距', x.gap], ...(x.userImpact ? [['使用者影響', x.userImpact]] : []), ...(x.businessImpact ? [['商業影響', `${x.businessImpact}（推論）`]] : []), ...(x.verify ? [['先確認', x.verify]] : []), ...(x.solution ? [['改善做法', x.solution]] : []),
         ['影響任務', x.taskLabel || x.task], ['驗證指標', x.metric], ['判斷依據', String(x.basis || '').replace(/（[^）]*截圖）/, '')], ['面向・成本', `${x.area}・成本${x.cost}`], ...(refText(x) ? [['相關依據', refText(x)]] : [])]);
     }
   } else {

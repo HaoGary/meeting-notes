@@ -22,6 +22,8 @@ const Score = z.object({
   reason: z.string().describe('評分理由，1–2 句，寫出在哪一頁看到什麼'),
   evidence: z.array(Evidence).describe('評分依據的頁面與截圖，1–3 個；score 為 null 時可為空陣列'),
 });
+// UX 啟發式原則（Nielsen 10 條）：每個問題標示違反哪一條
+export const HEURISTICS = ['系統狀態可見', '符合使用者的語言與習慣', '使用者掌控與自由', '一致性與標準', '預防錯誤', '辨識優於記憶', '彈性與效率', '簡潔的設計', '協助辨識與修正錯誤', '說明與文件'];
 export const UiuxSchema = z.object({
   summary: z.string().describe('整體評估，3–5 句'),
   scores: z.object(Object.fromEntries(Object.keys(SCORE_KEYS).map((k) => [k, Score]))),
@@ -29,6 +31,7 @@ export const UiuxSchema = z.object({
   issues: z.array(z.object({
     title: z.string(),
     severity: z.enum(['high', 'medium', 'low']),
+    heuristic: z.enum(HEURISTICS).describe('違反的 UX 啟發式原則（選最主要的 1 條）'),
     detail: z.string().describe('觀察到的具體現象（位置、元素、文字）'),
     recommendation: z.string().describe('具體改善建議'),
     evidence: z.array(Evidence),
@@ -45,9 +48,10 @@ export const UIUX_INSTRUCTIONS = `你是資深 UX 研究員，正在評估一個
 5. severity：high＝明顯阻礙主要任務（找行程、預訂、聯絡）；medium＝造成困擾或降低信任；low＝細節改善。
 6. 描述要具體（哪一頁、哪個區塊、什麼元素、什麼文字），建議要可執行。提到頁面時用頁面標題或路徑（例如「首頁」「/search 搜尋頁」），不要在文字中寫 pageId。
 7. 問題必須是在截圖或資料中「實際觀察到」的現象；看不到、無法驗證的事情（例如鍵盤操作、ARIA、載入速度）不可列為問題，只能寫進 dataGaps。
-8. 依圖片缺 alt 等統計數據推論的無障礙問題，severity 最高為 medium。
-9. 輸入中「已知資料缺口」已由系統記錄，dataGaps 不要重複這些內容。
-10. 一律使用繁體中文。
+8. 每個問題標示違反的 UX 啟發式原則（heuristic），選最主要的 1 條；不符合任何一條的不是 UX 問題。
+9. 依圖片缺 alt 等統計數據推論的無障礙問題，severity 最高為 medium。
+10. 輸入中「已知資料缺口」已由系統記錄，dataGaps 不要重複這些內容。
+11. 一律使用繁體中文。
 評分項目：
 ${Object.entries(SCORE_KEYS).map(([k, v]) => `- ${k}：${v}`).join('\n')}`;
 
