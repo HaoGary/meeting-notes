@@ -636,29 +636,54 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   await page.getByRole('dialog').getByRole('button', { name: '確認', exact: true }).click();
   await page.getByRole('tab', { name: '市場數據', exact: true }).click();
   const m = page.getByTestId('ca-market');
-  await expect(m.getByText('市場概況')).toBeVisible();
-  await expect(m.getByText(/旅行業多用代收轉付收據/)).toBeVisible();
+  // 總覽：AI 市場洞察卡（程式產生的一句結論＋市場機會＋競爭壓力）、指標、圖表卡片
+  await expect(m.getByText('市場分析', { exact: true })).toBeVisible();
+  for (const t of ['市場總覽', '消費需求', '客群分布', '競爭態勢']) await expect(m.getByRole('tab', { name: t })).toBeVisible();
+  await expect(m.getByTestId('ca-market-lead')).toHaveText('產業發票金額呈現成長趨勢，但新進業者也持續增加。客服與售後是目前公開評論中較值得關注的問題。');
+  await expect(m.getByTestId('ca-market-opportunity').first()).toContainText('旺季前導購');
+  await expect(m.getByTestId('ca-market-pressure')).toContainText('新設業者數量較前期增加 23.3%');
+  await expect(page.getByTestId('ca-insight-run')).toHaveCount(0); // 示範專案不能重新產生
+  const kpi = m.getByTestId('ca-market-kpis');
+  for (const t of ['發票金額年成長', '最新月份年成長', '營業家數', '新設業者']) await expect(kpi.getByText(t, { exact: true })).toBeVisible();
+  await expect(kpi).toContainText('296 家');
+  await expect(m.getByText('發票金額（元）')).toHaveCount(0); // 低估產業不顯示金額類指標
   await expect(m.getByText('2025/11–2026/10・電子發票口徑・示範資料')).toBeVisible();
-  // 4 個區塊：市場概況、消費者需求、競爭態勢、AI 市場洞察；資料來源收合
-  for (const t of ['消費者需求', '競爭態勢', '目標客群人口', '新進入者', '各品牌口碑']) await expect(m.getByText(t, { exact: true })).toBeVisible();
-  await expect(m.getByTestId('ca-market-lead')).toHaveText(/^近 12 個月比去年同期(成長|減少) [\d.]+%；旺季在 3 月、12 月，淡季在 .+。$/);
-  await expect(m.getByText('平均每張（元）')).toHaveCount(0); // 低估產業不顯示金額類指標
-  await expect(m.getByText('發票金額（元）')).toHaveCount(0);
   await expect(m.getByRole('img', { name: '每月電子發票金額與去年同月比較' })).toBeVisible();
-  await expect(m.getByRole('table', { name: '各月份電子發票金額' })).toHaveCount(0); // 淡旺季與縣市收在詳細數據
-  await m.getByRole('button', { name: '詳細數據（淡旺季、縣市）' }).click();
-  await expect(m.getByRole('table', { name: '各月份電子發票金額' }).getByRole('row')).toHaveCount(1 + 4 + 1); // 表頭＋4 年＋季節指數
+  await expect(m.getByTestId('ca-market-trend')).toContainText('3 月、12 月為相對旺季');
+  await expect(m.getByTestId('ca-market-pains')).toContainText('客服與售後');
+  await expect(m.getByTestId('ca-market-pop')).toContainText('查看全部');
+  await expect(m.getByRole('img', { name: '新設業者：前 12 個月 240 家、近 12 個月 296 家' })).toBeVisible();
+  await expect(page.getByTestId('ca-voc-sentiment')).toContainText('消費者來源 11：負面 6・中立 2・正面 3');
+  await expect(page.getByTestId('ca-voc-sentiment')).toContainText('消費者來源 3：負面 1・中立 0・正面 2・樣本不足');
+  // 完整市場洞察收在「查看依據」
+  await m.getByRole('button', { name: '查看依據' }).click();
+  const ins = page.getByTestId('ca-insight');
+  await expect(ins.getByTestId('ca-insight-destinations')).toHaveCount(0);
+  await expect(ins.getByTestId('ca-insight-item')).toHaveCount(0);
+  await expect(ins.getByTestId('ca-insight-opps')).toContainText('旺季前導購');
+  await expect(ins.getByTestId('ca-insight-verify')).toHaveCount(0); // 待驗證已移除
+  await expect(ins.getByText('市場事實')).toHaveCount(0);
+  await expect(ins.getByText(/已剔除 1 條含未經資料庫驗證數字的內容/)).toBeVisible();
+  // 資料來源、統計定義與限制：低估警示、淡旺季、縣市、來源
+  await expect(m.getByRole('table', { name: '各月份電子發票金額' })).toHaveCount(0);
+  await m.getByRole('button', { name: '資料來源、統計定義與限制' }).click();
+  await expect(m.getByText(/旅行業多用代收轉付收據/)).toBeVisible();
+  await expect(m.getByRole('table', { name: '各月份電子發票金額' }).getByRole('row')).toHaveCount(1 + 4 + 1);
   await expect(m.getByText(/旺季：3 月、12 月/)).toBeVisible();
   await expect(m.getByRole('table', { name: '各縣市電子發票金額' }).getByRole('row')).toHaveCount(7);
-  await expect(m.getByTestId('ca-market-detail')).toContainText('多為總公司登記地，不代表客群所在地');
-  await m.getByText('資料來源', { exact: true }).click();
+  await expect(m).toContainText('多為總公司登記地，不代表客群所在地');
   await expect(m.getByText('示範資料，非真實統計。')).toBeVisible();
-  // 新進入者：稅籍登記近 24 個月每月新設家數；相對全部行業的倍數
-  const ent = m.getByTestId('ca-market-entrants');
-  await expect(ent).toContainText('近 12 個月（2025/12–2026/11）新設 296 家，前 12 個月 240 家（+23.3%）。相對全部行業為 1.20 倍，新設立增加得比整體快。');
-  await expect(ent.getByRole('img', { name: '近 24 個月每月新設立家數' })).toBeVisible();
-  await expect(ent).toContainText('近 12 個月新設最多的縣市：臺北市 96 家、新北市 58 家、臺中市 41 家');
-  // 人口分布：戶籍人口（示範資料）；選擇目標年齡層與縣市
+  // 消費需求：市場口碑完整內容
+  await m.getByRole('tab', { name: '消費需求' }).click();
+  const voc = page.getByTestId('ca-voc');
+  await expect(voc.getByTestId('ca-voc-insights')).toContainText('產業共通痛點報名後的客服回覆速度是最常被提到的不滿（客服與售後）');
+  await expect(voc.getByTestId('ca-voc-insights')).toContainText('競品服務差異競品旺季價格被認為偏高（價格・單一來源）');
+  await expect(voc.getByTestId('ca-voc-themes').getByRole('row').nth(1)).toHaveText(/客服與售後571示範旅行社 A（我方） 5、示範旅行社 B 1、產業整體 1多來源/);
+  await expect(voc).not.toContainText('來源數是搜尋到的公開文章數');
+  await voc.getByRole('button', { name: '查看來源（4）' }).click(); // 廣告不列
+  await expect(voc.getByTestId('ca-voc-sources')).toContainText('報名後客服回覆慢：「等了三天才有人回電」');
+  // 客群分布：戶籍人口（示範資料）；選擇目標年齡層與縣市
+  await m.getByRole('tab', { name: '客群分布' }).click();
   const pop = m.getByTestId('ca-market-population');
   await expect(pop).toContainText('2026/11 全國人口');
   await expect(pop.getByRole('table', { name: '各縣市目標年齡層人口' }).getByRole('row')).toHaveCount(11);
@@ -669,32 +694,19 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   await expect(pop).toContainText('年齡結構・臺北市');
   await expect(pop.getByRole('img', { name: '年齡結構（男女人口）' })).toBeVisible();
   await expect(pop).toContainText('戶籍地人口，不一定是實際居住地；人口數不等於消費需求');
+  // 競爭態勢：新進入者＋品牌口碑
+  await m.getByRole('tab', { name: '競爭態勢' }).click();
+  const ent = m.getByTestId('ca-market-entrants');
+  await expect(ent).toContainText('近 12 個月（2025/12–2026/11）新設 296 家，前 12 個月 240 家（+23.3%）。相對全部行業為 1.20 倍，新設立增加得比整體快。');
+  await expect(ent.getByRole('img', { name: '近 24 個月每月新設立家數' })).toBeVisible();
+  await expect(ent).toContainText('近 12 個月新設最多的縣市：臺北市 96 家、新北市 58 家、臺中市 41 家');
+  await expect(page.getByTestId('ca-voc-sentiment')).toBeVisible();
   // 期間：全部（從資料最早月份開始）
-  await m.getByRole('button', { name: '全部', exact: true }).click();
+  await m.getByRole('tab', { name: '市場總覽' }).click();
+  await m.getByRole('combobox', { name: '期間' }).click(); await page.getByRole('option', { name: '全部' }).click();
   await expect(m.getByText(/^2023\/01–2026\/10・電子發票口徑/)).toBeVisible();
-  await m.getByRole('button', { name: '近 36 個月' }).click();
+  await m.getByRole('combobox', { name: '期間' }).click(); await page.getByRole('option', { name: '近 36 個月' }).click();
   await expect(m.getByText(/^2023\/11–2026\/10・電子發票口徑/)).toBeVisible();
-  // AI 市場洞察：數字來自市場指標；依據強度、敘述類型標示；示範專案不能重新產生
-  const ins = page.getByTestId('ca-insight');
-  await expect(page.getByText('AI 市場洞察', { exact: true })).toBeVisible();
-  // 功能建議已整合到分析結果的行動清單：市場數據頁不再顯示功能建議（只留市場機會與待驗證）
-  await expect(ins.getByTestId('ca-insight-destinations')).toHaveCount(0);
-  // 市場口碑：重點摘要、情緒分布（樣本不足只顯示個數）、痛點排行、來源佐證；只寫來源數
-  const voc = page.getByTestId('ca-voc');
-  await expect(voc.getByTestId('ca-voc-insights')).toContainText('產業共通痛點報名後的客服回覆速度是最常被提到的不滿（客服與售後）');
-  await expect(voc.getByTestId('ca-voc-insights')).toContainText('競品服務差異競品旺季價格被認為偏高（價格・單一來源）');
-  await expect(page.getByTestId('ca-voc-sentiment')).toContainText('消費者來源 11：負面 6・中立 2・正面 3'); // 各品牌口碑在競爭態勢
-  await expect(page.getByTestId('ca-voc-sentiment')).toContainText('消費者來源 3：負面 1・中立 0・正面 2・樣本不足');
-  await expect(voc.getByTestId('ca-voc-themes').getByRole('row').nth(1)).toHaveText(/客服與售後571示範旅行社 A（我方） 5、示範旅行社 B 1、產業整體 1多來源/);
-  await expect(voc).not.toContainText('來源數是搜尋到的公開文章數');
-  await voc.getByRole('button', { name: '查看來源（4）' }).click(); // 廣告不列
-  await expect(voc.getByTestId('ca-voc-sources')).toContainText('報名後客服回覆慢：「等了三天才有人回電」');
-  await expect(ins.getByTestId('ca-insight-item')).toHaveCount(0);
-  await expect(ins.getByTestId('ca-insight-opps')).toContainText('旺季前導購');
-  await expect(ins.getByTestId('ca-insight-verify')).toHaveCount(0); // 待驗證已移除
-  await expect(ins.getByText('市場事實')).toHaveCount(0); // 摘要與標示說明列已移除
-  await expect(ins.getByText(/已剔除 1 條含未經資料庫驗證數字的內容/)).toBeVisible();
-  await expect(page.getByTestId('ca-insight-run')).toHaveCount(0);
   // 報告：市場數據與產品機會章節
   await page.getByRole('tab', { name: '報告', exact: true }).click();
   await expect(page.getByTestId('ca-report-market')).toContainText('6. 市場數據與產品機會');

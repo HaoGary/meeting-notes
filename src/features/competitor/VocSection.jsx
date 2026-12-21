@@ -31,11 +31,16 @@ function Sentiment({ b }) {
 }
 
 // 各品牌口碑（競爭態勢）：消費者來源的情緒；樣本不足只顯示個數
-export function VocBrands({ voc }) {
+export function VocBrands({ voc, legend = false }) {
   if (!voc?.brands?.length) return null;
   return (
     <Stack gap={1.25} data-testid="ca-voc-sentiment">
       {voc.brands.map((b) => <Sentiment key={b.siteId} b={b} />)}
+      {legend && (
+        <Stack direction="row" gap={1.5} justifyContent="center" aria-hidden>
+          {[['negative', '負面'], ['neutral', '中立'], ['positive', '正面']].map(([k, l]) => <Stack key={k} direction="row" alignItems="center" gap={0.5}><Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: SENT[k][1] }} /><Typography fontSize={12} color="text.secondary">{l}</Typography></Stack>)}
+        </Stack>
+      )}
     </Stack>
   );
 }
