@@ -92,7 +92,7 @@ export function VocNeeds({ voc, sites = [] }) {
         ...(neg?.negative > 0 ? [{ label: '最多負面提及', value: neg.topic, sub: `${neg.negative} 個負面來源`, color: '#b91c1c' }] : [])]),
     ...(advice ? [{ label: '建議改善方向', value: topic(advice.refs[0]), sub: advice.text }] : []),
   ];
-  // AI 重點摘要不重複列出已放在「建議改善方向」的那一則
+  // AI 口碑洞察不重複列出已放在「建議改善方向」的那一則
   const insights = (voc.insights || []).filter((x) => x !== advice);
   const ranked = [...themes].sort((a, b) => (b[view] || 0) - (a[view] || 0));
   const max = Math.max(1, ...ranked.map((t) => t[view] || 0));
@@ -195,10 +195,10 @@ export function VocNeeds({ voc, sites = [] }) {
           })}
         </Stack>
       </Box>
-      {/* AI 重點摘要 */}
+      {/* AI 口碑洞察（AI 產生；程式產生的一律叫「重點」） */}
       {insights.length > 0 && (
         <Box sx={{ borderTop: '1px solid #eceae6', pt: 2 }} data-testid="ca-voc-insights">
-          <Typography fontSize={15} fontWeight={700} mb={1.5}>AI 重點摘要</Typography>
+          <Typography fontSize={15} fontWeight={700} mb={1.5}>AI 口碑洞察</Typography>
           <Stack gap={1.75}>
             {insights.map((x, i) => {
               const Icon = KIND_ICON[x.kind] || LightbulbOutlined;

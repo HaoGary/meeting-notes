@@ -645,7 +645,7 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   await expect(m.getByTestId('ca-market-pressure')).toContainText('新設業者數量較前期增加 23.3%');
   await expect(page.getByTestId('ca-insight-run')).toHaveCount(0); // 示範專案不能重新產生
   const kpi = m.getByTestId('ca-market-kpis');
-  for (const t of ['發票金額年成長', '最新月份年成長', '營業家數', '新設業者']) await expect(kpi.getByText(t, { exact: true })).toBeVisible();
+  for (const t of ['發票金額年成長', '最新月份年成長', '營業中家數', '新設業者']) await expect(kpi.getByText(t, { exact: true })).toBeVisible();
   await expect(kpi).toContainText('296 家');
   await expect(kpi).toContainText('2025/12–2026/11・較前期 +23.3%'); // 新設業者的期間與發票不同，標出月份
   await expect(m.getByText('發票金額（元）')).toHaveCount(0); // 低估產業不顯示金額類指標
@@ -653,10 +653,15 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   await expect(m.getByRole('img', { name: '每月電子發票金額與去年同月比較' })).toBeVisible();
   await expect(m.getByTestId('ca-market-trend')).toContainText('3 月、12 月為相對旺季');
   await expect(m.getByTestId('ca-market-pains')).toContainText('客服與售後');
-  await expect(m.getByTestId('ca-market-pop')).toContainText('查看全部');
+  await expect(m.getByTestId('ca-market-pop')).toContainText('前 5 名・共 22 個縣市');
+  // 總覽卡片與分頁同名，右上角可前往分頁；指標統一叫營業中家數
+  for (const t of ['消費需求', '潛在客群分布', '新進業者與競爭趨勢']) await expect(m.getByText(t, { exact: true }).first()).toBeVisible();
+  await expect(kpi.getByText('營業中家數', { exact: true })).toBeVisible();
+  for (const t of ['看消費需求 →', '看客群分布 →', '看競爭態勢 →']) await expect(m.getByRole('button', { name: t })).toBeVisible();
+  // 品牌口碑在總覽只留一行摘要，完整比較在競爭態勢
+  await expect(m.getByTestId('ca-market-entrant-bars')).toContainText('品牌口碑：示範旅行社 A（我方） 消費者來源 11（負面 6）、示範旅行社 B 消費者來源 3・樣本不足');
   await expect(m.getByRole('img', { name: '新設業者：前 12 個月 240 家、近 12 個月 296 家' })).toBeVisible();
-  await expect(page.getByTestId('ca-voc-sentiment')).toContainText('消費者來源 11：負面 6・中立 2・正面 3');
-  await expect(page.getByTestId('ca-voc-sentiment')).toContainText('消費者來源 3：負面 1・中立 0・正面 2・樣本不足');
+  await expect(page.getByTestId('ca-voc-sentiment')).toHaveCount(0);
   await expect(m.getByTestId('ca-market-entrant-bars')).toContainText('全部行業同期 +2.5%'); // 不重複競爭壓力那句；不把比值的比值寫成增幅倍數
   // 依據直接展開在市場機會下方（市場指標、剔除說明），不再重複一個 AI 市場洞察區塊
   await expect(page.getByTestId('ca-insight')).toHaveCount(0);
@@ -666,14 +671,16 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   await expect(m.getByTestId('ca-market-brief-notes')).toContainText('已剔除 1 條含未經資料庫驗證數字的內容');
   await expect(page.getByTestId('ca-insight')).toHaveCount(0);
   await expect(page.getByText('AI 市場洞察', { exact: true })).toHaveCount(1);
-  // 資料來源、統計定義與限制：低估警示、淡旺季、縣市、來源
+  // 淡旺季與縣市：由趨勢卡片的「詳細數據」展開
   await expect(m.getByRole('table', { name: '各月份電子發票金額' })).toHaveCount(0);
-  await m.getByRole('button', { name: '資料來源、統計定義與限制' }).click();
-  await expect(m.getByText(/旅行業多用代收轉付收據/)).toBeVisible();
+  await m.getByTestId('ca-market-trend').getByRole('button', { name: '詳細數據' }).click();
   await expect(m.getByRole('table', { name: '各月份電子發票金額' }).getByRole('row')).toHaveCount(1 + 4 + 1);
   await expect(m.getByText(/旺季：3 月、12 月/)).toBeVisible();
   await expect(m.getByRole('table', { name: '各縣市電子發票金額' }).getByRole('row')).toHaveCount(7);
-  await expect(m).toContainText('多為總公司登記地，不代表客群所在地');
+  await expect(m.getByTestId('ca-market-detail')).toContainText('多為總公司登記地，不代表客群所在地');
+  // 資料來源與限制：低估警示、來源
+  await m.getByRole('button', { name: '資料來源與限制' }).click();
+  await expect(m.getByText(/旅行業多用代收轉付收據/)).toBeVisible();
   await expect(m.getByText('示範資料，非真實統計。')).toBeVisible();
   // 消費需求：市場口碑完整內容
   await m.getByRole('tab', { name: '消費需求' }).click();
@@ -703,7 +710,8 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   await expect(voc.getByTestId('ca-voc-detail-stats')).toHaveText('消費者心得0其中負面 0業界觀點1其中負面 1');
   await expect(voc.getByTestId('ca-voc-detail')).toContainText('業界觀點：產業整體 1');
   const ai = voc.getByTestId('ca-voc-insights');
-  await expect(ai).toContainText('AI 重點摘要');
+  await expect(ai).toContainText('AI 口碑洞察');
+  await expect(m.getByRole('combobox', { name: '發票期間' })).toHaveCount(0); // 期間只在市場總覽
   await expect(ai).toContainText('報名後的客服回覆速度是最常被提到的不滿產業共通痛點・客服與售後');
   await expect(ai).toContainText('競品旺季價格被認為偏高競品服務差異・價格・單一來源');
   await expect(ai).not.toContainText('旅客希望團費包含項目能清楚比較'); // 已在建議改善方向
@@ -761,14 +769,17 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   await expect(ent.getByTestId('ca-entrant-cities')).toContainText('臺北市96 家32.4%');
   await expect(ent.getByTestId('ca-entrant-cities')).toContainText('其他縣市101 家34.1%'); // 296 − 前 3 名
   await expect(ent.getByTestId('ca-entrant-benchmark')).toContainText('（296 ÷ 240）÷（41,000 ÷ 40,000）');
-  await expect(ent.getByTestId('ca-entrant-insight')).toHaveText('新設家數較前期增加 23.3%（全部行業 +2.5%）；臺北市占 32.4%；新設約占營業中家數 6.8%；同期發票金額 +4.8%。');
+  await expect(ent.getByTestId('ca-entrant-insight')).toHaveText('重點　新設家數較前期增加 23.3%（全部行業 +2.5%）；臺北市占 32.4%；新設約占營業中家數 6.8%；同期發票金額 +4.8%。');
   await expect(ent).toContainText('新設家數不等於實際競爭強度');
-  await expect(page.getByTestId('ca-voc-sentiment')).toHaveCount(0); // 品牌口碑在總覽，不重複
+  await expect(page.getByTestId('ca-market-brands')).toContainText('品牌口碑比較');
+  await expect(page.getByTestId('ca-voc-sentiment')).toContainText('消費者來源 11：負面 6・中立 2・正面 3');
+  await expect(page.getByTestId('ca-voc-sentiment')).toContainText('消費者來源 3：負面 1・中立 0・正面 2・樣本不足');
+  await expect(ent.getByTestId('ca-entrant-insight')).toContainText('重點');
   // 期間：全部（從資料最早月份開始）
   await m.getByRole('tab', { name: '市場總覽' }).click();
-  await m.getByRole('combobox', { name: '期間' }).click(); await page.getByRole('option', { name: '全部' }).click();
+  await m.getByRole('combobox', { name: '發票期間' }).click(); await page.getByRole('option', { name: '全部' }).click();
   await expect(m.getByText(/^2023\/01–2026\/10・電子發票口徑/)).toBeVisible();
-  await m.getByRole('combobox', { name: '期間' }).click(); await page.getByRole('option', { name: '近 36 個月' }).click();
+  await m.getByRole('combobox', { name: '發票期間' }).click(); await page.getByRole('option', { name: '近 36 個月' }).click();
   await expect(m.getByText(/^2023\/11–2026\/10・電子發票口徑/)).toBeVisible();
   // 報告：市場數據與產品機會章節
   await page.getByRole('tab', { name: '報告', exact: true }).click();

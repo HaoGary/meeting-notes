@@ -40,6 +40,12 @@ const ymLabel = (s) => (s ? `${s.slice(0, 4)}/${s.slice(5, 7)}` : '—');
 const addMonths = (s, n) => { const [y, m] = s.split('-').map(Number); const t = y * 12 + (m - 1) + n; return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}`; };
 const Pct = ({ x }) => <Box component="span" sx={{ color: x == null ? 'text.disabled' : x >= 0 ? '#047857' : '#b91c1c', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{fmtPct(x)}</Box>;
 
+// 總覽一行品牌口碑摘要（完整比較在競爭態勢）
+export function brandBrief(voc) {
+  const b = voc?.brands || [];
+  if (!b.length) return null;
+  return `品牌口碑：${b.map((x) => `${x.name} 消費者來源 ${x.consumer}${x.sufficient ? `（負面 ${x.negative}）` : '・樣本不足'}`).join('、')}`;
+}
 export const MARKET_TABS = [['overview', '市場總覽'], ['needs', '消費需求'], ['people', '客群分布'], ['competition', '競爭態勢']];
 // AI 市場洞察卡片的一句結論（程式依數據產生，不經 AI）：發票趨勢、新進業者、消費者最常提到的負面主題
 export function marketBrief(o, entrants, voc) {
@@ -70,7 +76,7 @@ function EntrantBars({ data }) {
   return <Stack direction="row" gap={2} sx={{ height: 190 }} role="img" aria-label={`新設業者：前 12 個月 ${data.previous} 家、近 12 個月 ${data.recent} 家`}>{bar(data.previous, '前 12 個月', '#c4c1f5')}{bar(data.recent, '近 12 個月', INK)}</Stack>;
 }
 // 潛在客群人口：依目標客群年齡層的前 5 個縣市
-function PopTop({ api, audience, onAll }) {
+function PopTop({ api, audience }) {
   const preset = presetFromAudience(audience) || AGE_PRESETS[0];
   const [d, setD] = useState(undefined);
   useEffect(() => {
@@ -95,7 +101,7 @@ function PopTop({ api, audience, onAll }) {
           </Stack>
         ))}
       </Stack>
-      <Link component="button" type="button" onClick={onAll} underline="hover" sx={{ fontSize: 13, mt: 1.25 }}>查看全部 {d.counties.length} 個縣市</Link>
+      <Typography fontSize={12} color="text.secondary" mt={1.25}>前 5 名・共 {d.counties.length} 個縣市</Typography>
     </Box>
   );
 }
@@ -425,7 +431,7 @@ function NewEntrants({ data, compact, businesses, marketYoy }) {
       {insight && (
         <Stack direction="row" gap={1} alignItems="flex-start" sx={{ mt: 2, pt: 1.5, borderTop: '1px solid #eceae6' }} data-testid="ca-entrant-insight">
           <LightbulbOutlined sx={{ fontSize: 18, color: INK, mt: '2px' }} />
-          <Typography fontSize={13.5} lineHeight={1.7}>{insight}</Typography>
+          <Typography fontSize={13.5} lineHeight={1.7}><b>重點</b>　{insight}</Typography>
         </Stack>
       )}
       <Typography fontSize={12} color="text.secondary" mt={1}>
@@ -468,6 +474,7 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
   const [err, setErr] = useState('');
   const [tab, setTab] = useState('overview');
   const [showInsight, setShowInsight] = useState(false);
+  const [detail, setDetail] = useState(false); // 淡旺季與縣市（詳細數據）
   const [showSources, setShowSources] = useState(false);
   const confirmed = ind?.confirmed?.items || [];
   const codes = useMemo(() => (pick === 'all' ? confirmed.map((x) => x.code) : [pick]), [pick, confirmed.map((x) => x.code).join()]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -529,19 +536,23 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
             </TextField>
           ) : <Stack direction="row" gap={0.75} alignItems="center" mt={0.25}><Typography fontSize={13.5} color="text.secondary">{confirmed[0].name}</Typography>{ind.recognized?.suggested?.[0] && confirmed.some((c) => c.code === ind.recognized.suggested[0].code) && <SourceChip source={ind.recognized.suggested[0].source} />}</Stack>}
         </Box>
-        <TextField select size="small" value={period} onChange={(e) => setPeriod(e.target.value)} sx={{ minWidth: 132, '& .MuiInputBase-input': { fontSize: 13.5 } }} slotProps={{ htmlInput: { 'aria-label': '期間' } }}
-          InputProps={{ startAdornment: <CalendarMonthOutlined sx={{ fontSize: 17, color: 'text.secondary', mr: 0.75 }} /> }}>
-          {PERIODS.map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
-        </TextField>
+        {/* 期間只影響電子發票數據（市場總覽）；其他分頁各自標示統計期間 */}
+        {tab === 'overview' && (
+          <TextField select size="small" label="發票期間" value={period} onChange={(e) => setPeriod(e.target.value)} sx={{ minWidth: 140, '& .MuiInputBase-input': { fontSize: 13.5 } }} slotProps={{ htmlInput: { 'aria-label': '發票期間' } }}
+            InputProps={{ startAdornment: <CalendarMonthOutlined sx={{ fontSize: 17, color: 'text.secondary', mr: 0.75 }} /> }}>
+            {PERIODS.map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
+          </TextField>
+        )}
       </Stack>
       <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" scrollButtons={false} sx={{ mt: 1, minHeight: 40, '& .MuiTab-root': { minHeight: 40, px: 1.25, minWidth: 0, fontSize: 14 } }} aria-label="市場分析分頁">
         {MARKET_TABS.map(([k, l]) => <Tab key={k} value={k} label={l} />)}
       </Tabs>
     </Paper>
   );
-  const card = (title, children, foot, testId, sub) => (
+  const goLink = (to) => { const l = MARKET_TABS.find(([k]) => k === to)?.[1]; return <Link component="button" type="button" underline="hover" onClick={() => setTab(to)} sx={{ fontSize: 12.5, whiteSpace: 'nowrap' }}>看{l} →</Link>; };
+  const card = (title, children, foot, testId, sub, go) => (
     <Paper variant="outlined" sx={{ borderRadius: 1.5, p: { xs: 1.5, sm: 2 }, minWidth: 0, display: 'flex', flexDirection: 'column' }} data-testid={testId}>
-      <Typography fontSize={15} fontWeight={700} mb={sub ? 0 : 1.25}>{title}</Typography>
+      <Stack direction="row" alignItems="baseline" justifyContent="space-between" gap={1} mb={sub ? 0 : 1.25}><Typography fontSize={15} fontWeight={700}>{title}</Typography>{go && goLink(go)}</Stack>
       {sub && <Typography fontSize={12} color="text.secondary" mb={1.25}>{sub}</Typography>}
       <Box flex={1} minWidth={0}>{children}</Box>
       {foot && <Typography fontSize={12.5} color="text.secondary" mt={1.25}>{foot}</Typography>}
@@ -607,14 +618,14 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
             <Kpi label="發票金額（元）" value={fmtMoney(o.amount)} sub={o.yoyPeriod != null ? <>比去年同期 <Pct x={o.yoyPeriod} /></> : '去年同期資料不足'} />
             <Kpi label="最新月份年成長" value={<Pct x={o.yoyMonth} />} sub={ymLabel(o.period.to)} />
           </>)}
-          <Kpi label="營業家數" value={o.businesses ? o.businesses.count.toLocaleString('zh-TW') : '—'} sub="稅籍登記" />
+          <Kpi label="營業中家數" value={o.businesses ? o.businesses.count.toLocaleString('zh-TW') : '—'} sub="稅籍登記" />
           <Kpi label="新設業者" value={entrants ? `${entrants.recent.toLocaleString('zh-TW')} 家` : '—'} sub={growth != null ? `${ymLabel(entrants.period?.recentFrom)}–${ymLabel(entrants.period?.recentTo)}・較前期 ${fmtPct(growth)}` : '沒有新設資料'} />
         </Box>
         {/* 圖表卡片 */}
         <Box sx={grid}>
           {card('產業成長趨勢', data.trend.rows.length ? <TrendChart rows={data.trend.rows} compact /> : <Typography fontSize={13} color="text.disabled">沒有資料</Typography>,
-            peakText(data.season), 'ca-market-trend', `${shownPeriod}・電子發票口徑${o.demo ? '・示範資料' : ''}`)}
-          {card('消費者負面痛點', pains.length ? (
+            <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1} component="span" sx={{ display: 'flex' }}><span>{peakText(data.season)}</span><Link component="button" type="button" underline="hover" onClick={() => setDetail((v) => !v)} aria-expanded={detail} sx={{ fontSize: 12.5, whiteSpace: 'nowrap' }}>{detail ? '收合詳細數據' : '詳細數據'}</Link></Stack>, 'ca-market-trend', `${shownPeriod}・電子發票口徑${o.demo ? '・示範資料' : ''}`)}
+          {card('消費需求', pains.length ? (
             <Stack gap={1.25}>
               {pains.map((t) => (
                 <Box key={t.id}>
@@ -623,11 +634,23 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
                 </Box>
               ))}
             </Stack>
-          ) : <Typography fontSize={13.5} color="text.secondary">{voc?.error ? `這次沒有取得市場口碑（${voc.error}）。` : voc ? '公開評論中沒有消費者負面痛點。' : '產生市場洞察後顯示。'}</Typography>, pains.length ? '依公開來源中的消費者心得統計' : null, 'ca-market-pains')}
-          {card('潛在客群人口分布', <PopTop api={api} audience={project.settings?.audience} onAll={() => setTab('people')} />, null, 'ca-market-pop')}
-          {entrants && card('新進業者比較', <EntrantBars data={entrants} />, entrants.baseline?.ratio != null ? `全部行業同期 ${fmtPct(entrants.baseline.ratio - 1)}` : null, 'ca-market-entrant-bars')}
+          ) : <Typography fontSize={13.5} color="text.secondary">{voc?.error ? `這次沒有取得市場口碑（${voc.error}）。` : voc ? '公開評論中沒有消費者負面痛點。' : '產生市場洞察後顯示。'}</Typography>, pains.length ? '消費者心得中負面最多的主題' : null, 'ca-market-pains', null, 'needs')}
+          {card('潛在客群分布', <PopTop api={api} audience={project.settings?.audience} />, null, 'ca-market-pop', null, 'people')}
+          {entrants && card('新進業者與競爭趨勢', <EntrantBars data={entrants} />, [entrants.baseline?.ratio != null ? `全部行業同期 ${fmtPct(entrants.baseline.ratio - 1)}` : null, brandBrief(voc)].filter(Boolean).join('。') || null, 'ca-market-entrant-bars', null, 'competition')}
         </Box>
-        {voc?.brands?.length > 0 && card('品牌口碑比較', <VocBrands voc={voc} legend />, null, 'ca-market-brands')}
+        {/* 淡旺季與縣市：由趨勢卡片的「詳細數據」展開（全寬） */}
+        {detail && (
+          <Paper variant="outlined" sx={{ borderRadius: 1.5, p: { xs: 1.5, sm: 2 } }} data-testid="ca-market-detail">
+            <Stack gap={2}>
+              <Box><Typography fontSize={14.5} fontWeight={700} mb={0.75}>淡旺季</Typography><Seasonality data={data.season} compact={isMobile} /></Box>
+              <Box>
+                <Typography fontSize={14.5} fontWeight={700} mb={0.25}>縣市分布</Typography>
+                <Typography fontSize={12} color="text.secondary" mb={0.75}>商家所在地・{shownPeriod}{warn.length ? '。多為總公司登記地，不代表客群所在地' : ''}</Typography>
+                <Cities data={data.city} compact={isMobile} />
+              </Box>
+            </Stack>
+          </Paper>
+        )}
       </>)}
       {data && o.hasData && tab === 'needs' && (
         <Section title="消費需求與痛點分析"><Box sx={{ p: { xs: 1.5, sm: 2 } }}>{voc ? <VocNeeds voc={voc} sites={project.sites || []} /> : <Typography fontSize={13.5} color="text.secondary">產生市場洞察後顯示市場口碑。</Typography>}</Box></Section>
@@ -637,18 +660,19 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
       )}
       {data && o.hasData && tab === 'competition' && (<>
         {entrants && <Paper variant="outlined" sx={{ borderRadius: 1.5, p: { xs: 1.5, sm: 2 } }}><NewEntrants data={entrants} compact={isMobile} businesses={o.businesses?.count} marketYoy={period === '12' ? o.yoyPeriod : null} /></Paper>}
-        {!entrants && <Typography fontSize={13.5} color="text.secondary">沒有競爭資料。</Typography>}
+        {voc?.brands?.length > 0 && (
+          <Paper variant="outlined" sx={{ borderRadius: 1.5, p: { xs: 1.5, sm: 2 } }} data-testid="ca-market-brands">
+            <Typography fontSize={16} fontWeight={700}>品牌口碑比較</Typography>
+            <Typography fontSize={12.5} color="text.secondary" mb={1.5}>公開評論中的消費者心得・近一年{voc.fetchedAt ? `・${String(voc.fetchedAt).slice(0, 10).replace(/-/g, '/')} 蒐集` : ''}</Typography>
+            <VocBrands voc={voc} legend />
+          </Paper>
+        )}
+        {!entrants && !voc?.brands?.length && <Typography fontSize={13.5} color="text.secondary">沒有競爭資料。</Typography>}
       </>)}
       {data && o.hasData && (
-        <Section title={<Stack direction="row" alignItems="center" gap={0.75} component="span"><InfoOutlined sx={{ fontSize: 17, color: 'text.secondary' }} /><span>資料來源、統計定義與限制</span></Stack>} open={showSources} onToggle={() => setShowSources((v) => !v)}>
+        <Section title={<Stack direction="row" alignItems="center" gap={0.75} component="span"><InfoOutlined sx={{ fontSize: 17, color: 'text.secondary' }} /><span>資料來源與限制</span></Stack>} open={showSources} onToggle={() => setShowSources((v) => !v)}>
           <Stack gap={2} sx={{ p: { xs: 1.5, sm: 2 } }}>
             {warn.map((c) => <Alert key={c} severity="warning" sx={{ fontSize: 13 }}>{UNDERCOUNT[c]}</Alert>)}
-            <Box><Typography fontSize={13.5} fontWeight={700} mb={0.75}>淡旺季</Typography><Seasonality data={data.season} compact={isMobile} /></Box>
-            <Box>
-              <Typography fontSize={13.5} fontWeight={700} mb={0.25}>縣市分布</Typography>
-              <Typography fontSize={12} color="text.secondary" mb={0.75}>商家所在地・{shownPeriod}{warn.length ? '。多為總公司登記地，不代表客群所在地' : ''}</Typography>
-              <Cities data={data.city} compact={isMobile} />
-            </Box>
             <Sources list={o.sources || []} latest={o.latestMonth} demo={!!o.demo} />
           </Stack>
         </Section>
