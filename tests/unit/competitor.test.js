@@ -310,3 +310,32 @@ describe('市場數據：目標客群年齡層與概況結論', () => {
     expect(overviewLead({ yoyPeriod: null }, { index: [] }, '36')).toBe('資料不足以判斷趨勢。');
   });
 });
+
+import { popHighlights, rankCounties, growth } from '../../src/features/competitor/populationStats.js';
+describe('潛在客群分布：排名與重點', () => {
+  // 2026/11 戶籍人口・40 歲以上（實際資料節錄）
+  const rows = [
+    { county: '新北市', target: 2469420, share: 0.6125, ofNation: 0.1774, yoy: 0.0097 },
+    { county: '桃園市', target: 1327736, share: 0.5628, ofNation: 0.0954, yoy: 0.0171 },
+    { county: '臺北市', target: 1527155, share: 0.6316, ofNation: 0.1097, yoy: 0.0026 },
+    { county: '嘉義縣', target: 299792, share: 0.6409, ofNation: 0.0215, yoy: -0.002 },
+    { county: '連江縣', target: 7716, share: 0.5662, ofNation: 0.0006, yoy: 0.0196 },
+    { county: '金門縣', target: 83472, share: 0.6087, ofNation: 0.006, yoy: null },
+  ];
+  it('排序大到小、沒有數值排最後', () => {
+    expect(rankCounties(rows, 'yoy').map((c) => c.county)).toEqual(['連江縣', '桃園市', '新北市', '臺北市', '嘉義縣', '金門縣']);
+  });
+  it('重點只看 10 萬人以上：小基數的連江縣不列為成長最快', () => {
+    expect(popHighlights(rows)).toEqual([
+      { kind: 'largest', county: '新北市', value: 2469420, ofNation: 0.1774 },
+      { kind: 'share', county: '嘉義縣', value: 0.6409 },
+      { kind: 'growth', county: '桃園市', value: 0.0171 },
+    ]);
+  });
+  it('全部年齡不列占比；沒有正成長不列成長最快', () => {
+    const k = popHighlights(rows.map((r) => ({ ...r, yoy: -0.01 })), { wholeAge: true }).map((h) => h.kind);
+    expect(k).toEqual(['largest']);
+    expect(growth(102, 100)).toBeCloseTo(0.02);
+    expect(growth(1, 0)).toBeNull();
+  });
+});

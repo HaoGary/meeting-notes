@@ -506,7 +506,7 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
         <Section title="消費需求與痛點分析"><Box sx={{ p: { xs: 1.5, sm: 2 } }}>{voc ? <VocNeeds voc={voc} sites={project.sites || []} /> : <Typography fontSize={13.5} color="text.secondary">產生市場洞察後顯示市場口碑。</Typography>}</Box></Section>
       )}
       {data && o.hasData && tab === 'people' && (
-        <Section title="客群分布" extra={<Typography fontSize={12.5} color="text.secondary">戶籍人口・依年齡層</Typography>}><Box sx={{ p: { xs: 1.5, sm: 2 } }}><PopulationSection api={api} compact={isMobile} audience={project.settings?.audience} /></Box></Section>
+<Paper variant="outlined" sx={{ borderRadius: 1.5, p: { xs: 1.5, sm: 2 } }}><PopulationSection api={api} compact={isMobile} audience={project.settings?.audience} /></Paper>
       )}
       {data && o.hasData && tab === 'competition' && (<>
         {entrants && <Section title="新進入者" extra={<Typography fontSize={12.5} color="text.secondary">每月新設立家數・近 24 個月</Typography>}><Box sx={{ p: { xs: 1.5, sm: 2 } }}><NewEntrants data={entrants} compact={isMobile} /></Box></Section>}

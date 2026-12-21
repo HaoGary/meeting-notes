@@ -707,18 +707,43 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   await expect(ai).toContainText('報名後的客服回覆速度是最常被提到的不滿產業共通痛點・客服與售後');
   await expect(ai).toContainText('競品旺季價格被認為偏高競品服務差異・價格・單一來源');
   await expect(ai).not.toContainText('旅客希望團費包含項目能清楚比較'); // 已在建議改善方向
-  // 客群分布：戶籍人口（示範資料）；選擇目標年齡層與縣市
+  // 客群分布：篩選、指標、排名（可切換排序）、規模 × 成長、年齡結構、重點；完整數據預設收合
   await m.getByRole('tab', { name: '客群分布' }).click();
   const pop = m.getByTestId('ca-market-population');
-  await expect(pop).toContainText('2026/11 全國人口');
-  await expect(pop.getByRole('table', { name: '各縣市目標年齡層人口' }).getByRole('row')).toHaveCount(11);
+  await expect(pop.getByText('潛在客群分布', { exact: true })).toBeVisible();
+  await expect(pop).toContainText('全部年齡・全國・戶籍人口 2026/11');
+  await expect(pop.getByTestId('ca-pop-rank-row')).toHaveCount(10);
+  await expect(pop.getByTestId('ca-pop-rank-row').first()).toContainText('新北市');
+  await expect(pop.getByRole('tab', { name: '占縣市人口' })).toHaveCount(0); // 全部年齡占比都是 100%
+  await expect(pop.getByRole('table', { name: '各縣市目標年齡層人口' })).toHaveCount(0);
   await pop.getByRole('combobox', { name: '目標年齡層' }).click(); await page.getByRole('option', { name: '60 歲以上' }).click();
-  await expect(pop).toContainText('全國 60 歲以上人口');
-  await expect(pop.getByRole('columnheader', { name: '占縣市' })).toBeVisible();
-  await pop.getByRole('combobox', { name: '年齡結構的範圍' }).click(); await page.getByRole('option', { name: '臺北市' }).click();
+  await expect(pop).toContainText('60 歲以上・全國');
+  await expect(pop.getByTestId('ca-pop-kpis')).toContainText('占全國總人口');
+  await pop.getByRole('tab', { name: '年增率' }).click();
+  await expect(pop.getByTestId('ca-pop-rank-row').first()).toContainText('+');
+  await pop.getByRole('button', { name: '展開全部 22 個縣市' }).click();
+  await expect(pop.getByTestId('ca-pop-rank-row')).toHaveCount(22);
+  // 點縣市：指標與年齡結構同步更新
+  await pop.getByTestId('ca-pop-rank-row').filter({ hasText: '臺北市' }).click();
   await expect(pop).toContainText('年齡結構・臺北市');
+  await expect(pop.getByTestId('ca-pop-kpis')).toContainText('占全國目標人口');
+  await expect(pop.getByTestId('ca-pop-kpis')).toContainText('臺北市目標人口');
   await expect(pop.getByRole('img', { name: '年齡結構（男女人口）' })).toBeVisible();
-  await expect(pop).toContainText('戶籍地人口，不一定是實際居住地；人口數不等於消費需求');
+  // 規模 × 成長：全國基準線；點擊縣市
+  await pop.getByRole('button', { name: '規模 × 成長' }).click();
+  await expect(pop.getByRole('img', { name: '各縣市目標人口與年增率' })).toBeVisible();
+  await expect(pop.getByTestId('ca-pop-scatter')).toContainText('全國');
+  await pop.getByRole('button', { name: /^新北市：目標人口/ }).dispatchEvent('click'); // SVG 點位
+  await expect(pop).toContainText('年齡結構・新北市');
+  await expect(pop.getByTestId('ca-pop-highlights')).toContainText('人口最多新北市');
+  await expect(pop.getByTestId('ca-pop-highlights')).not.toContainText('連江縣'); // 未滿 10 萬不列
+  // 自訂年齡
+  await pop.getByRole('combobox', { name: '目標年齡層' }).click(); await page.getByRole('option', { name: '自訂年齡' }).click();
+  await expect(pop).toContainText('40 歲以上・新北市');
+  // 完整數據
+  await pop.getByRole('button', { name: '完整數據（22 個縣市）' }).click();
+  await expect(pop.getByRole('table', { name: '各縣市目標年齡層人口' }).getByRole('row')).toHaveCount(23);
+  await expect(pop).toContainText('戶籍地人口，不一定是實際居住地，也不等於消費客群、購買意願或市場需求');
   // 競爭態勢：新進入者＋品牌口碑
   await m.getByRole('tab', { name: '競爭態勢' }).click();
   const ent = m.getByTestId('ca-market-entrants');
