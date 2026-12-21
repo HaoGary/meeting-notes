@@ -6,59 +6,26 @@
 // - 依據、評分理由、完整清單都收在「依據 n」、點開或詳細分頁中，不會刪除
 import { useMemo, useState } from 'react';
 import {
-  Alert, Box, Button, Chip, Link, Popover, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tooltip, Typography,
+  Alert, Box, Button, Chip, Link, Stack, Typography,
 } from '@mui/material';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import { buildActionPlan } from './actionPlan';
 import { SWOT_CELLS, buildSwot } from './swot';
-import { CORE_FEATURES, chapterLabel, chunkSites, featureValue, isMarketMode, reportChapters } from './constants';
+import { chapterLabel, isMarketMode, reportChapters } from './constants';
 import { Section } from './OverviewTab';
 import { DOC_TABLE_SX, useDoc } from './doc';
-import { SITE_COLORS } from './MobileResults';
-import { Sev, VAL, VERDICT, ValIcon, scoreDetailOf, scoreTip, staleEvidence, useEvidence } from './ResultTabs';
-import { MobileDiff, MobileFindings, MobileLegend, MobileSites } from './MobileResults';
+import { VAL, VERDICT, ValIcon, staleEvidence, useEvidence } from './ResultTabs';
 import { useDevice } from '../../hooks/useDevice';
-import { coreMatrix, hasVerdicts } from './CompareViz'; // VerdictOverview、FeatureGap 保留於 CompareViz（目前未使用）
+import { coreMatrix } from './CompareViz'; // VerdictOverview、FeatureGap 保留於 CompareViz（目前未使用）
 import { featureSplit, groupThemes, themeIdOfFeature } from './opportunity';
 
 const ok = (d) => (d && !d.insufficient ? d : null);
-const SEV_ORDER = { high: 0, medium: 1, low: 2 };
 const NoData = ({ children = '資料不足' }) => <Typography fontSize={13} color="text.disabled">{children}</Typography>;
 
 // 我方放第一個
 const orderSites = (sites) => [...sites].sort((a, b) => Number(!!b.isOwn) - Number(!!a.isOwn));
 
-// 單站發現清單（競品比較表的「響應式」列；「功能與流程」列依需求移除）：src 與 Worker 事實清單的來源編號一致，用來排除已引用的項目
-function findingsOf(results, siteId) {
-  const rwd = results.rwd?.[siteId];
-  const area = (d, build) => (!d ? { state: 'none', items: [] } : d.insufficient ? { state: 'insufficient', reason: d.reason, items: [] } : { state: 'ok', items: build(d) });
-  return [
-    ['響應式', 'uiux', area(rwd, (d) => (d.issues || []).map((x, i) => ({ src: `rwd:issue:${i}`, title: x.title, severity: x.severity, detail: x.detail, recommendation: x.recommendation, evidence: x.evidence })))],
-  ];
-}
 
-// 發現項目：標題一行，點開看說明、建議與依據
-function FindingItem({ item, chips }) {
-  const [anchor, setAnchor] = useState(null);
-  return (
-    <>
-      <Box component="button" type="button" onClick={(e) => setAnchor(e.currentTarget)}
-        sx={{ all: 'unset', boxSizing: 'border-box', display: 'flex', gap: 0.75, alignItems: 'flex-start', width: '100%', cursor: 'pointer', py: 0.4, borderRadius: 1, '&:hover': { bgcolor: '#f9fafb' }, '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' } }}>
-        <Box sx={{ flex: 'none', mt: 0.1 }}><Sev s={item.severity} /></Box>
-        <Typography fontSize={13} lineHeight={1.6}>{item.title}</Typography>
-      </Box>
-      <Popover open={!!anchor} anchorEl={anchor} onClose={() => setAnchor(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}>
-        <Box sx={{ p: 1.75, maxWidth: 440 }}>
-          {item.context && <Typography fontSize={12} color="text.secondary">{item.context}</Typography>}
-          <Typography fontSize={14} fontWeight={700} mb={0.5}>{item.title}</Typography>
-          {item.detail && <Typography fontSize={13} color="text.secondary" mb={0.75} lineHeight={1.7}>{item.detail}</Typography>}
-          {item.recommendation && <Typography fontSize={13} mb={0.75} lineHeight={1.7}><b>建議：</b>{item.recommendation}</Typography>}
-          {item.evidence?.length > 0 && <>{chips(item.evidence)}</>}
-        </Box>
-      </Popover>
-    </>
-  );
-}
 
 // ── 1. 整體分析摘要 ──
 // links：其他頁面的一行結論（市場數據、威脅預警），點擊前往該頁；只在畫面顯示，報告與 PDF 不含
@@ -119,192 +86,6 @@ function SummarySection({ c, m, items, sites, market, title = '1. 整體分析�
   );
 }
 
-// 對照表共用：每個網站一組欄位，下分兩欄；第一欄為比較面向。
-// 表格外觀（格線、底色、字級、對齊、間距）統一由 DOC_TABLE_SX（doc.js）設定，這裡只保留欄寬與固定欄
-// 第一欄固定在左側，網站多時左右捲動仍看得到比較面向
-const labelCell = { width: { xs: 110, sm: 150 }, minWidth: { xs: 110, sm: 140 }, position: 'sticky', left: 0, zIndex: 1 };
-const Points = ({ items }) => (items?.length
-  ? <Box component="ol" sx={{ m: 0, pl: 2.25, '& li': { mb: 0.25 } }}>{items.map((t, i) => <li key={i}>{t}</li>)}</Box>
-  : <Typography fontSize={13.5} color="text.disabled">—</Typography>);
-
-const siteColor = (i) => SITE_COLORS[i % SITE_COLORS.length];
-const siteName = (s) => `${s.name}${s.isOwn && !s.name.includes('我方') ? '（我方）' : ''}`;
-// 網站色標頭（sub：每站下分兩欄，例如 優點／缺點）
-function SiteHead({ sites, first, sub, all = sites }) {
-  // 簡潔樣式：網站名稱前加色點標示身分，不使用色塊
-  const label = (s) => (<Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}><Box component="span" aria-hidden sx={{ width: 8, height: 8, borderRadius: '50%', flex: 'none', bgcolor: siteColor(all.indexOf(s)) }} />{siteName(s)}</Box>);
-  return (
-    <TableHead>
-      <TableRow>
-        <TableCell rowSpan={sub ? 2 : 1} sx={{ ...labelCell, zIndex: 2 }}>{first}</TableCell>
-        {sites.map((s) => <TableCell key={s.id} colSpan={sub ? 2 : 1} sx={{ minWidth: sub ? undefined : 150 }}>{label(s)}</TableCell>)}
-      </TableRow>
-      {sub && (
-        <TableRow>
-          {sites.flatMap((s) => [
-            <TableCell key={`${s.id}a`} sx={{ minWidth: 120 }}>{sub[0]}</TableCell>,
-            <TableCell key={`${s.id}b`} sx={{ minWidth: 120 }}>{sub[1]}</TableCell>,
-          ])}
-        </TableRow>
-      )}
-    </TableHead>
-  );
-}
-const tableSx = (minWidth) => ({ minWidth });
-
-// 報告列印：網站多時寬表格會被裁切，列印時改成每張表最多 3 個網站（平均分組，第一欄比較面向每張都有）
-const screenOnly = { '@media print': { display: 'none !important' } };
-const printOnly = { display: 'none', '@media print': { display: 'block' } };
-// report＝true 時：畫面上一張表（放不下時表格內左右滑動，頁面不動）；列印時依網站分組成多張表（每張最多 3 個網站）並縮放到紙張寬度
-function SiteTables({ sites, report, render }) {
-  if (!report) return render(sites);
-  const groups = chunkSites(sites);
-  if (groups.length === 1) return render(sites);
-  return (
-    <>
-      <Box sx={screenOnly}>{render(sites)}</Box>
-      <Box sx={printOnly}>
-        {groups.map((g, i) => (
-          <Box key={g.map((x) => x.id).join()} className="ca-print-group" sx={{ mt: i ? 2 : 0 }}>
-            <Typography className="ca-print-caption" fontSize={12} color="text.secondary" mb={0.5}>網站 {sites.indexOf(g[0]) + 1}–{sites.indexOf(g[g.length - 1]) + 1}／共 {sites.length} 個</Typography>
-            {render(g, sites)}
-          </Box>
-        ))}
-      </Box>
-    </>
-  );
-}
-
-// ── 2. 競品比較（原 2 關鍵差異、3 優勢與待改善、4 重點發現整合為一張對照表） ──
-// 每個網站一組欄位，下分「優點」「缺點」；列：關鍵差異面向 → 整體評估 → 響應式→ 體驗分數 → 功能差異
-function CompareSection({ results, sites, c, chips, report, findings = true, title = '2. 競品比較', detailOnly = false, fold = {} }) {
-  const viz = hasVerdicts(c); // 有領先／相近／較弱判定：比較總覽矩陣＋明細（分數、功能差異移到矩陣與第 3 節）
-  const { isMobile } = useDevice();
-  const cited = useMemo(() => new Set(c?.cited || []), [c]);
-  const data = findings ? sites.map((s) => ({ s, areas: findingsOf(results, s.id) })) : [];
-  const areas = data[0]?.areas.map(([label]) => label) || [];
-  if (!c && !areas.length) return <Section title={title}><Box p={2}><NoData>資料不足：{results.compare?.project?.reason || '沒有進行競品比較'}</NoData></Box></Section>;
-  const best = (scores) => Math.max(...sites.map((s) => scores[s.id] ?? -1)); // 最高分以全部網站比較
-  // 功能差異：只列 10 項核心功能（依 CORE_FEATURES 順序），其餘不顯示
-  const features = CORE_FEATURES.map((f) => (c?.matrix || []).find((m) => m.feature === f)).filter(Boolean);
-  const Group = ({ title: t, extra, cols }) => (
-    <TableRow className="ca-keep-next"><TableCell colSpan={cols}>
-      <Stack direction="row" alignItems="center" gap={1.5} flexWrap="wrap">{t}{extra}</Stack>
-    </TableCell></TableRow>
-  );
-  const label = (t, sx) => <TableCell sx={{ ...labelCell, ...sx }}><Typography fontSize={14.5} fontWeight={700}>{t}</Typography></TableCell>;
-  const txt = (arr) => (arr || []).slice(0, 3).map((x) => (typeof x === 'string' ? x : x.text));
-  const sorted = (items) => items.slice().sort((x, y) => (SEV_ORDER[x.severity] ?? 2) - (SEV_ORDER[y.severity] ?? 2));
-  const renderFresh = (fresh) => <>{fresh.slice(0, 2).map((x) => <FindingItem key={x.src} item={x} chips={chips} />)}{fresh.length > 2 && <Typography fontSize={12} color="text.disabled" mt={0.25}>另有 {fresh.length - 2} 項</Typography>}</>;
-  const table = (subset, all) => {
-    const cols = subset.length * 2 + 1;
-    return (
-      <TableContainer>
-        <Table size="small" sx={tableSx(150 + subset.length * 240)}>
-          <SiteHead sites={subset} all={all} first="比較面向" sub={['優點', '缺點']} />
-          <TableBody>
-            {!detailOnly && c?.rows?.length > 0 && c.rows.map((r, i) => (
-              <TableRow key={`r${i}`}>
-                {label(r.topic)}
-                {subset.flatMap((s) => {
-                  const cell = r.cells?.[s.id] || { verdict: 'unknown' };
-                  if (cell.verdict === 'unknown') return [<TableCell key={s.id} colSpan={2} sx={{ color: 'text.disabled' }}>資料不足</TableCell>];
-                  if (!cell.pros && !cell.cons) return [<TableCell key={s.id} colSpan={2}>{cell.text}</TableCell>];
-                  return [<TableCell key={`${s.id}p`}><Points items={cell.pros} /></TableCell>, <TableCell key={`${s.id}c`}><Points items={cell.cons} /></TableCell>];
-                })}
-              </TableRow>
-            ))}
-            {!detailOnly && c && !c.rows && c.highlights?.length > 0 && c.highlights.map((h, i) => (
-              <TableRow key={`h${i}`}>{label(h.title)}<TableCell colSpan={subset.length * 2}>{h.detail}</TableCell></TableRow>
-            ))}
-            {c?.perSite && (
-              <TableRow>
-                {label('整體評估')}
-                {subset.flatMap((s) => {
-                  const ps = c.perSite[s.id];
-                  if (!ps) return [<TableCell key={s.id} colSpan={2} sx={{ color: 'text.disabled' }}>資料不足</TableCell>];
-                  return [<TableCell key={`${s.id}a`}><Points items={txt(ps.strengths)} /></TableCell>, <TableCell key={`${s.id}b`}><Points items={txt(ps.weaknesses)} /></TableCell>];
-                })}
-              </TableRow>
-            )}
-            {areas.map((lb, ai) => (
-              <TableRow key={`f${lb}`}>
-                {label(lb)}
-                {data.filter(({ s }) => subset.includes(s)).map(({ s, areas: list }) => {
-                  const a = list[ai][2];
-                  const items = sorted(a.items);
-                  const fresh = items.filter((x) => !cited.has(`${s.id}|${x.src}`));
-                  const muted = (t) => <Typography fontSize={13.5} color="text.disabled">{t}</Typography>;
-                  return (
-                    <TableCell key={s.id} colSpan={2}>
-                      {a.state === 'none' ? muted('未分析') : a.state === 'insufficient' ? muted('資料不足') : !items.length ? muted('沒有明顯問題') : !fresh.length ? muted('重點已列於上方') : renderFresh(fresh)}
-                    </TableCell>
-                  );
-                })}
-              </TableRow>
-            ))}
-            {c?.dimensions?.length > 0 && (
-              <>
-                <Group cols={cols} title="體驗分數（0–100）" extra={<Typography component="span" fontSize={11.5} color="text.disabled" fontWeight={400}>滑過分數看理由</Typography>} />
-                {c.dimensions.map((dm) => {
-                  const top = best(dm.scores);
-                  return (
-                    <TableRow key={dm.key}>
-                      <TableCell sx={{ ...labelCell, py: 1, fontSize: 13.5 }}>{dm.label}</TableCell>
-                      {subset.map((s) => {
-                        const n = dm.scores[s.id] ?? null;
-                        const tip = scoreTip(n, scoreDetailOf(results, s.id, dm.key));
-                        return (
-                          <TableCell key={s.id} colSpan={2}>
-                            <Tooltip title={tip ? <span style={{ whiteSpace: 'pre-line' }}>{tip}</span> : ''}>
-                              <Typography component="span" fontSize={15} fontWeight={n != null && n === top ? 800 : 400} color={n == null ? 'text.disabled' : 'text.primary'} sx={{ fontVariantNumeric: 'tabular-nums' }}>{n ?? '—'}</Typography>
-                            </Tooltip>
-                          </TableCell>
-                        );
-                      })}
-                    </TableRow>
-                  );
-                })}
-              </>
-            )}
-            {!detailOnly && !viz && c?.matrix?.length > 0 && (
-              <>
-                <Group cols={cols} title={`功能差異（核心 ${features.length} 項）`} />
-                {features.map((m) => (
-                  <TableRow key={m.feature}>
-                    <TableCell sx={{ ...labelCell, py: 1, fontSize: 13.5 }}>{m.feature}</TableCell>
-                    {subset.map((s) => { const v = featureValue(m.feature, m.values[s.id], s); const x = VAL[v] || VAL.none; return (
-                      <TableCell key={s.id} colSpan={2}><Stack direction="row" alignItems="center" gap={0.75}><ValIcon v={v} /><Typography fontSize={13.5} color={['yes', 'partial'].includes(v) ? 'text.primary' : 'text.disabled'}>{x.label}</Typography></Stack></TableCell>
-                    ); })}
-                  </TableRow>
-                ))}
-                {!features.length && <TableRow><TableCell colSpan={cols} sx={{ color: 'text.disabled' }}>沒有核心功能的檢核結果</TableCell></TableRow>}
-              </>
-            )}
-          </TableBody>
-        </Table>
-      </TableContainer>
-    );
-  };
-  return (
-    <Section title={title} {...fold}>
-      <Box sx={{ p: { xs: 1.5, sm: 2 } }}>
-        {/* 手機（分析結果與報告相同）：窄表格，不需左右滑動；網站名稱只在圖例出現一次 */}
-        {isMobile && <Box mb={1.5}><MobileLegend sites={sites} icons={!viz && c?.matrix?.length > 0} /></Box>}
-        {isMobile ? (
-          <Stack gap={1.5}>
-            {c && !detailOnly && <MobileDiff c={viz ? { ...c, matrix: [] } : c} sites={sites} results={results} features={features} scoreDetailOf={scoreDetailOf} />}
-            {c && detailOnly && c.dimensions?.length > 0 && <MobileDiff c={{ ...c, rows: [], matrix: [] }} sites={sites} results={results} features={[]} scoreDetailOf={scoreDetailOf} />}
-            {c?.perSite && <MobileSites c={c} sites={sites} />}
-            {areas.length > 0 && <MobileFindings sites={sites} cited={cited} data={data.map(({ s, areas: a }) => ({ s, areas: a.map(([lb, k, x]) => [lb, k, { ...x, items: sorted(x.items) }]) }))} renderItem={renderFresh} />}
-          </Stack>
-        ) : <SiteTables sites={sites} report={report} render={table} />}
-      </Box>
-    </Section>
-  );
-}
-
-// ── 3. 功能差異：依群組列出，群組列顯示覆蓋率；預設只顯示各站不同的功能 ──
 // ── 4. 優先改善建議（同樣的格線表格樣式；點列展開問題、方案、效益） ──
 const PRI_CHIP = { P0: ['#dc2626', '#fee2e2'], P1: ['#b45309', '#fef3c7'], P2: ['#4b5563', '#f3f4f6'] };
 
@@ -525,18 +306,14 @@ function ThemeList({ themes, market, thumb, report, openTheme, setOpenTheme }) {
   );
 }
 
-function DiffOpportunitySection({ results, sites, c, o, plan, chips, thumb, report, market, shots, title }) {
+function DiffOpportunitySection({ results, sites, c, o, plan, chips, thumb, report, market, title }) {
   const [openTheme, setOpenTheme] = useState(null);
-  const [showDetail, setShowDetail] = useState(false);
   const { isMobile } = useDevice();
   const themes = useMemo(() => groupThemes(plan), [plan]);
   const f = useMemo(() => featureSplit(coreMatrix(c), sites), [c, sites]);
   const total = coreMatrix(c).length;
   const own = sites.some((s) => s.isOwn);
   const nItems = themes.reduce((n, t) => n + t.entries.length, 0);
-  const detail = c && (c.perSite || c.dimensions?.length || !shots) ? (
-    <CompareSection results={results} sites={sites} c={c} chips={chips} report={report} findings={!shots} detailOnly title="各網站詳細分析" fold={report ? {} : { open: showDetail, onToggle: () => setShowDetail((v) => !v) }} />
-  ) : null;
   const goTheme = (id) => { setOpenTheme(id); setTimeout(() => document.getElementById(`ca-theme-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 0); };
   if (!c && !o) return <Section title={title}><Box p={2}><NoData>資料不足：{results.compare?.project?.reason || '沒有進行競品比較'}</NoData></Box></Section>;
   return (<>
@@ -561,10 +338,7 @@ function DiffOpportunitySection({ results, sites, c, o, plan, chips, thumb, repo
           </Box>
         </Box>
       </Box>
-      {/* 報告：各網站詳細分析是本章的小節（h3）；分析結果頁另列一個收合區塊 */}
-      {report && detail}
     </Section>
-    {!report && detail}
   </>);
 }
 
@@ -585,7 +359,6 @@ export default function ResultsTab({ project, results, pages, report = false, li
   // 整合行動清單：市場洞察的功能建議、威脅對應到改善建議（程式比對，不重新分析）
   const plan = useMemo(() => buildActionPlan({ items, suggestions: ok(results.market?.project)?.suggestions || [], threats: threats || [], market }), [items, results.market, threats, market]);
   const swot = useMemo(() => (market ? null : buildSwot({ project, results, threats })), [market, project, results, threats]);
-  const shots = project.settings?.mode === 'shots'; // 截圖分析：沒有單站發現，比較表不含重點發現列
   const doc = useDoc();
   return (
     // 表格樣式與報告相同（報告由外層 article 套用）
@@ -596,7 +369,7 @@ export default function ResultsTab({ project, results, pages, report = false, li
         </Alert>
       )}
       {on('summary') && <SummarySection c={c} m={m} items={items} sites={sites} market={market} title={chapterLabel(chapters, 'summary')} links={report ? [] : links} swot={swot} chips={ev.chips} swotLinks={report ? [] : links} />}
-      {(on('diff') || on('compare') || on('actions')) && <DiffOpportunitySection results={results} sites={sites} c={c} o={o} plan={plan} chips={ev.chips} thumb={ev.thumb} report={report} market={market} shots={shots} title={labels.diff || chapterLabel(chapters, 'diff')} />}
+      {(on('diff') || on('compare') || on('actions')) && <DiffOpportunitySection results={results} sites={sites} c={c} o={o} plan={plan} chips={ev.chips} thumb={ev.thumb} report={report} market={market} title={labels.diff || chapterLabel(chapters, 'diff')} />}
       {!c && !o && !m && <Alert severity="info" sx={{ fontSize: 13 }}>沒有跨網站比較。</Alert>}
       {ev.dialog}
     </Stack>

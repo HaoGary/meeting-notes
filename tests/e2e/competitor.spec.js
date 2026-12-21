@@ -76,12 +76,9 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   await expect(page.getByText(/未驗證|未擷取/)).toHaveCount(0);
   await expect(page.getByText(/本次未驗證/)).toHaveCount(0);
   await shot(page, 'd-results');
-  // 各網站詳細分析（收合）：整體評估、響應式發現
-  await page.getByRole('button', { name: '各網站詳細分析' }).click();
-  await expect(page.getByRole('cell', { name: '響應式', exact: true }).first()).toBeVisible();
-  await expect(page.getByRole('cell', { name: '功能與流程', exact: true })).toHaveCount(0);
-  await page.getByText('輪播在行動版佔滿首屏').click();
-  await page.getByRole('button', { name: /^查看依據截圖：.* Mobile$/ }).first().click();
+  await expect(page.getByText('各網站詳細分析')).toHaveCount(0); // 依需求移除
+  await page.getByTestId('ca-feature-gap').getByTestId('ca-diff-row').filter({ hasText: '站內搜尋' }).click();
+  await page.getByTestId('ca-feature-gap').getByRole('button', { name: /^查看依據截圖：/ }).first().click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await shot(page, 'd-evidence');
   await page.getByRole('dialog').getByRole('button', { name: '關閉' }).click();
@@ -268,12 +265,11 @@ test('報告列印：網站分組、表格不超出頁寬', async ({ page }) => 
   const rep = page.locator('#ca-report');
   await expect(rep.locator('h1')).toHaveText('示範：旅遊網站比較');
   await expect(rep.locator('h2')).toHaveText(['1. 整體分析摘要', '2. 競品差異與改善機會', '3. 建議功能與流程', '4. 市場數據與產品機會']);
-  await expect(rep.locator('h3')).toHaveText(['各網站詳細分析', '規劃摘要', '建議功能', '建議流程']);
+  await expect(rep.locator('h3')).toHaveText(['規劃摘要', '建議功能', '建議流程']);
   await expect(rep.locator('.MuiPaper-outlined')).toHaveCount(0);
   // 比較面向只顯示名稱，不顯示副標（結論句）
   await expect(rep.getByText('首屏搜尋入口', { exact: true }).first()).toBeVisible();
   await expect(page.getByText('B 首屏即可搜尋；我方行動版搜尋落在第二屏。')).toHaveCount(0);
-  await expect(rep.getByText('整體評估', { exact: true })).toBeVisible();
   await expect(page.getByText('各站最具代表性的項目')).toHaveCount(0);
   // 表格（參考 Claude）：桌機完整顯示；較窄時只有表格區左右滑動，頁面不被撐寬
   for (const w of [1440, 900, 390]) {
@@ -487,11 +483,6 @@ test.describe('手機版（390px）', () => {
     await expect(page.getByTestId('ca-feature-gap')).toBeVisible();
     await expect(page.getByTestId('ca-themes')).toBeVisible();
     await expect(page.getByTestId('ca-feature-gap').getByTestId('ca-diff-row').filter({ hasText: '站內搜尋' })).toBeVisible();
-    // 各網站詳細分析（收合）：網站名稱只在圖例出現一次，表格內以色點＋編號標示
-    await page.getByRole('button', { name: '各網站詳細分析' }).click();
-    await expect(page.getByTestId('ca-mobile-sites')).toBeVisible();
-    await expect(page.getByTestId('ca-mobile-findings')).toBeVisible();
-    await expect(page.getByTestId('ca-mobile-legend')).toContainText('示範旅行社 B');
     // 建議：點主題、再點標題展開
     await page.getByTestId('ca-theme').first().getByRole('button').first().click();
     await page.locator('#ca-rec-o1').getByRole('button', { name: /行動版首屏加入行程搜尋/ }).click();
@@ -798,7 +789,7 @@ test('報告匯出到 Notion：複製（HTML＋Markdown）與下載 .md，章節
   const file = await dl;
   // 檔名為「專案名稱-第 N 次分析.md」；測試環境的 headless Chromium 不保留中文檔名，只檢查內容
   const md = await (await import('node:fs/promises')).readFile(await file.path(), 'utf8');
-  for (const t of ['# ', '## 1. 整體分析摘要', '## 2. 競品差異與改善機會', '### 功能差異', '### 體驗面向', '### 整合改善建議', '### 各網站詳細分析', '## 3. 建議功能與流程']) expect(md).toContain(t);
+  for (const t of ['# ', '## 1. 整體分析摘要', '## 2. 競品差異與改善機會', '### 功能差異', '### 體驗面向', '### 整合改善建議', '## 3. 建議功能與流程']) expect(md).toContain(t);
   expect(md).toMatch(/\| 比較面向 \| 示範旅行社 A（我方） \| 示範旅行社 B \|/);
   expect(md).toContain('首屏目的地搜尋');
   // 複製：剪貼簿同時有 HTML（表格）與 Markdown

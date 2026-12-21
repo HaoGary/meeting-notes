@@ -10,8 +10,6 @@ import { featureSplit, groupThemes } from './opportunity';
 const ok = (d) => (d && !d.insufficient ? d : null);
 const VAL = { yes: '有', partial: '部分', not_found: '未觀察到', no: '沒有', unverified: '未驗證' };
 const VERDICT_TXT = { lead: '▲領先', par: '●相近', lag: '▼較弱' };
-const SEV = { high: '高', medium: '中', low: '低' };
-const SEV_ORDER = { high: 0, medium: 1, low: 2 };
 const SRC = { observed: '競品觀察', ai: 'AI 規劃建議' };
 const NODE = { start: '起點', action: '操作', system: '系統', decision: '判斷', end: '終點' };
 const fmtTime = (t) => (t ? new Date(t).toLocaleString('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }) : '');
@@ -104,27 +102,6 @@ export function buildReportBlocks({ project: p, results, threats = null, digest 
           ['影響任務', x.taskLabel || x.task], ['驗證指標', x.metric], ['判斷依據', String(x.basis || '').replace(/（[^）]*截圖）/, '')], ['面向・成本', `${x.area}・成本${x.cost}`], ...(refText(x) ? [['相關依據', refText(x)]] : [])]);
         else table(['項目', '內容'], [['問題', x.problem], ['改善方案', x.solution], ['預期效益', x.benefit], ['面向・成本', `${x.area}・成本${x.cost}`], ...(refText(x) ? [['相關依據', refText(x)]] : [])]);
       }
-    }
-    // 各網站詳細分析：整體評估、響應式發現、體驗分數
-    if (c && (c.perSite || !shots || c.dimensions?.length)) {
-      h(3, '各網站詳細分析');
-      const rows = [];
-      const pts = (a) => (a?.length ? joinPts(a.slice(0, 3)) : '');
-      if (c.perSite) rows.push(['整體評估', ...sites.map((s) => { const ps = c.perSite[s.id]; return ps ? [pts(ps.strengths) && `優勢：${pts(ps.strengths)}`, pts(ps.weaknesses) && `待改善：${pts(ps.weaknesses)}`].filter(Boolean).join('；') || '—' : '資料不足'; })]);
-      if (!shots) {
-        const cited = new Set(c.cited || []);
-        rows.push(['響應式', ...sites.map((s) => {
-          const d = results.rwd?.[s.id];
-          if (!d) return '未分析';
-          if (d.insufficient) return '資料不足';
-          const list = (d.issues || []).map((x, i) => ({ src: `rwd:issue:${i}`, ...x })).filter((x) => !cited.has(`${s.id}|${x.src}`)).sort((a2, b2) => (SEV_ORDER[a2.severity] ?? 2) - (SEV_ORDER[b2.severity] ?? 2));
-          if (!(d.issues || []).length) return '沒有明顯問題';
-          if (!list.length) return '重點已列於上方';
-          return list.slice(0, 2).map((x) => `【影響${SEV[x.severity] || '低'}】${x.title}`).join('；') + (list.length > 2 ? `；另有 ${list.length - 2} 項` : '');
-        })]);
-      }
-      table(['項目', ...sites.map(siteName)], rows);
-      if (c.dimensions?.length) table(['體驗分數（0–100）', ...sites.map(siteName)], c.dimensions.map((d) => [d.label, ...sites.map((s) => (d.scores?.[s.id] ?? '—'))]));
     }
   }
   function featureTable(list) {
