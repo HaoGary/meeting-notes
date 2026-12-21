@@ -47,10 +47,12 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   const fr = fg.getByTestId('ca-diff-row').filter({ hasText: '即時客服／聊天' });
   await fr.click();
   const fd = fg.getByTestId('ca-diff-detail').first();
-  await expect(fd).toContainText('相關改善：強化客服與聯繫'); // 只列有觀察到且有說明的網站
+  await expect(fd).toBeVisible();
   await expect(fd).not.toContainText('示範旅行社 A'); // 未觀察到不顯示內容
   await expect(fd).not.toContainText(/未觀察到|部分/); // 不顯示狀態文字
-  await expect(fg.getByRole('button', { name: '相關改善：強化客服與聯繫 →' })).toBeVisible();
+  await expect(fg.getByText(/相關改善/)).toHaveCount(0); // 展開內容不附截圖與連結
+  await expect(fg.getByRole('button', { name: /^查看依據截圖：/ })).toHaveCount(0);
+  await expect(fg.getByLabel('示範旅行社 B：有').first()).toBeVisible(); // 圖示的狀態給螢幕閱讀器
   // 體驗面向（原競品比較）：領先／相近／較弱，點列看各品牌做法
   const tp = page.getByTestId('ca-diff-topics');
   await tp.getByTestId('ca-diff-row').first().click();
@@ -81,11 +83,6 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   await expect(page.getByText(/本次未驗證/)).toHaveCount(0);
   await shot(page, 'd-results');
   await expect(page.getByText('各網站詳細分析')).toHaveCount(0); // 依需求移除
-  await page.getByTestId('ca-feature-gap').getByTestId('ca-diff-row').filter({ hasText: '站內搜尋' }).click();
-  await page.getByTestId('ca-feature-gap').getByRole('button', { name: /^查看依據截圖：/ }).first().click();
-  await expect(page.getByRole('dialog')).toBeVisible();
-  await shot(page, 'd-evidence');
-  await page.getByRole('dialog').getByRole('button', { name: '關閉' }).click();
   // 網址記住頁籤
   await expect(page).toHaveURL(/#competitor-cp_demo~results$/);
   expect(nav).toBeTruthy();

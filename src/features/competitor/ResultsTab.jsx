@@ -6,9 +6,13 @@
 // - 依據、評分理由、完整清單都收在「依據 n」、點開或詳細分頁中，不會刪除
 import { useMemo, useState } from 'react';
 import {
-  Alert, Box, Button, Chip, Link, Stack, Typography,
+  Alert, Box, Button, Chip, Stack, Typography,
 } from '@mui/material';
 import ExpandMore from '@mui/icons-material/ExpandMore';
+import CheckRounded from '@mui/icons-material/CheckRounded';
+import NorthRounded from '@mui/icons-material/NorthRounded';
+import SouthRounded from '@mui/icons-material/SouthRounded';
+import DragHandleRounded from '@mui/icons-material/DragHandleRounded';
 import { buildActionPlan } from './actionPlan';
 import { SWOT_CELLS, buildSwot } from './swot';
 import { chapterLabel, isMarketMode, reportChapters } from './constants';
@@ -17,7 +21,7 @@ import { DOC_TABLE_SX, useDoc } from './doc';
 import { VAL, VERDICT, staleEvidence, useEvidence } from './ResultTabs';
 import { useDevice } from '../../hooks/useDevice';
 import { coreMatrix } from './CompareViz'; // VerdictOverview、FeatureGap 保留於 CompareViz（目前未使用）
-import { featureSplit, groupThemes, themeIdOfFeature } from './opportunity';
+import { featureSplit, groupThemes } from './opportunity';
 
 const ok = (d) => (d && !d.insufficient ? d : null);
 const NoData = ({ children = '資料不足' }) => <Typography fontSize={13} color="text.disabled">{children}</Typography>;
@@ -141,9 +145,10 @@ function ActionDetail({ it, market, thumb }) {
 }
 
 // ── 2. 競品差異與改善機會：指標＋洞察 → 功能差異矩陣（含體驗面向，點列展開）｜整合改善建議（依主題） → 各網站詳細分析（收合） ──
+// 部分：半實心圓
+const HalfDot = () => <Box component="svg" viewBox="0 0 16 16" sx={{ width: 15, height: 15 }} aria-hidden><circle cx="8" cy="8" r="6.5" fill="none" stroke="#b45309" strokeWidth="1.6" /><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="#b45309" /></Box>;
 // 細節說明去掉來源備註（例如「（依手動截圖）」）
 const cleanNote = (t) => String(t || '').replace(/[（(]依手動截圖[）)]/g, '').trim();
-const CELL = { yes: ['#047857', '#ecfdf5'], partial: ['#b45309', '#fffbeb'], not_found: ['#9ca3af', 'transparent'], no: ['#9ca3af', 'transparent'], none: ['#d1d5db', 'transparent'] };
 const SRC_TAG = { 改善建議: ['#4f46e5', '#eef0ff'], 其他發現: ['#4b5563', '#f3f4f6'], 市場: ['#1d4ed8', '#dbeafe'], 威脅: ['#b91c1c', '#fee2e2'] };
 const MiniTag = ({ c, label }) => <Box component="span" sx={{ display: 'inline-block', px: 0.6, height: 18, lineHeight: '18px', borderRadius: '4px', fontSize: 11, fontWeight: 600, color: c[0], bgcolor: c[1], whiteSpace: 'nowrap' }}>{label}</Box>;
 function Metric({ label, value, sub, color }) {
@@ -156,7 +161,7 @@ function Metric({ label, value, sub, color }) {
   );
 }
 
-function DiffMatrix({ c, sites, results, chips, report, themes, onTheme }) {
+function DiffMatrix({ c, sites, results, report }) {
   const [mode, setMode] = useState('diff');
   const [open, setOpen] = useState({});
   const matrix = useMemo(() => coreMatrix(c), [c]);
@@ -166,7 +171,6 @@ function DiffMatrix({ c, sites, results, chips, report, themes, onTheme }) {
   const topics = (c?.rows || []).filter((r) => r.cells);
   const toggle = (k) => setOpen((o) => ({ ...o, [k]: !o[k] }));
   const fnOf = (s, name) => (results.function?.[s.id]?.features || []).find((x) => x.name === name);
-  const themeName = (id) => themes.find((t) => t.id === id);
   const grid = { display: 'grid', gridTemplateColumns: `minmax(96px, 1.4fr) repeat(${sites.length}, minmax(0, 1fr)) 20px`, alignItems: 'center', columnGap: 0.75 };
   const headRow = (label) => (
     <Box sx={{ ...grid, py: 0.75, borderBottom: '1px solid #eceae6' }}>
@@ -176,25 +180,42 @@ function DiffMatrix({ c, sites, results, chips, report, themes, onTheme }) {
     </Box>
   );
   const rowBtn = (k, label, cells, extra) => (
-    <Box key={k} sx={{ borderBottom: '1px solid #f1f0ee' }}>
+    <Box key={k} sx={{ borderBottom: '1px solid #f1f0ee', bgcolor: !report && open[k] ? '#fbfaf8' : 'transparent' }}>
       <Box component={report ? 'div' : 'button'} type={report ? undefined : 'button'} onClick={report ? undefined : () => toggle(k)} aria-expanded={report ? undefined : !!open[k]} data-testid="ca-diff-row"
-        sx={{ ...grid, width: '100%', border: 0, m: 0, font: 'inherit', color: 'inherit', textAlign: 'left', bgcolor: 'transparent', py: 0.75, cursor: report ? 'default' : 'pointer', '&:hover': report ? undefined : { bgcolor: '#faf9f7' }, '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' } }}>
-        <Typography fontSize={13.5} fontWeight={500} lineHeight={1.4}>{label}</Typography>
+        sx={{ ...grid, width: '100%', border: 0, m: 0, font: 'inherit', color: 'inherit', textAlign: 'left', bgcolor: 'transparent', py: 0.75, px: 0.5, minHeight: 44, cursor: report ? 'default' : 'pointer', '&:hover': report ? undefined : { bgcolor: '#faf9f7' }, '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' } }}>
+        <Typography fontSize={13.5} fontWeight={open[k] ? 700 : 500} lineHeight={1.4}>{label}</Typography>
         {cells}
         {report ? <span /> : <ExpandMore sx={{ fontSize: 17, color: 'text.secondary', transform: open[k] ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }} />}
       </Box>
-      {(report || open[k]) && <Box sx={{ px: 1, pt: 0.25, pb: 1.5 }} data-testid="ca-diff-detail">{extra}</Box>}
+      {(report || open[k]) && <Box sx={{ px: 0.5, pb: 1.5 }} data-testid="ca-diff-detail">{extra}</Box>}
     </Box>
   );
-  const valCell = (v, s) => { const x = VAL[v] || VAL.none; const [fg, bg] = CELL[v] || CELL.none; const I = x.icon; return (
-    <Box key={s.id} title={`${s.name}：${x.label}`} sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: 28, borderRadius: 1, bgcolor: bg }}>
-      {['yes', 'partial'].includes(v) ? <I sx={{ fontSize: 18, color: fg }} aria-label={x.label} /> : <Typography fontSize={14} color={fg} aria-label={x.label}>－</Typography>}
+  // 功能：✓ 已觀察到、◐ 部分、淡色短線＝未觀察到（只用圖示與底色，狀態文字放在滑過提示與螢幕閱讀器）
+  const valCell = (v, s) => { const x = VAL[v] || VAL.none; return (
+    <Box key={s.id} title={`${s.name}：${x.label}`} aria-label={`${s.name}：${x.label}`} sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: 30, borderRadius: 1, bgcolor: v === 'yes' ? '#ecfdf5' : v === 'partial' ? '#fffbeb' : 'transparent' }}>
+      {v === 'yes' ? <CheckRounded sx={{ fontSize: 19, color: '#047857' }} /> : v === 'partial' ? <HalfDot /> : <Box sx={{ width: 12, height: 2, borderRadius: 1, bgcolor: '#d6d3d1' }} />}
     </Box>
   ); };
-  const verdictCell = (cell, s) => { const x = VERDICT[cell?.verdict] || VERDICT.unknown; return (
-    <Box key={s.id} title={`${s.name}：${x.label}`} sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: 28, borderRadius: 1, bgcolor: x.bg, color: x.color, fontSize: 12.5, fontWeight: 700 }}><span aria-hidden>{x.mark}</span><Box component="span" sx={{ ml: 0.4, display: { xs: 'none', sm: 'inline' } }}>{x.label}</Box></Box>
+  // 體驗面向：↑ 領先、＝ 相近、↓ 較弱、淡色短線＝資料不足
+  const verdictCell = (cell, s) => { const v = cell?.verdict || 'unknown'; const x = VERDICT[v] || VERDICT.unknown; const Icon = { lead: NorthRounded, par: DragHandleRounded, lag: SouthRounded }[v]; return (
+    <Box key={s.id} title={`${s.name}：${x.label}`} aria-label={`${s.name}：${x.label}`} sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: 30, borderRadius: 1, bgcolor: v === 'unknown' ? 'transparent' : x.bg }}>
+      {Icon ? <Icon sx={{ fontSize: 18, color: x.color }} /> : <Box sx={{ width: 12, height: 2, borderRadius: 1, bgcolor: '#d6d3d1' }} />}
+    </Box>
   ); };
-  const themeChip = (id) => { const t = themeName(id); return t ? <Link key={id} component="button" type="button" underline="hover" onClick={() => onTheme(id)} sx={{ fontSize: 12.5, alignSelf: 'flex-start' }}>相關改善：{t.name} →</Link> : null; };
+  // 展開內容：網站名稱｜說明 兩欄對齊；待改善另起一行
+  const siteRows = (list) => (list.length ? (
+    <Box sx={{ bgcolor: '#fff', border: '1px solid #eceae6', borderRadius: 1.5, px: 1.5, py: 1 }}>
+      {list.map(({ s, text, cons }) => (
+        <Box key={s.id} sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '96px minmax(0,1fr)' }, columnGap: 1.5, py: 0.75, borderTop: '1px solid #f4f3f1', '&:first-of-type': { borderTop: 0 } }}>
+          <Typography fontSize={13} fontWeight={700} color={s.isOwn ? 'primary.main' : 'text.primary'} lineHeight={1.7}>{s.name.replace(/（我方）$/, '')}</Typography>
+          <Box minWidth={0}>
+            {text && <Typography fontSize={13.5} lineHeight={1.7}>{text}</Typography>}
+            {cons?.length > 0 && <Typography fontSize={13} lineHeight={1.7} color="#b91c1c"><Box component="span" sx={{ fontWeight: 600, mr: 0.75 }}>待改善</Box>{cons.join('；')}</Typography>}
+          </Box>
+        </Box>
+      ))}
+    </Box>
+  ) : <Typography fontSize={13} color="text.disabled" px={0.5}>沒有可顯示的說明</Typography>);
   return (
     <Box data-testid="ca-feature-gap">
       {matrix.length > 0 && (<>
@@ -210,16 +231,7 @@ function DiffMatrix({ c, sites, results, chips, report, themes, onTheme }) {
         </Stack>
         {headRow('功能')}
         {shown.map((m) => rowBtn(`f-${m.feature}`, m.feature, sites.map((s) => valCell(m.values?.[s.id] || 'none', s)), (
-          <Stack gap={1.25}>
-            {/* 只列有觀察到的網站（不顯示有／部分／未觀察到等狀態文字） */}
-            {sites.filter((s) => ['yes', 'partial'].includes(m.values?.[s.id])).map((s) => { const d = fnOf(s, m.feature); const text = cleanNote(d?.detail); if (!text && !d?.evidence?.length) return null; return (
-              <Box key={s.id}>
-                <Typography fontSize={13.5} lineHeight={1.7}><b>{s.name}</b>{text && <Box component="span" sx={{ ml: 1 }}>{text}</Box>}</Typography>
-                {d?.evidence?.length > 0 && <Box mt={0.5}>{chips(d.evidence.map((e) => ({ ...e, siteId: s.id })))}</Box>}
-              </Box>
-            ); })}
-            {themeChip(themeIdOfFeature(m.feature))}
-          </Stack>
+          siteRows(sites.filter((s) => ['yes', 'partial'].includes(m.values?.[s.id])).map((s) => ({ s, text: cleanNote(fnOf(s, m.feature)?.detail) })).filter((x) => x.text))
         )))}
         {!shown.length && <Typography fontSize={13} color="text.disabled" py={1}>{mode === 'diff' ? '各站功能狀態相同' : '沒有共同狀態的功能'}</Typography>}
       </>)}
@@ -228,17 +240,11 @@ function DiffMatrix({ c, sites, results, chips, report, themes, onTheme }) {
           <Typography fontSize={14.5} fontWeight={700} mb={0.5}>體驗面向</Typography>
           {headRow('比較面向')}
           {topics.map((r) => rowBtn(`t-${r.topic}`, r.topic, sites.map((s) => verdictCell(r.cells[s.id], s)), (
-            <Stack gap={1.25}>
-              {/* 只列有資料的網站（不顯示領先／相近／較弱等狀態文字） */}
-              {sites.filter((s) => r.cells[s.id] && r.cells[s.id].verdict !== 'unknown').map((s) => { const cell = r.cells[s.id]; const pts = (a) => (a || []).map((x) => cleanNote(typeof x === 'string' ? x : x.text)).filter(Boolean); const pros = pts(cell.pros); const cons = pts(cell.cons); const text = cleanNote(cell.text); return (
-                <Box key={s.id}>
-                  <Typography fontSize={13.5} lineHeight={1.7}><b>{s.name}</b>{(pros.length > 0 || (!cons.length && text)) && <Box component="span" sx={{ ml: 1 }}>{pros.length ? pros.join('；') : text}</Box>}</Typography>
-                  {cons.length > 0 && <Typography fontSize={13} lineHeight={1.7} color="#b91c1c">待改善：{cons.join('；')}</Typography>}
-                  {cell.evidence?.length > 0 && <Box mt={0.5}>{chips(cell.evidence)}</Box>}
-                </Box>
-              ); })}
-              {themeChip(themeIdOfFeature(r.topic))}
-            </Stack>
+            siteRows(sites.filter((s) => r.cells[s.id] && r.cells[s.id].verdict !== 'unknown').map((s) => {
+              const cell = r.cells[s.id]; const pts = (a) => (a || []).map((x) => cleanNote(typeof x === 'string' ? x : x.text)).filter(Boolean);
+              const pros = pts(cell.pros); const cons = pts(cell.cons);
+              return { s, text: pros.length ? pros.join('；') : (!cons.length ? cleanNote(cell.text) : ''), cons };
+            }).filter((x) => x.text || x.cons.length))
           )))}
         </Box>
       )}
@@ -308,7 +314,6 @@ function DiffOpportunitySection({ results, sites, c, o, plan, chips, thumb, repo
   const themes = useMemo(() => groupThemes(plan), [plan]);
   const f = useMemo(() => featureSplit(coreMatrix(c), sites), [c, sites]);
   const own = sites.some((s) => s.isOwn);
-  const goTheme = (id) => { setOpenTheme(id); setTimeout(() => document.getElementById(`ca-theme-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 0); };
   if (!c && !o) return <Section title={title}><Box p={2}><NoData>資料不足：{results.compare?.project?.reason || '沒有進行競品比較'}</NoData></Box></Section>;
   return (<>
     <Section title={title}>
@@ -321,7 +326,7 @@ function DiffOpportunitySection({ results, sites, c, o, plan, chips, thumb, repo
           <Metric label={market ? '參考做法' : '改善主題'} value={`${themes.filter((t) => t.id !== 'keep').length} 類`} />
         </Box>
         <Box sx={{ display: 'grid', gridTemplateColumns: isMobile || report ? 'minmax(0,1fr)' : 'minmax(0, 6fr) minmax(0, 5fr)', gap: 3, mt: 2 }}>
-          {c ? <DiffMatrix c={c} sites={sites} results={results} chips={chips} report={report} themes={themes} onTheme={goTheme} /> : <NoData>沒有競品比較結果</NoData>}
+          {c ? <DiffMatrix c={c} sites={sites} results={results} report={report} /> : <NoData>沒有競品比較結果</NoData>}
           <Box minWidth={0}>
             <Stack direction="row" justifyContent="space-between" alignItems="baseline" mb={0.75}>
               <Typography fontSize={14.5} fontWeight={700}>{market ? '值得參考的做法' : '整合改善建議'}</Typography>
