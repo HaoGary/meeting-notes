@@ -15,7 +15,7 @@ export const KIND = { fact: ['市場事實', '#1d4ed8', '#dbeafe'], observation:
 
 const Tag = ({ c, label, title }) => <Chip size="small" label={label} title={title} sx={{ height: 22, fontSize: 12, fontWeight: 600, borderRadius: 1, color: c[0], bgcolor: c[1], '& .MuiChip-label': { px: 0.75 } }} />;
 export const KindTag = ({ kind }) => <Tag c={KIND[kind].slice(1)} label={KIND[kind][0]} />;
-const MetricChip = ({ m }) => (
+export const MetricChip = ({ m }) => (
   <Box component="span" sx={{ display: 'inline-block', px: 0.75, py: 0.25, mr: 0.75, mb: 0.5, borderRadius: 1, bgcolor: '#eff6ff', fontSize: 12.5, lineHeight: 1.5, maxWidth: '100%' }}>
     <Box component="span" sx={{ color: 'text.secondary', mr: 0.5 }}>{m.label}</Box>
     <Box component="span" sx={{ fontWeight: 700, color: '#1d4ed8', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{m.text}</Box>
@@ -27,7 +27,7 @@ const Row = ({ k, children }) => (
     <Box sx={{ fontSize: 13, lineHeight: 1.7, minWidth: 0, overflowWrap: 'anywhere', flex: 1 }}>{children}</Box>
   </Stack>
 );
-const sameCodes = (a = [], b = []) => [...a].sort().join() === [...b].sort().join();
+export const sameCodes = (a = [], b = []) => [...a].sort().join() === [...b].sort().join();
 
 // 功能建議：與「優先改善建議」相同的表格（灰表頭、格線）；點列展開競品現況、理由、價值、驗證（報告一律展開）
 function Suggestions({ list, market, report }) {
@@ -117,9 +117,10 @@ function PairTable({ head, rows, testid }) {
  * insight：ca_results agent='market' 的結果；industries：目前確認的產業代碼
  * ctl：{ canRun, running, disabledReason, onRun }
  */
-export default function MarketInsight({ insight, codes, ctl = {}, title = 'AI 市場洞察', report = false, actions, market: marketMode }) {
+// suggestionsOnly：市場分析總覽已在 AI 市場洞察卡顯示市場機會、依據與剔除說明，這裡只列功能建議
+export default function MarketInsight({ insight, codes, ctl = {}, title = 'AI 市場洞察', report = false, actions, market: marketMode, suggestionsOnly = false }) {
   const has = insight && !insight.insufficient;
-  const changed = has && !sameCodes(insight.industryCodes, codes);
+  const changed = has && !suggestionsOnly && !sameCodes(insight.industryCodes, codes);
   const action = ctl.canRun && (
     <Button size="small" variant={has ? 'outlined' : 'contained'} startIcon={ctl.running ? <CircularProgress size={14} /> : <AutoAwesomeOutlined />} disabled={ctl.running || !!ctl.disabledReason} onClick={ctl.onRun} title={ctl.disabledReason || ''} data-testid="ca-insight-run">
       {ctl.running ? '產生中' : has ? '重新產生' : '產生市場洞察'}
@@ -147,15 +148,15 @@ export default function MarketInsight({ insight, codes, ctl = {}, title = 'AI �
                 <Suggestions list={insight.suggestions} market={market} report={report} />
               </>)}
             </Box>
-            {!!insight.opportunities?.length && (
+            {!!insight.opportunities?.length && !suggestionsOnly && (
               <Box>
                 <PairTable testid="ca-insight-opps" head={['機會', '說明與市場指標']} rows={insight.opportunities.map((x) => [x.title,
                   <><Typography fontSize={13.5} lineHeight={1.65}>{x.detail}{x.sites?.length ? `（競品：${x.sites.join('、')}）` : ''}</Typography><Box mt={0.5}>{x.metrics.map((m) => <MetricChip key={m.id} m={m} />)}</Box></>])} />
               </Box>
             )}
           </Stack>
-          {!!insight.rejected && <Typography fontSize={12} color="text.secondary" sx={{ px: padX, py: 1, borderTop: '1px solid #eceae6' }}>已剔除 {insight.rejected} 條含未經資料庫驗證數字的內容</Typography>}
-          {!!insight.weakLinks && <Typography fontSize={12} color="text.secondary" sx={{ px: padX, py: 1, borderTop: '1px solid #eceae6' }} data-testid="ca-insight-weak">已略過 {insight.weakLinks} 條市場數據無法直接支持的對應（只有整體產業指標，或屬於加盟、介面設計等市場數據無法說明的類型）</Typography>}
+          {!!insight.rejected && !suggestionsOnly && <Typography fontSize={12} color="text.secondary" sx={{ px: padX, py: 1, borderTop: '1px solid #eceae6' }}>已剔除 {insight.rejected} 條含未經資料庫驗證數字的內容</Typography>}
+          {!!insight.weakLinks && !suggestionsOnly && <Typography fontSize={12} color="text.secondary" sx={{ px: padX, py: 1, borderTop: '1px solid #eceae6' }} data-testid="ca-insight-weak">已略過 {insight.weakLinks} 條市場數據無法直接支持的對應（只有整體產業指標，或屬於加盟、介面設計等市場數據無法說明的類型）</Typography>}
         </>)}
       </Box>
     </Section>

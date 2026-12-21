@@ -15,7 +15,7 @@ import { Section } from './OverviewTab';
 import { Empty } from './common';
 import { SourceChip } from './IndustryField';
 import { DOC_TABLE_SX } from './doc';
-import MarketInsight from './MarketInsight';
+import MarketInsight, { MetricChip, sameCodes } from './MarketInsight';
 import { VocBrands, VocNeeds } from './VocSection';
 import PopulationSection, { AGE_PRESETS, presetFromAudience } from './PopulationSection';
 import { isMarketMode } from './constants';
@@ -443,7 +443,12 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
                 <TrendingUp sx={{ fontSize: 18, color: '#047857', mt: '2px' }} />
                 <Box minWidth={0}>
                   <Typography fontSize={14} fontWeight={700}>市場機會</Typography>
-                  {insight.opportunities.slice(0, 2).map((x, i) => <Typography key={i} fontSize={13.5} color="text.secondary" lineHeight={1.7} data-testid="ca-market-opportunity">{x.title}：{x.detail}</Typography>)}
+                  {insight.opportunities.slice(0, 2).map((x, i) => (
+                    <Box key={i} data-testid="ca-market-opportunity">
+                      <Typography fontSize={13.5} color="text.secondary" lineHeight={1.7}>{x.title}：{x.detail}{showInsight && x.sites?.length ? `（競品：${x.sites.join('、')}）` : ''}</Typography>
+                      {showInsight && x.metrics?.length > 0 && <Box mt={0.5}>{x.metrics.map((mm) => <MetricChip key={mm.id} m={mm} />)}</Box>}
+                    </Box>
+                  ))}
                 </Box>
               </Stack>
             )}
@@ -454,11 +459,18 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
               </Stack>
             )}
           </Stack>
-          {insight && !insight.insufficient && insightCtl && (
+          {showInsight && insight && !insight.insufficient && (
+            <Stack gap={0.25} mt={1.25} data-testid="ca-market-brief-notes">
+              {!sameCodes(insight.industryCodes, confirmed.map((x) => x.code)) && <Alert severity="warning" sx={{ fontSize: 13 }}>產業已變更，請重新產生。</Alert>}
+              {!!insight.rejected && <Typography fontSize={12} color="text.secondary">已剔除 {insight.rejected} 條含未經資料庫驗證數字的內容</Typography>}
+              {!!insight.weakLinks && <Typography fontSize={12} color="text.secondary">已略過 {insight.weakLinks} 條市場數據無法直接支持的對應</Typography>}
+            </Stack>
+          )}
+          {insight && !insight.insufficient && insightCtl && (insight.opportunities?.length > 0 || insight.rejected || insight.weakLinks || (!actions && insight.suggestions?.length > 0)) && (
             <Button size="small" onClick={() => setShowInsight((v) => !v)} aria-expanded={showInsight} endIcon={<ExpandMore sx={{ transform: showInsight ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />} sx={{ mt: 1, px: 0.75, fontSize: 12.5 }}>{showInsight ? '收合依據' : '查看依據'}</Button>
           )}
         </Paper>
-        {showInsight && insightCtl && <MarketInsight insight={insight} codes={confirmed.map((x) => x.code)} ctl={{ ...insightCtl, canRun: false }} actions={actions} market={isMarketMode(project)} />}
+        {showInsight && insightCtl && !actions && insight?.suggestions?.length > 0 && <MarketInsight insight={insight} codes={confirmed.map((x) => x.code)} ctl={{ ...insightCtl, canRun: false }} actions={actions} market={isMarketMode(project)} title="功能建議" suggestionsOnly />}
         {/* 重點指標 */}
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: 1.5 }} data-testid="ca-market-kpis">
           {warn.length ? (<>
@@ -486,7 +498,7 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
             </Stack>
           ) : <Typography fontSize={13.5} color="text.secondary">{voc?.error ? `這次沒有取得市場口碑（${voc.error}）。` : voc ? '公開評論中沒有消費者負面痛點。' : '產生市場洞察後顯示。'}</Typography>, pains.length ? '依公開來源中的消費者心得統計' : null, 'ca-market-pains')}
           {card('潛在客群人口分布', <PopTop api={api} audience={project.settings?.audience} onAll={() => setTab('people')} />, null, 'ca-market-pop')}
-          {entrants && card('新進業者比較', <EntrantBars data={entrants} />, growth != null ? (growth > 0.05 ? '新進業者增加，值得關注競爭變化' : growth < -0.05 ? '新進業者減少' : '新進業者與前期相近') : null, 'ca-market-entrant-bars')}
+          {entrants && card('新進業者比較', <EntrantBars data={entrants} />, entrants.index != null ? `增幅為全部行業的 ${entrants.index.toFixed(2)} 倍${entrants.index >= ENTRANT_INDEX ? '，增加得比整體快' : ''}` : null, 'ca-market-entrant-bars')}
         </Box>
         {voc?.brands?.length > 0 && card('品牌口碑比較', <VocBrands voc={voc} legend />, null, 'ca-market-brands')}
       </>)}
@@ -498,8 +510,7 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
       )}
       {data && o.hasData && tab === 'competition' && (<>
         {entrants && <Section title="新進入者" extra={<Typography fontSize={12.5} color="text.secondary">每月新設立家數・近 24 個月</Typography>}><Box sx={{ p: { xs: 1.5, sm: 2 } }}><NewEntrants data={entrants} compact={isMobile} /></Box></Section>}
-        {voc?.brands?.length > 0 && <Section title="品牌口碑比較"><Box sx={{ p: { xs: 1.5, sm: 2 } }}><VocBrands voc={voc} legend /></Box></Section>}
-        {!entrants && !voc?.brands?.length && <Typography fontSize={13.5} color="text.secondary">沒有競爭資料。</Typography>}
+        {!entrants && <Typography fontSize={13.5} color="text.secondary">沒有競爭資料。</Typography>}
       </>)}
       {data && o.hasData && (
         <Section title={<Stack direction="row" alignItems="center" gap={0.75} component="span"><InfoOutlined sx={{ fontSize: 17, color: 'text.secondary' }} /><span>資料來源、統計定義與限制</span></Stack>} open={showSources} onToggle={() => setShowSources((v) => !v)}>

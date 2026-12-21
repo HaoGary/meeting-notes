@@ -656,15 +656,15 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   await expect(m.getByRole('img', { name: '新設業者：前 12 個月 240 家、近 12 個月 296 家' })).toBeVisible();
   await expect(page.getByTestId('ca-voc-sentiment')).toContainText('消費者來源 11：負面 6・中立 2・正面 3');
   await expect(page.getByTestId('ca-voc-sentiment')).toContainText('消費者來源 3：負面 1・中立 0・正面 2・樣本不足');
-  // 完整市場洞察收在「查看依據」
+  await expect(m.getByTestId('ca-market-entrant-bars')).toContainText('增幅為全部行業的 1.20 倍，增加得比整體快'); // 不重複競爭壓力那句
+  // 依據直接展開在市場機會下方（市場指標、剔除說明），不再重複一個 AI 市場洞察區塊
+  await expect(page.getByTestId('ca-insight')).toHaveCount(0);
   await m.getByRole('button', { name: '查看依據' }).click();
-  const ins = page.getByTestId('ca-insight');
-  await expect(ins.getByTestId('ca-insight-destinations')).toHaveCount(0);
-  await expect(ins.getByTestId('ca-insight-item')).toHaveCount(0);
-  await expect(ins.getByTestId('ca-insight-opps')).toContainText('旺季前導購');
-  await expect(ins.getByTestId('ca-insight-verify')).toHaveCount(0); // 待驗證已移除
-  await expect(ins.getByText('市場事實')).toHaveCount(0);
-  await expect(ins.getByText(/已剔除 1 條含未經資料庫驗證數字的內容/)).toBeVisible();
+  await expect(m.getByTestId('ca-market-opportunity').first()).toContainText('旺季月份（季節指數最高）');
+  await expect(m.getByTestId('ca-market-opportunity').first()).toContainText('（競品：示範旅行社 B）');
+  await expect(m.getByTestId('ca-market-brief-notes')).toContainText('已剔除 1 條含未經資料庫驗證數字的內容');
+  await expect(page.getByTestId('ca-insight')).toHaveCount(0);
+  await expect(page.getByText('AI 市場洞察', { exact: true })).toHaveCount(1);
   // 資料來源、統計定義與限制：低估警示、淡旺季、縣市、來源
   await expect(m.getByRole('table', { name: '各月份電子發票金額' })).toHaveCount(0);
   await m.getByRole('button', { name: '資料來源、統計定義與限制' }).click();
@@ -678,8 +678,8 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   await m.getByRole('tab', { name: '消費需求' }).click();
   const voc = page.getByTestId('ca-voc');
   const sum = voc.getByTestId('ca-voc-summary');
-  await expect(sum).toContainText('消費者最關注客服與售後7 個消費者來源');
-  await expect(sum).toContainText('最多負面提及客服與售後5 個負面來源');
+  await expect(sum).toContainText('最受關注・負面最多客服與售後7 個消費者來源・5 個負面'); // 同一主題合併
+  await expect(sum).not.toContainText('最多負面提及');
   await expect(sum).toContainText('建議改善方向資訊透明旅客希望團費包含項目能清楚比較');
   const rows = voc.getByTestId('ca-voc-theme');
   await expect(rows).toHaveCount(3);
@@ -699,6 +699,7 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   await expect(ai).toContainText('AI 重點摘要');
   await expect(ai).toContainText('報名後的客服回覆速度是最常被提到的不滿產業共通痛點・客服與售後');
   await expect(ai).toContainText('競品旺季價格被認為偏高競品服務差異・價格・單一來源');
+  await expect(ai).not.toContainText('旅客希望團費包含項目能清楚比較'); // 已在建議改善方向
   // 客群分布：戶籍人口（示範資料）；選擇目標年齡層與縣市
   await m.getByRole('tab', { name: '客群分布' }).click();
   const pop = m.getByTestId('ca-market-population');
@@ -717,7 +718,7 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   await expect(ent).toContainText('近 12 個月（2025/12–2026/11）新設 296 家，前 12 個月 240 家（+23.3%）。相對全部行業為 1.20 倍，新設立增加得比整體快。');
   await expect(ent.getByRole('img', { name: '近 24 個月每月新設立家數' })).toBeVisible();
   await expect(ent).toContainText('近 12 個月新設最多的縣市：臺北市 96 家、新北市 58 家、臺中市 41 家');
-  await expect(page.getByTestId('ca-voc-sentiment')).toBeVisible();
+  await expect(page.getByTestId('ca-voc-sentiment')).toHaveCount(0); // 品牌口碑在總覽，不重複
   // 期間：全部（從資料最早月份開始）
   await m.getByRole('tab', { name: '市場總覽' }).click();
   await m.getByRole('combobox', { name: '期間' }).click(); await page.getByRole('option', { name: '全部' }).click();

@@ -77,6 +77,16 @@ export function VocNeeds({ voc }) {
   const top = (k) => [...themes].sort((a, b) => (b[k] || 0) - (a[k] || 0))[0];
   const most = top('sources'); const neg = top('negative');
   const advice = ADVICE_KINDS.map((k) => (voc.insights || []).find((x) => x.kind === k && x.refs?.length)).find(Boolean); // 依改善機會、未被滿足的需求…的順序取第一則
+  // 最關注與負面最多是同一個主題時合併成一張，不重複顯示
+  const same = most?.sources > 0 && neg?.negative > 0 && most.id === neg.id;
+  const cards = [
+    ...(same ? [{ label: '最受關注・負面最多', value: most.topic, sub: `${most.sources} 個消費者來源・${neg.negative} 個負面`, color: '#b91c1c' }]
+      : [...(most?.sources > 0 ? [{ label: '消費者最關注', value: most.topic, sub: `${most.sources} 個消費者來源`, color: 'primary.main' }] : []),
+        ...(neg?.negative > 0 ? [{ label: '最多負面提及', value: neg.topic, sub: `${neg.negative} 個負面來源`, color: '#b91c1c' }] : [])]),
+    ...(advice ? [{ label: '建議改善方向', value: topic(advice.refs[0]), sub: advice.text }] : []),
+  ];
+  // AI 重點摘要不重複列出已放在「建議改善方向」的那一則
+  const insights = (voc.insights || []).filter((x) => x !== advice);
   const ranked = [...themes].sort((a, b) => (b[view] || 0) - (a[view] || 0));
   const max = Math.max(1, ...ranked.map((t) => t[view] || 0));
   const cur = themes.find((t) => t.id === sel) || null;
@@ -86,10 +96,8 @@ export function VocNeeds({ voc }) {
   return (
     <Stack gap={2.5} data-testid="ca-voc">
       {/* 重點卡片 */}
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' }, gap: 1.5 }} data-testid="ca-voc-summary">
-        {most?.sources > 0 && <SummaryCard label="消費者最關注" value={most.topic} sub={`${most.sources} 個消費者來源`} color="primary.main" />}
-        {neg?.negative > 0 && <SummaryCard label="最多負面提及" value={neg.topic} sub={`${neg.negative} 個負面來源`} color="#b91c1c" />}
-        {advice && <SummaryCard label="建議改善方向" value={topic(advice.refs[0])} sub={advice.text} />}
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: `repeat(${cards.length || 1}, 1fr)` }, gap: 1.5 }} data-testid="ca-voc-summary">
+        {cards.map((c) => <SummaryCard key={c.label} {...c} />)}
       </Box>
       {/* 市場關注主題 */}
       <Box sx={{ borderTop: '1px solid #eceae6', pt: 2 }} data-testid="ca-voc-themes">
@@ -154,11 +162,11 @@ export function VocNeeds({ voc }) {
         </Stack>
       </Box>
       {/* AI 重點摘要 */}
-      {!!voc.insights?.length && (
+      {insights.length > 0 && (
         <Box sx={{ borderTop: '1px solid #eceae6', pt: 2 }} data-testid="ca-voc-insights">
           <Typography fontSize={15} fontWeight={700} mb={1.5}>AI 重點摘要</Typography>
           <Stack gap={1.75}>
-            {voc.insights.map((x, i) => {
+            {insights.map((x, i) => {
               const Icon = KIND_ICON[x.kind] || LightbulbOutlined;
               return (
                 <Stack key={i} direction="row" gap={1.25} alignItems="flex-start">
