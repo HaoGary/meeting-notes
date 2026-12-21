@@ -122,7 +122,7 @@ function usePickSite(project, data) {
 export const VAL = {
   yes: { icon: CheckCircle, color: '#059669', label: '有' },
   partial: { icon: RemoveCircleOutline, color: '#d97706', label: '部分' },
-  not_found: { icon: HighlightOff, color: '#d1d5db', label: '無' }, // AI 依頁面文字與截圖判定，找不到即為「無」
+  not_found: { icon: HighlightOff, color: '#d1d5db', label: '未觀察到' }, // 擷取的頁面中沒有看到，不代表網站沒有
   no: { icon: HighlightOff, color: '#d1d5db', label: '沒有' },
   none: { icon: HelpOutline, color: '#e5e7eb', label: '無分析' },
   unverified: { icon: HelpOutline, color: '#9ca3af', label: '未驗證' },

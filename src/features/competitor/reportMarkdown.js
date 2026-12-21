@@ -4,10 +4,12 @@
 // - 內容全部取自已存的分析結果，不另外呼叫 AI；章節編號與畫面相同
 import { buildActionPlan } from './actionPlan';
 import { SWOT_CELLS, buildSwot } from './swot';
-import { CORE_FEATURES, chapterLabel, hasFeatureChapter, isMarketMode, reportChapters } from './constants';
+import { CORE_FEATURES, chapterLabel, isMarketMode, reportChapters } from './constants';
+import { featureSplit, groupThemes } from './opportunity';
 
 const ok = (d) => (d && !d.insufficient ? d : null);
-const VAL = { yes: '有', partial: '部分', not_found: '無', no: '沒有', unverified: '未驗證' };
+const VAL = { yes: '有', partial: '部分', not_found: '未觀察到', no: '沒有', unverified: '未驗證' };
+const VERDICT_TXT = { lead: '▲領先', par: '●相近', lag: '▼較弱' };
 const SEV = { high: '高', medium: '中', low: '低' };
 const SEV_ORDER = { high: 0, medium: 1, low: 2 };
 const SRC = { observed: '競品觀察', ai: 'AI 規劃建議' };
@@ -39,13 +41,11 @@ export function buildReportBlocks({ project: p, results, threats = null, digest 
   // 整合行動清單（與畫面相同）：市場洞察的功能建議、威脅對應到改善建議
   const mkp = ok(results.market?.project);
   const actionPlan = buildActionPlan({ items: o?.items || [], suggestions: mkp?.suggestions || [], threats: threats || [], market: isMarketMode(p) });
-  const items = actionPlan.items.filter((x) => !x.offTopic); const extra = actionPlan.items.filter((x) => x.offTopic); // 主題以外的發現另列
   const LV = { high: '高', medium: '中', low: '低' };
   const refText = (x) => [...x.refs.market.map((m) => `市場：${m.marketFinding}${m.metrics?.length ? `（${m.metrics.map((y) => `${y.label} ${y.text}`).join('；')}）` : ''}`),
     ...x.refs.threats.map((t) => `威脅：${t.name}（${LV[t.level]} ${t.score}）`), ...(x.raisedFrom ? [`原為 ${x.raisedFrom}，因高風險威脅調升`] : [])].join('；');
   const keyNames = c?.keyFeatures?.items?.length ? c.keyFeatures.items.map((x) => x.feature) : CORE_FEATURES;
   const core = (c?.matrix || []).filter((x) => keyNames.includes(x.feature));
-  const featureSection = hasFeatureChapter(c);
 
   // 封面
   h(1, p.name);
@@ -63,73 +63,74 @@ export function buildReportBlocks({ project: p, results, threats = null, digest 
     table(['', '重點'], SWOT_CELLS.map(([k, label]) => { const x = swot[k]; return [`${k} ${label}`, x.items.length ? x.items.map((y, i) => `${i + 1}. ${y.text}${y.sub ? `（${y.sub}）` : ''}`).join('；') + (x.more ? `；另有 ${x.more} 項` : '') : x.empty]; }));
   }
 
-  // 2. 競品比較：一個網站一組「優點／缺點」欄
-  h(2, chap('compare'));
-  if (!c) para(`資料不足：${results.compare?.project?.reason || '沒有進行競品比較'}`);
+  // 2. 競品差異與改善機會：指標與洞察 → 功能差異 → 體驗面向 → 依主題整合的改善建議 → 各網站詳細分析（內容與畫面相同）
+  h(2, chap('diff'));
+  const fsplit = featureSplit(core, sites);
+  const themes = groupThemes(actionPlan);
+  if (!c && !o) para(`資料不足：${results.compare?.project?.reason || '沒有進行競品比較'}`);
   else {
-    const head = ['比較面向', ...sites.flatMap((s) => [`${siteName(s)}・優點`, `${siteName(s)}・缺點`])];
-    const rows = [];
-    for (const r of c.rows || []) rows.push([r.topic, ...sites.flatMap((s) => {
-      const cell = r.cells?.[s.id] || { verdict: 'unknown' };
-      if (cell.verdict === 'unknown') return ['資料不足', ''];
-      if (!cell.pros && !cell.cons) return [cell.text || '—', ''];
-      return [joinPts(cell.pros), joinPts(cell.cons)];
-    })]);
-    if (c.perSite) rows.push(['整體評估', ...sites.flatMap((s) => { const ps = c.perSite[s.id]; return ps ? [joinPts((ps.strengths || []).slice(0, 3)), joinPts((ps.weaknesses || []).slice(0, 3))] : ['資料不足', '']; })]);
-    if (!shots) {
-      const cited = new Set(c.cited || []);
-      rows.push(['響應式', ...sites.flatMap((s) => {
-        const d = results.rwd?.[s.id];
-        if (!d) return ['未分析', ''];
-        if (d.insufficient) return ['資料不足', ''];
-        const list = (d.issues || []).map((x, i) => ({ src: `rwd:issue:${i}`, ...x })).filter((x) => !cited.has(`${s.id}|${x.src}`)).sort((a, b) => (SEV_ORDER[a.severity] ?? 2) - (SEV_ORDER[b.severity] ?? 2));
-        if (!(d.issues || []).length) return ['沒有明顯問題', ''];
-        if (!list.length) return ['重點已列於上方', ''];
-        return [list.slice(0, 2).map((x) => `【影響${SEV[x.severity] || '低'}】${x.title}`).join('；') + (list.length > 2 ? `；另有 ${list.length - 2} 項` : ''), ''];
-      })]);
+    const own = sites.some((s) => s.isOwn);
+    para([own ? `我方優勢 ${fsplit.ownLead.length} 項${fsplit.ownLead.length ? `（${fsplit.ownLead.map((x) => x.feature).join('、')}）` : ''}` : `各站都有 ${fsplit.allHave.length} 項`,
+      `功能差異 ${fsplit.diff.length} 項（共比較 ${core.length} 項）`, `${market ? '參考做法' : '改善主題'} ${themes.filter((t) => t.id !== 'keep').length} 類（整合 ${themes.reduce((n, t) => n + t.entries.length, 0)} 項建議）`].join('・'));
+    if (c?.summary) para(`**綜合洞察**：${c.summary}`);
+    if (core.length) {
+      h(3, '功能差異');
+      featureTable(fsplit.diff);
+      if (fsplit.same.length) note(`各站狀態相同：${fsplit.same.map((x) => `${x.feature}（${VAL[x.values?.[sites[0].id]] || '無分析'}）`).join('、')}。「未觀察到」＝擷取的頁面中沒有看到，不代表網站沒有。`);
     }
-    table(head, rows);
-    if (c.dimensions?.length) {
-      h(3, '體驗分數（0–100）');
-      table(['面向', ...sites.map(siteName)], c.dimensions.map((d) => [d.label, ...sites.map((s) => (d.scores?.[s.id] ?? '—'))]));
+    const topics = (c?.rows || []).filter((r) => r.cells);
+    if (topics.length) {
+      h(3, '體驗面向');
+      table(['比較面向', ...sites.map(siteName)], topics.map((r) => [r.topic, ...sites.map((s) => {
+        const cell = r.cells?.[s.id] || { verdict: 'unknown' };
+        if (cell.verdict === 'unknown') return '資料不足';
+        const pros = cell.pros?.length ? joinPts(cell.pros) : ''; const cons = cell.cons?.length ? joinPts(cell.cons) : '';
+        return [VERDICT_TXT[cell.verdict] || '', pros && `做法：${pros}`, cons && `待改善：${cons}`, !pros && !cons && cell.text].filter(Boolean).join('；');
+      })]));
     }
-    if (!featureSection && c.matrix?.length) { h(3, '功能差異'); featureTable(); }
+    h(3, market ? '值得參考的做法' : '整合改善建議');
+    if (!o) para(`沒有產生${market ? '可參考的做法' : '改善建議'}`);
+    else if (!themes.length) para('沒有依據足夠的建議');
+    for (const t of themes) {
+      B.push({ t: 'h4', text: `${t.id !== 'keep' && t.priority ? `${t.priority}｜` : ''}${t.name}` });
+      note(`成本：${t.cost}・整合 ${t.entries.length} 項・來源：${t.sources.join('、')}`);
+      for (const e of t.entries) {
+        const x = e.it;
+        if (e.kind === 'market') { para(`**市場 ${x.priority || ''}｜${x.feature}**：${x.reason ? `${x.reason}｜` : ''}${x.marketFinding}${x.metrics?.length ? `（${x.metrics.map((y) => `${y.label} ${y.text}`).join('；')}）` : ''}`); continue; }
+        if (e.kind === 'threat') { para(`**威脅｜${x.name}**：${String(x.strategy || '').replace(/\*\*/g, '')}`); continue; }
+        para(`**${market ? '' : `${x.priority}｜`}${x.title}**（${e.source}）`);
+        if (market) table(['項目', '內容'], [['常見缺口', x.problem], ['參考做法', x.solution], ['效益', x.benefit], ['面向・成本', `${x.area}・成本${x.cost}`], ...(refText(x) ? [['相關依據', refText(x)]] : [])]);
+        else if (x.current) table(['項目', '內容'], [...(x.defectType ? [['類型', x.defectType], ['判斷方法', (x.methods || []).join('、')]] : []), ['我方現況', x.current], ...(x.competitor ? [['競品做法', x.competitor]] : []), ['差距', x.gap], ...(x.userImpact ? [['使用者影響', x.userImpact]] : []), ...(x.businessImpact ? [['商業影響', `${x.businessImpact}（推論）`]] : []), ...(x.verify ? [['先確認', x.verify]] : []), ...(x.solution ? [['改善做法', x.solution]] : []),
+          ['影響任務', x.taskLabel || x.task], ['驗證指標', x.metric], ['判斷依據', String(x.basis || '').replace(/（[^）]*截圖）/, '')], ['面向・成本', `${x.area}・成本${x.cost}`], ...(refText(x) ? [['相關依據', refText(x)]] : [])]);
+        else table(['項目', '內容'], [['問題', x.problem], ['改善方案', x.solution], ['預期效益', x.benefit], ['面向・成本', `${x.area}・成本${x.cost}`], ...(refText(x) ? [['相關依據', refText(x)]] : [])]);
+      }
+    }
+    // 各網站詳細分析：整體評估、響應式發現、體驗分數
+    if (c && (c.perSite || !shots || c.dimensions?.length)) {
+      h(3, '各網站詳細分析');
+      const rows = [];
+      const pts = (a) => (a?.length ? joinPts(a.slice(0, 3)) : '');
+      if (c.perSite) rows.push(['整體評估', ...sites.map((s) => { const ps = c.perSite[s.id]; return ps ? [pts(ps.strengths) && `優勢：${pts(ps.strengths)}`, pts(ps.weaknesses) && `待改善：${pts(ps.weaknesses)}`].filter(Boolean).join('；') || '—' : '資料不足'; })]);
+      if (!shots) {
+        const cited = new Set(c.cited || []);
+        rows.push(['響應式', ...sites.map((s) => {
+          const d = results.rwd?.[s.id];
+          if (!d) return '未分析';
+          if (d.insufficient) return '資料不足';
+          const list = (d.issues || []).map((x, i) => ({ src: `rwd:issue:${i}`, ...x })).filter((x) => !cited.has(`${s.id}|${x.src}`)).sort((a2, b2) => (SEV_ORDER[a2.severity] ?? 2) - (SEV_ORDER[b2.severity] ?? 2));
+          if (!(d.issues || []).length) return '沒有明顯問題';
+          if (!list.length) return '重點已列於上方';
+          return list.slice(0, 2).map((x) => `【影響${SEV[x.severity] || '低'}】${x.title}`).join('；') + (list.length > 2 ? `；另有 ${list.length - 2} 項` : '');
+        })]);
+      }
+      table(['項目', ...sites.map(siteName)], rows);
+      if (c.dimensions?.length) table(['體驗分數（0–100）', ...sites.map(siteName)], c.dimensions.map((d) => [d.label, ...sites.map((s) => (d.scores?.[s.id] ?? '—'))]));
+    }
   }
-  function featureTable() {
+  function featureTable(list) {
     const reason = (name) => c.keyFeatures?.items?.find((x) => x.feature === name)?.reason;
     table(['功能', ...sites.map(siteName), ...(c.keyFeatures?.items?.length ? ['挑選理由'] : [])],
-      core.map((x) => [x.feature, ...sites.map((s) => VAL[x.values?.[s.id]] || '無分析'), ...(c.keyFeatures?.items?.length ? [reason(x.feature) || ''] : [])]));
-    note(c.keyFeatures?.items?.length ? `依${c.keyFeatures.basis || '網站內容'}由 AI 挑選的重要功能。` : '10 項核心功能。');
-  }
-
-  // 3. 功能差異
-  if (featureSection) { h(2, chap('features')); featureTable(); }
-
-  // 4. 優先改善建議／值得參考的做法
-  h(2, chap('actions'));
-  if (!o) para(`沒有產生${market ? '可參考的做法' : '改善建議'}`);
-  else if (!items.length) para(extra.length ? '沒有和主題相關的建議' : '沒有依據足夠的建議');
-  else if (market) {
-    const list = items.slice().sort((a, b) => (b.sites?.length || 0) - (a.sites?.length || 0));
-    table(['做法', '常見缺口', '參考做法', '效益', '面向', '成本', '相關依據'], list.map((x) => [x.title, x.problem, x.solution, x.benefit, x.area, x.cost, refText(x)]));
-  } else if (items.some((x) => x.current)) {
-    for (const x of items) {
-      h(3, `${x.priority}｜${x.title}`);
-      table(['項目', '內容'], [...(x.defectType ? [['類型', x.defectType], ['判斷方法', (x.methods || []).join('、')]] : []), ['我方現況', x.current], ...(x.competitor ? [['競品做法', x.competitor]] : []), ['差距', x.gap], ...(x.userImpact ? [['使用者影響', x.userImpact]] : []), ...(x.businessImpact ? [['商業影響', `${x.businessImpact}（推論）`]] : []), ...(x.verify ? [['先確認', x.verify]] : []), ...(x.solution ? [['改善做法', x.solution]] : []),
-        ['影響任務', x.taskLabel || x.task], ['驗證指標', x.metric], ['判斷依據', String(x.basis || '').replace(/（[^）]*截圖）/, '')], ['面向・成本', `${x.area}・成本${x.cost}`], ...(refText(x) ? [['相關依據', refText(x)]] : [])]);
-    }
-  } else {
-    table(['優先級', '建議', '問題', '改善方案', '預期效益', '面向', '成本', '相關依據'], items.map((x) => [x.priority, x.title, x.problem, x.solution, x.benefit, x.area, x.cost, refText(x)]));
-  }
-  if (extra.length) {
-    h(3, `其他發現（${extra.length}）`);
-    table(['優先級', '建議', '現況', '改善做法', '面向・成本'], extra.map((x) => [x.priority, x.title, x.current || x.problem, x.solution, `${x.area}・成本${x.cost}`]));
-  }
-  const om = actionPlan.others;
-  if (o && (om.market.length || om.threats.length)) {
-    h(3, `其他來源建議（${om.market.length + om.threats.length}）`);
-    table(['來源', '建議', '依據'], [...om.market.map((x) => [`市場 ${x.priority || ''}`.trim(), x.feature, `${x.reason ? `${x.reason}｜` : ''}${x.marketFinding}${x.metrics?.length ? `（${x.metrics.map((y) => `${y.label} ${y.text}`).join('；')}）` : ''}`]),
-      ...om.threats.map((t) => ['威脅', t.name, String(t.strategy || '').replace(/\*\*/g, '')])]);
+      list.map((x) => [x.feature, ...sites.map((s) => VAL[x.values?.[s.id]] || '無分析'), ...(c.keyFeatures?.items?.length ? [reason(x.feature) || ''] : [])]));
   }
 
   // 5. 建議功能與流程

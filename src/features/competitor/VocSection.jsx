@@ -123,7 +123,7 @@ export function VocNeeds({ voc, sites = [] }) {
       {/* 市場關注主題 */}
       <Box sx={{ borderTop: '1px solid #eceae6', pt: 2 }} data-testid="ca-voc-themes">
         <Typography fontSize={15} fontWeight={700} mb={1.25}>市場關注主題</Typography>
-        <Stack direction="row" gap={0.75} flexWrap="wrap" role="tablist" aria-label="主題排序">
+        <Stack direction="row" gap={0.75} flexWrap="wrap" mb={1.5} role="tablist" aria-label="主題排序">
           {VIEWS.map(([k, l]) => (
             <Button key={k} role="tab" aria-selected={view === k} size="small" onClick={() => setView(k)}
               sx={{ borderRadius: 99, px: 1.75, fontSize: 13.5, color: view === k ? 'text.primary' : 'text.secondary', bgcolor: view === k ? '#efeeec' : 'transparent', fontWeight: view === k ? 700 : 400, '&:hover': { bgcolor: '#f3f2f0' } }}>{l}</Button>

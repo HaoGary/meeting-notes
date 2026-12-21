@@ -273,13 +273,11 @@ export const hasFeatureChapter = (c) => {
   return core && verdicts;
 };
 export function reportChapters({ project, results = {} }) {
-  const c = usable(results.compare?.project);
   const shots = project?.settings?.mode === 'shots';
   const list = [
     { key: 'summary', title: '整體分析摘要' },
-    { key: 'compare', title: '競品比較' },
-    hasFeatureChapter(c) && { key: 'features', title: '功能差異' },
-    { key: 'actions', title: isMarketMode(project) ? '值得參考的做法' : '優先改善建議' },
+    // 競品比較、功能差異、優先改善建議整合為一章（功能矩陣、體驗面向、依主題合併的改善建議、各網站詳細分析）
+    { key: 'diff', title: isMarketMode(project) ? '競品差異與值得參考的做法' : '競品差異與改善機會' },
     results.function?.project?.kind === 'flowplan' && { key: 'flowplan', title: '建議功能與流程' },
     !shots && usable(results.market?.project) && { key: 'market', title: '市場數據與產品機會' },
   ].filter(Boolean);

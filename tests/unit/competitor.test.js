@@ -84,21 +84,22 @@ const labels = (project, results) => reportChapters({ project, results }).map((x
 describe('reportChapters', () => {
   it('完整資料：6 章依序編號', () => {
     expect(labels({ settings: {}, sites: sitesOwn }, { compare: { project: verdictCompare }, function: { project: { kind: 'flowplan' } }, market: { project: { summary: 'x' } } }))
-      .toEqual(['1. 整體分析摘要', '2. 競品比較', '3. 功能差異', '4. 優先改善建議', '5. 建議功能與流程', '6. 市場數據與產品機會']);
+      .toEqual(['1. 整體分析摘要', '2. 競品差異與改善機會', '3. 建議功能與流程', '4. 市場數據與產品機會']);
   });
-  it('沒有判定（舊格式）不獨立功能差異章，後面遞補；市場研究模式改為「值得參考的做法」', () => {
+  it('競品比較、功能差異、改善建議整合為一章；市場研究模式改為「競品差異與值得參考的做法」', () => {
     const old = { ...verdictCompare, rows: [] };
-    expect(labels({ settings: {}, sites: sitesMarket }, { compare: { project: old } })).toEqual(['1. 整體分析摘要', '2. 競品比較', '3. 值得參考的做法']);
+    expect(labels({ settings: {}, sites: sitesMarket }, { compare: { project: old } })).toEqual(['1. 整體分析摘要', '2. 競品差異與值得參考的做法']);
   });
   it('截圖分析不顯示市場章；資料不足的結果視為沒有', () => {
     expect(labels({ settings: { mode: 'shots' }, sites: sitesOwn }, { compare: { project: verdictCompare }, market: { project: { summary: 'x' } } }))
-      .toEqual(['1. 整體分析摘要', '2. 競品比較', '3. 功能差異', '4. 優先改善建議']);
+      .toEqual(['1. 整體分析摘要', '2. 競品差異與改善機會']);
     expect(labels({ settings: {}, sites: sitesOwn }, { compare: { project: { ...verdictCompare, insufficient: true } }, market: { project: { insufficient: true } } }))
-      .toEqual(['1. 整體分析摘要', '2. 競品比較', '3. 優先改善建議']);
+      .toEqual(['1. 整體分析摘要', '2. 競品差異與改善機會']);
   });
   it('chapterLabel：沒有的章節回傳 null', () => {
     const ch = reportChapters({ project: { settings: {}, sites: sitesOwn }, results: {} });
-    expect(chapterLabel(ch, 'actions')).toBe('3. 優先改善建議');
+    expect(chapterLabel(ch, 'diff')).toBe('2. 競品差異與改善機會');
+    expect(chapterLabel(ch, 'actions')).toBeNull();
     expect(chapterLabel(ch, 'flowplan')).toBeNull();
   });
   it('isMarketMode 與 hasFeatureChapter（也接受 Worker 的 is_own 欄位）', () => {
@@ -125,11 +126,15 @@ describe('buildReportBlocks／toMarkdown／toHtml（匯出到 Notion）', () => 
     const heads = blocks.filter((b) => b.t === 'h2').map((b) => b.text);
     expect(heads).toEqual(reportChapters({ project, results }).map((x) => x.label));
   });
-  it('表格：一個網站兩欄（優點／缺點），多點以「；」串成一行，| 與換行會跳脫', () => {
-    expect(md).toContain('| 比較面向 | 甲站（我方）・優點 | 甲站（我方）・缺點 | 乙站｜分店・優點 | 乙站｜分店・缺點 |');
-    expect(md).toContain('| 首屏搜尋 | 1. 首屏即可搜尋 | — | — | 1. 搜尋在第二屏 |');
-    expect(md).toContain('| 整體評估 | 1. 品牌一致 |');
-    expect(md).toContain('| 站內搜尋 | 有 | 無 | 先找到想喝的飲料 |');
+  it('競品差異：功能差異（未觀察到）、體驗面向（判定＋做法／待改善）、各網站詳細分析；| 與換行會跳脫', () => {
+    expect(md).toContain('| 功能 | 甲站（我方） | 乙站｜分店 | 挑選理由 |');
+    expect(md).toContain('| 站內搜尋 | 有 | 未觀察到 | 先找到想喝的飲料 |');
+    expect(md).toContain('| 比較面向 | 甲站（我方） | 乙站｜分店 |');
+    expect(md).toMatch(/\| 首屏搜尋 \| ▲領先；做法：1\. 首屏即可搜尋 \|/);
+    expect(md).toContain('待改善：1. 搜尋在第二屏');
+    expect(md).toContain('### 各網站詳細分析');
+    expect(md).toMatch(/\| 整體評估 \| 優勢：1\. 品牌一致/);
+    expect(md).toContain('我方優勢 1 項（站內搜尋）・功能差異 1 項（共比較 1 項）');
     const pipe = toMarkdown([{ t: 'table', head: ['a|b'], rows: [['x\ny']] }]);
     expect(pipe).toContain('| a\\|b |'); expect(pipe).toContain('| x y |');
   });
@@ -137,7 +142,7 @@ describe('buildReportBlocks／toMarkdown／toHtml（匯出到 Notion）', () => 
     const html = toHtml([{ t: 'p', text: '<script>alert(1)</script> **重點**' }, { t: 'table', head: ['h'], rows: [['<b>']] }]);
     expect(html).toBe('<p>&lt;script&gt;alert(1)&lt;/script&gt; <b>重點</b></p><table><thead><tr><th>h</th></tr></thead><tbody><tr><td>&lt;b&gt;</td></tr></tbody></table>');
   });
-  it('主題以外的建議另列「其他發現」；摘要不顯示擷取狀態', () => {
+  it('其他發現併入改善主題並標示來源；摘要不顯示擷取狀態', () => {
     const sites2 = [...sitesOwn.map((x) => ({ ...x, status: 'done', pagesDone: 10 })), { id: 'k', name: 'KKday', status: 'failed', pagesDone: 0, error: '網站啟用防機器人驗證，已停止擷取（不嘗試繞過）' }];
     expect(coverageNote(sites2)).toBe('資料不完整：KKday 擷取失敗。');
     expect(coverageNote(sites2.slice(0, 2))).toBeNull();
@@ -145,9 +150,10 @@ describe('buildReportBlocks／toMarkdown／toHtml（匯出到 Notion）', () => 
       { priority: 'P0', title: '加入搜尋', problem: 'p', solution: 's', benefit: 'b', area: '功能', cost: '低' },
       { priority: 'P1', title: '補上 App 下載', problem: '未見 App 入口', solution: '頁尾加入', benefit: 'b', area: '功能', cost: '低', offTopic: true }] } } } }));
     expect(md3).not.toContain('資料不完整'); // 依需求不顯示擷取狀態
-    expect(md3).toContain('### 其他發現（1）');
-    expect(md3).toContain('| P1 | 補上 App 下載 | 未見 App 入口 | 頁尾加入 | 功能・成本低 |');
-    expect(md3).not.toMatch(/\| P1 \| 補上 App 下載 \| 未見 App 入口 \| 頁尾加入 \| b/);
+    expect(md3).toContain('### 整合改善建議');
+    expect(md3).toContain('**P1｜補上 App 下載**（其他發現）');
+    expect(md3).toContain('| 問題 | 未見 App 入口 |');
+    expect(md3).toContain('**P0｜加入搜尋**（改善建議）');
   });
   it('沒有分析結果時各章顯示資料不足，不會出錯', () => {
     const md2 = toMarkdown(buildReportBlocks({ project, results: { report: null } }));
@@ -358,5 +364,46 @@ describe('威脅事件關聯（程式比對）', () => {
   });
   it('列出沒有歸入威脅的事件', () => {
     expect(unlinkedEvents([{ id: 'a', ids: ['a'] }, { id: 'b', ids: ['b', 'c'] }, { id: 'd' }], [{ eventIds: ['c'] }]).map((e) => e.id)).toEqual(['a', 'd']);
+  });
+});
+
+import { groupThemes, featureSplit, themeIdOfFeature } from '../../src/features/competitor/opportunity.js';
+describe('競品差異與改善機會：主題分組與功能矩陣', () => {
+  // 實際資料（12/20 第 13 次分析的改善建議）
+  const mk = (id, title, priority, cost, extra = {}) => ({ id, title, priority, cost, refs: { market: [], threats: [] }, ...extra });
+  const plan = {
+    items: [
+      mk('o1', '補上搜尋口碑訊號', 'P1', '中', { defectType: '潛在缺點' }),
+      mk('o2', '降低版面位移', 'P1', '中', { defectType: '已確認缺點' }),
+      mk('o3', '保留多元搜尋入口', 'P2', '低', { defectType: '延續優勢' }),
+      mk('o4', '凸顯團旅篩選條件', 'P2', '低', { defectType: '延續優勢' }),
+      mk('o5', '避免提示遮擋表單', 'P1', '低', { offTopic: true }),
+      mk('o6', '標明必填欄位', 'P1', '低', { offTopic: true }),
+      mk('o7', '避免浮窗遮擋訂購', 'P1', '中', { offTopic: true, refs: { market: [], threats: [{ id: 't1' }] } }),
+    ],
+    others: { market: [{ feature: '旺季活動入口', priority: 'P2', marketFinding: '春季與年底為旺季' }], threats: [{ id: 't9', name: '政府釐清旅行業規範', strategy: '加旅行保障連結' }] },
+  };
+  it('依主題合併，保留每一項原本的優先級、成本與來源', () => {
+    const g = groupThemes(plan);
+    expect(g.map((x) => x.name)).toEqual(['改善訂購與表單體驗', '強化評價與信任資訊', '優化行程與內容資訊', '延續既有優勢']);
+    const order = g[0];
+    expect(order.entries.map((e) => e.title)).toEqual(['降低版面位移', '避免提示遮擋表單', '標明必填欄位', '避免浮窗遮擋訂購']);
+    expect([order.priority, order.cost]).toEqual(['P1', '低～中']);
+    expect(order.sources).toEqual(['改善建議', '其他發現', '威脅']);
+    expect(order.summary).toBe('降低版面位移、避免提示遮擋表單、標明必填欄位 等 4 項');
+    expect(g[1].entries.map((e) => e.title)).toEqual(['補上搜尋口碑訊號', '政府釐清旅行業規範']); // 威脅（保障）併入信任主題
+    expect(g[2]).toMatchObject({ priority: 'P2', cost: '待評估', sources: ['市場'] });
+    expect(g[3].entries.map((e) => e.it.id)).toEqual(['o3', 'o4']);
+  });
+  it('功能矩陣：差異、共同、我方優勢；功能對應主題', () => {
+    const sites = [{ id: 'a', isOwn: true }, { id: 'b' }, { id: 'c' }];
+    const m = [
+      { feature: '站內搜尋', values: { a: 'yes', b: 'yes', c: 'yes' } },
+      { feature: '評價／口碑', values: { a: 'yes', b: 'not_found', c: 'not_found' } },
+      { feature: '詢問／聯絡表單', values: { a: 'not_found', b: 'yes', c: 'not_found' } },
+    ];
+    const f = featureSplit(m, sites);
+    expect([f.diff.length, f.same.length, f.ownLead.map((x) => x.feature), f.allHave.length]).toEqual([2, 1, ['評價／口碑'], 1]);
+    expect([themeIdOfFeature('評價／口碑'), themeIdOfFeature('線上付款'), themeIdOfFeature('多語系')]).toEqual(['trust', 'order', 'other']);
   });
 });

@@ -506,20 +506,18 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
         <Section title="評分方式" open={showMethod} onToggle={() => setShowMethod((v) => !v)}>
           <Stack gap={1.25} sx={pad}>
             {threats.length > 0 && checks && <Checks checks={checks} />}
-            <Box component="ul" sx={{ m: 0, pl: 2.25, '& li': { fontSize: 13, lineHeight: 1.75 } }}>
-              <li><b>分數＝事件確定度 × 影響程度</b>（1–25）：高 15–25、中 8–14、低 1–7；低風險稱「觀察」、中風險稱「關注」</li>
-              <li><b>事件確定度</b>：已確認 5、多家媒體或只在最新一次分析觀察到 3、單一來源 2、只有 AI 推論 1</li>
-              <li><b>影響程度</b>：基礎 1；產業重要功能、我方未完整提供、2 個以上競品或產業層級、變化幅度大各 +1</li>
-              <li><b>來源可信度</b>：最佳來源等級，多個來源 +1；2 以下最高只列為中</li>
-              <li><b>功能變化</b>只認穩定的升級（之前都沒有、之後都維持）；新聞提及次數或搜尋熱度不視為市占率</li>
-              <li><b>新聞</b>：以競品名稱與產業組合關鍵字搜尋近一個月台灣新聞（Tavily），由 AI 判斷是否確實報導具體事件；可信度等級 3，單一媒體列為待確認，2 家以上媒體報導同一事件可信度 +1；只保存標題、摘要與連結</li>
-              <li><b>新進入者</b>：稅籍登記設立日期，近 12 個月新設立家數 ÷ 前 12 個月，再除以全部行業同期比值 ≥ 1.15，且近 12 個月至少 30 家（資料只含營業中店家）</li>
-              <li><b>關聯</b>：我方功能現況取自評分時的功能檢核比對；口碑主題依事件類型與文字對應，只並列消費者來源數，不代表因果</li>
+            <Box component="ul" sx={{ m: 0, pl: 2.25, '& li': { fontSize: 13, lineHeight: 1.75 } }} data-testid="ca-threat-method">
+              <li><b>分數</b>＝事件確定度 × 影響程度，最高 25 分。15 分以上是高風險，8–14 分是中風險（關注），7 分以下是低風險（觀察）。</li>
+              <li><b>事件確定度</b>：這件事有多確定發生。連續兩次分析都看到或政府統計最高，只有 AI 推測最低。</li>
+              <li><b>影響程度</b>：對我方影響有多大。屬於重要功能、我方沒有、多家競品都做，分數就越高。</li>
+              <li><b>來源可信度</b>：資料來源可不可靠。實際網站頁面或政府統計最高，其次是新聞媒體；可信度太低的事件最多只列中風險。</li>
+              <li><b>事件從哪裡來</b>：比對每次分析的競品功能變化、近一個月的新聞、電子發票與稅籍登記。新聞只有 1 家媒體報導時列為待確認。</li>
+              <li><b>關聯</b>只是並列參考，不代表因果。</li>
             </Box>
             {data.sources.map((s) => (
               <Typography key={s.key} fontSize={12.5} color="text.secondary" lineHeight={1.7}>
                 {s.url ? <Link href={s.url} target="_blank" rel="noopener noreferrer" underline="hover">{s.name}</Link> : <Box component="span" sx={{ color: 'text.primary' }}>{s.name}</Box>}
-                ・等級 {s.tier}・{s.method}
+                <Box component="span" title={s.method}>・可信度等級 {s.tier}</Box>
               </Typography>
             ))}
           </Stack>
