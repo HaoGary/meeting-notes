@@ -747,9 +747,22 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   // 競爭態勢：新進入者＋品牌口碑
   await m.getByRole('tab', { name: '競爭態勢' }).click();
   const ent = m.getByTestId('ca-market-entrants');
-  await expect(ent).toContainText('近 12 個月（2025/12–2026/11）新設 296 家，前 12 個月 240 家（+23.3%）。相對全部行業為 1.20 倍，新設立增加得比整體快。');
-  await expect(ent.getByRole('img', { name: '近 24 個月每月新設立家數' })).toBeVisible();
-  await expect(ent).toContainText('近 12 個月新設最多的縣市：臺北市 96 家、新北市 58 家、臺中市 41 家');
+  await expect(ent.getByText('新進業者與競爭趨勢', { exact: true })).toBeVisible();
+  await expect(ent).toContainText('2025/12–2026/11・近 12 個月');
+  await expect(ent).toContainText('新設家數增加');
+  const ek = ent.getByTestId('ca-entrant-kpis');
+  await expect(ek).toContainText('新設業者296 家前期 240 家');
+  await expect(ek).toContainText('新設家數年增率+23.3%較前期增加 56 家');
+  await expect(ek).toContainText('相對全部行業1.20 倍明顯高於整體');
+  await expect(ek).toContainText('新設占營業中家數6.8%營業中 4,338 家'); // 交叉：新設 ÷ 營業中家數
+  await expect(ent.getByRole('img', { name: '每月新設家數：近 12 個月與前 12 個月同月比較' })).toBeVisible();
+  await ent.getByRole('button', { name: '累計' }).click();
+  await expect(ent.getByRole('img', { name: '累計新設家數：近 12 個月與前 12 個月' })).toBeVisible();
+  await expect(ent.getByTestId('ca-entrant-cities')).toContainText('臺北市96 家32.4%');
+  await expect(ent.getByTestId('ca-entrant-cities')).toContainText('其他縣市101 家34.1%'); // 296 − 前 3 名
+  await expect(ent.getByTestId('ca-entrant-benchmark')).toContainText('（296 ÷ 240）÷（41,000 ÷ 40,000）');
+  await expect(ent.getByTestId('ca-entrant-insight')).toHaveText('新設家數較前期增加 23.3%（全部行業 +2.5%）；臺北市占 32.4%；新設約占營業中家數 6.8%；同期發票金額 +4.8%。');
+  await expect(ent).toContainText('新設家數不等於實際競爭強度');
   await expect(page.getByTestId('ca-voc-sentiment')).toHaveCount(0); // 品牌口碑在總覽，不重複
   // 期間：全部（從資料最早月份開始）
   await m.getByRole('tab', { name: '市場總覽' }).click();

@@ -2,11 +2,12 @@
 // 數值全部來自資料庫 RPC（mk_*）計算，前端只格式化與呈現；資料庫沒有的期間或產業一律顯示「資料不足」，不推估。
 // 口徑：電子發票開立金額與張數（不等於產業營業額）；縣市為商家所在地。
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Box, Button, CircularProgress, Link, MenuItem, Paper, Stack, Tab, Table, TableBody, TableCell, TableHead, TableRow, Tabs, TextField, Tooltip, Typography } from '@mui/material';
+import { Alert, Box, Button, CircularProgress, Link, MenuItem, Paper, Stack, Tab, Table, TableBody, TableCell, TableHead, TableRow, Tabs, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography } from '@mui/material';
 import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import CalendarMonthOutlined from '@mui/icons-material/CalendarMonthOutlined';
 import InfoOutlined from '@mui/icons-material/InfoOutlined';
 import TrendingUp from '@mui/icons-material/TrendingUp';
+import LightbulbOutlined from '@mui/icons-material/LightbulbOutlined';
 import WarningAmberRounded from '@mui/icons-material/WarningAmberRounded';
 import InsightsOutlined from '@mui/icons-material/InsightsOutlined';
 import ExpandMore from '@mui/icons-material/ExpandMore';
@@ -263,46 +264,172 @@ function Cities({ data, compact }) {
 
 // ── 新進入者：近 24 個月每月新設立家數（稅籍登記），前 12 個月淺色、近 12 個月深色 ──
 export const ENTRANT_INDEX = 1.15; // 與 Worker 威脅偵測門檻相同
-function NewEntrants({ data, compact }) {
-  const [hover, setHover] = useState(null);
-  const rows = data.monthly || [];
-  const W = compact ? 360 : 720, H = compact ? 170 : 190, L = 36, R = 8, T = 12, B = 26;
-  const max = Math.max(1, ...rows.map((r) => r.businesses));
-  const step = 10 ** Math.floor(Math.log10(max)); const top = Math.ceil(max / step) * step;
-  const bw = (W - L - R) / Math.max(1, rows.length); const y = (v) => T + (H - T - B) * (1 - v / top);
+// 新進業者與競爭趨勢：KPI、每月同期比較（可切換累計）、地區分布、相對全部行業基準、程式產生的一句洞察
+// 全部由 mk_new_entrants 的數字計算（不經 AI）；新設家數不等於競爭強度
+const PREV_C = '#c7c4f5';
+const CITY_C = [INK, '#8b85ec', '#b9b5f5', '#d6d3d1'];
+export function entrantTrend(change) { return change == null ? null : change > 0.05 ? '增加' : change < -0.05 ? '減少' : '持平'; }
+export function entrantInsight(data, { businesses, marketYoy } = {}) {
   const change = data.previous > 0 ? data.recent / data.previous - 1 : null;
-  const fast = data.index != null && data.index >= ENTRANT_INDEX;
-  const h = hover != null ? rows[hover] : null;
+  const base = data.baseline?.ratio != null ? data.baseline.ratio - 1 : null;
+  const parts = [];
+  if (change != null) parts.push(`新設家數較前期${change > 0 ? '增加' : change < 0 ? '減少' : '持平'}${change ? ` ${fmtPct(Math.abs(change), false)}` : ''}${base != null ? `（全部行業 ${fmtPct(base)}）` : ''}`);
+  const top = data.topCities?.[0];
+  if (top && data.recent > 0) parts.push(`${top.city}占 ${fmtPct(top.recent / data.recent, false)}`);
+  if (businesses > 0) parts.push(`新設約占營業中家數 ${fmtPct(data.recent / businesses, false)}`);
+  if (marketYoy != null) parts.push(`同期發票金額 ${fmtPct(marketYoy)}`);
+  return parts.length ? `${parts.join('；')}。` : '';
+}
+
+function MonthCompare({ rows, compact }) {
+  const [mode, setMode] = useState('month');
+  const [hover, setHover] = useState(null);
+  const prev = rows.slice(0, 12); const cur = rows.slice(12, 24);
+  const acc = (l) => l.reduce((o, r) => [...o, (o[o.length - 1] || 0) + r.businesses], []);
+  const pv = mode === 'month' ? prev.map((r) => r.businesses) : acc(prev); const cv = mode === 'month' ? cur.map((r) => r.businesses) : acc(cur);
+  const W = compact ? 360 : 460, H = compact ? 200 : 220, L = 34, R = 8, T = 12, B = 26;
+  const max = Math.max(1, ...pv, ...cv); const step = 10 ** Math.floor(Math.log10(max)); const top = Math.ceil(max / step) * step;
+  const gw = (W - L - R) / 12; const y = (v) => T + (H - T - B) * (1 - v / top);
+  const mon = (r) => `${Number(r.month.slice(5, 7))}月`;
+  const h = hover != null ? { m: cur[hover] || prev[hover], p: pv[hover], c: cv[hover] } : null;
   return (
-    <Box data-testid="ca-market-entrants">
-      <Typography fontSize={14} lineHeight={1.8}>
-        近 12 個月（{ymLabel(data.period.recentFrom)}–{ymLabel(data.period.recentTo)}）新設 <b>{data.recent.toLocaleString('zh-TW')}</b> 家，前 12 個月 {data.previous.toLocaleString('zh-TW')} 家{change != null && <>（<Pct x={change} />）</>}。
-        {data.index != null && <>相對全部行業為 <b>{data.index.toFixed(2)}</b> 倍，{fast ? '新設立增加得比整體快' : data.index < 1 ? '新設立增加得比整體慢' : '與整體相近'}。</>}
-      </Typography>
-      <Box sx={{ position: 'relative', mt: 1 }}>
-        <Box component="svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="近 24 個月每月新設立家數" sx={{ width: '100%', height: 'auto', display: 'block' }} onMouseLeave={() => setHover(null)}>
+    <Box>
+      <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1} mb={0.75}>
+        <Typography fontSize={14.5} fontWeight={700}>每月新設家數</Typography>
+        <ToggleButtonGroup size="small" exclusive value={mode} onChange={(_, v) => v && setMode(v)} aria-label="顯示方式">
+          <ToggleButton value="month" sx={{ px: 1.25, fontSize: 12.5 }}>每月</ToggleButton>
+          <ToggleButton value="acc" sx={{ px: 1.25, fontSize: 12.5 }}>累計</ToggleButton>
+        </ToggleButtonGroup>
+      </Stack>
+      <Box sx={{ position: 'relative' }}>
+        <Box component="svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={mode === 'month' ? '每月新設家數：近 12 個月與前 12 個月同月比較' : '累計新設家數：近 12 個月與前 12 個月'} sx={{ width: '100%', height: 'auto', display: 'block' }} onMouseLeave={() => setHover(null)}>
           {[0, top / 2, top].map((t) => <g key={t}><line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke="#eceae6" /><text x={L - 6} y={y(t) + 4} textAnchor="end" fontSize="11" fill="#6b7280">{t.toLocaleString('zh-TW')}</text></g>)}
-          {rows.map((r, i) => (
+          {cur.map((r, i) => (
             <g key={r.month} onMouseEnter={() => setHover(i)}>
-              <rect x={L + i * bw} y={T} width={bw} height={H - T - B} fill="transparent" />
-              <rect x={L + i * bw + bw * 0.18} y={y(r.businesses)} width={bw * 0.64} height={Math.max(0, H - B - y(r.businesses))} rx="2" fill={i >= rows.length - 12 ? INK : '#c7c4f5'} opacity={hover == null || hover === i ? 1 : 0.6} />
-              {(i % (compact ? 6 : 3) === 0 || i === rows.length - 1) && <text x={i === rows.length - 1 ? W - R : L + i * bw + bw / 2} y={H - 8} textAnchor={i === rows.length - 1 ? 'end' : 'middle'} fontSize="11" fill="#6b7280">{ymLabel(r.month)}</text>}
+              <rect x={L + i * gw} y={T} width={gw} height={H - T - B} fill={hover === i ? '#f7f6f4' : 'transparent'} />
+              {(!compact || i % 2 === 0) && <text x={L + i * gw + gw / 2} y={H - 8} textAnchor="middle" fontSize="11" fill="#6b7280">{mon(r)}</text>}
             </g>
+          ))}
+          {mode === 'month' ? cur.map((_, i) => {
+            const bw = gw * 0.34; const x0 = L + i * gw + gw * 0.14;
+            return (
+              <g key={i} pointerEvents="none">
+                <rect x={x0} y={y(pv[i])} width={bw} height={Math.max(0, H - B - y(pv[i]))} rx="2" fill={PREV_C} />
+                <rect x={x0 + bw + 2} y={y(cv[i])} width={bw} height={Math.max(0, H - B - y(cv[i]))} rx="2" fill={INK} />
+              </g>
+            );
+          }) : [[pv, PREV_C, '5 4'], [cv, INK, null]].map(([vals, c, dash]) => (
+            <path key={c} pointerEvents="none" d={vals.map((v, i) => `${i ? 'L' : 'M'}${L + i * gw + gw / 2},${y(v)}`).join('')} fill="none" stroke={c === PREV_C ? '#8b85ec' : c} strokeWidth="2" strokeDasharray={dash || undefined} />
           ))}
         </Box>
         {h && (
-          <Box role="status" sx={{ position: 'absolute', top: 4, left: `${Math.min(72, Math.max(4, ((L + hover * bw) / W) * 100 - 8))}%`, bgcolor: '#fff', border: '1px solid #e2e0dc', borderRadius: 1, px: 1.25, py: 0.5, boxShadow: 1, pointerEvents: 'none' }}>
-            <Typography fontSize={12.5} fontWeight={700}>{ymLabel(h.month)}</Typography>
-            <Typography fontSize={12.5}>新設 {h.businesses.toLocaleString('zh-TW')} 家</Typography>
+          <Box role="status" sx={{ position: 'absolute', top: 2, left: `${Math.min(70, Math.max(2, ((L + hover * gw) / W) * 100 - 6))}%`, bgcolor: '#fff', border: '1px solid #e2e0dc', borderRadius: 1, px: 1.25, py: 0.5, boxShadow: 1, pointerEvents: 'none' }}>
+            <Typography fontSize={12.5} fontWeight={700}>{mon(h.m)}{mode === 'acc' ? '（累計）' : ''}</Typography>
+            <Typography fontSize={12.5}>近 12 個月 {h.c} 家・前 12 個月 {h.p} 家</Typography>
           </Box>
         )}
       </Box>
-      <Stack direction="row" gap={2} mt={0.5} flexWrap="wrap">
-        {[['#c7c4f5', '前 12 個月'], [INK, '近 12 個月']].map(([c, l]) => <Stack key={l} direction="row" alignItems="center" gap={0.75}><Box sx={{ width: 10, height: 10, borderRadius: '2px', bgcolor: c }} /><Typography fontSize={12} color="text.secondary">{l}</Typography></Stack>)}
+      <Stack direction="row" gap={2} mt={0.5} justifyContent="center">
+        {[[PREV_C, `前 12 個月（${ymLabel(prev[0]?.month)}–${ymLabel(prev[11]?.month)}）`], [INK, '近 12 個月']].map(([c, l]) => <Stack key={l} direction="row" alignItems="center" gap={0.75}><Box sx={{ width: 10, height: 10, borderRadius: '50%', bgcolor: c }} /><Typography fontSize={12} color="text.secondary">{l}</Typography></Stack>)}
       </Stack>
-      {data.topCities?.length > 0 && <Typography fontSize={13} mt={1}>近 12 個月新設最多的縣市：{data.topCities.map((c) => `${c.city} ${c.recent.toLocaleString('zh-TW')} 家`).join('、')}</Typography>}
-      <Typography fontSize={12.5} color="text.secondary" mt={0.5}>
-        資料來源：財政部全國營業（稅籍）登記{data.statDate ? `（${data.statDate}）` : ''}{data.demo ? '・示範資料' : ''}。不含已歇業店家；相對全部行業達 {ENTRANT_INDEX} 倍才算明顯增加。
+    </Box>
+  );
+}
+
+function CityDonut({ data }) {
+  const top = (data.topCities || []).slice(0, 3);
+  const other = Math.max(0, data.recent - top.reduce((n, c) => n + c.recent, 0));
+  const parts = [...top.map((c) => [c.city, c.recent]), ...(other ? [['其他縣市', other]] : [])];
+  const total = data.recent || 1; const R0 = 46, R1 = 64, C = 70;
+  let a0 = -Math.PI / 2;
+  const arc = (v) => { const a1 = a0 + (v / total) * Math.PI * 2; const big = a1 - a0 > Math.PI ? 1 : 0; const p = (r, a) => `${C + r * Math.cos(a)},${C + r * Math.sin(a)}`;
+    const d = `M${p(R1, a0)}A${R1},${R1} 0 ${big} 1 ${p(R1, a1 - 0.0001)}L${p(R0, a1 - 0.0001)}A${R0},${R0} 0 ${big} 0 ${p(R0, a0)}Z`; a0 = a1; return d; };
+  return (
+    <Box data-testid="ca-entrant-cities">
+      <Typography fontSize={14.5} fontWeight={700} mb={0.75}>地區分布</Typography>
+      {data.recent > 0 ? (
+        <Stack direction="row" gap={2} alignItems="center">
+          <Box component="svg" viewBox="0 0 140 140" role="img" aria-label={`近 12 個月新設家數地區分布：${parts.map(([n, v]) => `${n} ${v} 家`).join('、')}`} sx={{ width: 128, flex: 'none' }}>
+            {parts.map(([n, v], i) => <path key={n} d={arc(v)} fill={CITY_C[i]} stroke="#fff" strokeWidth="2" />)}
+            <text x={C} y={C + 2} textAnchor="middle" fontSize="22" fontWeight="700" fill="#111827">{data.recent}</text>
+            <text x={C} y={C + 20} textAnchor="middle" fontSize="11" fill="#6b7280">家</text>
+          </Box>
+          <Stack gap={0.75} flex={1} minWidth={0}>
+            {parts.map(([n, v], i) => (
+              <Stack key={n} direction="row" alignItems="center" gap={1}>
+                <Box sx={{ width: 9, height: 9, borderRadius: '50%', bgcolor: CITY_C[i], flex: 'none' }} />
+                <Typography fontSize={13.5} flex={1}>{n}</Typography>
+                <Typography fontSize={13} sx={{ fontVariantNumeric: 'tabular-nums' }}>{v} 家</Typography>
+                <Typography fontSize={12.5} color="text.secondary" sx={{ width: 46, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtPct(v / total, false)}</Typography>
+              </Stack>
+            ))}
+          </Stack>
+        </Stack>
+      ) : <Typography fontSize={13} color="text.secondary">近 12 個月沒有新設登記。</Typography>}
+      <Typography fontSize={12} color="text.secondary" mt={0.75}>依營業登記地址；多為公司登記地，不代表服務地區。</Typography>
+    </Box>
+  );
+}
+
+function Benchmark({ data }) {
+  const v = data.index;
+  if (v == null || !data.baseline) return null;
+  const max = Math.max(1.5, Math.ceil((v * 1.15) * 2) / 2); const xp = (t) => `${(t / max) * 100}%`;
+  return (
+    <Box data-testid="ca-entrant-benchmark">
+      <Typography fontSize={14.5} fontWeight={700}>相對全部行業</Typography>
+      <Box sx={{ position: 'relative', height: 44, mt: 2.5, mx: 0.5 }} role="img" aria-label={`相對全部行業 ${v.toFixed(2)} 倍；整體基準 1.0、明顯增加門檻 ${ENTRANT_INDEX}`}>
+        <Typography fontSize={15} fontWeight={700} color={INK} sx={{ position: 'absolute', top: -24, left: xp(v), transform: 'translateX(-50%)', whiteSpace: 'nowrap' }}>{v.toFixed(2)} 倍</Typography>
+        <Box sx={{ position: 'absolute', top: 6, left: 0, right: 0, height: 10, borderRadius: 5, bgcolor: '#efeeec' }} />
+        <Box sx={{ position: 'absolute', top: 6, left: 0, width: xp(v), height: 10, borderRadius: 5, bgcolor: v >= ENTRANT_INDEX ? '#b45309' : INK }} />
+        <Box sx={{ position: 'absolute', top: 0, left: xp(1), width: '2px', height: 22, bgcolor: '#4b5563' }} />
+        <Box sx={{ position: 'absolute', top: 0, left: xp(ENTRANT_INDEX), height: 22, borderLeft: '2px dashed #9ca3af' }} />
+        <Typography fontSize={11.5} color="text.secondary" sx={{ position: 'absolute', top: 26, left: xp(1), transform: 'translateX(-50%)', whiteSpace: 'nowrap' }}>1.0 整體</Typography>
+        <Typography fontSize={11.5} color="text.secondary" sx={{ position: 'absolute', top: 26, left: xp(ENTRANT_INDEX), whiteSpace: 'nowrap', pl: 0.5 }}>{ENTRANT_INDEX} 門檻</Typography>
+      </Box>
+      <Typography fontSize={12} color="text.secondary" mt={0.5}>
+        計算：（近 12 個月 ÷ 前 12 個月）÷ 全部行業同一比值 ＝（{data.recent.toLocaleString('zh-TW')} ÷ {data.previous.toLocaleString('zh-TW')}）÷（{data.baseline.recent.toLocaleString('zh-TW')} ÷ {data.baseline.previous.toLocaleString('zh-TW')}）。高於 1 表示新設增加得比整體快，{ENTRANT_INDEX} 以上視為明顯增加。
+      </Typography>
+    </Box>
+  );
+}
+
+function NewEntrants({ data, compact, businesses, marketYoy }) {
+  const change = data.previous > 0 ? data.recent / data.previous - 1 : null;
+  const trend = entrantTrend(change);
+  const v = data.index;
+  const level = v == null ? null : v >= ENTRANT_INDEX ? '明顯高於整體' : v > 1 ? '略高於整體' : v < 1 ? '低於整體' : '與整體相同';
+  const insight = entrantInsight(data, { businesses, marketYoy });
+  return (
+    <Box data-testid="ca-market-entrants">
+      <Stack direction="row" justifyContent="space-between" alignItems="flex-start" gap={1}>
+        <Box>
+          <Typography fontSize={16} fontWeight={700}>新進業者與競爭趨勢</Typography>
+          <Typography fontSize={12.5} color="text.secondary">{ymLabel(data.period.recentFrom)}–{ymLabel(data.period.recentTo)}・近 12 個月</Typography>
+        </Box>
+        {trend && <Box sx={{ px: 1, py: 0.25, borderRadius: 99, bgcolor: '#f3f2f0', fontSize: 12.5, whiteSpace: 'nowrap' }}>新設家數{trend}</Box>}
+      </Stack>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0,1fr))', md: `repeat(${businesses ? 4 : 3}, minmax(0,1fr))` }, gap: 2, mt: 2, pb: 2, borderBottom: '1px solid #eceae6' }} data-testid="ca-entrant-kpis">
+        <Box><Typography fontSize={12.5} color="text.secondary">新設業者</Typography><Typography fontSize={22} fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>{data.recent.toLocaleString('zh-TW')} 家</Typography><Typography fontSize={12} color="text.secondary">前期 {data.previous.toLocaleString('zh-TW')} 家</Typography></Box>
+        <Box><Typography fontSize={12.5} color="text.secondary">新設家數年增率</Typography><Typography fontSize={22} fontWeight={700}><Pct x={change} /></Typography><Typography fontSize={12} color="text.secondary">較前期{data.recent >= data.previous ? '增加' : '減少'} {Math.abs(data.recent - data.previous).toLocaleString('zh-TW')} 家</Typography></Box>
+        <Box><Typography fontSize={12.5} color="text.secondary">相對全部行業</Typography><Typography fontSize={22} fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>{v != null ? `${v.toFixed(2)} 倍` : '—'}</Typography><Typography fontSize={12} color="text.secondary">{level || '資料不足'}</Typography></Box>
+        {businesses > 0 && <Box><Typography fontSize={12.5} color="text.secondary">新設占營業中家數</Typography><Typography fontSize={22} fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>{fmtPct(data.recent / businesses, false)}</Typography><Typography fontSize={12} color="text.secondary">營業中 {businesses.toLocaleString('zh-TW')} 家</Typography></Box>}
+      </Box>
+      <Box sx={{ display: 'grid', gridTemplateColumns: compact ? 'minmax(0,1fr)' : 'minmax(0, 7fr) minmax(0, 5fr)', gap: 3, mt: 2 }}>
+        <MonthCompare rows={data.monthly || []} compact={compact} />
+        <Stack gap={3}>
+          <CityDonut data={data} />
+          <Benchmark data={data} />
+        </Stack>
+      </Box>
+      {insight && (
+        <Stack direction="row" gap={1} alignItems="flex-start" sx={{ mt: 2, pt: 1.5, borderTop: '1px solid #eceae6' }} data-testid="ca-entrant-insight">
+          <LightbulbOutlined sx={{ fontSize: 18, color: INK, mt: '2px' }} />
+          <Typography fontSize={13.5} lineHeight={1.7}>{insight}</Typography>
+        </Stack>
+      )}
+      <Typography fontSize={12} color="text.secondary" mt={1}>
+        資料來源：財政部全國營業（稅籍）登記{data.statDate ? `（${data.statDate}）` : ''}{data.demo ? '・示範資料' : ''}。只含目前營業中的店家（已歇業不計，越早期間可能越少）；新設家數不等於實際競爭強度。
       </Typography>
     </Box>
   );
@@ -509,7 +636,7 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
 <Paper variant="outlined" sx={{ borderRadius: 1.5, p: { xs: 1.5, sm: 2 } }}><PopulationSection api={api} compact={isMobile} audience={project.settings?.audience} /></Paper>
       )}
       {data && o.hasData && tab === 'competition' && (<>
-        {entrants && <Section title="新進入者" extra={<Typography fontSize={12.5} color="text.secondary">每月新設立家數・近 24 個月</Typography>}><Box sx={{ p: { xs: 1.5, sm: 2 } }}><NewEntrants data={entrants} compact={isMobile} /></Box></Section>}
+        {entrants && <Paper variant="outlined" sx={{ borderRadius: 1.5, p: { xs: 1.5, sm: 2 } }}><NewEntrants data={entrants} compact={isMobile} businesses={o.businesses?.count} marketYoy={period === '12' ? o.yoyPeriod : null} /></Paper>}
         {!entrants && <Typography fontSize={13.5} color="text.secondary">沒有競爭資料。</Typography>}
       </>)}
       {data && o.hasData && (
