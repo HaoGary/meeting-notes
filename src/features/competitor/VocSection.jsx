@@ -73,7 +73,7 @@ function SummaryCard({ label, value, sub, color }) {
 }
 
 // 市場口碑（消費需求）：重點卡片、主題排行（可切換消費者關注／負面痛點／業界觀點，點選看細節與來源）、AI 重點摘要
-export function VocNeeds({ voc }) {
+export function VocNeeds({ voc, sites = [] }) {
   const [view, setView] = useState('sources');
   const [sel, setSel] = useState(null);
   const [open, setOpen] = useState(null); // 展開哪一組來源：consumer／views
@@ -104,6 +104,15 @@ export function VocNeeds({ voc }) {
     ['consumer', '消費者心得', ofTopic.filter((x) => x.sourceType === 'consumer').sort(bySent)],
     ['views', '業界觀點', ofTopic.filter((x) => ['expert', 'media'].includes(x.sourceType)).sort(bySent)],
   ].filter(([, , l]) => l.length);
+  // 細節數字由該主題的來源計算，與來源清單一致（主題彙總的 negative 只算消費者）
+  const grp = (k) => (k === 'consumer' ? ofTopic.filter((x) => x.sourceType === 'consumer') : ofTopic.filter((x) => ['expert', 'media'].includes(x.sourceType)));
+  const stat = Object.fromEntries(['consumer', 'views'].map((k) => [k, { n: grp(k).length, neg: grp(k).filter((x) => x.sentiment === 'negative').length }]));
+  const siteName = Object.fromEntries([...sites.map((x) => [x.id, x.name]), ...(voc.brands || []).map((b) => [b.siteId, b.name]), ...(cur?.brands || []).map((b) => [b.siteId, b.name])]);
+  const brandLine = (k) => {
+    const c = {}; let ind = 0;
+    for (const x of grp(k)) { if (x.siteId && siteName[x.siteId]) c[siteName[x.siteId]] = (c[siteName[x.siteId]] || 0) + 1; else if (x.scope === 'industry') ind += 1; }
+    return [...Object.entries(c).map(([n, v]) => `${n} ${v}`), ...(ind ? [`產業整體 ${ind}`] : [])].join('、');
+  };
   const related = cur ? (voc.insights || []).filter((x) => x.refs?.includes(cur.id)) : [];
   const pick = (id) => { setSel((v) => (v === id ? null : id)); setOpen(null); };
   return (
@@ -140,13 +149,21 @@ export function VocNeeds({ voc }) {
                       <Typography fontSize={15} fontWeight={700}>{t.topic}</Typography>
                       <Tag c={t.multi ? ['#047857', '#d1fae5'] : ['#4b5563', '#efeeec']} label={t.multi ? '多來源' : t.sources ? '單一來源' : '業界觀點'} />
                     </Stack>
-                    <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1, mt: 1.25, pb: 1.5, borderBottom: '1px solid #eceae6' }}>
-                      {[['消費者來源', t.sources], ['負面', t.negative, '#b91c1c'], ['業界觀點', t.views || 0]].map(([l, v, c]) => (
-                        <Box key={l}><Typography fontSize={12.5} color="text.secondary">{l}</Typography><Typography fontSize={22} fontWeight={700} color={v && c ? c : 'text.primary'} sx={{ fontVariantNumeric: 'tabular-nums' }}>{v}</Typography></Box>
-                      ))}
+                    {/* 兩組分開計：消費者心得、業界觀點各自的來源數與其中負面（與下方來源按鈕同一口徑） */}
+                    <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 1, mt: 1.25, pb: 1.5, borderBottom: '1px solid #eceae6' }} data-testid="ca-voc-detail-stats">
+                      {[['消費者心得', 'consumer'], ['業界觀點', 'views']].map(([l, k]) => {
+                        const st = stat[k];
+                        return (
+                          <Box key={k}>
+                            <Typography fontSize={12.5} color="text.secondary">{l}</Typography>
+                            <Typography fontSize={22} fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>{st.n}</Typography>
+                            <Typography fontSize={12.5} color={st.neg ? '#b91c1c' : 'text.secondary'}>其中負面 {st.neg}</Typography>
+                          </Box>
+                        );
+                      })}
                     </Box>
                     <Typography fontSize={12.5} color="text.secondary" mt={1.25}>涉及品牌</Typography>
-                    <Typography fontSize={14} mt={0.25}>{[...t.brands.map((b) => `${b.name} ${b.sources}`), ...(t.industry ? [`產業整體 ${t.industry}`] : [])].join('、') || '—'}</Typography>
+                    <Typography fontSize={14} mt={0.25}>{brandLine('consumer') ? `消費者心得：${brandLine('consumer')}` : ''}{brandLine('consumer') && brandLine('views') ? '；' : ''}{brandLine('views') ? `業界觀點：${brandLine('views')}` : ''}{!brandLine('consumer') && !brandLine('views') ? '—' : ''}</Typography>
                     {related.map((x, i) => <Typography key={i} fontSize={14} mt={1} lineHeight={1.7}>{x.text}</Typography>)}
                     {groups.length > 0 && (
                       <Stack direction="row" gap={0.5} mt={1} flexWrap="wrap">

@@ -690,8 +690,8 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   await voc.getByRole('tab', { name: '消費者關注' }).click();
   await rows.nth(0).click();
   const det = voc.getByTestId('ca-voc-detail');
-  await expect(det).toContainText('客服與售後多來源消費者來源7負面5業界觀點1');
-  await expect(det).toContainText('示範旅行社 A（我方） 5、示範旅行社 B 1、產業整體 1');
+  await expect(det.getByTestId('ca-voc-detail-stats')).toHaveText('消費者心得2其中負面 1業界觀點0其中負面 0'); // 由來源計算，與來源清單一致
+  await expect(det).toContainText('消費者心得：示範旅行社 A（我方） 2');
   await expect(det).toContainText('報名後的客服回覆速度是最常被提到的不滿');
   await expect(voc).not.toContainText('來源數是搜尋到的公開文章數');
   await det.getByRole('button', { name: '消費者心得（2）' }).click(); // 與消費者來源數一致；品牌宣傳、廣告不列
@@ -699,6 +699,9 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   await expect(src.locator('> div').first()).toContainText('報名後客服回覆慢：「等了三天才有人回電」'); // 負面在前
   await expect(src).toContainText('消費者・2026/09/15'); // RFC 日期格式
   await expect(src).not.toContainText('官方客服 24 小時服務');
+  await rows.nth(1).click(); // 資訊透明：只有業界觀點的負面
+  await expect(voc.getByTestId('ca-voc-detail-stats')).toHaveText('消費者心得0其中負面 0業界觀點1其中負面 1');
+  await expect(voc.getByTestId('ca-voc-detail')).toContainText('業界觀點：產業整體 1');
   const ai = voc.getByTestId('ca-voc-insights');
   await expect(ai).toContainText('AI 重點摘要');
   await expect(ai).toContainText('報名後的客服回覆速度是最常被提到的不滿產業共通痛點・客服與售後');
