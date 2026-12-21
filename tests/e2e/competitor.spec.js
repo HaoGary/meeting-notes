@@ -641,6 +641,7 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   for (const t of ['市場總覽', '消費需求', '客群分布', '競爭態勢']) await expect(m.getByRole('tab', { name: t })).toBeVisible();
   await expect(m.getByTestId('ca-market-lead')).toHaveText('產業發票金額呈現成長趨勢，但新進業者也持續增加。客服與售後是目前公開評論中較值得關注的問題。');
   await expect(m.getByTestId('ca-market-opportunity').first()).toContainText('旺季前導購');
+  await expect(m.getByTestId('ca-market-brief').getByText('市場機會', { exact: true })).toHaveCount(1); // 多筆機會共用一個標題
   await expect(m.getByTestId('ca-market-pressure')).toContainText('新設業者數量較前期增加 23.3%');
   await expect(page.getByTestId('ca-insight-run')).toHaveCount(0); // 示範專案不能重新產生
   const kpi = m.getByTestId('ca-market-kpis');
@@ -676,12 +677,28 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   // 消費需求：市場口碑完整內容
   await m.getByRole('tab', { name: '消費需求' }).click();
   const voc = page.getByTestId('ca-voc');
-  await expect(voc.getByTestId('ca-voc-insights')).toContainText('產業共通痛點報名後的客服回覆速度是最常被提到的不滿（客服與售後）');
-  await expect(voc.getByTestId('ca-voc-insights')).toContainText('競品服務差異競品旺季價格被認為偏高（價格・單一來源）');
-  await expect(voc.getByTestId('ca-voc-themes').getByRole('row').nth(1)).toHaveText(/客服與售後571示範旅行社 A（我方） 5、示範旅行社 B 1、產業整體 1多來源/);
+  const sum = voc.getByTestId('ca-voc-summary');
+  await expect(sum).toContainText('消費者最關注客服與售後7 個消費者來源');
+  await expect(sum).toContainText('最多負面提及客服與售後5 個負面來源');
+  await expect(sum).toContainText('建議改善方向資訊透明旅客希望團費包含項目能清楚比較');
+  const rows = voc.getByTestId('ca-voc-theme');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0)).toHaveText(/^客服與售後7$/);
+  await voc.getByRole('tab', { name: '業界觀點' }).click();
+  await expect(rows.nth(0)).toHaveText(/^資訊透明2$/);
+  await voc.getByRole('tab', { name: '消費者關注' }).click();
+  await rows.nth(0).click();
+  const det = voc.getByTestId('ca-voc-detail');
+  await expect(det).toContainText('客服與售後多來源消費者來源7負面5業界觀點1');
+  await expect(det).toContainText('示範旅行社 A（我方） 5、示範旅行社 B 1、產業整體 1');
+  await expect(det).toContainText('報名後的客服回覆速度是最常被提到的不滿');
   await expect(voc).not.toContainText('來源數是搜尋到的公開文章數');
-  await voc.getByRole('button', { name: '查看來源（4）' }).click(); // 廣告不列
+  await det.getByRole('button', { name: '查看來源（2）' }).click();
   await expect(voc.getByTestId('ca-voc-sources')).toContainText('報名後客服回覆慢：「等了三天才有人回電」');
+  const ai = voc.getByTestId('ca-voc-insights');
+  await expect(ai).toContainText('AI 重點摘要');
+  await expect(ai).toContainText('報名後的客服回覆速度是最常被提到的不滿產業共通痛點・客服與售後');
+  await expect(ai).toContainText('競品旺季價格被認為偏高競品服務差異・價格・單一來源');
   // 客群分布：戶籍人口（示範資料）；選擇目標年齡層與縣市
   await m.getByRole('tab', { name: '客群分布' }).click();
   const pop = m.getByTestId('ca-market-population');
