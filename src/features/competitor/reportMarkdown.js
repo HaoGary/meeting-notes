@@ -4,7 +4,7 @@
 // - 內容全部取自已存的分析結果，不另外呼叫 AI；章節編號與畫面相同
 import { buildActionPlan } from './actionPlan';
 import { SWOT_CELLS, buildSwot } from './swot';
-import { CORE_FEATURES, chapterLabel, coverageNote, hasFeatureChapter, isMarketMode, reportChapters } from './constants';
+import { CORE_FEATURES, chapterLabel, hasFeatureChapter, isMarketMode, reportChapters } from './constants';
 
 const ok = (d) => (d && !d.insufficient ? d : null);
 const VAL = { yes: '有', partial: '部分', not_found: '無', no: '沒有', unverified: '未驗證' };
@@ -55,8 +55,6 @@ export function buildReportBlocks({ project: p, results, threats = null, digest 
 
   // 1. 整體分析摘要
   h(2, chap('summary'));
-  const cov = coverageNote(p.sites);
-  if (cov) para(`**${cov}**`);
   para(m?.summary || c?.summary || '摘要尚未產生');
   ul((m?.keyPoints || []).slice(0, 3));
   const swot = market ? null : buildSwot({ project: p, results, threats });
@@ -238,9 +236,7 @@ function buildDigestBlocks({ project: p, results, digest: d }) {
   B.push({ t: 'p', text: `產出時間：${fmtTime(results.report?.createdAt) || '—'}` });
   B.push({ t: 'p', text: `網站：${sites.map(siteName).join('、')}` });
   if (p.description) B.push({ t: 'p', text: `分析說明：${p.description}` });
-  const cov = coverageNote(sites);
   B.push({ t: 'h2', text: '核心摘要' });
-  if (cov) B.push({ t: 'note', text: cov });
   if (d.headline) B.push({ t: 'note', text: `**${d.headline}**` });
   if (d.findings.length) B.push({ t: 'ul', items: d.findings.map((x) => `【${TYPE_TXT[x.type]}】${x.text}${s(x)}`) });
   if (d.insights.length) {

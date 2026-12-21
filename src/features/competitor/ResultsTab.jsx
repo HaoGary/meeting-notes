@@ -11,7 +11,7 @@ import {
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import { buildActionPlan } from './actionPlan';
 import { SWOT_CELLS, buildSwot } from './swot';
-import { CORE_FEATURES, PRIORITY, chapterLabel, chunkSites, coverageNote, featureValue, isMarketMode, reportChapters } from './constants';
+import { CORE_FEATURES, PRIORITY, chapterLabel, chunkSites, featureValue, isMarketMode, reportChapters } from './constants';
 import { Section } from './OverviewTab';
 import { DOC_TABLE_SX, useDoc } from './doc';
 import { SITE_COLORS } from './MobileResults';
@@ -105,11 +105,9 @@ const basisShort = (t) => String(t || '').replace(/（[^）]*截圖）/, '');
 
 function SummarySection({ c, m, items, sites, market, title = '1. 整體分析摘要', links = [], swot = null, chips, swotLinks = [] }) {
   const summary = m?.summary || c?.summary;
-  const note = coverageNote(sites);
   return (
     <Section title={title}>
       <Box p={2}>
-        {note && <Alert severity="warning" data-testid="ca-coverage-note" sx={{ fontSize: 13, mb: 1.25, py: 0.25 }}>{note}</Alert>}
         {summary ? <Typography fontSize={14.5} lineHeight={1.8}>{summary}</Typography> : <NoData>摘要尚未產生</NoData>}
         {m?.keyPoints?.length > 0 && (
           <Box component="ul" sx={{ m: 0, mt: 1, pl: 2.25, '& li': { fontSize: 13.5, lineHeight: 1.8 } }}>{m.keyPoints.slice(0, 3).map((t, i) => <li key={i}>{t}</li>)}</Box>

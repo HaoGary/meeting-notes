@@ -5,9 +5,8 @@
 import { Fragment } from 'react';
 import { Box, Link, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
 import LightbulbOutlined from '@mui/icons-material/LightbulbOutlined';
-import WarningAmberRounded from '@mui/icons-material/WarningAmberRounded';
 import { useDevice } from '../../hooks/useDevice';
-import { coverageNote, hostOf } from './constants';
+import { hostOf } from './constants';
 
 export const DIGEST_CHAPTERS = ['核心摘要', '關鍵洞察', '競爭優劣勢', '市場機會與潛在威脅', '改善與策略建議', '綜合結論'];
 export const usableDigest = (d) => !!(d && !d.insufficient && (d.findings?.length || d.recommendations?.length));
@@ -60,7 +59,6 @@ export default function ReportDigest({ digest: d, project: p, ev, createdAt, onG
   const { isMobile } = useDevice();
   const sites = p.sites || [];
   const src = (x) => <Sources list={x.sources} ev={ev} sites={sites} onGoThreats={onGoThreats} />;
-  const cov = coverageNote(sites);
   const sw = Array.from({ length: Math.max(d.strengths.length, d.weaknesses.length) }, (_, i) => [d.strengths[i], d.weaknesses[i]]);
   const props = [
     ['產出時間', createdAt ? new Date(createdAt).toLocaleString('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }) : '—'],
@@ -87,7 +85,6 @@ export default function ReportDigest({ digest: d, project: p, ev, createdAt, onG
 
         {/* 核心摘要 */}
         <H2>{DIGEST_CHAPTERS[0]}</H2>
-        {cov && <Callout icon={WarningAmberRounded} bg={N.warn} testid="ca-digest-coverage">{cov}</Callout>}
         {d.headline && <Callout icon={LightbulbOutlined} testid="ca-digest-headline"><b>{d.headline}</b></Callout>}
         <Box component="ul" sx={listSx} data-testid="ca-digest-findings">
           {d.findings.map((x, i) => <li key={i}><Tag k={x.type} />{x.text}{src(x)}</li>)}

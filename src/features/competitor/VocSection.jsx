@@ -113,7 +113,6 @@ export function VocNeeds({ voc, sites = [] }) {
     for (const x of grp(k)) { if (x.siteId && siteName[x.siteId]) c[siteName[x.siteId]] = (c[siteName[x.siteId]] || 0) + 1; else if (x.scope === 'industry') ind += 1; }
     return [...Object.entries(c).map(([n, v]) => `${n} ${v}`), ...(ind ? [`產業整體 ${ind}`] : [])].join('、');
   };
-  const related = cur ? (voc.insights || []).filter((x) => x.refs?.includes(cur.id)) : [];
   const pick = (id) => { setSel((v) => (v === id ? null : id)); setOpen(null); };
   return (
     <Stack gap={2.5} data-testid="ca-voc">
@@ -130,7 +129,6 @@ export function VocNeeds({ voc, sites = [] }) {
               sx={{ borderRadius: 99, px: 1.75, fontSize: 13.5, color: view === k ? 'text.primary' : 'text.secondary', bgcolor: view === k ? '#efeeec' : 'transparent', fontWeight: view === k ? 700 : 400, '&:hover': { bgcolor: '#f3f2f0' } }}>{l}</Button>
           ))}
         </Stack>
-        <Typography fontSize={12.5} color="text.secondary" mt={1} mb={1}>點選主題查看細節</Typography>
         <Stack gap={0.75}>
           {ranked.map((t) => {
             const n = t[view] || 0; const on = sel === t.id;
@@ -164,7 +162,6 @@ export function VocNeeds({ voc, sites = [] }) {
                     </Box>
                     <Typography fontSize={12.5} color="text.secondary" mt={1.25}>涉及品牌</Typography>
                     <Typography fontSize={14} mt={0.25}>{brandLine('consumer') ? `消費者心得：${brandLine('consumer')}` : ''}{brandLine('consumer') && brandLine('views') ? '；' : ''}{brandLine('views') ? `業界觀點：${brandLine('views')}` : ''}{!brandLine('consumer') && !brandLine('views') ? '—' : ''}</Typography>
-                    {related.map((x, i) => <Typography key={i} fontSize={14} mt={1} lineHeight={1.7}>{x.text}</Typography>)}
                     {groups.length > 0 && (
                       <Stack direction="row" gap={0.5} mt={1} flexWrap="wrap">
                         {groups.map(([k, l, list]) => (

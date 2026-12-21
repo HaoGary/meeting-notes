@@ -699,7 +699,8 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   const det = voc.getByTestId('ca-voc-detail');
   await expect(det.getByTestId('ca-voc-detail-stats')).toHaveText('消費者心得2其中負面 1業界觀點0其中負面 0'); // 由來源計算，與來源清單一致
   await expect(det).toContainText('消費者心得：示範旅行社 A（我方） 2');
-  await expect(det).toContainText('報名後的客服回覆速度是最常被提到的不滿');
+  await expect(det).not.toContainText('報名後的客服回覆速度是最常被提到的不滿'); // 主題細節不重複 AI 文字
+  await expect(voc).not.toContainText('點選主題查看細節');
   await expect(voc).not.toContainText('來源數是搜尋到的公開文章數');
   await det.getByRole('button', { name: '消費者心得（2）' }).click(); // 與消費者來源數一致；品牌宣傳、廣告不列
   const src = voc.getByTestId('ca-voc-sources');
