@@ -14,7 +14,7 @@ import { SWOT_CELLS, buildSwot } from './swot';
 import { chapterLabel, isMarketMode, reportChapters } from './constants';
 import { Section } from './OverviewTab';
 import { DOC_TABLE_SX, useDoc } from './doc';
-import { VAL, VERDICT, ValIcon, staleEvidence, useEvidence } from './ResultTabs';
+import { VAL, VERDICT, staleEvidence, useEvidence } from './ResultTabs';
 import { useDevice } from '../../hooks/useDevice';
 import { coreMatrix } from './CompareViz'; // VerdictOverview、FeatureGap 保留於 CompareViz（目前未使用）
 import { featureSplit, groupThemes, themeIdOfFeature } from './opportunity';
@@ -141,6 +141,8 @@ function ActionDetail({ it, market, thumb }) {
 }
 
 // ── 2. 競品差異與改善機會：指標＋洞察 → 功能差異矩陣（含體驗面向，點列展開）｜整合改善建議（依主題） → 各網站詳細分析（收合） ──
+// 細節說明去掉來源備註（例如「（依手動截圖）」）
+const cleanNote = (t) => String(t || '').replace(/[（(]依手動截圖[）)]/g, '').trim();
 const CELL = { yes: ['#047857', '#ecfdf5'], partial: ['#b45309', '#fffbeb'], not_found: ['#9ca3af', 'transparent'], no: ['#9ca3af', 'transparent'], none: ['#d1d5db', 'transparent'] };
 const SRC_TAG = { 改善建議: ['#4f46e5', '#eef0ff'], 其他發現: ['#4b5563', '#f3f4f6'], 市場: ['#1d4ed8', '#dbeafe'], 威脅: ['#b91c1c', '#fee2e2'] };
 const MiniTag = ({ c, label }) => <Box component="span" sx={{ display: 'inline-block', px: 0.6, height: 18, lineHeight: '18px', borderRadius: '4px', fontSize: 11, fontWeight: 600, color: c[0], bgcolor: c[1], whiteSpace: 'nowrap' }}>{label}</Box>;
@@ -181,7 +183,7 @@ function DiffMatrix({ c, sites, results, chips, report, themes, onTheme }) {
         {cells}
         {report ? <span /> : <ExpandMore sx={{ fontSize: 17, color: 'text.secondary', transform: open[k] ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }} />}
       </Box>
-      {(report || open[k]) && <Box sx={{ pb: 1.25, pl: { sm: 1 } }} data-testid="ca-diff-detail">{extra}</Box>}
+      {(report || open[k]) && <Box sx={{ px: 1, pt: 0.25, pb: 1.5 }} data-testid="ca-diff-detail">{extra}</Box>}
     </Box>
   );
   const valCell = (v, s) => { const x = VAL[v] || VAL.none; const [fg, bg] = CELL[v] || CELL.none; const I = x.icon; return (
@@ -192,7 +194,7 @@ function DiffMatrix({ c, sites, results, chips, report, themes, onTheme }) {
   const verdictCell = (cell, s) => { const x = VERDICT[cell?.verdict] || VERDICT.unknown; return (
     <Box key={s.id} title={`${s.name}：${x.label}`} sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: 28, borderRadius: 1, bgcolor: x.bg, color: x.color, fontSize: 12.5, fontWeight: 700 }}><span aria-hidden>{x.mark}</span><Box component="span" sx={{ ml: 0.4, display: { xs: 'none', sm: 'inline' } }}>{x.label}</Box></Box>
   ); };
-  const themeChip = (id) => { const t = themeName(id); return t ? <Link key={id} component="button" type="button" underline="hover" onClick={() => onTheme(id)} sx={{ fontSize: 12.5 }}>相關改善：{t.name} →</Link> : null; };
+  const themeChip = (id) => { const t = themeName(id); return t ? <Link key={id} component="button" type="button" underline="hover" onClick={() => onTheme(id)} sx={{ fontSize: 12.5, alignSelf: 'flex-start' }}>相關改善：{t.name} →</Link> : null; };
   return (
     <Box data-testid="ca-feature-gap">
       {matrix.length > 0 && (<>
@@ -208,37 +210,31 @@ function DiffMatrix({ c, sites, results, chips, report, themes, onTheme }) {
         </Stack>
         {headRow('功能')}
         {shown.map((m) => rowBtn(`f-${m.feature}`, m.feature, sites.map((s) => valCell(m.values?.[s.id] || 'none', s)), (
-          <Stack gap={0.75}>
-            {sites.map((s) => { const v = m.values?.[s.id] || 'none'; const d = fnOf(s, m.feature); return (
+          <Stack gap={1.25}>
+            {/* 只列有觀察到的網站（不顯示有／部分／未觀察到等狀態文字） */}
+            {sites.filter((s) => ['yes', 'partial'].includes(m.values?.[s.id])).map((s) => { const d = fnOf(s, m.feature); const text = cleanNote(d?.detail); if (!text && !d?.evidence?.length) return null; return (
               <Box key={s.id}>
-                <Typography fontSize={13} lineHeight={1.6}><b>{s.name}</b><Box component="span" sx={{ color: 'text.secondary', ml: 0.75 }}>{(VAL[v] || VAL.none).label}</Box>{d?.detail && <Box component="span">：{d.detail}</Box>}</Typography>
-                {d?.evidence?.length > 0 && <Box mt={0.25}>{chips(d.evidence.map((e) => ({ ...e, siteId: s.id })))}</Box>}
+                <Typography fontSize={13.5} lineHeight={1.7}><b>{s.name}</b>{text && <Box component="span" sx={{ ml: 1 }}>{text}</Box>}</Typography>
+                {d?.evidence?.length > 0 && <Box mt={0.5}>{chips(d.evidence.map((e) => ({ ...e, siteId: s.id })))}</Box>}
               </Box>
             ); })}
             {themeChip(themeIdOfFeature(m.feature))}
           </Stack>
         )))}
         {!shown.length && <Typography fontSize={13} color="text.disabled" py={1}>{mode === 'diff' ? '各站功能狀態相同' : '沒有共同狀態的功能'}</Typography>}
-        <Stack direction="row" gap={1.5} justifyContent="center" mt={1} flexWrap="wrap">
-          {[['yes', '已觀察到'], ['partial', '部分'], ['not_found', '未觀察到']].map(([v, l]) => <Stack key={v} direction="row" alignItems="center" gap={0.5}>{v === 'not_found' ? <Typography fontSize={13} color="#9ca3af">－</Typography> : <ValIcon v={v} />}<Typography fontSize={12} color="text.secondary">{l}</Typography></Stack>)}
-        </Stack>
-        <Typography fontSize={12} color="text.secondary" textAlign="center">「未觀察到」＝擷取的頁面中沒有看到，不代表網站沒有。</Typography>
       </>)}
       {topics.length > 0 && (
         <Box mt={matrix.length ? 2.5 : 0} data-testid="ca-diff-topics">
           <Typography fontSize={14.5} fontWeight={700} mb={0.5}>體驗面向</Typography>
           {headRow('比較面向')}
           {topics.map((r) => rowBtn(`t-${r.topic}`, r.topic, sites.map((s) => verdictCell(r.cells[s.id], s)), (
-            <Stack gap={0.75}>
-              {sites.map((s) => { const cell = r.cells[s.id] || { verdict: 'unknown' }; const pros = (cell.pros || []).map((x) => (typeof x === 'string' ? x : x.text)); const cons = (cell.cons || []).map((x) => (typeof x === 'string' ? x : x.text)); return (
+            <Stack gap={1.25}>
+              {/* 只列有資料的網站（不顯示領先／相近／較弱等狀態文字） */}
+              {sites.filter((s) => r.cells[s.id] && r.cells[s.id].verdict !== 'unknown').map((s) => { const cell = r.cells[s.id]; const pts = (a) => (a || []).map((x) => cleanNote(typeof x === 'string' ? x : x.text)).filter(Boolean); const pros = pts(cell.pros); const cons = pts(cell.cons); const text = cleanNote(cell.text); return (
                 <Box key={s.id}>
-                  <Typography fontSize={13} lineHeight={1.6}><b>{s.name}</b><Box component="span" sx={{ color: 'text.secondary', ml: 0.75 }}>{(VERDICT[cell.verdict] || VERDICT.unknown).label}</Box></Typography>
-                  {cell.verdict === 'unknown' ? <Typography fontSize={12.5} color="text.disabled">資料不足</Typography> : (<>
-                    {pros.length > 0 && <Typography fontSize={12.5} lineHeight={1.6}>做法：{pros.join('；')}</Typography>}
-                    {cons.length > 0 && <Typography fontSize={12.5} lineHeight={1.6} color="#b91c1c">待改善：{cons.join('；')}</Typography>}
-                    {!pros.length && !cons.length && cell.text && <Typography fontSize={12.5} lineHeight={1.6}>{cell.text}</Typography>}
-                  </>)}
-                  {cell.evidence?.length > 0 && <Box mt={0.25}>{chips(cell.evidence)}</Box>}
+                  <Typography fontSize={13.5} lineHeight={1.7}><b>{s.name}</b>{(pros.length > 0 || (!cons.length && text)) && <Box component="span" sx={{ ml: 1 }}>{pros.length ? pros.join('；') : text}</Box>}</Typography>
+                  {cons.length > 0 && <Typography fontSize={13} lineHeight={1.7} color="#b91c1c">待改善：{cons.join('；')}</Typography>}
+                  {cell.evidence?.length > 0 && <Box mt={0.5}>{chips(cell.evidence)}</Box>}
                 </Box>
               ); })}
               {themeChip(themeIdOfFeature(r.topic))}
@@ -311,9 +307,7 @@ function DiffOpportunitySection({ results, sites, c, o, plan, chips, thumb, repo
   const { isMobile } = useDevice();
   const themes = useMemo(() => groupThemes(plan), [plan]);
   const f = useMemo(() => featureSplit(coreMatrix(c), sites), [c, sites]);
-  const total = coreMatrix(c).length;
   const own = sites.some((s) => s.isOwn);
-  const nItems = themes.reduce((n, t) => n + t.entries.length, 0);
   const goTheme = (id) => { setOpenTheme(id); setTimeout(() => document.getElementById(`ca-theme-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 0); };
   if (!c && !o) return <Section title={title}><Box p={2}><NoData>資料不足：{results.compare?.project?.reason || '沒有進行競品比較'}</NoData></Box></Section>;
   return (<>
@@ -321,12 +315,11 @@ function DiffOpportunitySection({ results, sites, c, o, plan, chips, thumb, repo
       <Box sx={{ p: { xs: 1.5, sm: 2 } }} data-testid="ca-diff">
         <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0,1fr))', gap: 2, pb: 1.5, borderBottom: '1px solid #eceae6' }} data-testid="ca-diff-kpis">
           {own
-            ? <Metric label="我方優勢" value={`${f.ownLead.length} 項`} color="#047857" sub={f.ownLead.map((m) => m.feature).join('、') || '沒有競品未觀察到的功能'} />
-            : <Metric label="各站都有" value={`${f.allHave.length} 項`} sub={`共比較 ${total} 項功能`} />}
-          <Metric label="功能差異" value={`${f.diff.length} 項`} color="#4f46e5" sub={total ? `共比較 ${total} 項功能` : '沒有功能檢核'} />
-          <Metric label={market ? '參考做法' : '改善主題'} value={`${themes.filter((t) => t.id !== 'keep').length} 類`} sub={`整合 ${nItems} 項建議`} />
+            ? <Metric label="我方優勢" value={`${f.ownLead.length} 項`} color="#047857" />
+            : <Metric label="各站都有" value={`${f.allHave.length} 項`} />}
+          <Metric label="功能差異" value={`${f.diff.length} 項`} color="#4f46e5" />
+          <Metric label={market ? '參考做法' : '改善主題'} value={`${themes.filter((t) => t.id !== 'keep').length} 類`} />
         </Box>
-        {c?.summary && <Typography fontSize={14} lineHeight={1.75} mt={1.5} data-testid="ca-diff-insight"><b>綜合洞察</b>　{c.summary}</Typography>}
         <Box sx={{ display: 'grid', gridTemplateColumns: isMobile || report ? 'minmax(0,1fr)' : 'minmax(0, 6fr) minmax(0, 5fr)', gap: 3, mt: 2 }}>
           {c ? <DiffMatrix c={c} sites={sites} results={results} chips={chips} report={report} themes={themes} onTheme={goTheme} /> : <NoData>沒有競品比較結果</NoData>}
           <Box minWidth={0}>

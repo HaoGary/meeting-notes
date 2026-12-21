@@ -133,7 +133,8 @@ describe('buildReportBlocks／toMarkdown／toHtml（匯出到 Notion）', () => 
     expect(md).toMatch(/\| 首屏搜尋 \| ▲領先；做法：1\. 首屏即可搜尋 \|/);
     expect(md).toContain('待改善：1. 搜尋在第二屏');
     expect(md).not.toContain('各網站詳細分析');
-    expect(md).toContain('我方優勢 1 項（站內搜尋）・功能差異 1 項（共比較 1 項）');
+    expect(md).toContain('我方優勢 1 項・功能差異 1 項・改善主題 1 類');
+    expect(md).not.toContain('綜合洞察');
     const pipe = toMarkdown([{ t: 'table', head: ['a|b'], rows: [['x\ny']] }]);
     expect(pipe).toContain('| a\\|b |'); expect(pipe).toContain('| x y |');
   });

@@ -16,9 +16,9 @@ export const KIND = { fact: ['市場事實', '#1d4ed8', '#dbeafe'], observation:
 const Tag = ({ c, label, title }) => <Chip size="small" label={label} title={title} sx={{ height: 22, fontSize: 12, fontWeight: 600, borderRadius: 1, color: c[0], bgcolor: c[1], '& .MuiChip-label': { px: 0.75 } }} />;
 export const KindTag = ({ kind }) => <Tag c={KIND[kind].slice(1)} label={KIND[kind][0]} />;
 export const MetricChip = ({ m }) => (
-  <Box component="span" sx={{ display: 'inline-block', px: 0.75, py: 0.25, mr: 0.75, mb: 0.5, borderRadius: 1, bgcolor: '#eff6ff', fontSize: 12.5, lineHeight: 1.5, maxWidth: '100%' }}>
+  <Box component="span" sx={{ display: 'inline-block', px: 0.75, py: 0.25, mr: 0.75, mb: 0.5, borderRadius: 1, bgcolor: '#eff6ff', fontSize: 12.5, lineHeight: 1.5, maxWidth: '100%', boxSizing: 'border-box', overflowWrap: 'anywhere' }}>
     <Box component="span" sx={{ color: 'text.secondary', mr: 0.5 }}>{m.label}</Box>
-    <Box component="span" sx={{ fontWeight: 700, color: '#1d4ed8', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{m.text}</Box>
+    <Box component="span" sx={{ fontWeight: 700, color: '#1d4ed8', fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>{m.text}</Box>
   </Box>
 );
 const Row = ({ k, children }) => (

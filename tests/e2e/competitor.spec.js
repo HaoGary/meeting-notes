@@ -38,20 +38,24 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   await expect(page.getByTestId('ca-priority-matrix')).toHaveCount(0);
   await expect(page.getByTestId('ca-tech')).toHaveCount(0); // 技術檢測區塊已移除
   // 指標與綜合洞察
-  await expect(page.getByTestId('ca-diff-kpis')).toContainText('功能差異5 項共比較 5 項功能');
-  await expect(page.getByTestId('ca-diff-insight')).toContainText('綜合洞察');
+  await expect(page.getByTestId('ca-diff-kpis')).toHaveText('我方優勢0 項功能差異5 項改善主題5 類'); // 只留數字
+  await expect(page.getByTestId('ca-diff-insight')).toHaveCount(0);
   // 功能差異矩陣：預設只看差異；未觀察到不等於沒有；點列看各品牌狀態與依據
   const fg = page.getByTestId('ca-feature-gap');
   await expect(fg.getByRole('tab', { name: /^僅看差異/ })).toHaveAttribute('aria-selected', 'true');
-  await expect(fg).toContainText('「未觀察到」＝擷取的頁面中沒有看到，不代表網站沒有。');
+  await expect(fg).not.toContainText('不代表網站沒有'); // 圖例與說明已移除
   const fr = fg.getByTestId('ca-diff-row').filter({ hasText: '即時客服／聊天' });
   await fr.click();
-  await expect(fg.getByTestId('ca-diff-detail').first()).toContainText('示範旅行社 A（我方）未觀察到');
+  const fd = fg.getByTestId('ca-diff-detail').first();
+  await expect(fd).toContainText('相關改善：強化客服與聯繫'); // 只列有觀察到且有說明的網站
+  await expect(fd).not.toContainText('示範旅行社 A'); // 未觀察到不顯示內容
+  await expect(fd).not.toContainText(/未觀察到|部分/); // 不顯示狀態文字
   await expect(fg.getByRole('button', { name: '相關改善：強化客服與聯繫 →' })).toBeVisible();
   // 體驗面向（原競品比較）：領先／相近／較弱，點列看各品牌做法
   const tp = page.getByTestId('ca-diff-topics');
   await tp.getByTestId('ca-diff-row').first().click();
-  await expect(tp.getByTestId('ca-diff-detail')).toContainText('做法：');
+  await expect(tp.getByTestId('ca-diff-detail')).toContainText('首屏即有搜尋');
+  await expect(tp.getByTestId('ca-diff-detail')).not.toContainText(/領先|相近|較弱|做法：/);
   // 整合改善建議：依主題分組，預設只顯示主題、說明、優先級；展開看每一項（保留原優先級、成本、來源）
   const themes = page.getByTestId('ca-theme');
   await expect(themes.first()).toContainText('P0強化搜尋與篩選');
@@ -659,6 +663,9 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   await expect(m.getByTestId('ca-market-opportunity').first()).toContainText('旺季月份（季節指數最高）');
   await expect(m.getByTestId('ca-market-opportunity').first()).toContainText('（競品：示範旅行社 B）');
   await expect(m.getByTestId('ca-market-brief-notes')).toContainText('已剔除 1 條含未經資料庫驗證數字的內容');
+  await page.setViewportSize({ width: 390, height: 844 }); // 手機：市場指標標籤自動換行，不撐寬頁面
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.setViewportSize({ width: 1280, height: 720 });
   await expect(page.getByTestId('ca-insight')).toHaveCount(0);
   await expect(page.getByText('AI 市場洞察', { exact: true })).toHaveCount(1);
   // 淡旺季與縣市：由趨勢卡片的「詳細數據」展開

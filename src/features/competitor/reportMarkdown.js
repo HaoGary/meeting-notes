@@ -68,13 +68,11 @@ export function buildReportBlocks({ project: p, results, threats = null, digest 
   if (!c && !o) para(`資料不足：${results.compare?.project?.reason || '沒有進行競品比較'}`);
   else {
     const own = sites.some((s) => s.isOwn);
-    para([own ? `我方優勢 ${fsplit.ownLead.length} 項${fsplit.ownLead.length ? `（${fsplit.ownLead.map((x) => x.feature).join('、')}）` : ''}` : `各站都有 ${fsplit.allHave.length} 項`,
-      `功能差異 ${fsplit.diff.length} 項（共比較 ${core.length} 項）`, `${market ? '參考做法' : '改善主題'} ${themes.filter((t) => t.id !== 'keep').length} 類（整合 ${themes.reduce((n, t) => n + t.entries.length, 0)} 項建議）`].join('・'));
-    if (c?.summary) para(`**綜合洞察**：${c.summary}`);
+    para([own ? `我方優勢 ${fsplit.ownLead.length} 項` : `各站都有 ${fsplit.allHave.length} 項`, `功能差異 ${fsplit.diff.length} 項`, `${market ? '參考做法' : '改善主題'} ${themes.filter((t) => t.id !== 'keep').length} 類`].join('・'));
     if (core.length) {
       h(3, '功能差異');
       featureTable(fsplit.diff);
-      if (fsplit.same.length) note(`各站狀態相同：${fsplit.same.map((x) => `${x.feature}（${VAL[x.values?.[sites[0].id]] || '無分析'}）`).join('、')}。「未觀察到」＝擷取的頁面中沒有看到，不代表網站沒有。`);
+      if (fsplit.same.length) note(`各站狀態相同：${fsplit.same.map((x) => `${x.feature}（${VAL[x.values?.[sites[0].id]] || '無分析'}）`).join('、')}。`);
     }
     const topics = (c?.rows || []).filter((r) => r.cells);
     if (topics.length) {
