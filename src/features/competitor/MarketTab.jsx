@@ -43,8 +43,8 @@ export const MARKET_TABS = [['overview', '市場總覽'], ['needs', '消費需�
 // AI 市場洞察卡片的一句結論（程式依數據產生，不經 AI）：發票趨勢、新進業者、消費者最常提到的負面主題
 export function marketBrief(o, entrants, voc) {
   const parts = [];
-  if (o?.yoyPeriod != null) parts.push(o.yoyPeriod >= 0 ? '產業發票金額呈現成長趨勢' : '產業發票金額較去年同期減少');
-  if (entrants?.previous > 0 && entrants.recent > entrants.previous) parts.push(parts.length ? '但新進業者也持續增加' : '新進業者持續增加');
+  if (o?.yoyPeriod != null) parts.push(o.yoyPeriod > 0 ? '產業發票金額比去年同期成長' : o.yoyPeriod < 0 ? '產業發票金額比去年同期減少' : '產業發票金額與去年同期持平');
+  if (entrants?.previous > 0 && entrants.recent > entrants.previous) parts.push(parts.length ? '新設業者也比前期增加' : '新設業者比前期增加');
   const top = (voc?.themes || []).filter((t) => t.negative > 0).sort((a, b) => b.negative - a.negative)[0];
   const out = parts.length ? `${parts.join('，')}。` : '';
   return `${out}${top ? `${top.topic}是目前公開評論中較值得關注的問題。` : ''}` || '資料不足以判斷市場趨勢。';
@@ -436,7 +436,7 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
             {insightCtl?.canRun && <Button size="small" variant={insight && !insight.insufficient ? 'text' : 'contained'} onClick={insightCtl.onRun} disabled={insightCtl.running || !!insightCtl.disabledReason} title={insightCtl.disabledReason || ''} data-testid="ca-insight-run">{insightCtl.running ? '產生中' : insight && !insight.insufficient ? '重新產生' : '產生市場洞察'}</Button>}
           </Stack>
           <Typography fontSize={14} lineHeight={1.75} data-testid="ca-market-lead">{marketBrief(o, entrants, voc)}</Typography>
-          {(insight?.opportunities?.length > 0 || growth != null) && <Box sx={{ borderTop: '1px solid #eceae6', mt: 1.5, pt: 1.25 }} />}
+          {(insight?.opportunities?.length > 0 || growth > 0) && <Box sx={{ borderTop: '1px solid #eceae6', mt: 1.5, pt: 1.25 }} />}
           <Stack gap={1.25}>
             {insight?.opportunities?.length > 0 && (
               <Stack direction="row" gap={1} alignItems="flex-start">
@@ -452,10 +452,10 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
                 </Box>
               </Stack>
             )}
-            {growth != null && (
+            {growth != null && growth > 0 && (
               <Stack direction="row" gap={1} alignItems="flex-start" data-testid="ca-market-pressure">
                 <WarningAmberRounded sx={{ fontSize: 18, color: '#b45309', mt: '2px' }} />
-                <Box minWidth={0}><Typography fontSize={14} fontWeight={700}>競爭壓力</Typography><Typography fontSize={13.5} color="text.secondary" lineHeight={1.7}>新設業者數量較前期{growth >= 0 ? '增加' : '減少'} {fmtPct(Math.abs(growth), false)}</Typography></Box>
+                <Box minWidth={0}><Typography fontSize={14} fontWeight={700}>競爭壓力</Typography><Typography fontSize={13.5} color="text.secondary" lineHeight={1.7}>新設業者數量較前期增加 {fmtPct(growth, false)}</Typography></Box>
               </Stack>
             )}
           </Stack>
@@ -481,7 +481,7 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
             <Kpi label="最新月份年成長" value={<Pct x={o.yoyMonth} />} sub={ymLabel(o.period.to)} />
           </>)}
           <Kpi label="營業家數" value={o.businesses ? o.businesses.count.toLocaleString('zh-TW') : '—'} sub="稅籍登記" />
-          <Kpi label="新設業者" value={entrants ? `${entrants.recent.toLocaleString('zh-TW')} 家` : '—'} sub={growth != null ? `較前期 ${fmtPct(growth)}` : '沒有新設資料'} />
+          <Kpi label="新設業者" value={entrants ? `${entrants.recent.toLocaleString('zh-TW')} 家` : '—'} sub={growth != null ? `${ymLabel(entrants.period?.recentFrom)}–${ymLabel(entrants.period?.recentTo)}・較前期 ${fmtPct(growth)}` : '沒有新設資料'} />
         </Box>
         {/* 圖表卡片 */}
         <Box sx={grid}>
@@ -498,7 +498,7 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
             </Stack>
           ) : <Typography fontSize={13.5} color="text.secondary">{voc?.error ? `這次沒有取得市場口碑（${voc.error}）。` : voc ? '公開評論中沒有消費者負面痛點。' : '產生市場洞察後顯示。'}</Typography>, pains.length ? '依公開來源中的消費者心得統計' : null, 'ca-market-pains')}
           {card('潛在客群人口分布', <PopTop api={api} audience={project.settings?.audience} onAll={() => setTab('people')} />, null, 'ca-market-pop')}
-          {entrants && card('新進業者比較', <EntrantBars data={entrants} />, entrants.index != null ? `增幅為全部行業的 ${entrants.index.toFixed(2)} 倍${entrants.index >= ENTRANT_INDEX ? '，增加得比整體快' : ''}` : null, 'ca-market-entrant-bars')}
+          {entrants && card('新進業者比較', <EntrantBars data={entrants} />, entrants.baseline?.ratio != null ? `全部行業同期 ${fmtPct(entrants.baseline.ratio - 1)}` : null, 'ca-market-entrant-bars')}
         </Box>
         {voc?.brands?.length > 0 && card('品牌口碑比較', <VocBrands voc={voc} legend />, null, 'ca-market-brands')}
       </>)}

@@ -693,7 +693,8 @@ export function buildCompetitorSeed(now = Date.now()) {
       ],
       items: [
         { code: 'R1', siteId: 'cs_a', scope: 'brand', sourceType: 'consumer', sentiment: 'negative', topics: ['客服與售後'], point: '報名後客服回覆慢', quote: '等了三天才有人回電', title: '示範旅行社 A 報名心得', url: 'https://forum.example/t/1', domain: 'forum.example', publishedAt: '2026-11-02', snippet: '' },
-        { code: 'R2', siteId: 'cs_a', scope: 'brand', sourceType: 'consumer', sentiment: 'positive', topics: ['客服與售後'], point: '領隊服務細心', quote: '', title: '示範旅行社 A 出團分享', url: 'https://blog.example/a', domain: 'blog.example', publishedAt: '2026-09-15', snippet: '' },
+        { code: 'R2', siteId: 'cs_a', scope: 'brand', sourceType: 'consumer', sentiment: 'positive', topics: ['客服與售後'], point: '領隊服務細心', quote: '', title: '示範旅行社 A 出團分享', url: 'https://blog.example/a', domain: 'blog.example', publishedAt: 'Tue, 15 Sep 2026 08:00:00 GMT', snippet: '' },
+        { code: 'R6', siteId: 'cs_a', scope: 'brand', sourceType: 'brand', sentiment: 'positive', topics: ['客服與售後'], point: '官方客服 24 小時服務', quote: '', title: '示範旅行社 A 官方公告', url: 'https://a.example/news', domain: 'a.example', publishedAt: null, snippet: '' },
         { code: 'R3', siteId: null, scope: 'industry', sourceType: 'expert', sentiment: 'negative', topics: ['資訊透明'], point: '團費包含項目不易比較', quote: '', title: '跟團旅遊比較指南', url: 'https://review.example/guide', domain: 'review.example', publishedAt: '2026-08-01', snippet: '' },
         { code: 'R4', siteId: 'cs_b', scope: 'brand', sourceType: 'consumer', sentiment: 'negative', topics: ['價格'], point: '旺季價格偏高', quote: '', title: '示範旅行社 B 價格', url: 'https://forum.example/t/2', domain: 'forum.example', publishedAt: '2026-10-20', snippet: '' },
         { code: 'R5', siteId: null, scope: 'industry', sourceType: 'ad', sentiment: 'neutral', topics: ['價格'], point: '優惠碼整理', quote: '', title: '旅行社優惠碼', url: 'https://ad.example/p', domain: 'ad.example', publishedAt: null, snippet: '' },

@@ -120,3 +120,11 @@ test('市場口碑：媒體與評測另計業界觀點；只有業界觀點的�
   assert.equal(brandAlias(sites[1], pages), null);
   assert.match(buildVocQueries({ sites: [{ ...sites[0], alias: '我方鞋店旗艦館' }, sites[1]] })[0].query, /^"我方鞋店旗艦館" 評價/);
 });
+
+test('市場口碑：同一網站的行動版網域（m.）不重複計算網站數', () => {
+  const it = (code, domain) => ({ code, siteId: 'b', scope: 'brand', sourceType: 'consumer', sentiment: 'negative', topics: ['價格'], domain });
+  const { themes } = aggregateVoc([it('R1', 'mobile01.com'), it('R2', 'm.mobile01.com'), it('R3', 'mobile01.com')], sites);
+  assert.equal(themes[0].sources, 3);
+  assert.equal(themes[0].domains, 1);
+  assert.equal(themes[0].multi, false); // 3 筆都來自同一個網站，不算多來源
+});

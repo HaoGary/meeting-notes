@@ -639,7 +639,7 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   // 總覽：AI 市場洞察卡（程式產生的一句結論＋市場機會＋競爭壓力）、指標、圖表卡片
   await expect(m.getByText('市場分析', { exact: true })).toBeVisible();
   for (const t of ['市場總覽', '消費需求', '客群分布', '競爭態勢']) await expect(m.getByRole('tab', { name: t })).toBeVisible();
-  await expect(m.getByTestId('ca-market-lead')).toHaveText('產業發票金額呈現成長趨勢，但新進業者也持續增加。客服與售後是目前公開評論中較值得關注的問題。');
+  await expect(m.getByTestId('ca-market-lead')).toHaveText('產業發票金額比去年同期成長，新設業者也比前期增加。客服與售後是目前公開評論中較值得關注的問題。');
   await expect(m.getByTestId('ca-market-opportunity').first()).toContainText('旺季前導購');
   await expect(m.getByTestId('ca-market-brief').getByText('市場機會', { exact: true })).toHaveCount(1); // 多筆機會共用一個標題
   await expect(m.getByTestId('ca-market-pressure')).toContainText('新設業者數量較前期增加 23.3%');
@@ -647,6 +647,7 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   const kpi = m.getByTestId('ca-market-kpis');
   for (const t of ['發票金額年成長', '最新月份年成長', '營業家數', '新設業者']) await expect(kpi.getByText(t, { exact: true })).toBeVisible();
   await expect(kpi).toContainText('296 家');
+  await expect(kpi).toContainText('2025/12–2026/11・較前期 +23.3%'); // 新設業者的期間與發票不同，標出月份
   await expect(m.getByText('發票金額（元）')).toHaveCount(0); // 低估產業不顯示金額類指標
   await expect(m.getByText('2025/11–2026/10・電子發票口徑・示範資料')).toBeVisible();
   await expect(m.getByRole('img', { name: '每月電子發票金額與去年同月比較' })).toBeVisible();
@@ -656,7 +657,7 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   await expect(m.getByRole('img', { name: '新設業者：前 12 個月 240 家、近 12 個月 296 家' })).toBeVisible();
   await expect(page.getByTestId('ca-voc-sentiment')).toContainText('消費者來源 11：負面 6・中立 2・正面 3');
   await expect(page.getByTestId('ca-voc-sentiment')).toContainText('消費者來源 3：負面 1・中立 0・正面 2・樣本不足');
-  await expect(m.getByTestId('ca-market-entrant-bars')).toContainText('增幅為全部行業的 1.20 倍，增加得比整體快'); // 不重複競爭壓力那句
+  await expect(m.getByTestId('ca-market-entrant-bars')).toContainText('全部行業同期 +2.5%'); // 不重複競爭壓力那句；不把比值的比值寫成增幅倍數
   // 依據直接展開在市場機會下方（市場指標、剔除說明），不再重複一個 AI 市場洞察區塊
   await expect(page.getByTestId('ca-insight')).toHaveCount(0);
   await m.getByRole('button', { name: '查看依據' }).click();
@@ -693,8 +694,11 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   await expect(det).toContainText('示範旅行社 A（我方） 5、示範旅行社 B 1、產業整體 1');
   await expect(det).toContainText('報名後的客服回覆速度是最常被提到的不滿');
   await expect(voc).not.toContainText('來源數是搜尋到的公開文章數');
-  await det.getByRole('button', { name: '查看來源（2）' }).click();
-  await expect(voc.getByTestId('ca-voc-sources')).toContainText('報名後客服回覆慢：「等了三天才有人回電」');
+  await det.getByRole('button', { name: '消費者心得（2）' }).click(); // 與消費者來源數一致；品牌宣傳、廣告不列
+  const src = voc.getByTestId('ca-voc-sources');
+  await expect(src.locator('> div').first()).toContainText('報名後客服回覆慢：「等了三天才有人回電」'); // 負面在前
+  await expect(src).toContainText('消費者・2026/09/15'); // RFC 日期格式
+  await expect(src).not.toContainText('官方客服 24 小時服務');
   const ai = voc.getByTestId('ca-voc-insights');
   await expect(ai).toContainText('AI 重點摘要');
   await expect(ai).toContainText('報名後的客服回覆速度是最常被提到的不滿產業共通痛點・客服與售後');

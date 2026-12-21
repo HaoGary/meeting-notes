@@ -15,7 +15,7 @@ import { processAnalyzeJob, runTestMode } from './analyze.js';
 import { processPdfJob } from './report.js';
 import { runMarketSync } from './market.js';
 
-export const VERSION = '0.41.0';
+export const VERSION = '0.41.1';
 process.env.CA_WORKER_VERSION = VERSION; // 跨網站 Agent 快取：版本不同就重新分析
 const AGENTS_READY = true; // Phase 5.4 測試通過（2026-12-02）：有 OPENAI_API_KEY 就回報 AI 可用
 

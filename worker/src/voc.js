@@ -115,7 +115,7 @@ export function aggregateVoc(items, sites, prefilteredAds = 0) {
     const xs = consumer.filter((x) => x.topics.includes(topic));
     const vs = views.filter((x) => x.topics.includes(topic));
     if (!xs.length && !vs.length) return null;
-    const domains = new Set(xs.map((x) => x.domain).filter(Boolean));
+    const domains = new Set(xs.map((x) => x.domain?.replace(/^m\./, '')).filter(Boolean)); // m.mobile01.com 與 mobile01.com 算同一個網站
     const by = (k) => xs.filter((x) => x.sentiment === k).length;
     const perBrand = sites.map((s) => ({ siteId: s.id, name: s.name, sources: xs.filter((x) => x.siteId === s.id).length, negative: xs.filter((x) => x.siteId === s.id && x.sentiment === 'negative').length })).filter((b) => b.sources);
     const pick = (list) => list.slice().sort((a, b) => (b.quote ? 1 : 0) - (a.quote ? 1 : 0) || (a.sentiment === 'negative' ? -1 : 1));

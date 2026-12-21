@@ -13,19 +13,26 @@ import HelpOutline from '@mui/icons-material/HelpOutline';
 import LightbulbOutlined from '@mui/icons-material/LightbulbOutlined';
 import { mediaName } from './ThreatTab';
 
-const SENT = { negative: ['負面', '#b91c1c', '#fee2e2'], neutral: ['中立', '#4b5563', '#e5e7eb'], mixed: ['中立', '#4b5563', '#e5e7eb'], positive: ['正面', '#047857', '#d1fae5'] };
+const SENT = { negative: ['負面', '#b91c1c', '#fee2e2'], neutral: ['中立', '#4b5563', '#e5e7eb'], mixed: ['褒貶互見', '#9ca3af', '#f3f4f6'], positive: ['正面', '#047857', '#d1fae5'] };
 const TYPE = { consumer: '消費者', expert: '評測', brand: '品牌宣傳', media: '媒體', ad: '廣告' };
 const Tag = ({ c, label }) => <Chip size="small" label={label} sx={{ height: 20, fontSize: 11.5, fontWeight: 600, borderRadius: 1, color: c[0], bgcolor: c[1], '& .MuiChip-label': { px: 0.75 } }} />;
-const fmtDay = (t) => (t ? String(t).slice(0, 10).replace(/-/g, '/') : '');
+// 發布日期可能是 ISO（2026-09-21）或 RFC 格式（Mon, 21 Sep 2026 …）；無法解析就不顯示
+const fmtDay = (t) => {
+  if (!t) return '';
+  if (/^\d{4}-\d{2}-\d{2}/.test(String(t))) return String(t).slice(0, 10).replace(/-/g, '/');
+  const d = new Date(t);
+  return Number.isNaN(d.getTime()) ? '' : `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
+};
+const SENT_ORDER = { negative: 0, mixed: 1, neutral: 2, positive: 3 };
 
 // 情緒分布：樣本足夠才畫比例長條；不足時只顯示個數
 function Sentiment({ b }) {
-  const parts = [['negative', b.negative], ['neutral', b.neutral + b.mixed], ['positive', b.positive]];
+  const parts = [['negative', b.negative], ['mixed', b.mixed], ['neutral', b.neutral], ['positive', b.positive]];
   return (
     <Box>
       <Stack direction="row" justifyContent="space-between" gap={1} flexWrap="wrap">
         <Typography fontSize={13.5} fontWeight={600}>{b.name}</Typography>
-        <Typography fontSize={12.5} color="text.secondary">消費者來源 {b.consumer}：負面 {b.negative}・中立 {b.neutral + b.mixed}・正面 {b.positive}{b.sufficient ? '' : '・樣本不足'}</Typography>
+        <Typography fontSize={12.5} color="text.secondary">消費者來源 {b.consumer}：負面 {b.negative}・{b.mixed ? `褒貶互見 ${b.mixed}・` : ''}中立 {b.neutral}・正面 {b.positive}{b.sufficient ? '' : '・樣本不足'}</Typography>
       </Stack>
       {b.sufficient && (
         <Stack direction="row" sx={{ height: 10, borderRadius: '5px', overflow: 'hidden', mt: 0.5, gap: '2px' }} aria-hidden>
@@ -44,7 +51,7 @@ export function VocBrands({ voc, legend = false }) {
       {voc.brands.map((b) => <Sentiment key={b.siteId} b={b} />)}
       {legend && (
         <Stack direction="row" gap={1.5} justifyContent="center" aria-hidden>
-          {[['negative', '負面'], ['neutral', '中立'], ['positive', '正面']].map(([k, l]) => <Stack key={k} direction="row" alignItems="center" gap={0.5}><Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: SENT[k][1] }} /><Typography fontSize={12} color="text.secondary">{l}</Typography></Stack>)}
+          {[['negative', '負面'], ['mixed', '褒貶互見'], ['neutral', '中立'], ['positive', '正面']].filter(([k]) => k !== 'mixed' || voc.brands.some((b) => b.mixed)).map(([k, l]) => <Stack key={k} direction="row" alignItems="center" gap={0.5}><Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: SENT[k][1] }} /><Typography fontSize={12} color="text.secondary">{l}</Typography></Stack>)}
         </Stack>
       )}
     </Stack>
@@ -69,7 +76,7 @@ function SummaryCard({ label, value, sub, color }) {
 export function VocNeeds({ voc }) {
   const [view, setView] = useState('sources');
   const [sel, setSel] = useState(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(null); // 展開哪一組來源：consumer／views
   if (!voc) return null;
   if (!voc.themes?.length) return <Typography fontSize={13.5} color="text.secondary" data-testid="ca-voc">{voc.error ? `這次沒有取得市場口碑（${voc.error}）。` : '沒有找到足夠的公開評論。'}</Typography>;
   const themes = voc.themes;
@@ -90,9 +97,15 @@ export function VocNeeds({ voc }) {
   const ranked = [...themes].sort((a, b) => (b[view] || 0) - (a[view] || 0));
   const max = Math.max(1, ...ranked.map((t) => t[view] || 0));
   const cur = themes.find((t) => t.id === sel) || null;
-  const items = cur ? (voc.items || []).filter((x) => x.sourceType !== 'ad' && x.topics?.includes(cur.topic)) : [];
+  // 來源與上方數字同一口徑：消費者心得（＝消費者來源數）、業界觀點（評測、媒體）；廣告與品牌宣傳不列
+  const ofTopic = cur ? (voc.items || []).filter((x) => x.topics?.includes(cur.topic)) : [];
+  const bySent = (a, b) => (SENT_ORDER[a.sentiment] ?? 9) - (SENT_ORDER[b.sentiment] ?? 9);
+  const groups = [
+    ['consumer', '消費者心得', ofTopic.filter((x) => x.sourceType === 'consumer').sort(bySent)],
+    ['views', '業界觀點', ofTopic.filter((x) => ['expert', 'media'].includes(x.sourceType)).sort(bySent)],
+  ].filter(([, , l]) => l.length);
   const related = cur ? (voc.insights || []).filter((x) => x.refs?.includes(cur.id)) : [];
-  const pick = (id) => { setSel((v) => (v === id ? null : id)); setOpen(false); };
+  const pick = (id) => { setSel((v) => (v === id ? null : id)); setOpen(null); };
   return (
     <Stack gap={2.5} data-testid="ca-voc">
       {/* 重點卡片 */}
@@ -135,25 +148,29 @@ export function VocNeeds({ voc }) {
                     <Typography fontSize={12.5} color="text.secondary" mt={1.25}>涉及品牌</Typography>
                     <Typography fontSize={14} mt={0.25}>{[...t.brands.map((b) => `${b.name} ${b.sources}`), ...(t.industry ? [`產業整體 ${t.industry}`] : [])].join('、') || '—'}</Typography>
                     {related.map((x, i) => <Typography key={i} fontSize={14} mt={1} lineHeight={1.7}>{x.text}</Typography>)}
-                    {items.length > 0 && (<>
-                      <Button size="small" onClick={() => setOpen((v) => !v)} aria-expanded={open} endIcon={<ExpandMore sx={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />} sx={{ mt: 1, px: 0.75, fontSize: 12.5 }}>
-                        {open ? '收合來源' : `查看來源（${items.length}）`}
-                      </Button>
-                      {open && (
-                        <Stack gap={1} mt={0.75} data-testid="ca-voc-sources">
-                          {items.map((x) => (
-                            <Box key={x.code} sx={{ borderTop: '1px solid #f1f0ee', pt: 0.75 }}>
-                              <Stack direction="row" gap={0.75} alignItems="center" flexWrap="wrap">
-                                <Tag c={SENT[x.sentiment].slice(1)} label={SENT[x.sentiment][0]} />
-                                <Typography fontSize={12} color="text.secondary">{TYPE[x.sourceType] || ''}{x.publishedAt ? `・${fmtDay(x.publishedAt)}` : ''}</Typography>
-                                <Link href={x.url} target="_blank" rel="noopener noreferrer" underline="hover" sx={{ fontSize: 13 }}>{mediaName(x.domain)}</Link>
-                              </Stack>
-                              <Typography fontSize={13} lineHeight={1.7}>{x.point}{x.quote && <Box component="span" sx={{ color: 'text.secondary' }}>：「{x.quote}」</Box>}</Typography>
-                            </Box>
-                          ))}
-                        </Stack>
-                      )}
-                    </>)}
+                    {groups.length > 0 && (
+                      <Stack direction="row" gap={0.5} mt={1} flexWrap="wrap">
+                        {groups.map(([k, l, list]) => (
+                          <Button key={k} size="small" onClick={() => setOpen((v) => (v === k ? null : k))} aria-expanded={open === k} endIcon={<ExpandMore sx={{ transform: open === k ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />} sx={{ px: 0.75, fontSize: 12.5 }}>
+                            {l}（{list.length}）
+                          </Button>
+                        ))}
+                      </Stack>
+                    )}
+                    {groups.filter(([k]) => k === open).map(([k, , list]) => (
+                      <Stack key={k} gap={1} mt={0.75} data-testid="ca-voc-sources">
+                        {list.map((x) => (
+                          <Box key={x.code} sx={{ borderTop: '1px solid #f1f0ee', pt: 0.75 }}>
+                            <Stack direction="row" gap={0.75} alignItems="center" flexWrap="wrap">
+                              <Tag c={SENT[x.sentiment].slice(1)} label={SENT[x.sentiment][0]} />
+                              <Typography fontSize={12} color="text.secondary">{TYPE[x.sourceType] || ''}{fmtDay(x.publishedAt) ? `・${fmtDay(x.publishedAt)}` : ''}</Typography>
+                              <Link href={x.url} target="_blank" rel="noopener noreferrer" underline="hover" sx={{ fontSize: 13 }}>{mediaName(x.domain)}</Link>
+                            </Stack>
+                            <Typography fontSize={13} lineHeight={1.7}>{x.point}{x.quote && <Box component="span" sx={{ color: 'text.secondary' }}>：「{x.quote}」</Box>}</Typography>
+                          </Box>
+                        ))}
+                      </Stack>
+                    ))}
                   </Box>
                 )}
               </Box>
