@@ -339,3 +339,24 @@ describe('潛在客群分布：排名與重點', () => {
     expect(growth(1, 0)).toBeNull();
   });
 });
+
+import { ownStatusOf, vocLinksOf, unlinkedEvents } from '../../src/features/competitor/threatLinks.js';
+describe('威脅事件關聯（程式比對）', () => {
+  it('我方功能現況取自評分說明；新聞事件沒有對應功能', () => {
+    expect(ownStatusOf('屬於產業重要功能；我方未完整提供；2 個競品都有')).toBe('lacks');
+    expect(ownStatusOf('我方已提供；只有 1 個競品')).toBe('has');
+    expect(ownStatusOf('', ['影響 +1：我方未完整提供'])).toBe('lacks'); // 舊版規則字串
+    expect(ownStatusOf('沒有加分條件')).toBeNull();
+  });
+  it('依事件類型與文字對應口碑主題，只列有消費者來源的主題', () => {
+    const voc = { themes: [{ topic: '價格', sources: 4, negative: 2 }, { topic: '信任與保障', sources: 2, negative: 0 }, { topic: '客服與售後', sources: 0, negative: 0 }] };
+    // 實際資料：第 11 次威脅分析
+    expect(vocLinksOf({ name: 'KKday、雄獅同期加碼促銷', category: 'pricing', impactText: '旅客先看到競品優惠', basis: { detail: { change: '推出門票、機票、住宿優惠' } } }, voc)).toEqual([{ topic: '價格', sources: 4, negative: 2 }]);
+    expect(vocLinksOf({ name: '政府釐清旅行業規範', category: 'regulation' }, voc)).toEqual([{ topic: '信任與保障', sources: 2, negative: 0 }]);
+    expect(vocLinksOf({ name: 'KKday推當地解散方案', category: 'new_feature', impactText: '客服回覆' }, voc)).toEqual([]); // 客服主題沒有消費者來源
+    expect(vocLinksOf({ name: 'x' }, null)).toEqual([]);
+  });
+  it('列出沒有歸入威脅的事件', () => {
+    expect(unlinkedEvents([{ id: 'a', ids: ['a'] }, { id: 'b', ids: ['b', 'c'] }, { id: 'd' }], [{ eventIds: ['c'] }]).map((e) => e.id)).toEqual(['a', 'd']);
+  });
+});

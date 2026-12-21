@@ -235,6 +235,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
         onGoResults: () => onTab('results'),
         market: isMarketMode(p),
         threatResult: agents.threat?.project,
+        voc: agents.market?.project?.voc || null, // 關聯：相關口碑主題（既有市場洞察結果，不另外呼叫）
         actions: agents.optimize?.project && !agents.optimize.project.insufficient ? agents.optimize.project.items || [] : null,
       };
       return <ThreatTab api={api.competitor} project={p} ctl={threatCtl} />;
