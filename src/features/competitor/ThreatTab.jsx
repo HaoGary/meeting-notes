@@ -1,9 +1,9 @@
 // 威脅預警（競品威脅分析 P0）
 // 事件由 Worker 程式偵測（歷次功能檢核比對、電子發票年增率），AI 只歸納威脅與撰寫說明；可能性、影響、可信度與等級由程式依規則計算。
-// 呈現：KPI 與一句結論 → 風險矩陣＋事件清單（雙欄，點選同步）→ 選定事件（發生什麼、對我方、建議行動、待確認、評分圖、關聯、證據時間軸）→ 各期趨勢、評分方式（收合）
-// 切換事件只在畫面上，不重新呼叫 API 或 AI；關聯由程式比對（threatLinks.js）
+// 呈現：白話摘要＋各等級數量 → 風險排行（可展開的事件卡片：競品動態、我方影響、建議行動、查證狀態；證據收合）→ 其他偵測事件（收合）→ 進階分析（風險矩陣、評分明細、五力、各期趨勢、評分方式；收合）
+// 展開、收合只在畫面上，不重新呼叫 API 或 AI；關聯由程式比對（threatLinks.js）
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Box, Button, Chip, CircularProgress, Link, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
+import { Alert, Box, Button, CircularProgress, Link, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
 import { useDevice } from '../../hooks/useDevice';
 import { DOC_TABLE_SX } from './doc';
 import ExpandMore from '@mui/icons-material/ExpandMore';
@@ -11,7 +11,7 @@ import ShieldOutlined from '@mui/icons-material/ShieldOutlined';
 import { Section } from './OverviewTab';
 import { actionOf, buildActionPlan, linkThreatActions } from './actionPlan';
 import { ownStatusOf, unlinkedEvents, vocLinksOf } from './threatLinks';
-import { Card, TONE, Tag, selectRowSx } from './ui';
+import { Card, TONE, Tag } from './ui';
 
 export const LEVEL = { high: ['高', TONE.negative.fg, TONE.negative.bg], medium: ['中', TONE.caution.fg, TONE.caution.bg], low: ['低', TONE.neutral.fg, TONE.neutral.bg] };
 export const STATUS = { confirmed: ['已確認', TONE.info.fg, TONE.info.bg, '連續兩次以上分析都觀察到，或來自官方統計'], potential: ['待確認', TONE.caution.fg, TONE.caution.bg, '單一來源或只在最新一次分析觀察到，尚未確認'], inferred: ['AI 推論', TONE.ai.fg, TONE.ai.bg, '沒有事件依據，只有 AI 推論'] };
@@ -191,8 +191,6 @@ const Row = ({ label, children, testId }) => (
 );
 const KIND_TAG = { fact: ['事實', TONE.info.fg, TONE.info.bg], inference: ['推論', TONE.ai.fg, TONE.ai.bg], gap: ['待確認', TONE.caution.fg, TONE.caution.bg] };
 const Kind = ({ k }) => <Box component="span" sx={{ mr: 0.75, verticalAlign: 'middle' }}><Tag c={KIND_TAG[k].slice(1)} label={KIND_TAG[k][0]} /></Box>;
-// 用語：低風險稱「觀察」、中風險稱「關注」，高風險才是「優先處理」
-const LEVEL_WORD = { high: '優先處理', medium: '關注', low: '觀察' };
 const levelChip = (t) => `${t.level === 'low' ? '觀察' : `${LEVEL[t.level][0]}風險`} ${t.score}/25`;
 
 // 5×5 風險矩陣：縱軸事件確定度、橫軸影響程度；格內淡色數字為分數、圓點為事件編號（可點選）
@@ -237,26 +235,6 @@ function Matrix({ threats, numOf, sel, onPick }) {
   );
 }
 
-// 總分：0–25 橫條，標示中（8）、高（15）門檻
-function ScoreBar({ t }) {
-  const xp = (v) => `${(v / 25) * 100}%`;
-  return (
-    <Box>
-      <Stack direction="row" alignItems="baseline" gap={1}>
-        <Typography fontSize={22} fontWeight={700} color={LEVEL[t.level][1]} sx={{ fontVariantNumeric: 'tabular-nums' }}>{t.score}<Box component="span" sx={{ fontSize: 14.5, color: 'text.secondary', fontWeight: 600 }}>/25</Box></Typography>
-        <Typography fontSize={12.5} color="text.secondary">事件確定度 {t.likelihood} × 影響程度 {t.impact}</Typography>
-      </Stack>
-      <Box sx={{ position: 'relative', height: 10, borderRadius: 5, bgcolor: '#e5e7eb', mt: 0.5, maxWidth: 360 }} role="img" aria-label={`分數 ${t.score}/25；中風險門檻 8、高風險門檻 15`}>
-        <Box sx={{ position: 'absolute', inset: 0, width: xp(t.score), borderRadius: 5, bgcolor: LEVEL[t.level][1] }} />
-        {[8, 15].map((v) => <Box key={v} sx={{ position: 'absolute', left: xp(v), top: -3, bottom: -3, width: '2px', bgcolor: '#9ca3af' }} />)}
-      </Box>
-      <Box sx={{ position: 'relative', height: 16, maxWidth: 360 }}>
-        {[[8, '中 8'], [15, '高 15']].map(([v, l]) => <Typography key={v} fontSize={11.5} color="text.secondary" sx={{ position: 'absolute', left: xp(v), transform: 'translateX(-50%)', whiteSpace: 'nowrap' }}>{l}</Typography>)}
-      </Box>
-    </Box>
-  );
-}
-
 // 證據時間軸：日期、標題、狀態、媒體連結；預設 3 筆
 function Timeline({ evs, siteName, onGoMarket }) {
   const [all, setAll] = useState(false);
@@ -285,70 +263,102 @@ function Timeline({ evs, siteName, onGoMarket }) {
   );
 }
 
-// 選定事件：發生什麼（事實）→ 對我方（推論）→ 建議行動 → 待確認；評分圖、關聯、證據時間軸
-function ThreatDetail({ t, n, events, siteName, onGoMarket, action, onGoResults, voc }) {
-  const [more, setMore] = useState(false);
+// 本期變化：新增、升級（上期分數）、降級
+function ChangeText({ t }) {
+  if (!CHANGE[t.change]) return null;
+  // 只有升級用負向色；新增、降級用一般文字色（避免一般動態看起來像警示）
+  return <Box component="span" sx={{ color: t.change === 'upgraded' ? TONE.negative.fg : 'text.secondary', fontWeight: 600, whiteSpace: 'nowrap' }}>{t.change === 'upgraded' ? '↑ ' : t.change === 'downgraded' ? '↓ ' : ''}本期{CHANGE[t.change]}{t.previous && t.change !== 'new' ? `（上期 ${t.previous.score}）` : ''}</Box>;
+}
+
+// 事件卡片：標題列（編號、名稱、對象・類別・本期變化、等級）；展開後依序呈現競品動態（事實）→ 我方影響（推論）→ 建議行動 → 查證狀態，證據收合
+function ThreatCard({ t, n, open, onToggle, events, siteName, hasOwn, onGoMarket, action, onGoResults, voc }) {
+  const [showEv, setShowEv] = useState(false);
   const evs = events.filter((e) => e.ids.some((id) => t.eventIds.includes(id)));
   const who = [...t.siteIds.map(siteName).filter(Boolean), ...(t.markets || []).map((m) => m.name)];
   const { explain, detail } = basisOf(t.basis);
   const what = detail.change || evs.slice(0, 2).map((e) => e.title).join('；');
   const summary = eventSummary(evs);
-  const own = ownStatusOf(explain.impact, Array.isArray(t.basis) ? t.basis : t.basis?.rules || []);
+  const own = hasOwn ? ownStatusOf(explain.impact, Array.isArray(t.basis) ? t.basis : t.basis?.rules || []) : null;
   const vocs = vocLinksOf(t, voc);
   const marketish = ['new_entrant', 'industry_trend'].includes(t.category) || evs.some((e) => e.kind === 'market_decline' || e.kind === 'new_registrations');
+  const linkSx = { fontSize: 12.5, verticalAlign: 'baseline' };
   return (
-    <Box data-testid="ca-threat-item">
-      <Stack direction="row" gap={1} alignItems="center" flexWrap="wrap">
-        <No n={n} level={t.level} />
-        <Typography fontSize={15} fontWeight={700} sx={{ mr: 0.25 }}>{t.name}</Typography>
-        <Tag c={LEVEL[t.level].slice(1)} label={levelChip(t)} title="分數＝事件確定度 × 影響程度：低 1–7、中 8–14、高 15–25" />
-        <Tag c={STATUS[t.status].slice(1, 3)} label={STATUS[t.status][0]} title={STATUS[t.status][3]} />
-        {CHANGE[t.change] && <Typography fontSize={12.5} fontWeight={700} color={t.change === 'downgraded' ? 'text.secondary' : '#b91c1c'}>{t.change === 'upgraded' ? '↑ ' : t.change === 'downgraded' ? '↓ ' : ''}{CHANGE[t.change]}{t.previous && t.change !== 'new' ? `（上期 ${t.previous.score}）` : ''}</Typography>}
-      </Stack>
-      <Typography fontSize={12.5} color="text.secondary" mt={0.25} mb={1.25}>{[who.join('、'), CATEGORY[t.category]].filter(Boolean).join('・')}</Typography>
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0,1fr)', md: 'minmax(0, 7fr) minmax(0, 5fr)' }, gap: { xs: 2, md: 3 } }}>
-        <Stack gap={0.75}>
-          {what && <Row label="發生什麼" testId="ca-threat-what"><Kind k="fact" />{what}{summary && <Box component="span" sx={{ color: 'text.secondary', ml: 0.75, fontSize: 12.5, whiteSpace: 'nowrap' }}>{summary}</Box>}</Row>}
-          {t.impactText && <Row label="對我方" testId="ca-threat-impact"><Kind k="inference" /><Em text={t.impactText} />{detail.why && <Box sx={{ color: 'text.secondary', fontSize: 12.5 }}>{detail.why}</Box>}</Row>}
+    <Box id={`ca-threat-${t.id}`} data-testid="ca-threat-item" sx={{ borderTop: '1px solid #e5e7eb', '&:first-of-type': { borderTop: 0 }, scrollMarginTop: 72 }}>
+      <Box component="button" type="button" onClick={onToggle} aria-expanded={open} data-testid="ca-threat-row"
+        sx={{ all: 'unset', boxSizing: 'border-box', width: '100%', cursor: 'pointer', display: 'flex', alignItems: 'flex-start', gap: 1, py: 1.25, px: { xs: 0.5, sm: 1 }, borderRadius: 1, '&:hover': { bgcolor: TONE.neutral.surface }, '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 } }}>
+        <Box sx={{ mt: '2px' }}><No n={n} level={t.level} /></Box>
+        <Box flex={1} minWidth={0}>
+          <Typography fontSize={14.5} fontWeight={700} lineHeight={1.45}>{t.name}</Typography>
+          <Typography fontSize={12.5} color="text.secondary" lineHeight={1.6}>
+            {[who.join('、'), CATEGORY[t.category]].filter(Boolean).join('・')}{CHANGE[t.change] && <>・<ChangeText t={t} /></>}
+          </Typography>
+        </Box>
+        <Box sx={{ mt: '2px', flex: 'none' }}><Tag c={LEVEL[t.level].slice(1)} label={levelChip(t)} title="分數＝事件確定度 × 影響程度：低 1–7、中 8–14、高 15–25；評分細節在「進階分析」" /></Box>
+        <ExpandMore sx={{ fontSize: 18, color: 'text.secondary', mt: '2px', flex: 'none', transition: 'transform .2s', transform: open ? 'rotate(180deg)' : 'none' }} />
+      </Box>
+      {open && (
+        <Stack gap={0.75} sx={{ pl: { xs: 0.5, sm: '38px' }, pr: { xs: 0.5, sm: 1 }, pb: 1.75 }} data-testid="ca-threat-body">
+          <Row label="競品動態" testId="ca-threat-what">
+            <Kind k="fact" />{what || t.name}{summary && <Box component="span" sx={{ color: 'text.secondary', ml: 0.75, fontSize: 12.5, whiteSpace: 'nowrap' }}>{summary}</Box>}
+          </Row>
+          <Row label={hasOwn ? '我方影響' : '市場影響'} testId="ca-threat-impact">
+            {t.impactText ? <><Kind k="inference" /><Em text={t.impactText} /></> : <><Kind k="gap" />影響待確認，資料不足以判斷</>}
+            {own && <Box sx={{ mt: 0.25 }}><Tag tone={own === 'lacks' ? 'negative' : 'positive'} label={own === 'has' ? '我方：已提供' : '我方：未完整提供'} data-testid="ca-threat-own" /></Box>}
+          </Row>
           <Row label="建議行動" testId="ca-threat-action">
             {action
-              ? <><b>{action.label}</b>{onGoResults && <Link component="button" type="button" onClick={onGoResults} underline="hover" sx={{ fontSize: 12.5, ml: 1, verticalAlign: 'baseline' }}>前往行動清單 →</Link>}<Box sx={{ color: 'text.secondary', fontSize: 12.5 }}>已列入行動清單，不另外建議</Box></>
-              : <><Em text={t.strategy || '—'} />{detail.purpose && <Box component="span" sx={{ color: 'text.secondary' }}>——目的：{detail.purpose}</Box>}{detail.owner && <Box component="span" sx={{ color: 'text.secondary', ml: 0.5 }}>（{detail.owner}）</Box>}</>}
+              ? <><b>{action.label}</b>{onGoResults && <Link component="button" type="button" onClick={onGoResults} underline="hover" sx={{ ...linkSx, ml: 1 }}>前往行動清單 →</Link>}<Box sx={{ color: 'text.secondary', fontSize: 12.5 }}>已列入行動清單，不另外建議</Box></>
+              : <><Em text={t.strategy || '—'} />{detail.owner && <Box component="span" sx={{ color: 'text.secondary' }}>（{detail.owner}）</Box>}{t.validation && <Box sx={{ color: 'text.secondary', fontSize: 12.5 }}>成效指標：<Em text={t.validation} /></Box>}</>}
             {!!t.features?.length && <Box sx={{ color: 'text.secondary', fontSize: 12.5 }}>可做的功能：{t.features.join('、')}</Box>}
           </Row>
-          {(detail.gap || t.validation) && (
-            <Box sx={{ bgcolor: '#fffbeb', borderRadius: 1, px: 1.25, py: 0.75 }} data-testid="ca-threat-gap">
-              {detail.gap && <Typography fontSize={13.5} lineHeight={1.7}><Kind k="gap" />{detail.gap}</Typography>}
-              {t.validation && <Typography fontSize={12.5} color="text.secondary" lineHeight={1.7}>驗證：<Em text={t.validation} /></Typography>}
-            </Box>
-          )}
-          {/* 關聯：我方功能現況（評分時比對功能檢核）、相關口碑、市場數據 */}
-          <Row label="關聯" testId="ca-threat-links">
-            <Stack direction="row" gap={0.75} flexWrap="wrap" alignItems="center">
-              <Tag tone={own === 'lacks' ? 'negative' : own === 'has' ? 'positive' : 'neutral'} label={own === 'has' ? '我方：已提供' : own === 'lacks' ? '我方：未完整提供' : '我方功能：需人工確認'} />
-              {vocs.map((v) => <Chip key={v.topic} size="small" label={`口碑・${v.topic}：消費者 ${v.sources}（負面 ${v.negative}）`} onClick={onGoMarket} clickable={!!onGoMarket} sx={{ height: 22, fontSize: 11.5, fontWeight: 600, borderRadius: '6px', color: TONE.brand.fg, bgcolor: TONE.brand.bg }} />)}
-              {marketish && onGoMarket && <MarketLink onGo={onGoMarket} />}
-            </Stack>
+          <Row label="查證狀態" testId="ca-threat-verify">
+            <Box component="span" sx={{ mr: 0.75, verticalAlign: 'middle' }}><Tag c={STATUS[t.status].slice(1, 3)} label={STATUS[t.status][0]} /></Box>
+            {detail.gap ? <>需確認：{detail.gap}</> : <Box component="span" sx={{ color: 'text.secondary' }}>{STATUS[t.status][3]}</Box>}
           </Row>
-        </Stack>
-        <Stack gap={1.25} data-testid="ca-threat-detail">
-          <ScoreBar t={t} />
-          <Stack gap={0.5}>
-            <Meter label="事件確定度" value={t.likelihood} color={METER_C.likelihood} note={more ? explain.likelihood : null} />
-            <Meter label="影響程度" value={t.impact} color={METER_C.impact} note={more ? explain.impact : null} />
-            <Meter label="來源可信度" value={t.credibility} color={METER_C.credibility} note={more ? explain.credibility : null} />
+          {/* 證據（收合）、相關口碑與市場數據（只並列，不代表因果） */}
+          <Stack direction="row" gap={1.5} flexWrap="wrap" alignItems="center" sx={{ pl: { sm: '82px' } }} data-testid="ca-threat-links">
+            <Link component="button" type="button" onClick={() => setShowEv((v) => !v)} aria-expanded={showEv} underline="hover" sx={linkSx} data-testid="ca-threat-evidence-toggle">
+              {showEv ? '收合證據' : `看證據（${evs.length}）`}
+            </Link>
+            {vocs.map((v) => (onGoMarket
+              ? <Link key={v.topic} component="button" type="button" onClick={onGoMarket} underline="hover" sx={linkSx}>口碑・{v.topic}：消費者 {v.sources}（負面 {v.negative}）</Link>
+              : <Box key={v.topic} component="span" sx={{ fontSize: 12.5, color: 'text.secondary' }}>口碑・{v.topic}：消費者 {v.sources}（負面 {v.negative}）</Box>))}
+            {marketish && onGoMarket && <MarketLink onGo={onGoMarket} />}
           </Stack>
-          <Button size="small" onClick={() => setMore((v) => !v)} aria-expanded={more} endIcon={<ExpandMore sx={{ transform: more ? 'rotate(180deg)' : 'none' }} />} sx={{ alignSelf: 'flex-start', px: 0.75, fontSize: 12.5 }}>{more ? '收合評分說明' : '評分說明'}</Button>
-          {more && <Typography fontSize={12.5} color="text.secondary">{[FORCE[t.force] && `五力：${FORCE[t.force]}`, `首次偵測 ${fmtDate(t.firstDetectedAt)}`].filter(Boolean).join('・')}</Typography>}
+          {showEv && <Box sx={{ pl: { sm: '82px' }, pt: 0.5 }}><Timeline evs={evs} siteName={siteName} onGoMarket={onGoMarket} /></Box>}
         </Stack>
-      </Box>
-      <Box mt={2} pt={1.5} sx={{ borderTop: '1px solid #e5e7eb' }}>
-        <Typography fontSize={14.5} fontWeight={700} mb={1}>證據時間軸（{evs.length}）</Typography>
-        <Timeline evs={evs} siteName={siteName} onGoMarket={onGoMarket} />
-      </Box>
+      )}
     </Box>
   );
 }
+
+// 進階分析・評分明細：每個事件的確定度 × 影響＝分數、來源可信度、五力歸屬與評分依據
+function ScoreList({ threats, numOf }) {
+  return (
+    <Stack gap={1.25} data-testid="ca-threat-score">
+      {threats.map((t) => {
+        const { explain } = basisOf(t.basis);
+        return (
+          <Box key={t.id} data-testid="ca-threat-detail">
+            <Stack direction="row" gap={1} alignItems="center">
+              <No n={numOf.get(t.id)} level={t.level} />
+              <Typography fontSize={13.5} fontWeight={600} flex={1} minWidth={0} noWrap title={t.name}>{t.name}</Typography>
+              <Typography fontSize={13.5} fontWeight={700} color={LEVEL[t.level][1]} sx={{ fontVariantNumeric: 'tabular-nums', flex: 'none' }}>{t.score}/25</Typography>
+            </Stack>
+            <Stack gap={0.25} sx={{ pl: '28px', mt: 0.5 }}>
+              <Meter label="事件確定度" value={t.likelihood} color={METER_C.likelihood} note={explain.likelihood} />
+              <Meter label="影響程度" value={t.impact} color={METER_C.impact} note={explain.impact} />
+              <Meter label="來源可信度" value={t.credibility} color={METER_C.credibility} note={explain.credibility} />
+              <Typography fontSize={12.5} color="text.secondary">{[FORCE[t.force] && `五力：${FORCE[t.force]}`, `首次偵測 ${fmtDate(t.firstDetectedAt)}`].filter(Boolean).join('・')}</Typography>
+            </Stack>
+          </Box>
+        );
+      })}
+    </Stack>
+  );
+}
+
+const SubTitle = ({ children }) => <Typography fontSize={14.5} fontWeight={700} mb={1}>{children}</Typography>;
 
 // 各期威脅數：小型堆疊長條（高、中、低）
 function HistoryBars({ history }) {
@@ -372,14 +382,12 @@ function HistoryBars({ history }) {
 }
 
 export default function ThreatTab({ api, project: p, ctl = {} }) {
-  const { isMobile } = useDevice();
   const [data, setData] = useState(null);
   const [history, setHistory] = useState([]);
   const [err, setErr] = useState(null);
-  const [sel, setSel] = useState(null);
+  const [openIds, setOpenIds] = useState(null); // null＝預設展開第一名
   const [showOther, setShowOther] = useState(false);
-  const [showHistory, setShowHistory] = useState(false);
-  const [showMethod, setShowMethod] = useState(false);
+  const [showAdv, setShowAdv] = useState(false);
   const load = useCallback(async () => {
     try {
       const [d, h] = await Promise.all([api.threats(p.id), api.threatHistory(p.id)]);
@@ -390,6 +398,7 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
 
   const events = useMemo(() => mergeNewsEvents(data?.events || []), [data]);
   const siteName = (id) => p.sites.find((s) => s.id === id)?.name;
+  const hasOwn = p.sites.some((s) => s.isOwn);
   const action = ctl.canRun && (
     <Button size="small" variant={data?.run ? 'outlined' : 'contained'} startIcon={ctl.running ? <CircularProgress size={14} /> : <ShieldOutlined />} disabled={ctl.running || !!ctl.disabledReason || err?.code === 'DB_OUTDATED'}
       onClick={ctl.onRun} title={ctl.disabledReason || ''} data-testid="ca-threat-run">
@@ -397,7 +406,7 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
     </Button>
   );
   if (!data && !err) return <CircularProgress size={24} />;
-  const threats = data?.threats || [];
+  const threats = data?.threats || []; // Worker 已依分數排序
   const run = data?.run;
   const count = (lv) => threats.filter((t) => t.level === lv).length;
   const top = threats[0];
@@ -408,18 +417,24 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
   const topAction = top ? actionFor(top) : null;
   const pad = { px: { xs: 1.5, sm: 2 }, py: { xs: 1.5, sm: 1.75 } };
   const numOf = new Map(threats.map((t, i) => [t.id, i + 1]));
-  const cur = threats.find((t) => t.id === sel) || top;
   const other = unlinkedEvents(events, threats);
+  const openSet = openIds || new Set(top ? [top.id] : []);
+  const toggle = (id) => setOpenIds(() => { const s = new Set(openSet); if (s.has(id)) s.delete(id); else s.add(id); return s; });
+  // 矩陣點選：展開該事件卡片並捲動過去
   const pick = (id) => {
-    setSel(id);
-    if (isMobile) setTimeout(() => document.querySelector('[data-testid="ca-threat-selected"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0);
+    setOpenIds(new Set([...openSet, id]));
+    setTimeout(() => document.getElementById(`ca-threat-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0);
   };
+
+  // 一段白話摘要（程式組字，不呼叫 AI）：最需要處理的事件與對應行動、本期變化
+  const changeLine = run && (run.newCount || run.upgradedCount)
+    ? `本期新增 ${run.newCount} 項${run.upgradedCount ? `、升級 ${run.upgradedCount} 項` : ''}。` : '與上期相比沒有新增或升級。';
   const headline = !top ? '這次沒有偵測到需要注意的威脅。'
     : top.level === 'low'
-      ? <>目前沒有中、高風險事件，{threats.length} 項觀察中。<Box component="span" sx={{ fontSize: 13.5, color: 'text.secondary' }}>建議先看 </Box><b>{top.name}</b></>
-      : <><b style={{ color: LEVEL[top.level][1] }}>{LEVEL_WORD[top.level]}：{top.name}</b>（{LEVEL[top.level][0]}風險 {top.score}/25・{STATUS[top.status][0]}）<br />{topAction
-        ? <><Box component="span" sx={{ fontSize: 13.5, color: 'text.secondary' }}>對應行動 </Box><Box component="span" sx={{ fontSize: 14.5, fontWeight: 700 }}>{topAction.label}</Box></>
-        : <><Box component="span" sx={{ fontSize: 13.5, color: 'text.secondary' }}>建議 </Box><Box component="span" sx={{ fontSize: 13.5 }}><Em text={top.strategy} /></Box></>}</>;
+      ? <>目前沒有中、高風險事件，列為觀察的事件不需要立即處理。{changeLine}</>
+      : <>最需要處理的是<b style={{ color: LEVEL[top.level][1] }}>「{top.name}」</b>（{LEVEL[top.level][0]}風險・{STATUS[top.status][0]}）
+        {topAction ? <>，已對應行動 <b>{topAction.label}</b>。</> : <>，建議<Em text={String(top.strategy || '').replace(/[。.]$/, '')} />。</>}{changeLine}</>;
+  const stat = (lv, label) => <Tag tone={count(lv) ? { high: 'negative', medium: 'caution', low: 'neutral' }[lv] : 'neutral'} label={`${label} ${count(lv)}`} />;
 
   return (
     <Stack gap={1.5} data-testid="ca-threats">
@@ -440,86 +455,68 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
           </Typography>
         )}
         {run && (<>
-          {/* KPI：高、中、低（觀察）與本期新增、升級 */}
-          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0,1fr))', sm: 'repeat(4, minmax(0,1fr))' }, gap: 2, mt: 2, pb: 2, borderBottom: '1px solid #e5e7eb' }} data-testid="ca-threat-stats">
-            {['high', 'medium', 'low'].map((lv) => (
-              <Box key={lv}>
-                <Typography fontSize={12.5} color="text.secondary">{LEVEL[lv][0]}風險{lv === 'low' ? '（觀察）' : ''}</Typography>
-                <Typography fontSize={22} fontWeight={700} lineHeight={1.3} color={count(lv) ? LEVEL[lv][1] : 'text.disabled'} sx={{ fontVariantNumeric: 'tabular-nums' }}>{count(lv)}</Typography>
-              </Box>
-            ))}
-            <Box>
-              <Typography fontSize={12.5} color="text.secondary">本期新增・升級</Typography>
-              <Typography fontSize={22} fontWeight={700} lineHeight={1.3} sx={{ fontVariantNumeric: 'tabular-nums' }}>{run.newCount}<Box component="span" sx={{ fontSize: 14.5, color: 'text.secondary', mx: 0.5 }}>・</Box>{run.upgradedCount}</Typography>
-            </Box>
-          </Box>
+          {/* 摘要：白話結論＋各等級數量 */}
           <Typography fontSize={14.5} lineHeight={1.7} mt={1.5} data-testid="ca-threat-headline">{headline}</Typography>
-          {!threats.length && checks && <Box mt={1.5}><Checks checks={checks} /></Box>}
           {!!threats.length && (
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0,1fr)', md: 'minmax(0, 5fr) minmax(0, 7fr)' }, gap: { xs: 2, md: 3 }, mt: 2 }}>
-              <Box>
-                <Typography fontSize={14.5} fontWeight={700} mb={1}>風險矩陣</Typography>
-                <Matrix threats={threats} numOf={numOf} sel={cur?.id} onPick={pick} />
-              </Box>
-              <Box minWidth={0}>
-                <Typography fontSize={14.5} fontWeight={700} mb={1}>事件清單（{threats.length}）</Typography>
-                <Stack gap={0.5} data-testid="ca-threat-list">
-                  {threats.map((t) => {
-                    const on = cur?.id === t.id;
-                    return (
-                      <Box key={t.id} component="button" type="button" onClick={() => pick(t.id)} aria-pressed={on} data-testid="ca-threat-row"
-                        sx={{ border: 0, m: 0, font: 'inherit', color: 'inherit', textAlign: 'left', width: '100%', display: 'flex', alignItems: 'center', gap: 1, px: 1.25, py: 1, borderRadius: 1, cursor: 'pointer', ...selectRowSx(on) }}>
-                        <No n={numOf.get(t.id)} level={t.level} />
-                        <Box flex={1} minWidth={0}>
-                          <Typography fontSize={13.5} fontWeight={on ? 700 : 600} lineHeight={1.45}>{t.name}</Typography>
-                          <Typography fontSize={12.5} color="text.secondary">{[CATEGORY[t.category], STATUS[t.status][0], CHANGE[t.change] ? `本期${CHANGE[t.change]}` : null].filter(Boolean).join('・')}</Typography>
-                        </Box>
-                        <Tag c={LEVEL[t.level].slice(1)} label={levelChip(t)} />
-                      </Box>
-                    );
-                  })}
-                </Stack>
-                {!!other.length && (
-                  <Box mt={1}>
-                    <Button size="small" onClick={() => setShowOther((v) => !v)} aria-expanded={showOther} endIcon={<ExpandMore sx={{ transform: showOther ? 'rotate(180deg)' : 'none' }} />} sx={{ px: 0.75, fontSize: 12.5 }}>其他偵測事件（{other.length}）</Button>
-                    {showOther && <Box mt={0.5} data-testid="ca-threat-events"><Timeline evs={other} siteName={siteName} onGoMarket={ctl.onGoMarket} /></Box>}
-                  </Box>
-                )}
-              </Box>
-            </Box>
+            <Stack direction="row" gap={0.75} flexWrap="wrap" mt={1} data-testid="ca-threat-stats">
+              {stat('high', '高風險')}{stat('medium', '中風險')}{stat('low', '觀察')}
+            </Stack>
           )}
-          {cur && (
-            <Box mt={2.5} pt={2} sx={{ borderTop: '1px solid #e5e7eb' }} data-testid="ca-threat-selected">
-              <ThreatDetail key={cur.id} t={cur} n={numOf.get(cur.id)} events={events} siteName={siteName} onGoMarket={ctl.onGoMarket} action={actionFor(cur)} onGoResults={ctl.onGoResults} voc={ctl.voc} />
+          {!threats.length && checks && <Box mt={1.5}><Checks checks={checks} /></Box>}
+          {/* 風險排行：依分數排序的事件卡片，第一名預設展開 */}
+          {!!threats.length && (
+            <Box mt={1.5} pt={0.5} sx={{ borderTop: '1px solid #e5e7eb' }} data-testid="ca-threat-list">
+              {threats.map((t) => (
+                <ThreatCard key={t.id} t={t} n={numOf.get(t.id)} open={openSet.has(t.id)} onToggle={() => toggle(t.id)} events={events} siteName={siteName} hasOwn={hasOwn}
+                  onGoMarket={ctl.onGoMarket} action={actionFor(t)} onGoResults={ctl.onGoResults} voc={ctl.voc} />
+              ))}
             </Box>
           )}
         </>)}
       </Card>
 
-      {history.length >= 2 && history.some((h) => h.high + h.medium + h.low > 0) && ( // 每一期都是 0 個威脅時不顯示
-        <Section title="各期威脅數" open={showHistory} onToggle={() => setShowHistory((v) => !v)}>
-          <Box sx={pad}><HistoryBars history={history} /></Box>
+      {run && !!other.length && (
+        <Section title={`其他偵測事件（${other.length}）`} open={showOther} onToggle={() => setShowOther((v) => !v)}>
+          <Box sx={pad} data-testid="ca-threat-events">
+            <Typography fontSize={12.5} color="text.secondary" mb={1}>未列為威脅的競品與市場動態，只供參考。</Typography>
+            <Timeline evs={other} siteName={siteName} onGoMarket={ctl.onGoMarket} />
+          </Box>
         </Section>
       )}
 
+      {/* 進階分析：風險矩陣、評分明細（確定度、影響、可信度、五力）、各期威脅數、評分方式 */}
       {data && (
-        <Section title="評分方式" open={showMethod} onToggle={() => setShowMethod((v) => !v)}>
-          <Stack gap={1.25} sx={pad}>
-            {threats.length > 0 && checks && <Checks checks={checks} />}
-            <Box component="ul" sx={{ m: 0, pl: 2.25, '& li': { fontSize: 13.5, lineHeight: 1.7 } }} data-testid="ca-threat-method">
-              <li><b>分數</b>＝事件確定度 × 影響程度，最高 25 分。15 分以上是高風險，8–14 分是中風險（關注），7 分以下是低風險（觀察）。</li>
-              <li><b>事件確定度</b>：這件事有多確定發生。連續兩次分析都看到或政府統計最高，只有 AI 推測最低。</li>
-              <li><b>影響程度</b>：對我方影響有多大。屬於重要功能、我方沒有、多家競品都做，分數就越高。</li>
-              <li><b>來源可信度</b>：資料來源可不可靠。實際網站頁面或政府統計最高，其次是新聞媒體；可信度太低的事件最多只列中風險。</li>
-              <li><b>事件從哪裡來</b>：比對每次分析的競品功能變化、近一個月的新聞、電子發票與稅籍登記。新聞只有 1 家媒體報導時列為待確認。</li>
-              <li><b>關聯</b>只是並列參考，不代表因果。</li>
+        <Section title="進階分析" open={showAdv} onToggle={() => setShowAdv((v) => !v)}>
+          <Stack gap={2.5} sx={pad} data-testid="ca-threat-advanced">
+            {!!threats.length && (
+              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0,1fr)', md: 'minmax(0, 5fr) minmax(0, 7fr)' }, gap: { xs: 2.5, md: 3 } }}>
+                <Box><SubTitle>風險矩陣</SubTitle><Matrix threats={threats} numOf={numOf} sel={null} onPick={pick} /></Box>
+                <Box minWidth={0}><SubTitle>評分明細</SubTitle><ScoreList threats={threats} numOf={numOf} /></Box>
+              </Box>
+            )}
+            {history.length >= 2 && history.some((h) => h.high + h.medium + h.low > 0) && ( // 每一期都是 0 個威脅時不顯示
+              <Box><SubTitle>各期威脅數</SubTitle><HistoryBars history={history} /></Box>
+            )}
+            <Box>
+              <SubTitle>評分方式</SubTitle>
+              <Stack gap={1.25}>
+                {threats.length > 0 && checks && <Checks checks={checks} />}
+                <Box component="ul" sx={{ m: 0, pl: 2.25, '& li': { fontSize: 13.5, lineHeight: 1.7 } }} data-testid="ca-threat-method">
+                  <li><b>分數</b>＝事件確定度 × 影響程度，最高 25 分。15 分以上是高風險，8–14 分是中風險（關注），7 分以下是低風險（觀察）。</li>
+                  <li><b>事件確定度</b>：這件事有多確定發生。連續兩次分析都看到或政府統計最高，只有 AI 推測最低。</li>
+                  <li><b>影響程度</b>：對我方影響有多大。屬於重要功能、我方沒有、多家競品都做，分數就越高。</li>
+                  <li><b>來源可信度</b>：資料來源可不可靠。實際網站頁面或政府統計最高，其次是新聞媒體；可信度太低的事件最多只列中風險。</li>
+                  <li><b>事件從哪裡來</b>：比對每次分析的競品功能變化、近一個月的新聞、電子發票與稅籍登記。新聞只有 1 家媒體報導時列為待確認。</li>
+                  <li><b>分數由程式依規則計算</b>，AI 只整理文字；「事實」來自偵測到的事件，「推論」是 AI 的判斷。口碑與市場數據只並列參考，不代表因果。</li>
+                </Box>
+                {data.sources.map((s) => (
+                  <Typography key={s.key} fontSize={12.5} color="text.secondary" lineHeight={1.7}>
+                    {s.url ? <Link href={s.url} target="_blank" rel="noopener noreferrer" underline="hover">{s.name}</Link> : <Box component="span" sx={{ color: 'text.primary' }}>{s.name}</Box>}
+                    <Box component="span" title={s.method}>・可信度等級 {s.tier}</Box>
+                  </Typography>
+                ))}
+              </Stack>
             </Box>
-            {data.sources.map((s) => (
-              <Typography key={s.key} fontSize={12.5} color="text.secondary" lineHeight={1.7}>
-                {s.url ? <Link href={s.url} target="_blank" rel="noopener noreferrer" underline="hover">{s.name}</Link> : <Box component="span" sx={{ color: 'text.primary' }}>{s.name}</Box>}
-                <Box component="span" title={s.method}>・可信度等級 {s.tier}</Box>
-              </Typography>
-            ))}
           </Stack>
         </Section>
       )}

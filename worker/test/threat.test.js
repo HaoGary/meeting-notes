@@ -282,7 +282,7 @@ test('已移除的功能事件不交給 AI；說明不用條件句與粗體；�
   assert.ok(!/保障/.test(call.calls[0].input[0].content[0].text), '已移除的功能事件不交給 AI');
   const v = store.db.ti.versions[0];
   assert.equal(v.impact_text, '比價旅客先被機票優惠吸引'); assert.equal(v.strategy, '搜尋結果加入優惠標籤');
-  assert.deepEqual(v.basis.detail, { change: '競品B 推出機票買一送一', why: '我方搜尋結果未見優惠標籤', purpose: '讓比價旅客看到我方優惠', owner: '產品', gap: '競品B 官網活動頁是否上線' });
+  assert.deepEqual(v.basis.detail, { change: '競品B 推出機票買一送一', owner: '產品', gap: '競品B 官網活動頁是否上線' }); // 0.42.3 起不再產生 why、purpose
   assert.deepEqual(v.basis.explain, { likelihood: '2 家媒體報導，尚未核對競品官網', impact: '只有 1 個競品', credibility: '新聞媒體，多個來源互相印證' });
 });
 

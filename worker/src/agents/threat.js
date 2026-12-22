@@ -10,8 +10,8 @@ export const CATEGORIES = { new_feature: '新功能', new_entrant: '新進入者
 export const OWNERS = ['產品', '行銷', '營運', '客服'];
 export const FORCES = { rivalry: '現有競爭者', new_entrants: '新進入者', substitutes: '替代品', supplier: '供應商議價', buyer: '顧客議價', environment: '總體環境' };
 
+// 只產生畫面會用到的欄位（0.42.3 起移除 summary、why、purpose：摘要由前端程式組字，why 與我方影響重複、purpose 與建議行動重複）
 export const ThreatSchema = z.object({
-  summary: z.string().describe('1 句、50 字以內：最需要注意的威脅；不寫數字'),
   threats: z.array(z.object({
     name: z.string().describe('威脅標題，24 字內：寫出誰做了什麼（例：雄獅攜星宇推機票買一送一），不要寫抽象的分類詞'),
     relevant: z.boolean().describe('是否會影響我方（或專案網站）所在產業的商品、價格、通路、顧客或競爭：false＝周邊產業或與本專案無直接關係的動態（例如機場餐飲、地方活動）'),
@@ -20,14 +20,12 @@ export const ThreatSchema = z.object({
     eventIds: z.array(z.string()).describe('依據的事件編號（E 開頭），至少 1 個'),
     actionId: z.string().describe('對應的既有改善建議編號（A 開頭）：只有那項建議能直接因應這個威脅（例如競品推出線上付款 → 加入線上付款）時才填；促銷、價格、法規、產業動態等威脅填空字串'),
     change: z.string().describe('競品做了什麼（事實）：只寫事件中出現的內容（誰、和誰、推出什麼），40 字以內'),
-    why: z.string().describe('為什麼值得關注：連到我方現況（我方有沒有對應的功能或做法），40 字以內；沒有我方資料時寫「我方現況資料不足」'),
-    impact: z.string().describe('對我方的影響（推論）：寫出因果，例如「比價旅客先看到機票優惠，因此可能不再搜尋我方行程」，45 字以內；不要用「若確認」「若屬實」開頭'),
+    impact: z.string().describe('對我方的影響（推論）：寫出因果，例如「比價旅客先看到機票優惠，因此可能不再搜尋我方行程」，45 字以內；不要用「若確認」「若屬實」開頭；看不出對我方有實際影響時寫「影響有限，持續觀察」'),
     strategy: z.string().describe('建議做法：動詞開頭，具體到要做什麼、放在哪裡，30 字以內'),
-    purpose: z.string().describe('這個做法的目的，20 字以內（例：讓比價旅客在搜尋階段看到我方優惠）'),
     owner: z.enum(OWNERS).describe('主要負責的角色'),
     features: z.array(z.string()).describe('只在 actionId 為空時填寫：可做的功能，每項 12 字內，最多 3 項；有對應項目時填空陣列'),
-    validation: z.string().describe('如何驗證成效，一句話 25 字以內，寫要看的指標'),
-    gap: z.string().describe('待確認：資料不足、需要人工確認的事（例：雄獅官網活動頁是否上線），25 字以內；沒有就填空字串'),
+    validation: z.string().describe('成效指標：要看的具體指標（例：預約後付款完成率、優惠標籤點擊數），一句話 25 字以內；不寫「觀察成效」這類無法量測的說法'),
+    gap: z.string().describe('待確認：資料不足、需要人工確認的事（例：雄獅官網活動頁是否上線；我方是否已有線上付款），25 字以內；單一來源、潛在事件或缺少我方資料時一定要填；沒有就填空字串'),
   })).describe('0–8 個威脅；同一功能或同一產業的事件歸成同一個威脅'),
 });
 
@@ -40,8 +38,10 @@ const INSTRUCTIONS = `你是競爭情報分析師，要把系統偵測到的競�
 - relevant：只有會影響本專案網站所在產業的商品、價格、通路、顧客或競爭時填 true；周邊產業、地方活動、與本專案無直接關係的動態填 false（不列為威脅，仍保留在事件時間軸）。
 - 每個威脅至少引用 1 個事件編號；同一功能、同一產業的事件歸為同一個威脅，不要拆開；不同競品在同一期間推出同類的價格促銷，也歸為同一個威脅（標題寫出各競品，例如「雄獅、KKday 同期加碼促銷」）；沒有事件依據的威脅不要寫。
 - 不評分、不寫高中低等級（系統依規則計算）；文字中不可寫任何數字、百分比或金額。
-- 事實與推論分開：change 只寫事件中的事實；why、impact 是推論，要寫出因果；確定程度由系統的狀態標籤表示，不要用「若確認」「若屬實」開頭；需要確認的事寫在 gap。
-- 用具體的商業語言，不要用「價格感」「同質化」「落差」這類抽象詞；建議要寫清楚做什麼、目的是什麼。
+- 事實與推論分開：change 只寫事件中的事實；impact 是推論，要寫出因果並連到我方現況；確定程度由系統的狀態標籤表示，不要用「若確認」「若屬實」開頭；需要確認的事寫在 gap。
+- 不過度解讀：一般的例行更新、常態促銷、單一競品的小幅調整，看不出對我方有實際影響時，impact 寫「影響有限，持續觀察」，不要寫成流失顧客等嚴重後果；缺少證據或我方資料時寫在 gap，不要猜測影響大小（影響程度由系統計算）。
+- 建議要可執行、可驗證：strategy 寫做什麼、放在哪裡，validation 寫要看的指標。
+- 用具體的商業語言，不要用「價格感」「同質化」「落差」這類抽象詞；不重複「分析結果」已有的改善建議內容。
 - 有我方網站時以我方角度撰寫；沒有標示我方網站（市場研究）時，不可出現「我方」。
 - 已有改善建議清單（A 編號）時：只有那項建議能直接因應這個威脅（處理的是同一個功能或需求）才填 actionId，不要為了對應而勉強挑一項；促銷、價格、法規、產業動態、新進入者類的威脅不對應。strategy 一律填寫；有對應項目時 features 留空。
 - 文字要精簡：結論先寫、不重複標題已說明的內容、不寫「建議可以考慮」等贅詞；不要使用 ** 粗體標記。
@@ -106,13 +106,12 @@ export function buildThreatSpec({ project, sites, events, ownFeatures = new Map(
         // 程式驗證編號；只有功能／需求類威脅可對應，且威脅名稱與建議標題要有共同關鍵詞（避免「促銷」對應到「公告入口」這類勉強的對應）
         let action = actionByCode.get(String(t.actionId || '').trim().toUpperCase()) || null;
         if (action && (!MAPPABLE_CATEGORIES.includes(t.category) || !sharesKeyword([t.name, ...(t.features || [])], action.title))) { action = null; weakLinks++; }
-        const x = { name: clean(t.name).slice(0, 120), change: clean(t.change), why: clean(t.why), impact: clean(t.impact), strategy: action ? '' : clean(t.strategy), purpose: action ? '' : clean(t.purpose), owner: OWNERS.includes(t.owner) ? t.owner : '', gap: clean(t.gap), validation: clean(t.validation),
+        const x = { name: clean(t.name).slice(0, 120), change: clean(t.change), impact: clean(t.impact), strategy: action ? '' : clean(t.strategy), owner: OWNERS.includes(t.owner) ? t.owner : '', gap: clean(t.gap), validation: clean(t.validation),
           features: action ? [] : (t.features || []).map((f) => clean(f).replace(/\*\*/g, '')).filter(Boolean).slice(0, 3), actionId: action?.id || null, actionTitle: action?.title || null };
-        if (!x.name || [x.name, x.why, x.impact, x.strategy, x.purpose, x.validation, ...x.features].some((s) => NUM.test(s))) { dropped++; continue; }
+        if (!x.name || [x.name, x.impact, x.strategy, x.validation, ...x.features].some((s) => NUM.test(s))) { dropped++; continue; }
         threats.push({ ...x, category: t.category, force: t.force, eventIds: ids.map((c) => byCode.get(c).id) });
       }
-      const summary = clean(o.summary);
-      return { summary: NUM.test(summary) ? '' : summary, threats, weakLinks, offTopic, generatedAt: new Date().toISOString(), _dropped: dropped };
+      return { threats, weakLinks, offTopic, generatedAt: new Date().toISOString(), _dropped: dropped };
     },
   };
 }

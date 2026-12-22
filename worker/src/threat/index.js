@@ -132,7 +132,7 @@ export async function runThreatAnalysis({ store, project, runNo, budgetUsd, mode
       await T.insertVersion({ threat_id: threatId, run_id: runId, likelihood: s.likelihood, impact: s.impact, credibility: s.credibility, score: s.score, level: s.level,
         needs_verification: s.needsVerification, change, impact_text: t.impact, strategy: t.strategy, features: t.features, validation: t.validation,
         // basis：規則（舊格式的字串清單）＋各維度說明＋ AI 的結構化內容（新欄位不需調整資料表）
-        basis: { rules: s.basis, explain: s.explain, detail: { change: t.change || '', why: t.why || '', purpose: t.purpose || '', owner: t.owner || '', gap: t.gap || '' } }, event_ids: t.evs.map((e) => e.id) });
+        basis: { rules: s.basis, explain: s.explain, detail: { change: t.change || '', owner: t.owner || '', gap: t.gap || '' } }, event_ids: t.evs.map((e) => e.id) });
     }
     const resolved = previous.filter((t) => !t.resolved_at && !merged.has(t.key)).map((t) => t.id);
     if (resolved.length) await T.resolveThreats(resolved);
