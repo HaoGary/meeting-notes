@@ -117,7 +117,13 @@ const refRows = (it) => [
 
 // 其他來源建議：市場洞察、威脅中沒有對應到上方項目的建議（完整保留，不遺失）
 // 建議的完整內容（我方現況、競品做法、差距、截圖、驗證指標、判斷依據…）
-function ActionDetail({ it, market, thumb }) {
+// compact（畫面版）：只留重點——我方現況、競品做法、影響、改善做法、驗證指標，類型／嚴重度／判斷依據併成一行；報告維持完整欄位
+function ActionDetail({ it, market, thumb, compact = false }) {
+  const meta = compact && it.current ? [it.defectType, it.severity && `嚴重程度${it.severity}`, basisShort(it.basis)].filter(Boolean).join('・') : '';
+  const rows = compact && it.current && !market
+    ? [['我方現況', it.current], ...(it.competitor ? [['競品做法', it.competitor]] : []), ...(it.userImpact ? [['影響', it.userImpact]] : []), ...(it.verify ? [['先確認', it.verify]] : []),
+      ['改善做法', it.solution], ['驗證指標', it.metric], ...refRows(it)] // 市場依據／相關威脅保留，結論可追溯
+    : null;
   return (
     <>
       {it.current && (
@@ -126,14 +132,15 @@ function ActionDetail({ it, market, thumb }) {
           {it.competitor && thumb(it.compEvidence, '競品做法')}
         </Stack>
       )}
+      {meta && <Typography fontSize={12} color="text.secondary" mb={0.5}>{cleanNote(meta)}</Typography>}
       <Stack gap={0.5}>
-        {(market ? [['常見缺口', it.problem], ['參考做法', it.solution], ['效益', it.benefit]]
+        {(rows || (market ? [['常見缺口', it.problem], ['參考做法', it.solution], ['效益', it.benefit]]
           : it.current ? [
             ...(it.defectType ? [['類型', it.defectType], ['判斷方法', (it.methods || []).join('、')], ...(it.location?.length ? [['發生位置', it.location.join('、')]] : []), ...(it.severity ? [['嚴重程度', it.severity]] : [])] : []),
             ['我方現況', it.current], ...(it.competitor ? [['競品做法', it.competitor]] : []), ['差距', it.gap],
             ...(it.userImpact ? [['使用者影響', it.userImpact]] : []), ...(it.businessImpact ? [['商業影響', `${it.businessImpact}（推論）`]] : []), ...(it.verify ? [['先確認', it.verify]] : []),
             ['改善做法', it.solution], ['影響任務', it.taskLabel], ['驗證指標', it.metric], ['判斷依據', basisShort(it.basis)]]
-          : [['問題', it.problem], ['改善方案', it.solution], ['預期效益', it.benefit]]).concat(refRows(it)).map(([k, v], i) => (
+          : [['問題', it.problem], ['改善方案', it.solution], ['預期效益', it.benefit]]).concat(refRows(it))).map(([k, v], i) => (
           <Stack key={`${k}-${i}`} direction="row" gap={{ xs: 1.25, sm: 2 }} alignItems="flex-start">
             <Typography fontSize={13} fontWeight={600} color="text.secondary" sx={{ width: 72, flex: 'none', lineHeight: 1.7 }}>{k}</Typography>
             <Typography fontSize={13} lineHeight={1.7} sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>{(typeof v === 'string' ? cleanNote(v) : v) || '資料不足'}</Typography>
@@ -171,8 +178,7 @@ function DiffMatrix({ c, sites, results, report }) {
   const topics = (c?.rows || []).filter((r) => r.cells);
   const toggle = (k) => setOpen((o) => ({ ...o, [k]: !o[k] }));
   const fnOf = (s, name) => (results.function?.[s.id]?.features || []).find((x) => x.name === name);
-  const { isMobile } = useDevice();
-  const mob = isMobile && !report; // 手機版（M39 設計稿）：欄名可換兩行、展開框較緊湊
+  const mob = !report; // 畫面版（M39 設計稿，桌機同步）：欄名可換兩行、展開框較緊湊；報告維持原樣
   const grid = { display: 'grid', gridTemplateColumns: `minmax(96px, 1.4fr) repeat(${sites.length}, minmax(0, 1fr)) 20px`, alignItems: 'center', columnGap: 0.75 };
   const headRow = (label) => (
     <Box sx={{ ...grid, py: 0.75, borderBottom: '1px solid #eceae6' }}>
@@ -256,8 +262,7 @@ function DiffMatrix({ c, sites, results, report }) {
 
 function ThemeList({ themes, market, thumb, report, openTheme, setOpenTheme }) {
   const [openItem, setOpenItem] = useState({});
-  const { isMobile } = useDevice();
-  const mob = isMobile && !report; // 手機版（M39 設計稿）：主題改分隔線列表，只留標籤；項目收在內框、標題單行
+  const mob = !report; // 畫面版（M39 設計稿，桌機同步）：主題改分隔線列表，只留標籤；項目收在內框、標題單行；報告維持原樣
   const priChip = (p) => (p ? <Chip size="small" label={p} sx={{ height: 20, fontWeight: 600, fontSize: 11.5, borderRadius: 1, color: PRI_CHIP[p.split('／')[0]]?.[0] || '#4b5563', bgcolor: PRI_CHIP[p.split('／')[0]]?.[1] || '#f3f4f6', '& .MuiChip-label': { px: 0.75 } }} /> : null);
   if (!themes.length) return <NoData>{market ? '沒有可參考的做法' : '沒有依據足夠的改善建議'}</NoData>;
   return (
@@ -291,12 +296,12 @@ function ThemeList({ themes, market, thumb, report, openTheme, setOpenTheme }) {
                         {!market && priChip(e.priority)}
                         <Typography fontSize={13.5} fontWeight={500} flex={1} minWidth={0} noWrap={mob} title={mob ? cleanNote(e.title) : undefined}>{cleanNote(e.title)}</Typography>
                         <MiniTag c={SRC_TAG[e.source]} label={e.source} />
-                        {e.kind === 'item' && <Typography fontSize={12} color="text.secondary" sx={{ whiteSpace: 'nowrap', display: { xs: 'none', sm: 'block' } }}>{[it.defectType || it.area, it.cost && `成本${it.cost}`].filter(Boolean).join('・')}</Typography>}
+                        {!mob && e.kind === 'item' && <Typography fontSize={12} color="text.secondary" sx={{ whiteSpace: 'nowrap', display: { xs: 'none', sm: 'block' } }}>{[it.defectType || it.area, it.cost && `成本${it.cost}`].filter(Boolean).join('・')}</Typography>}
                         {!report && <ExpandMore sx={{ fontSize: 16, color: 'text.secondary', transform: exp ? 'rotate(180deg)' : 'none' }} />}
                       </Box>
                       {exp && (
                         <Box sx={{ pb: 1.25, px: mob ? 0.75 : 0 }} data-testid="ca-theme-item-detail">
-                          {e.kind === 'item' && <><SourceTags it={it} /><Box mt={0.5}><ActionDetail it={it} market={market} thumb={thumb} /></Box></>}
+                          {e.kind === 'item' && <><SourceTags it={it} /><Box mt={0.5}><ActionDetail it={it} market={market} thumb={thumb} compact={mob} /></Box></>}
                           {e.kind === 'market' && <Typography fontSize={13} lineHeight={1.7}>{it.reason ? `${it.reason}｜` : ''}{it.marketFinding}{it.metrics?.length ? `（${it.metrics.map((y) => `${y.label} ${y.text}`).join('；')}）` : ''}<Box component="span" sx={{ color: 'text.secondary', ml: 0.75 }}>市場建議 {it.priority}</Box></Typography>}
                           {e.kind === 'threat' && <Typography fontSize={13} lineHeight={1.7}>{it.strategy?.replace(/\*\*/g, '') || ''}<Box component="span" sx={{ color: 'text.secondary', ml: 0.75 }}>威脅：{LEVEL_TXT[it.level]}風險 {it.score}/25</Box></Typography>}
                         </Box>

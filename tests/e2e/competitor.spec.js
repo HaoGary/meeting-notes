@@ -67,11 +67,13 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   await expect(page.getByText('輪播縮小，搜尋框置於首屏')).toBeVisible();
   await expect(page.getByText('影響高・可信度高・成本低')).toBeVisible();
   await expect(page.getByText('搜尋使用率、進入行程頁比例')).toBeVisible();
-  for (const t of ['類型已確認缺點', '判斷方法啟發式評估（辨識優於記憶）、競品差距', '發生位置首頁', '嚴重程度高', '使用者影響手機使用者要先滑過輪播才找得到搜尋', '商業影響可能影響手機搜尋行程的比例（推論）']) await expect(page.locator('#ca-rec-o1')).toContainText(t);
+  // 畫面版只留重點：類型・嚴重程度・判斷依據併一行；不顯示判斷方法、發生位置、差距、商業影響、影響任務（報告仍完整）
+  for (const t of ['已確認缺點・嚴重程度高', '影響手機使用者要先滑過輪播才找得到搜尋']) await expect(page.locator('#ca-rec-o1')).toContainText(t);
+  await expect(page.locator('#ca-rec-o1')).not.toContainText(/判斷方法|發生位置|商業影響|影響任務/);
   const order = themes.filter({ hasText: '改善訂購與表單體驗' });
   await order.getByRole('button').first().click();
   await page.locator('#ca-rec-o3').getByText('加入線上付款').click();
-  await expect(page.locator('#ca-rec-o3')).toContainText('類型潛在缺點');
+  await expect(page.locator('#ca-rec-o3')).toContainText('潛在缺點');
   await expect(page.locator('#ca-rec-o3')).toContainText('先確認我方是否已有「線上付款」（擷取頁面中未見）');
   await expect(page.getByText(/優先順序由系統依影響程度/)).toHaveCount(0);
   await page.getByRole('button', { name: /^放大截圖：競品做法/ }).first().click();
@@ -965,6 +967,7 @@ test('整合行動清單：改善建議標示市場與威脅來源、展開看�
   // 沒有對應到改善建議的市場／威脅建議，依主題併入（不再另列「其他來源建議」）
   await expect(page.getByTestId('ca-other-sources')).toHaveCount(0);
   const service = page.getByTestId('ca-theme').filter({ hasText: '強化客服與聯繫' });
+  await service.getByRole('button').first().click(); // 畫面版主題不顯示說明，展開後看項目
   await expect(service).toContainText('競品加入線上客服入口');
   // 威脅預警 → 行動清單
   await page.getByRole('tab', { name: '威脅預警' }).click();
