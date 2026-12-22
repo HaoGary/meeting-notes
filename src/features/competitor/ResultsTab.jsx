@@ -32,7 +32,7 @@ const orderSites = (sites) => [...sites].sort((a, b) => Number(!!b.isOwn) - Numb
 
 
 // ── 1. 整體分析摘要 ──
-// links：其他頁面的一行結論（市場數據、威脅預警），點擊前往該頁；只在畫面顯示，報告與 PDF 不含
+// links：其他頁面的一行結論（市場數據、威脅預警），點擊前往該頁；只在畫面顯示，報告不含
 // SWOT 表（2×2，手機 1 欄）：內容取自比較、市場數據、威脅預警，不另外產生；S／W 附依據截圖，O／T 可前往原頁
 function SwotBlock({ swot, chips, links = [] }) {
   const go = Object.fromEntries(links.map((l) => [l.key, l]));

@@ -308,38 +308,6 @@ test('測試模式：只跑跨網站 Agent 時沿用 run 0 的單站結果、不
   assert.equal(out.reportRow.summary, '總結');
 });
 
-// ── Phase 7：報告 PDF ──
-test('報告 PDF：內容取自分析結果、附依據、跳脫 HTML、上傳並記錄路徑', async () => {
-  const { chromium } = await import('playwright');
-  const { buildReportHtml, processPdfJob } = await import('../src/report.js');
-  const store = await mkProjectStore();
-  store.db.sites.a.name = '我方<script>';
-  store.db.sites.a.url = 'https://a.example/';
-  await runAnalysis({ store, project: store.db.project, runNo: 1, budgetUsd: 2, models, callModel: router(), log: () => {} });
-  store.db.reports[0].created_at = new Date('2026-12-01T08:00:00Z').toISOString();
-  const rows = await store.resultsOf('p1', 1);
-  const agents = {}; for (const r of rows) (agents[r.agent] ||= {})[r.site_id || 'project'] = r.data;
-  const html = buildReportHtml({ project: store.db.project, sites: Object.values(store.db.sites).filter((s) => s.pages_done), report: store.db.reports[0], agents, pages: new Map(store.db.pages.map((p) => [p.id, p])) });
-  assert.ok(!html.includes('<script>')); assert.ok(html.includes('我方&lt;script&gt;'));
-  assert.match(html, /總結/); assert.match(html, /補上線上付款/); assert.ok(!html.slice(html.indexOf('4. 優先改善建議'), html.indexOf('附錄')).includes('依據：'), '改善建議不附依據'); assert.match(html, /P[01]<\/span>/);
-  assert.match(html, /未擷取 尚未擷取，未納入分析/); assert.match(html, /A. 網站概覽/); assert.match(html, /B. 完整功能檢核/); assert.match(html, /2. 競品比較/); assert.match(html, /3. 功能差異/); assert.ok(!html.includes('各競品主要優勢與待改善項目')); assert.ok(!html.includes('響應式、功能及流程重點發現')); assert.match(html, /<th class="pro">優點<\/th>/); assert.match(html, /首屏問題/); assert.match(html, /4. 優先改善建議/); assert.match(html, /2026\/12\/01\s16:00/);
-  // 視覺化（沿用既有結果）：摘要關鍵數字、比較總覽矩陣、功能群組覆蓋率、優先級矩陣
-  assert.ok(!html.includes('<div class="kn">'), '不顯示摘要關鍵數字'); assert.ok(!/比較面向中領先/.test(html));
-  assert.doesNotMatch(html, /class="grid vm"/); // 領先／相近／較弱矩陣依需求不輸出
-  assert.match(html, /<tr class="grp-row"><td class="lab" colspan="3"><b>轉換<\/b><\/td><\/tr>/); assert.ok(!/grp-row[^\n]*%/.test(html)); assert.match(html, /我方缺少/);
-  assert.ok(!html.includes('class="grid pm"'), '優先級矩陣不呈現');
-  // 比較模式的建議：我方現況、差距、影響任務、驗證指標、判斷依據
-  assert.match(html, /<th>我方現況<\/th><td>我方擷取頁面中未發現線上付款/); assert.match(html, /<th>影響任務<\/th><td>轉換/); assert.match(html, /<th>判斷依據<\/th><td>影響高・可信度/);
-  const browser = await chromium.launch();
-  try {
-    const r = await processPdfJob({ project_id: 'p1', run_no: 1 }, { store, browser, log: () => {} });
-    assert.equal(r.status, 'done');
-    const f = store.db.files['p1/reports/run-1.pdf'];
-    assert.equal(f.type, 'application/pdf'); assert.ok(f.size > 10_000);
-    assert.equal(store.db.reports[0].pdf_path, 'p1/reports/run-1.pdf');
-    assert.equal((await processPdfJob({ project_id: 'p1', run_no: 9 }, { store, browser, log: () => {} })).status, 'failed');
-  } finally { await browser.close(); }
-});
 
 // ── 5.4 實測後修正 ──
 test('分數疑似 10 分制時不採用；客群寫成報告讀者時不採用；表單「必填 0」不算問題；摘要不寫「限制為無」', async () => {
@@ -430,12 +398,6 @@ test('截圖分析：一次看全部截圖、引用檢查、我方建議排序�
   assert.equal(R('master').summary, cmp.summary);
   assert.equal(store.db.reports[0].site_count, 2); assert.ok(out.anyDone);
   assert.equal(store.db.agentRuns.length, 1); assert.equal(store.db.agentRuns[0].agent, 'compare');
-  // PDF：章節與畫面一致；封面顯示分析需求；不顯示 shots:// 網址
-  const { buildReportHtml } = await import('../src/report.js');
-  const agents = {}; for (const r of store.db.results) (agents[r.agent] ||= {})[r.site_id || 'project'] = r.data;
-  const html = buildReportHtml({ project: store.db.project, sites: Object.values(store.db.sites), report: { ...store.db.reports[0], created_at: new Date().toISOString() }, agents, pages: new Map(store.db.pages.map((p) => [p.id, p])) });
-  assert.ok(!html.includes('響應式、功能及流程重點發現')); assert.match(html, /3\. 優先改善建議（方案 A）/); // 與畫面相同：沒有獨立的功能差異章時為第 3 章
-  assert.match(html, /分析需求：比較兩種報名流程哪個比較順/); assert.ok(!html.includes('shots://'));
 });
 
 test('產業辨識：我方沒有統編 → Master 從候選清單推薦；有統編 → 稅籍登記；結果寫在 master.industries', async () => {
@@ -631,12 +593,6 @@ test('市場洞察：完整分析時已確認產業才執行；只執行市場�
   await runAnalysis({ store, project: store.db.project, runNo: 2, budgetUsd: 2, models, callModel: call, log: () => {} });
   assert.deepEqual(call.calls.slice(-2).map((c) => c.name), ['market', 'report']);
   assert.ok(store.db.results.some((x) => x.agent === 'market' && x.run_no === 2));
-  // PDF：第 6 節市場數據與產品機會；數字來自市場指標
-  const { buildReportHtml } = await import('../src/report.js');
-  const ag = {}; for (const r of store.db.results.filter((x) => x.run_no === 2)) (ag[r.agent] ||= {})[r.site_id || 'project'] = r.data;
-  const html = buildReportHtml({ project: store.db.project, sites: Object.values(store.db.sites), report: { ...store.db.reports.find((x) => x.run_no === 2), created_at: new Date().toISOString() }, agents: ag, pages: new Map(store.db.pages.map((p) => [p.id, p])) });
-  assert.match(html, /6\. 市場數據與產品機會/); assert.match(html, /近 12 個月年增率 \+14\.8%/); assert.match(html, /補上線上付款/);
-  assert.ok(!buildReportHtml({ project: store.db.project, sites: Object.values(store.db.sites), report: { created_at: new Date().toISOString() }, agents: { ...ag, market: undefined }, pages: new Map() }).includes('市場數據與產品機會'));
 });
 
 // ── 單站分析快取（RAG 第 1 階段） ──
@@ -737,47 +693,7 @@ test('重要功能：比較 Agent 依產業挑 10 項；只接受功能清單內
   assert.match(buildCompareSpec({ project: { name: 'P' }, sites, facts: F, pagesById, model: 'm' }).input[0].content[0].text, /產業：未確認（依專案說明與網站內容判斷）/);
 });
 
-test('報告 PDF：章節與畫面一致，含建議功能與流程（步驟清單、分支條件）', async () => {
-  const { buildReportHtml } = await import('../src/report.js');
-  const sites = [{ id: 's1', name: '甲站', url: 'https://a.example', is_own: false }, { id: 's2', name: '乙站', url: 'https://b.example', is_own: false }];
-  const plan = { kind: 'flowplan', summary: '整合兩站的找店流程', principles: [{ text: '先找店再點餐。', reason: '減少來回' }],
-    features: [{ key: 'F1', group: '找門市', name: '門市搜尋', desc: '依地區與店名搜尋', level: '必要', source: 'observed', shots: [], merged: [] }],
-    flows: [{ name: '找門市', goal: '快速找到附近門市', rationale: ['少一步'], nodes: [{ id: 'n1', type: 'start', label: '進入首頁', detail: null, feature: null, source: 'observed', shots: [] }, { id: 'n2', type: 'decision', label: '有定位權限？', detail: null, feature: null, source: 'ai', shots: [] }, { id: 'n3', type: 'end', label: '顯示附近門市', detail: null, feature: 'F1', source: 'ai', shots: [] }],
-      edges: [{ from: 'n1', to: 'n2', kind: 'next', label: null }, { from: 'n2', to: 'n3', kind: 'branch', label: '有' }] }] };
-  const html = buildReportHtml({ project: { name: 'P', settings: {} }, sites, report: { created_at: new Date().toISOString() }, agents: { function: { project: plan } }, pages: new Map() });
-  const heads = (html.match(/<h2[^>]*>[^<]*<\/h2>/g) || []).map((h) => h.replace(/<[^>]+>/g, ''));
-  assert.deepEqual(heads.slice(0, 4), ['1. 整體分析摘要', '2. 競品比較', '3. 值得參考的做法', '4. 建議功能與流程']);
-  assert.match(html, /門市搜尋/); assert.match(html, /<b>先找店再點餐<\/b>：減少來回/);
-  assert.match(html, /［判斷］<\/span>有定位權限？/); assert.match(html, /有 → 顯示附近門市/); assert.match(html, /（AI 規劃建議）/);
-});
 
-test('報告 PDF：章節名稱與編號和前端 reportChapters 一致（各種資料組合）', async (t) => {
-  const { existsSync } = await import('node:fs');
-  const url = new URL('../../src/features/competitor/constants.js', import.meta.url);
-  if (!existsSync(url)) return t.skip('沒有前端程式（只部署 Worker 時）');
-  const { reportChapters } = await import(url.href);
-  const { buildReportHtml } = await import('../src/report.js');
-  const verdictCompare = { rows: [{ topic: '首屏', cells: { s1: { verdict: 'lead', pros: ['a'], cons: [] }, s2: { verdict: 'lag', pros: [], cons: ['b'] } } }],
-    matrix: [{ feature: '站內搜尋', group: '搜尋', values: { s1: 'yes', s2: 'no' } }], perSite: {} };
-  const oldCompare = { highlights: [{ title: '差異', detail: 'x', evidence: [] }], matrix: [{ feature: '站內搜尋', group: '搜尋', values: { s1: 'yes', s2: 'no' } }] };
-  const plan = { kind: 'flowplan', summary: 's', principles: [], features: [], flows: [] };
-  const mk = { industries: [{ name: '餐飲業' }], industryCodes: ['56'], metrics: [], suggestions: [] };
-  const opt = { items: [{ title: 't', priority: 'P1', problem: 'p', solution: 's', benefit: 'b', area: '功能', cost: '低', sites: [] }] };
-  const own = [{ id: 's1', name: '甲', url: 'https://a.example', is_own: true }, { id: 's2', name: '乙', url: 'https://b.example', is_own: false }];
-  const mkt = own.map((s) => ({ ...s, is_own: false }));
-  const cases = [
-    ['我方＋新格式＋流程＋市場', { settings: {} }, own, { compare: { project: verdictCompare }, optimize: { project: opt }, function: { project: plan }, market: { project: mk } }],
-    ['市場研究＋舊格式', { settings: { mode: 'market' } }, mkt, { compare: { project: oldCompare }, optimize: { project: opt } }],
-    ['截圖分析（不顯示市場）', { settings: { mode: 'shots' } }, own, { compare: { project: verdictCompare }, optimize: { project: opt }, market: { project: mk } }],
-    ['沒有比較結果', { settings: {} }, own, { optimize: { project: opt }, function: { project: plan } }],
-  ];
-  for (const [name, proj, sites, agents] of cases) {
-    const html = buildReportHtml({ project: { name: 'P', ...proj }, sites, report: { created_at: new Date().toISOString() }, agents, pages: new Map() });
-    const pdf = (html.match(/<h2[^>]*>[^<]*<\/h2>/g) || []).map((h) => h.replace(/<[^>]+>/g, '')).filter((x) => x !== '附錄');
-    const front = reportChapters({ project: { ...proj, sites }, results: agents }).map((x) => x.label);
-    assert.deepEqual(pdf, front, name);
-  }
-});
 
 test('市場洞察：人口指標（戶政司）接在市場指標之後；人口不可說成需求或推論競品客群；客群／年齡類可引用年齡結構', async () => {
   const { buildMarketMetrics, buildPopulationMetrics, buildMarketSpec, misusedMetric } = await import('../src/agents/market.js');

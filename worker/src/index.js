@@ -12,10 +12,9 @@ import { createNetGuard } from './netguard.js';
 import { crawlSite } from './crawl.js';
 import { runCleanup } from './cleanup.js';
 import { processAnalyzeJob, runTestMode } from './analyze.js';
-import { processPdfJob } from './report.js';
 import { runMarketSync } from './market.js';
 
-export const VERSION = '0.42.0';
+export const VERSION = '0.42.1';
 process.env.CA_WORKER_VERSION = VERSION; // 跨網站 Agent 快取：版本不同就重新分析
 const AGENTS_READY = true; // Phase 5.4 測試通過（2026-12-02）：有 OPENAI_API_KEY 就回報 AI 可用
 
@@ -29,7 +28,8 @@ export async function processJob(job, deps) {
     if (!process.env.OPENAI_API_KEY) return { status: 'failed', error: 'Worker 沒有設定 OPENAI_API_KEY' };
     return processAnalyzeJob(job, { ...deps, concurrency: Number(process.env.ANALYZE_CONCURRENCY) || 3 });
   }
-  if (job.kind === 'report_pdf') return processPdfJob(job, deps);
+  // 報告 PDF 匯出已停用（不保留）：舊的 report_pdf 任務直接結束並說明
+  if (job.kind === 'report_pdf') return { status: 'failed', error: 'PDF 匯出已停用，請改用報告頁的「匯出到 Notion」或瀏覽器列印' };
   return { status: 'failed', error: `未知的任務類型：${job.kind}` };
 }
 

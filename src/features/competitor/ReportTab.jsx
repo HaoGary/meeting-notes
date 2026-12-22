@@ -1,5 +1,5 @@
 // 報告：完整分析報告預覽、列印、歷史紀錄
-// （「匯出／下載 PDF」按鈕已依需求移除；api.competitor.exportPdf 與 Worker 的 PDF 產生程式保留，未刪除）
+// （PDF 匯出已停用：按鈕、API 與 Worker 的 PDF 產生程式都已移除；報告請用「匯出到 Notion」或瀏覽器列印）
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, Chip, CircularProgress, GlobalStyles, ListItemIcon, ListItemText, Menu, MenuItem, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material';
 import PrintOutlined from '@mui/icons-material/PrintOutlined';
@@ -84,7 +84,7 @@ export default function ReportTab({ api, project: p, results: current, pages, th
   const results = view || current;
   const threats = view ? null : latestThreats; // 威脅只有最新一期：檢視過去的報告時不對應
   const r = results.report;
-  // 章節與編號：與分析結果頁、匯出到 Notion、PDF 相同（reportChapters）
+  // 章節與編號：與分析結果頁、匯出到 Notion 相同（reportChapters）
   const chapters = reportChapters({ project: p, results });
   // 綜合報告（報告 Agent）：有結果時以二次分析的報告為主，原本的分析明細移到附錄；舊的分析沿用原版面
   const digest = usableDigest(results.digest?.project) ? results.digest.project : null;

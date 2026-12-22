@@ -494,15 +494,6 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
         },
         results: (id, { runNo } = {}) => rpc('ca_results', { p_id: id, p_run: runNo || null }),
         history: (id) => rpc('ca_history', { p_id: id }),
-        async exportPdf(id, runNo) {
-          const res = await dispatch(await rpc('ca_request_pdf', { p_id: id, p_run: runNo || null }));
-          if (res.path) {
-            const { data, error } = await sb.storage.from(ASSETS).createSignedUrl(res.path, 600, { download: true });
-            if (error) throw new ApiError(400, '無法下載 PDF，請稍後再試');
-            return { url: data.signedUrl };
-          }
-          return { queued: true };
-        },
       };
     })(),
 

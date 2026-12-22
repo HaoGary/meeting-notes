@@ -43,7 +43,7 @@ unzip -q meeting-notes.zip && cd meeting-notes/worker
 
 ```bash
 gcloud artifacts repositories create ca --repository-format=docker --location=$REGION --description="競品分析 Worker"
-gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.42.0 .
+gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.42.1 .
 ```
 
 （第一次建置約 5–8 分鐘；之後更新只要重跑 `gcloud builds submit`，版本號改成新的）
@@ -81,7 +81,7 @@ gcloud run jobs update ca-worker --region=$REGION --update-secrets=TAVILY_API_KE
 
 ```bash
 gcloud run jobs create ca-worker \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.42.0 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.42.1 --region=$REGION \
   --service-account=ca-worker@$PROJECT_ID.iam.gserviceaccount.com \
   --cpu=2 --memory=4Gi --task-timeout=3600 --max-retries=0 --tasks=1 \
   --set-env-vars=SUPABASE_URL=https://lvfpljcpyajhkdpzxcde.supabase.co,CONCURRENCY=2,MAX_RUNTIME_MIN=50 \
@@ -117,7 +117,7 @@ gcloud secrets add-iam-policy-binding ca-trigger-secret \
 
 # 部署喚醒服務
 gcloud run deploy ca-trigger \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.42.0 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.42.1 --region=$REGION \
   --service-account=ca-dispatcher@$PROJECT_ID.iam.gserviceaccount.com \
   --command=node --args=src/trigger.js \
   --cpu=1 --memory=512Mi --min-instances=0 --max-instances=1 --concurrency=10 \
@@ -254,6 +254,7 @@ unset TRIGGER_SECRET
 - 0.17.0：功能判定改由 AI 依頁面文字與截圖判定：除圖片為主的頁面外，其他擷取頁面也附截圖（每種頁面類型先取 1 張，每站最多 8 張；功能分析每站約多 US$0.003–0.01）；看完仍找不到的功能標為「無」。報告不再顯示「未擷取」「未驗證」。不需執行 SQL；需重新分析才會套用
 - 0.18.0：新增流程規劃（跨競品功能整合與建議流程）：單站功能分析後，以強模型看各站截圖（Desktop 優先、有 Mobile 一併附上，合計最多 24 張）與功能分析摘要，依使用情境整合功能並規劃建議流程；競品觀察的功能與節點附原始截圖，AI 補充的標示「AI 規劃建議」。結果與執行紀錄記在 function／site_id = null（不改資料表）。每次分析約多 US$0.10–0.35。不需執行 SQL；需重新分析
 - 0.18.1：建立專案時填寫的「說明」交給競品比較、改善建議、結論摘要與流程規劃，作為分析重點（只依擷取資料判斷，不推測看不到的內容）；不影響擷取哪些頁面。不需執行 SQL；需重新分析
+- 0.42.1：移除報告 PDF 匯出（不保留）：刪除 PDF 產生程式（src/report.js）；舊的 report_pdf 任務直接結束並說明已停用。已產生的 PDF 檔與 ca_reports.pdf_path 欄位保留不動。不需執行 SQL
 - 0.42.0：功能分析的補充頁面截圖（文字資料已完整的頁面）改以 768 寬送出（涵蓋範圍不變、只降低解析度），每張圖片 tokens 約少 40%；手動上傳截圖、以圖片呈現內容的頁面維持 1024 寬。可用環境變數 FUNCTION_SHOT_WIDTH（512–1024）調整，設 1024 即與舊版相同。不需執行 SQL；需重新分析才會套用
 - 0.41.1：市場口碑的網站數把行動版網域（m.mobile01.com）與主網域視為同一個網站，避免「多來源」被高估
 - 0.41.0：市場口碑：痛點與情緒只用消費者心得計算，媒體與評測另計「業界觀點」（只有業界觀點的主題不可寫成痛點、需求或口碑）；品牌別名取自首頁標題（例如喜鴻假期）；主題「服務」拆成「人員服務」「產品與體驗」並附定義；優惠碼類導購文由程式排除；送 AI 的內容縮為 350 字。跨網站 Agent 快取：比較、改善建議、摘要、流程規劃、市場洞察、報告的輸入（文字、指令、格式、模型、Worker 版本）與上次相同時沿用結果，費用 0；市場洞察只提供功能與功能差距事實；報告的市場章節由程式帶入市場機會、口碑改善機會與威脅原文，AI 不再重寫

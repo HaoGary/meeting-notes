@@ -450,11 +450,6 @@ export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }
       persist();
       return this.industries(id);
     },
-    async exportPdf(id) {
-      await guard(); await delay(100);
-      const s = store(); find(s, id);
-      throw new ApiError(409, 'PDF 匯出由 Worker 產生，預覽模式無法使用。可以先用「列印」另存 PDF。', { code: 'WORKER_REQUIRED' });
-    },
   };
 }
 
