@@ -9,6 +9,7 @@ import { featureSplit, groupThemes } from './opportunity';
 
 const ok = (d) => (d && !d.insufficient ? d : null);
 const VAL = { yes: '有', partial: '部分', not_found: '未觀察到', no: '沒有', unverified: '未驗證' };
+const cleanNote = (t) => String(t || '').replace(/[（(]依[^（）()]{0,8}截圖[）)]/g, '').trim(); // 來源備註不輸出
 const VERDICT_TXT = { lead: '▲領先', par: '●相近', lag: '▼較弱' };
 const SRC = { observed: '競品觀察', ai: 'AI 規劃建議' };
 const NODE = { start: '起點', action: '操作', system: '系統', decision: '判斷', end: '終點' };
@@ -80,7 +81,7 @@ export function buildReportBlocks({ project: p, results, threats = null, digest 
       table(['比較面向', ...sites.map(siteName)], topics.map((r) => [r.topic, ...sites.map((s) => {
         const cell = r.cells?.[s.id] || { verdict: 'unknown' };
         if (cell.verdict === 'unknown') return '資料不足';
-        const pros = cell.pros?.length ? joinPts(cell.pros) : ''; const cons = cell.cons?.length ? joinPts(cell.cons) : '';
+        const pros = cell.pros?.length ? cleanNote(joinPts(cell.pros)) : ''; const cons = cell.cons?.length ? cleanNote(joinPts(cell.cons)) : '';
         return [VERDICT_TXT[cell.verdict] || '', pros && `做法：${pros}`, cons && `待改善：${cons}`, !pros && !cons && cell.text].filter(Boolean).join('；');
       })]));
     }

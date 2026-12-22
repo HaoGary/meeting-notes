@@ -8,7 +8,7 @@ import dagre from '@dagrejs/dagre';
 import { Alert, Box, Chip, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import WarningAmberRounded from '@mui/icons-material/WarningAmberRounded';
 import { useDevice } from '../../hooks/useDevice';
-import { shortPath } from './constants';
+import { shortPath, cleanSourceNote } from './constants';
 import { useDoc } from './doc';
 
 // 節點類型：step（各站觀察流程）；action（使用者操作）、system（系統處理）用於建議流程
@@ -207,8 +207,8 @@ function NodeDetail({ graph, nodeId, pagesById, chips, features }) {
         {n.source === 'ai' && <Chip size="small" label="AI 規劃建議" sx={{ height: 20, fontSize: 11, color: '#6d28d9', bgcolor: '#ede9fe' }} />}
         {n.source === 'observed' && <Chip size="small" label="競品觀察" sx={{ height: 20, fontSize: 11, color: '#047857', bgcolor: '#ecfdf5' }} />}</Stack>
       <Typography fontSize={15} fontWeight={700}>{n.label}</Typography>
-      {n.detail && <Typography fontSize={13} color="text.secondary" lineHeight={1.7}>{n.detail}</Typography>}
-      {n.friction && <Alert severity="warning" icon={<WarningAmberRounded fontSize="small" />} sx={{ py: 0, fontSize: 12.5 }}>卡關點：{n.friction}</Alert>}
+      {cleanSourceNote(n.detail) && <Typography fontSize={13} color="text.secondary" lineHeight={1.7}>{cleanSourceNote(n.detail)}</Typography>}
+      {n.friction && <Alert severity="warning" icon={<WarningAmberRounded fontSize="small" />} sx={{ py: 0, fontSize: 12.5 }}>卡關點：{cleanSourceNote(n.friction)}</Alert>}
       {feature && <Typography fontSize={12.5} color="text.secondary">對應功能：{feature.name}</Typography>}
       {evidence && (
         <Box>

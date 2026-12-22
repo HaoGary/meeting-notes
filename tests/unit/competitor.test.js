@@ -407,3 +407,12 @@ describe('競品差異與改善機會：主題分組與功能矩陣', () => {
     expect([themeIdOfFeature('評價／口碑'), themeIdOfFeature('線上付款'), themeIdOfFeature('多語系')]).toEqual(['trust', 'order', 'other']);
   });
 });
+
+import { cleanSourceNote } from '../../src/features/competitor/constants.js';
+describe('來源備註不顯示', () => {
+  it('去掉（依頁面截圖）（依手動截圖）', () => {
+    expect(cleanSourceNote('Cookie 提示遮住部分表單。（依頁面截圖）')).toBe('Cookie 提示遮住部分表單。');
+    expect(cleanSourceNote('商品卡片顯示星等。(依手動截圖)')).toBe('商品卡片顯示星等。');
+    expect(cleanSourceNote('依截圖比較（競品）')).toBe('依截圖比較（競品）');
+  });
+});
