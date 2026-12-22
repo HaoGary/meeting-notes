@@ -27,6 +27,7 @@ import { useDevice } from '../../hooks/useDevice';
 import { IS_SUPABASE } from '../../services/config';
 import { TASK_STATUS, fmtUntil, scheduleLabel, taskState } from '../../features/notion-sync/constants';
 import { StateChip, TaskDetailDialog, TaskDialog } from '../../features/notion-sync/dialogs';
+import { isHidden } from '../../utils/device';
 
 const CRUMBS = [{ label: '文件工具' }, { label: 'Notion 文件同步' }];
 const POLL_MS = 2500;
@@ -101,7 +102,7 @@ export default function NotionSyncPage({ api }) {
   const active = list?.some((t) => t.running || t.runRequested);
   useEffect(() => {
     if (!active) return undefined;
-    const timer = setInterval(() => { load().catch(() => {}); }, POLL_MS);
+    const timer = setInterval(() => { if (!isHidden()) load().catch(() => {}); }, POLL_MS); // 分頁在背景時不發請求
     return () => clearInterval(timer);
   }, [active, load]);
 

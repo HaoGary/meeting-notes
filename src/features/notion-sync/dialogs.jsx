@@ -16,6 +16,7 @@ import {
   DEFAULT_SCHEDULE, INTERVALS, RUN_RESULT, RUN_TRIGGER, TASK_STATUS, WEEKDAYS, folderUrl, parseDriveFolderUrl, parseNotionUrl,
   scheduleLabel, taskState, validateTask,
 } from './constants';
+import { isHidden } from '../../utils/device';
 
 export function StateChip({ task }) {
   const s = TASK_STATUS[taskState(task)];
@@ -189,7 +190,7 @@ export function TaskDetailDialog({ open, api, taskId, onClose, version }) {
     let alive = true;
     const load = () => api.notionSync.get(taskId).then((x) => { if (alive) setT(x); }).catch((e) => { if (alive) setError(e.message); });
     setT(null); setError(null); load();
-    const timer = setInterval(load, 2500);
+    const timer = setInterval(() => { if (!isHidden()) load(); }, 2500); // 分頁在背景時不發請求
     return () => { alive = false; clearInterval(timer); };
   }, [open, taskId, api, version]);
 

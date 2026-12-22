@@ -30,6 +30,7 @@ import ShotsOverview from '../../features/competitor/ShotsOverview';
 import MarketTab from '../../features/competitor/MarketTab';
 import ThreatTab from '../../features/competitor/ThreatTab';
 import { linkThreatActions } from '../../features/competitor/actionPlan';
+import { isHidden } from '../../utils/device';
 
 // 順序：總覽 → 網站截圖 → 分析結果（摘要 → 競品比較 → 建議）→ 功能流程 → 報告
 const TABS = [
@@ -75,6 +76,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
   const tabs = p && isShotsProject(p) ? TABS.filter((t) => !['function', 'market', 'threats'].includes(t.key)).map((t) => (t.key === 'sites' ? { ...t, label: '截圖' } : t)) : TABS;
   const tab = tabs.find((t) => t.key === (TAB_ALIAS[tabKey] || tabKey)) ? (TAB_ALIAS[tabKey] || tabKey) : 'overview';
   const lastStatus = useRef(null); // 狀態＋分析次數：改變時重抓頁面與分析結果
+  const lastJson = useRef('');
   const lastProgress = useRef(null); // 擷取進度：改變時重抓頁面（節流）
   const pagesAt = useRef(0);
   const seq = useRef({ pages: 0, results: 0 }); // 只套用最新一次請求的回應，避免較舊的回應蓋掉較新的畫面
@@ -99,7 +101,9 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
   }, [api, projectId]);
   const load = useCallback(async () => {
     const proj = await api.competitor.get(projectId);
-    setP(proj);
+    // 輪詢時內容沒變就不更新狀態，避免整頁（含市場、威脅等大型分頁）每 2 秒重新渲染
+    const json = JSON.stringify(proj);
+    if (json !== lastJson.current) { lastJson.current = json; setP(proj); }
     const stateKey = `${proj.status}-${proj.runNo}`;
     const progKey = `${proj.progress.done}-${proj.progress.failed}`;
     const stateChanged = lastStatus.current !== stateKey;
@@ -128,11 +132,11 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
     api.competitor.threats(projectId).then((d) => { if (!stop) setThreatBrief(d); }).catch(() => { if (!stop) setThreatBrief(null); });
     return () => { stop = true; };
   }, [threatKey, api, projectId]);
-  // 輪詢：上一次完成後才排下一次，網路慢時請求不會重疊
+  // 輪詢：上一次完成後才排下一次，網路慢時請求不會重疊；分頁在背景時不發請求，回到前景的下一次輪詢就會更新
   useEffect(() => {
     if (!busy) return undefined;
     let stop = false; let t;
-    const tick = async () => { await load().catch(() => {}); if (!stop) t = setTimeout(tick, POLL_MS); };
+    const tick = async () => { if (!isHidden()) await load().catch(() => {}); if (!stop) t = setTimeout(tick, POLL_MS); };
     t = setTimeout(tick, POLL_MS);
     return () => { stop = true; clearTimeout(t); };
   }, [busy, load]);

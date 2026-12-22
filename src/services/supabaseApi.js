@@ -4,7 +4,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { supabase as sb, setRemember, appUrl, SUPABASE_URL, SUPABASE_KEY } from './supabaseClient';
 import { validateAll, resetSchema, changePasswordSchema, profileSchema, EMAIL_RE } from '../utils/validators';
-import { MANUAL_TYPES, validateManualFiles } from '../features/competitor/constants';
+import { MANUAL_TYPES, validateManualFiles } from '../features/competitor/manualFiles';
 
 export class ApiError extends Error {
   constructor(status, message, data) { super(message); this.status = status; this.data = data; this.code = data?.code; }

@@ -4,7 +4,8 @@
 import { useMemo, useState } from 'react';
 import { useDevice } from '../../hooks/useDevice';
 import { Alert, Box, Chip, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
-import FlowDiagram, { EDGE_COLOR, EDGE_NAME } from './FlowDiagram';
+import FlowDiagram from './LazyFlowDiagram';
+import { EDGE_COLOR, EDGE_NAME } from './flowStyle';
 import { Section } from './OverviewTab';
 import { useEvidence } from './ResultTabs';
 import { DOC_TABLE_SX, DOC_TYPE, useDoc } from './doc';

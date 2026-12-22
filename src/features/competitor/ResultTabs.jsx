@@ -13,7 +13,7 @@ import WarningAmberRounded from '@mui/icons-material/WarningAmberRounded';
 import { SEVERITY, UNVERIFIED_RE, cleanUnverified, shortPath } from './constants';
 import { SitePicker } from './SitesTab';
 import { Section } from './OverviewTab';
-import FlowDiagram from './FlowDiagram';
+import FlowDiagram from './LazyFlowDiagram';
 import { SHOT_UNAVAILABLE, ShotDialog } from './Screenshot';
 import { IS_SUPABASE } from '../../services/config';
 import { useDoc } from './doc';

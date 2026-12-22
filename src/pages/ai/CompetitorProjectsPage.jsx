@@ -21,6 +21,7 @@ import { IS_SUPABASE } from '../../services/config';
 import { PROJECT_STATUS, isBusy } from '../../features/competitor/constants';
 import { Empty, Progress, ProjectStatusChip, shortHost } from '../../features/competitor/common';
 import { NewProjectDialog, SettingsDialog } from '../../features/competitor/dialogs';
+import { isHidden } from '../../utils/device';
 
 const CRUMBS = [{ label: 'AI工具' }, { label: '競品分析' }];
 const POLL_MS = 2000;
@@ -49,7 +50,7 @@ export default function CompetitorProjectsPage({ api, canManage, onOpen }) {
   const busy = list?.some((p) => isBusy(p.status));
   useEffect(() => {
     if (!busy) return undefined;
-    const t = setInterval(() => { load().catch(() => {}); }, POLL_MS);
+    const t = setInterval(() => { if (!isHidden()) load().catch(() => {}); }, POLL_MS); // 分頁在背景時不發請求
     return () => clearInterval(t);
   }, [busy, load]);
 

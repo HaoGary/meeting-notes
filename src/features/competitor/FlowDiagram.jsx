@@ -10,15 +10,16 @@ import WarningAmberRounded from '@mui/icons-material/WarningAmberRounded';
 import { useDevice } from '../../hooks/useDevice';
 import { shortPath, cleanSourceNote } from './constants';
 import { useDoc } from './doc';
+import { EDGE_COLOR, EDGE_NAME } from './flowStyle';
+
+export { EDGE_COLOR, EDGE_NAME };
 
 // 節點類型：step（各站觀察流程）；action（使用者操作）、system（系統處理）用於建議流程
 const SIZE = { start: [140, 44], end: [140, 44], step: [196, 66], action: [196, 70], system: [196, 70], decision: [168, 100] };
 const TYPE_LABEL = { start: '開始', end: '結束', step: '步驟', action: '使用者操作', system: '系統處理', decision: '條件判斷' };
 // 連線：next 下一步、branch 條件分支、back 返回、alt 替代操作、error 異常處理
-export const EDGE_COLOR = { next: '#64748b', branch: '#6d28d9', back: '#d97706', alt: '#0d9488', error: '#dc2626' };
 const EDGE_DASH = { back: '6 4', alt: '3 3', error: '6 3' };
 const EDGE_LABEL = { back: '返回', alt: '替代', error: '異常' };
-export const EDGE_NAME = { next: '下一步', branch: '條件分支', back: '返回', alt: '替代操作', error: '異常處理' };
 
 // 舊格式（steps／stepPages）轉為節點與連線
 export function toGraph(flow) {

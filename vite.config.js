@@ -86,6 +86,8 @@ export default defineConfig(({ mode }) => {
               if (!id.includes('node_modules')) return undefined;
               // 圖片向量化專用套件跟著延後載入的頁面，不放進每頁都會載入的 vendor
               if (/[\\/](svgo|@visioncortex|react-speech-recognition)[\\/]/.test(id)) return undefined;
+              // 流程圖（@xyflow、dagre、d3-*）與拖曳排序（@dnd-kit）只有功能流程、表單設計等延後載入的頁面用到，不放進每頁都會載入的 vendor
+              if (/[\\/](@xyflow|@dagrejs|@dnd-kit|d3-[^\\/]+|classcat|zustand)[\\/]/.test(id)) return undefined;
               // 多媒體轉檔中心的套件：各轉檔類別用到時才載入
               if (/[\\/](pdf-lib|@pdf-lib|pdfjs-dist|mammoth|exceljs|papaparse|fflate|gifenc|upng-js|pako|@jsquash|mediabunny|@ffmpeg|jszip|lop|dingbat-to-unicode|bluebird|underscore|xmlbuilder|@xmldom|base64-js|argparse|sax|readable-stream|tslib)[\\/]/.test(id)) return undefined;
               // 日期選擇器只有會議頁、新增會議用到，跟著那些頁面延後載入
