@@ -95,6 +95,10 @@ test('截圖裁切：Desktop 縮為 1024 寬、最多 2 段', async () => {
   assert.match(tiles[0].dataUrl, /^data:image\/jpeg;base64,/);
   const short = await sharp({ create: { width: 390, height: 900, channels: 3, background: '#fff' } }).jpeg().toBuffer();
   assert.equal((await screenshotTiles(short, 'mobile')).length, 1);
+  // 指定較小寬度：高度等比例縮小（涵蓋相同畫面範圍）；Mobile 不受影響
+  const [small] = await screenshotTiles(img, 'desktop', { maxTiles: 1, tileWidth: 768 });
+  assert.equal(small.width, 768); assert.equal(small.height, 960);
+  assert.equal((await screenshotTiles(short, 'mobile', { tileWidth: 300 }))[0].width, 390);
 });
 
 test('成功：記錄用量與費用、剔除無依據的發現、合併資料缺口', async () => {

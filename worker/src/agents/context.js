@@ -49,9 +49,11 @@ export function pageBrief(p, { textChars = 1200, headings = 15 } = {}) {
 }
 
 // 截圖裁切：Desktop 縮為寬 1024，取前 maxTiles 段（每段高 1280）；Mobile 保持 390 寬，每段高 1600
+// tileWidth：Desktop 改用較小的寬度（每段高度等比例縮小，涵蓋相同畫面範圍，只降低解析度、減少圖片 tokens）
 const TILE = { desktop: { width: 1024, height: 1280 }, mobile: { width: 390, height: 1600 } };
-export async function screenshotTiles(buffer, device, { maxTiles = 2, quality = 70 } = {}) {
-  const t = TILE[device] || TILE.desktop;
+export async function screenshotTiles(buffer, device, { maxTiles = 2, quality = 70, tileWidth = null } = {}) {
+  const base = TILE[device] || TILE.desktop;
+  const t = tileWidth && device !== 'mobile' && tileWidth < base.width ? { width: tileWidth, height: Math.round(base.height * tileWidth / base.width) } : base;
   const resized = await sharp(buffer).resize({ width: t.width, withoutEnlargement: true }).toBuffer({ resolveWithObject: true });
   const { width, height } = resized.info;
   const tiles = [];

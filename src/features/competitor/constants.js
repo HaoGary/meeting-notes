@@ -45,7 +45,7 @@ export function unverifiedOf(...maps) {
 export const MAX_KEY_PAGES = 5;
 // 手動上傳截圖（與資料庫 ca_add_manual_page、Storage bucket 限制一致）
 // 手動截圖的格式、張數、大小檢查放在 manualFiles.js（登入後就會載入的 API 層只需要這部分，不必帶進整個常數檔）
-export { MAX_MANUAL_SHOTS, MAX_MANUAL_MB, MANUAL_TYPES, validateManualFiles } from './manualFiles';
+export { MAX_MANUAL_SHOTS, MAX_MANUAL_MB, MANUAL_TYPES, validateManualFiles } from './manualFiles.js';
 // 頁面不存在（404、410）：不開放上傳，改用「補上關鍵頁面」換網址
 export const isGonePage = (pg) => [404, 410].includes(pg?.httpStatus);
 

@@ -77,6 +77,10 @@ export const isImagePage = (p) => p.status === 'done' && p.source !== 'manual' &
 
 // 其他頁面也附截圖，讓 AI 依畫面判定功能（按鈕、浮動選單、圖片中的文字）；依頁面類型挑選，每站最多 maxShots 張（含圖片頁）
 const SHOT_ORDER = ['home', 'detail', 'listing', 'search', 'form', 'contact', 'auth', 'other', 'article', 'about'];
+// 補充用的頁面截圖（文字資料已完整的頁面）以較小解析度送出：涵蓋範圍相同、圖片 tokens 約少 40%
+// 手動上傳截圖、以圖片呈現內容的頁面仍用原解析度。可用環境變數 FUNCTION_SHOT_WIDTH 調整（512–1024，1024＝與舊版相同）
+export const SUPPORT_SHOT_WIDTH = Math.min(1024, Math.max(512, Number(process.env.FUNCTION_SHOT_WIDTH) || 768));
+
 export async function buildFunctionSpec({ site, pages, devices, store, model, maxOutputTokens = 8000, maxManualShots = 4, maxPageShots = 3, maxShots = 8 }) {
   const sitePages = pages.filter((p) => p.site_id === site.id);
   const pagesById = new Map(sitePages.map((p) => [p.id, p]));
@@ -126,7 +130,7 @@ export async function buildFunctionSpec({ site, pages, devices, store, model, ma
     if (shotPages.size >= maxShots || !store) break;
     const device = (p.shots.desktop && 'desktop') || Object.keys(p.shots)[0];
     let buf; try { buf = await store.download(p.shots[device]); } catch { continue; }
-    const [t] = await screenshotTiles(buf, device, { maxTiles: 1 }).catch(() => []);
+    const [t] = await screenshotTiles(buf, device, { maxTiles: 1, tileWidth: SUPPORT_SHOT_WIDTH }).catch(() => []);
     if (!t) continue;
     content.push({ type: 'input_text', text: `[頁面截圖] pageId=${p.id} ${p.path}` });
     content.push({ type: 'input_image', image: t.dataUrl, detail: 'high' });
