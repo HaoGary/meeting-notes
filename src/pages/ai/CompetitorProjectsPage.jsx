@@ -71,16 +71,16 @@ export default function CompetitorProjectsPage({ api, canManage, onOpen }) {
   const nameCell = (p) => (
     <Box minWidth={0}>
       <Stack direction="row" alignItems="center" gap={1}>
-        <Link component="button" underline="hover" color="text.primary" onClick={() => onOpen(p.id)} sx={{ fontSize: 14, fontWeight: 600, textAlign: 'left' }}>{p.name}</Link>
-        {p.demo && <Typography component="span" fontSize={11} fontWeight={600} sx={{ px: 0.75, borderRadius: 1, bgcolor: '#f3f4f6', color: 'text.secondary' }}>示範</Typography>}
+        <Link component="button" underline="hover" color="text.primary" onClick={() => onOpen(p.id)} sx={{ fontSize: 14.5, fontWeight: 600, textAlign: 'left' }}>{p.name}</Link>
+        {p.demo && <Typography component="span" fontSize={11.5} fontWeight={600} sx={{ px: 0.75, borderRadius: 1, bgcolor: '#f3f4f6', color: 'text.secondary' }}>示範</Typography>}
       </Stack>
-      {p.description && <Typography fontSize={12} color="text.disabled" noWrap title={p.description}>{p.description}</Typography>}
+      {p.description && <Typography fontSize={12.5} color="text.disabled" noWrap title={p.description}>{p.description}</Typography>}
     </Box>
   );
   const sitesCell = (p) => (
     <Stack direction="row" gap={0.5} flexWrap="wrap">
       {p.sites.map((s) => (
-        <Typography key={s.id} component="span" fontSize={12} sx={{ px: 0.75, py: 0.25, borderRadius: 1, border: 1, borderColor: s.isOwn ? 'primary.light' : 'divider', color: s.isOwn ? 'primary.main' : 'text.secondary', whiteSpace: 'nowrap' }}>{shortHost(s)}</Typography>
+        <Typography key={s.id} component="span" fontSize={12.5} sx={{ px: 0.75, py: 0.25, borderRadius: 1, border: 1, borderColor: s.isOwn ? 'primary.light' : 'divider', color: s.isOwn ? 'primary.main' : 'text.secondary', whiteSpace: 'nowrap' }}>{shortHost(s)}</Typography>
       ))}
     </Stack>
   );
@@ -97,9 +97,9 @@ export default function CompetitorProjectsPage({ api, canManage, onOpen }) {
       <PageHeader crumbs={CRUMBS} title="競品分析" subtitle="輸入 3～5 個競品網址，自動擷取網站、分析 UI/UX、功能流程與響應式設計，產出比較與改善建議。"
         actions={<Tooltip title="設定"><IconButton onClick={() => setSettingsOpen(true)} aria-label="競品分析設定" sx={{ border: 1, borderColor: 'divider', borderRadius: 2 }}><SettingsOutlined /></IconButton></Tooltip>} />
       <Stack gap={2} sx={{ px: { xs: 1.5, sm: 2, md: 3 }, pb: 12 }}>
-        {!IS_SUPABASE && <Alert severity="warning" sx={{ '& .MuiAlert-message': { fontSize: 13 } }}><b>預覽模式</b>・網站擷取為模擬流程（不會連線到外部網站），AI 分析不會執行。「示範」專案的分析結果是範例資料。</Alert>}
+        {!IS_SUPABASE && <Alert severity="warning" sx={{ '& .MuiAlert-message': { fontSize: 13.5 } }}><b>預覽模式</b>・網站擷取為模擬流程（不會連線到外部網站），AI 分析不會執行。「示範」專案的分析結果是範例資料。</Alert>}
         {IS_SUPABASE && config && !config.ai.enabled && (
-          <Alert severity="info" action={<Button color="inherit" size="small" onClick={() => setSettingsOpen(true)}>查看狀態</Button>} sx={{ '& .MuiAlert-message': { fontSize: 13 } }}>
+          <Alert severity="info" action={<Button color="inherit" size="small" onClick={() => setSettingsOpen(true)}>查看狀態</Button>} sx={{ '& .MuiAlert-message': { fontSize: 13.5 } }}>
             AI 分析尚未啟用：{config.ai.reason} 網站擷取可以先使用。
           </Alert>
         )}
@@ -157,7 +157,7 @@ export default function CompetitorProjectsPage({ api, canManage, onOpen }) {
                       <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>{p.progress.done} 頁</TableCell>
                       <TableCell>
                         <Typography fontSize={13.5} color="text.secondary" noWrap>{fmtRel(p.updatedAt)}</Typography>
-                        {p.createdByName && <Typography fontSize={12} color="text.disabled" noWrap>{p.createdByName}</Typography>}
+                        {p.createdByName && <Typography fontSize={12.5} color="text.disabled" noWrap>{p.createdByName}</Typography>}
                       </TableCell>
                       <TableCell align="right">{menuBtn(p)}</TableCell>
                     </TableRow>
@@ -180,7 +180,7 @@ export default function CompetitorProjectsPage({ api, canManage, onOpen }) {
         )}
       </Menu>
       <ConfirmDialog open={!!del} title="刪除分析專案" onClose={() => setDel(null)} onConfirm={remove}>
-        <Typography fontSize={14}>確定要刪除「{del?.name}」？擷取的頁面、截圖、分析結果與報告都會刪除，無法復原；已產生的 AI 費用紀錄會保留在「平台費用管理」。</Typography>
+        <Typography fontSize={13.5}>確定要刪除「{del?.name}」？擷取的頁面、截圖、分析結果與報告都會刪除，無法復原；已產生的 AI 費用紀錄會保留在「平台費用管理」。</Typography>
       </ConfirmDialog>
       <NewProjectDialog open={newOpen} api={api} defaults={config?.defaults} aiEnabled={!!config?.ai.enabled} canBudget={!!config?.canBudget} onClose={() => setNewOpen(false)}
         onCreated={(p) => { setNewOpen(false); onOpen(p.id); }} />

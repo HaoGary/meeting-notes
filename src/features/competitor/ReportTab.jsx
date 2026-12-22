@@ -1,7 +1,7 @@
 // 報告：完整分析報告預覽、列印、歷史紀錄
 // （PDF 匯出已停用：按鈕、API 與 Worker 的 PDF 產生程式都已移除；報告請用「匯出到 Notion」或瀏覽器列印）
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Box, Button, Chip, CircularProgress, GlobalStyles, ListItemIcon, ListItemText, Menu, MenuItem, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material';
+import { Alert, Box, Button, CircularProgress, GlobalStyles, ListItemIcon, ListItemText, Menu, MenuItem, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material';
 import PrintOutlined from '@mui/icons-material/PrintOutlined';
 import HistoryOutlined from '@mui/icons-material/HistoryOutlined';
 import IosShareOutlined from '@mui/icons-material/IosShareOutlined';
@@ -18,6 +18,7 @@ import { DOC_TABLE_SX, DOC_TYPE, DocContext } from './doc';
 import { buildReportBlocks, copyReport, downloadMarkdown } from './reportMarkdown';
 import ReportDigest, { usableDigest } from './ReportDigest';
 import { useEvidence } from './ResultTabs';
+import { Tag } from './ui';
 
 // 報告列印版面：A4 橫式；只印報告本身（其他畫面不佔版面、不產生空白頁）；
 // 解除外框固定高度與捲動區，內容才不會只印出可視範圍；寬表格改為填滿頁寬（網站多時由 ResultsTab 分組成多張表）
@@ -94,7 +95,7 @@ export default function ReportTab({ api, project: p, results: current, pages, th
       {/* 列印時只輸出報告內容（版面見 PRINT_CSS） */}
       <GlobalStyles styles={PRINT_CSS} />
       {view && (
-        <Alert severity="info" action={<Button color="inherit" size="small" onClick={() => setView(null)}>回到最新</Button>} sx={{ '& .MuiAlert-message': { fontSize: 13 } }}>
+        <Alert severity="info" action={<Button color="inherit" size="small" onClick={() => setView(null)}>回到最新</Button>} sx={{ '& .MuiAlert-message': { fontSize: 13.5 } }}>
           第 {r.runNo} 次分析的報告（舊版）
         </Alert>
       )}
@@ -113,17 +114,17 @@ export default function ReportTab({ api, project: p, results: current, pages, th
       <Box component="article" id="ca-report" aria-label={`${p.name} 分析報告`}
         sx={{ bgcolor: 'background.paper', border: 1, borderColor: 'divider', borderRadius: { xs: 0, sm: 1 }, borderLeftWidth: { xs: 0, sm: 1 }, borderRightWidth: { xs: 0, sm: 1 }, mx: { xs: -1.5, sm: 'auto' }, width: { xs: 'auto', sm: '100%' }, maxWidth: 1080, boxSizing: 'border-box',
           // 左右間距隨裝置寬度變化（16–64px）
-          px: 'clamp(16px, 5vw, 64px)', py: 'clamp(24px, 5vw, 48px)', '& p, & li': { lineHeight: 1.8 },
+          px: 'clamp(16px, 5vw, 64px)', py: 'clamp(24px, 5vw, 48px)', '& p, & li': { lineHeight: 1.7 },
           // 表格樣式與分析結果頁共用（DOC_TABLE_SX）
           ...DOC_TABLE_SX,
         }}>
         <Box component="header">
-          {p.demo && <Typography fontSize={12} color="text.disabled" mb={0.5}>示範資料</Typography>}
+          {p.demo && <Typography fontSize={12.5} color="text.disabled" mb={0.5}>示範資料</Typography>}
           <Typography component="h1" sx={DOC_TYPE.h1}>{p.name}</Typography>
-          <Typography fontSize={14} color="text.secondary" mt={1}>產出時間 {fmt(r.createdAt)}・{p.sites.length} 個{p.settings?.mode === 'shots' ? '比較對象（截圖分析）' : '網站'}</Typography>
+          <Typography fontSize={13.5} color="text.secondary" mt={1}>產出時間 {fmt(r.createdAt)}・{p.sites.length} 個{p.settings?.mode === 'shots' ? '比較對象（截圖分析）' : '網站'}</Typography>
           {p.settings?.mode === 'shots' && p.settings.brief && <Typography fontSize={14.5} mt={1.5} sx={{ whiteSpace: 'pre-wrap' }}><b>分析需求：</b>{p.settings.brief}</Typography>}
-          <Typography fontSize={14} color="text.secondary" mt={0.75}>
-            {p.sites.map((s, i) => <span key={s.id}>{i > 0 && '、'}<Box component="span" sx={{ color: 'text.primary', fontWeight: s.isOwn ? 700 : 500 }}>{s.name}{s.isOwn && !s.name.includes('我方') ? '（我方）' : ''}</Box>{!/^shots:/.test(s.url || '') && <Box component="span">（{hostOf(s.url)}）</Box>}</span>)}
+          <Typography fontSize={13.5} color="text.secondary" mt={0.75}>
+            {p.sites.map((s, i) => <span key={s.id}>{i > 0 && '、'}<Box component="span" sx={{ color: 'text.primary', fontWeight: s.isOwn ? 700 : 400 }}>{s.name}{s.isOwn && !s.name.includes('我方') ? '（我方）' : ''}</Box>{!/^shots:/.test(s.url || '') && <Box component="span">（{hostOf(s.url)}）</Box>}</span>)}
           </Typography>
         </Box>
         <DocContext.Provider value={{ level: 2 }}>
@@ -151,7 +152,7 @@ export default function ReportTab({ api, project: p, results: current, pages, th
           <TableBody>
             {(history || []).map((h) => (
               <TableRow key={h.runNo} hover selected={h.runNo === r.runNo} onClick={() => choose(h.runNo)} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') choose(h.runNo); }} sx={{ cursor: 'pointer', '&:last-child td': { borderBottom: 0 } }}>
-                <TableCell sx={{ whiteSpace: 'nowrap' }}>{loadingRun === h.runNo && <CircularProgress size={12} sx={{ mr: 1 }} />}第 {h.runNo} 次{h.runNo === p.runNo && <Chip size="small" label="最新" color="primary" sx={{ ml: 1, height: 18, fontSize: 11 }} />}</TableCell>
+                <TableCell sx={{ whiteSpace: 'nowrap' }}>{loadingRun === h.runNo && <CircularProgress size={12} sx={{ mr: 1 }} />}第 {h.runNo} 次{h.runNo === p.runNo && <Tag tone="brand" label="最新" sx={{ ml: 1 }} />}</TableCell>
                 <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmt(h.createdAt)}</TableCell><TableCell align="right">{h.sites}</TableCell><TableCell align="right">{h.findings}</TableCell>
               </TableRow>
             ))}

@@ -6,6 +6,7 @@ import { useDevice } from '../../hooks/useDevice';
 import { PAGE_CATEGORIES, isGonePage, shortPath } from './constants';
 import { Empty, SiteLabel } from './common';
 import { DeviceToggle, ShotFrame } from './Screenshot';
+import { TONE, Tag } from './ui';
 
 // 方案 2：由安全互動取得的頁面（送出搜尋表單、展開分頁籤、載入更多）
 const VIA_LABEL = { search: '互動取得・搜尋', expand: '互動取得・展開', more: '互動取得・更多' };
@@ -15,7 +16,7 @@ export function SitePicker({ sites, value, onChange }) {
     <Box sx={{ display: 'flex', gap: 0.75, overflowX: 'auto', pb: 0.25, '&::-webkit-scrollbar': { display: 'none' } }} role="tablist" aria-label="選擇網站">
       {sites.map((s) => (
         <Chip key={s.id} role="tab" aria-selected={value === s.id} onClick={() => onChange(s.id)} label={s.name}
-          color={value === s.id ? 'primary' : 'default'} variant={value === s.id ? 'filled' : 'outlined'} sx={{ flex: 'none', height: 32, fontSize: 13 }} />
+          color={value === s.id ? 'primary' : 'default'} variant={value === s.id ? 'filled' : 'outlined'} sx={{ flex: 'none', height: 32 }} />
       ))}
     </Box>
   );
@@ -73,20 +74,20 @@ export default function SitesTab({ project: p, pages, onManual, onRemoveManual }
                 <Box component="li" key={x.id}>
                   <Box component="button" onClick={() => setSel(x.id)} aria-current={sel === x.id ? 'true' : undefined}
                     sx={{ all: 'unset', boxSizing: 'border-box', width: '100%', cursor: 'pointer', display: 'flex', gap: 1, alignItems: 'flex-start', px: 1.5, py: 1.1, borderBottom: 1, borderColor: 'divider',
-                      bgcolor: sel === x.id ? '#eef2ff' : 'transparent', '&:hover': { bgcolor: sel === x.id ? '#eef2ff' : '#f9fafb' }, '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 } }}>
+                      bgcolor: sel === x.id ? 'primary.light' : 'transparent', '&:hover': { bgcolor: sel === x.id ? 'primary.light' : TONE.neutral.surface }, '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 } }}>
                     <Box flex={1} minWidth={0}>
                       <Typography fontSize={13.5} fontWeight={600} noWrap color={x.status === 'failed' ? 'text.secondary' : 'text.primary'}>{x.title || x.path}</Typography>
-                      <Typography fontSize={12} color="text.disabled" noWrap title={x.url || x.path} sx={{ fontFamily: 'ui-monospace, monospace' }}>{shortPath(x.path, 40)}</Typography>
-                      {x.error && <Typography fontSize={12} color={x.status === 'skipped' ? 'text.secondary' : 'error.main'} noWrap title={x.error}>{shortError(x.error)}</Typography>}
+                      <Typography fontSize={12.5} color="text.disabled" noWrap title={x.url || x.path} sx={{ fontFamily: 'ui-monospace, monospace' }}>{shortPath(x.path, 40)}</Typography>
+                      {x.error && <Typography fontSize={12.5} color={x.status === 'skipped' ? 'text.secondary' : 'error.main'} noWrap title={x.error}>{shortError(x.error)}</Typography>}
                     </Box>
                     <Stack alignItems="flex-end" gap={0.5} flex="none">
-                      <Chip size="small" label={PAGE_CATEGORIES[x.category] || x.category} sx={{ height: 20, fontSize: 11 }} />
-                      <Typography fontSize={11} color={x.status === 'failed' ? 'error.main' : 'text.disabled'}>{x.status === 'failed' ? `失敗・${x.httpStatus || ''}` : x.status === 'skipped' ? '略過' : x.source === 'manual' ? '手動上傳' : VIA_LABEL[x.via] ? VIA_LABEL[x.via] : x.source === 'key' ? '關鍵頁面' : x.source === 'start' ? '起始頁' : x.source === 'sitemap' ? 'Sitemap' : '連結'}</Typography>
+                      <Tag label={PAGE_CATEGORIES[x.category] || x.category} />
+                      <Typography fontSize={11.5} color={x.status === 'failed' ? 'error.main' : 'text.disabled'}>{x.status === 'failed' ? `失敗・${x.httpStatus || ''}` : x.status === 'skipped' ? '略過' : x.source === 'manual' ? '手動上傳' : VIA_LABEL[x.via] ? VIA_LABEL[x.via] : x.source === 'key' ? '關鍵頁面' : x.source === 'start' ? '起始頁' : x.source === 'sitemap' ? 'Sitemap' : '連結'}</Typography>
                     </Stack>
                   </Box>
                 </Box>
               ))}
-              {!list.length && <Box component="li" sx={{ py: 5, textAlign: 'center', color: 'text.disabled', fontSize: 13 }}>沒有符合條件的頁面</Box>}
+              {!list.length && <Box component="li" sx={{ py: 5, textAlign: 'center', color: 'text.disabled', fontSize: 13.5 }}>沒有符合條件的頁面</Box>}
             </Box>
           </Paper>
           <Paper variant="outlined" sx={{ borderRadius: 1.5, p: 1.5, minWidth: 0 }}>
@@ -95,7 +96,7 @@ export default function SitesTab({ project: p, pages, onManual, onRemoveManual }
                 <Stack direction="row" alignItems="center" gap={1} mb={1.5} flexWrap="wrap">
                   <Box flex={1} minWidth={0}>
                     <Typography fontWeight={700} fontSize={15} noWrap title={page.title || page.path}>{page.title || page.path}</Typography>
-                    {/^https?:/.test(page.url) && <Typography component="a" href={page.url} target="_blank" rel="noopener noreferrer" fontSize={12} color="text.secondary" noWrap title={page.url} sx={{ display: 'block' }}>{page.url}</Typography>}
+                    {/^https?:/.test(page.url) && <Typography component="a" href={page.url} target="_blank" rel="noopener noreferrer" fontSize={12.5} color="text.secondary" noWrap title={page.url} sx={{ display: 'block' }}>{page.url}</Typography>}
                   </Box>
                   <DeviceToggle value={device} onChange={setDevice} devices={page.source === 'manual' ? page.shots : p.settings.devices} />
                 </Stack>
@@ -110,14 +111,14 @@ export default function SitesTab({ project: p, pages, onManual, onRemoveManual }
                   ))}
                 {page.source === 'manual' && (
                   <Stack direction="row" alignItems="center" gap={1} mb={1.25} flexWrap="wrap">
-                    <Chip size="small" label="手動上傳" sx={{ height: 22, fontSize: 12, bgcolor: '#eef2ff', color: '#4338ca' }} />
+                    <Tag tone="brand" label="手動上傳" />
                     <Typography fontSize={12.5} color="text.secondary" flex={1} minWidth={0} noWrap title={page.forUrl || ''}>{page.forUrl ? `原始網址：${page.forUrl}` : '沒有原始網址'}</Typography>
                     {onRemoveManual && <Button size="small" color="error" onClick={() => onRemoveManual(page)}>刪除</Button>}
                   </Stack>
                 )}
                 <ShotFrame page={page} device={page.source === 'manual' ? page.shots?.[0] || device : device} />
               </>
-            ) : <Typography color="text.disabled" fontSize={13} textAlign="center" py={6}>選擇頁面查看截圖</Typography>}
+            ) : <Typography color="text.disabled" fontSize={13.5} textAlign="center" py={6}>選擇頁面查看截圖</Typography>}
           </Paper>
         </Box>
       )}

@@ -62,7 +62,7 @@ export default function ManualUploadDialog({ open, site, existing = 0, max = MAX
             選擇截圖
             <input hidden type="file" multiple accept={Object.keys(MANUAL_TYPES).join(',')} onChange={pick} data-testid="manual-file" />
           </Button>
-          <Typography fontSize={12} color={err.files ? 'error.main' : 'text.secondary'} mt={0.75}>
+          <Typography fontSize={12.5} color={err.files ? 'error.main' : 'text.secondary'} mt={0.75}>
             {err.files || `PNG、JPG、WebP，單張 ${MAX_MANUAL_MB}MB 以內；每個${shots ? '比較對象' : '網站'}最多 ${max} 張（已有 ${existing} 張）。多張時依順序代表操作步驟。`}
           </Typography>
           {files.length > 0 && (
@@ -72,7 +72,7 @@ export default function ManualUploadDialog({ open, site, existing = 0, max = MAX
                   <Box sx={{ width: 104, height: 72, border: 1, borderColor: 'divider', borderRadius: 1, overflow: 'hidden', bgcolor: '#f3f4f6' }}>
                     {previews[i] && <Box component="img" src={previews[i]} alt="" sx={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'top' }} />}
                   </Box>
-                  <Typography fontSize={11} color="text.secondary" noWrap title={f.name}>{files.length > 1 ? `${i + 1}. ` : ''}{f.name}</Typography>
+                  <Typography fontSize={11.5} color="text.secondary" noWrap title={f.name}>{files.length > 1 ? `${i + 1}. ` : ''}{f.name}</Typography>
                   <IconButton size="small" aria-label={`移除 ${f.name}`} onClick={() => setFiles(files.filter((_, k) => k !== i))}
                     sx={{ position: 'absolute', top: 2, right: 2, bgcolor: 'rgba(255,255,255,.9)', p: 0.25, '&:hover': { bgcolor: '#fff' } }}><CloseIcon sx={{ fontSize: 14 }} /></IconButton>
                 </Box>
@@ -82,11 +82,11 @@ export default function ManualUploadDialog({ open, site, existing = 0, max = MAX
         </Box>
         <TextField size="small" label="說明（選填）" value={note} onChange={(e) => setNote(e.target.value)} error={!!err.note} helperText={err.note || '例如：商品詳情（需登入才看得到）'} inputProps={{ maxLength: 200 }} />
         <TextField size="small" label="原始網址（選填）" value={forUrl} onChange={(e) => setForUrl(e.target.value)} error={!!err.forUrl} helperText={err.forUrl || (shots ? '截圖來源網址，僅供參考' : `需與 ${site?.origin || '網站'} 同網域`)}
-          slotProps={{ htmlInput: { spellCheck: false, style: { fontFamily: 'ui-monospace, monospace', fontSize: 13 } } }} />
+          slotProps={{ htmlInput: { spellCheck: false, style: { fontFamily: 'ui-monospace, monospace', fontSize: 13.5 } } }} />
         <Box>
           <FormControlLabel control={<Checkbox checked={agree} onChange={(e) => setAgree(e.target.checked)} />}
             label={<Typography fontSize={13.5}>截圖不含個人資料（姓名、電話、Email、訂單編號等），已遮蔽或裁掉</Typography>} />
-          {err.agree && <Typography fontSize={12} color="error.main" ml={4}>{err.agree}</Typography>}
+          {err.agree && <Typography fontSize={12.5} color="error.main" ml={4}>{err.agree}</Typography>}
         </Box>
       </Stack>
     </AppDialog>

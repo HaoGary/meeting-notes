@@ -2,29 +2,29 @@
 // 數字一律來自資料庫計算的市場指標（Worker 帶入），AI 只負責解讀與建議；依據強度、我方現況由程式判定。
 // 敘述類型：市場事實（資料庫）、競品觀察（網站頁面）、AI 推論、待驗證假設。
 import { Fragment, useState } from 'react';
-import { Alert, Box, Button, Chip, CircularProgress, IconButton, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
+import { Alert, Box, Button, CircularProgress, IconButton, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import { useDevice } from '../../hooks/useDevice';
 import { DOC_TABLE_SX } from './doc';
 import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import { Section } from './OverviewTab';
+import { TONE, Tag, pair } from './ui';
 
-const PRI = { P0: ['#dc2626', '#fee2e2'], P1: ['#b45309', '#fef3c7'], P2: ['#4b5563', '#f3f4f6'] };
-const STRENGTH = { 強: ['#047857', '#d1fae5'], 中: ['#b45309', '#fef3c7'], 弱: ['#6b7280', '#f3f4f6'] };
-export const KIND = { fact: ['市場事實', '#1d4ed8', '#dbeafe'], observation: ['競品觀察', '#0f766e', '#ccfbf1'], inference: ['AI 推論', '#6d28d9', '#ede9fe'], hypothesis: ['待驗證', '#b45309', '#fef3c7'] };
+const PRI = { P0: pair('negative'), P1: pair('caution'), P2: pair('neutral') };
+const STRENGTH = { 強: pair('positive'), 中: pair('caution'), 弱: pair('neutral') };
+export const KIND = { fact: ['市場事實', ...pair('info')], observation: ['競品觀察', ...pair('positive')], inference: ['AI 推論', ...pair('ai')], hypothesis: ['待驗證', ...pair('caution')] };
 
-const Tag = ({ c, label, title }) => <Chip size="small" label={label} title={title} sx={{ height: 22, fontSize: 12, fontWeight: 600, borderRadius: 1, color: c[0], bgcolor: c[1], '& .MuiChip-label': { px: 0.75 } }} />;
 export const KindTag = ({ kind }) => <Tag c={KIND[kind].slice(1)} label={KIND[kind][0]} />;
 export const MetricChip = ({ m }) => (
-  <Box component="span" sx={{ display: 'inline-block', px: 0.75, py: 0.25, mr: 0.75, mb: 0.5, borderRadius: 1, bgcolor: '#eff6ff', fontSize: 12.5, lineHeight: 1.5, maxWidth: '100%', boxSizing: 'border-box', overflowWrap: 'anywhere' }}>
+  <Box component="span" sx={{ display: 'inline-block', px: 0.75, py: 0.25, mr: 0.75, mb: 0.5, borderRadius: 1, bgcolor: TONE.info.surface, fontSize: 12.5, lineHeight: 1.5, maxWidth: '100%', boxSizing: 'border-box', overflowWrap: 'anywhere' }}>
     <Box component="span" sx={{ color: 'text.secondary', mr: 0.5 }}>{m.label}</Box>
-    <Box component="span" sx={{ fontWeight: 700, color: '#1d4ed8', fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>{m.text}</Box>
+    <Box component="span" sx={{ fontWeight: 700, color: TONE.info.fg, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>{m.text}</Box>
   </Box>
 );
 const Row = ({ k, children }) => (
   <Stack direction="row" gap={{ xs: 1.25, sm: 2 }} alignItems="flex-start">
-    <Typography fontSize={13} fontWeight={600} color="text.secondary" sx={{ width: 64, flex: 'none', lineHeight: 1.7 }}>{k}</Typography>
-    <Box sx={{ fontSize: 13, lineHeight: 1.7, minWidth: 0, overflowWrap: 'anywhere', flex: 1 }}>{children}</Box>
+    <Typography fontSize={13.5} fontWeight={600} color="text.secondary" sx={{ width: 64, flex: 'none', lineHeight: 1.7 }}>{k}</Typography>
+    <Box sx={{ fontSize: 13.5, lineHeight: 1.7, minWidth: 0, overflowWrap: 'anywhere', flex: 1 }}>{children}</Box>
   </Stack>
 );
 export const sameCodes = (a = [], b = []) => [...a].sort().join() === [...b].sort().join();
@@ -34,7 +34,7 @@ function Suggestions({ list, market, report }) {
   const { isMobile } = useDevice();
   const [open, setOpen] = useState({});
   const strength = (s) => <Tag c={STRENGTH[s.strength]} label={s.strength} title={`依據強度由系統計算：市場指標數、競品頁面依據、採用的競品數、指標與建議類型的關聯${s.strengthReasons?.length ? `（降級原因：${s.strengthReasons.join('、')}）` : ''}`} />;
-  const finding = (s) => <><Typography fontSize={13.5} lineHeight={1.65}><KindTag kind="fact" /> {s.marketFinding}</Typography><Box mt={0.5}>{s.metrics.map((m) => <MetricChip key={m.id} m={m} />)}</Box></>;
+  const finding = (s) => <><Typography fontSize={13.5} lineHeight={1.7}><KindTag kind="fact" /> {s.marketFinding}</Typography><Box mt={0.5}>{s.metrics.map((m) => <MetricChip key={m.id} m={m} />)}</Box></>;
   const detail = (s) => (
     <Stack gap={0.5}>
       <Row k="競品現況">{s.competitorRef ? <><KindTag kind="observation" /> {s.competitorRef.sites.join('、')}（依據 {s.competitorRef.evidence.length} 個頁面）</> : <Box component="span" color="text.disabled">沒有相關的競品頁面依據</Box>}</Row>
@@ -46,23 +46,23 @@ function Suggestions({ list, market, report }) {
       {!!s.strengthReasons?.length && <Row k="依據說明"><Box component="span" color="text.secondary">依據強度降一級：{s.strengthReasons.join('、')}</Box></Row>}
     </Stack>
   );
-  if (!list.length) return <Typography fontSize={13} color="text.disabled">沒有通過依據檢查的建議</Typography>;
+  if (!list.length) return <Typography fontSize={13.5} color="text.disabled">沒有通過依據檢查的建議</Typography>;
   if (isMobile) return (
-    <Box data-testid="ca-insight-mobile" sx={{ border: '1px solid #e2e0dc', bgcolor: '#fff' }}>
-      <Typography fontSize={14} fontWeight={700} sx={{ px: 1.5, py: 1, bgcolor: '#f4f3f1', borderBottom: '1px solid #e2e0dc' }}>優先級・建議功能</Typography>
+    <Box data-testid="ca-insight-mobile" sx={{ border: '1px solid #e5e7eb', bgcolor: '#fff' }}>
+      <Typography fontSize={14.5} fontWeight={700} sx={{ px: 1.5, py: 1, bgcolor: '#f3f4f6', borderBottom: '1px solid #e5e7eb' }}>優先級・建議功能</Typography>
       {list.map((s, i) => { const ex = report || !!open[i]; return (
-        <Box key={i} data-testid="ca-insight-item" sx={{ borderBottom: '1px solid #e2e0dc', '&:last-child': { borderBottom: 0 } }}>
+        <Box key={i} data-testid="ca-insight-item" sx={{ borderBottom: '1px solid #e5e7eb', '&:last-child': { borderBottom: 0 } }}>
           <Box component={report ? 'div' : 'button'} type={report ? undefined : 'button'} onClick={report ? undefined : () => setOpen({ ...open, [i]: !open[i] })} aria-expanded={report ? undefined : ex}
             sx={{ all: 'unset', boxSizing: 'border-box', width: '100%', display: 'block', px: 1.5, py: 1.25, cursor: report ? 'default' : 'pointer', '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 } }}>
             <Stack direction="row" gap={1} alignItems="flex-start">
               <Box sx={{ flex: 'none', pt: 0.1 }}>{s.priority ? <Tag c={PRI[s.priority]} label={s.priority} /> : '—'}</Box>
-              <Typography fontSize={14} fontWeight={600} lineHeight={1.5} flex={1} minWidth={0}>{s.feature}</Typography>
+              <Typography fontSize={14.5} fontWeight={600} lineHeight={1.5} flex={1} minWidth={0}>{s.feature}</Typography>
               {strength(s)}
-              {!report && <ExpandMore aria-hidden sx={{ flex: 'none', fontSize: 20, color: 'text.secondary', transform: ex ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }} />}
+              {!report && <ExpandMore aria-hidden sx={{ flex: 'none', fontSize: 18, color: 'text.secondary', transform: ex ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }} />}
             </Stack>
             <Box mt={0.75}>{finding(s)}</Box>
           </Box>
-          {ex && <Box sx={{ px: 1.5, pb: 1.5, pt: 1.25, borderTop: '1px solid #e2e0dc' }}>{detail(s)}</Box>}
+          {ex && <Box sx={{ px: 1.5, pb: 1.5, pt: 1.25, borderTop: '1px solid #e5e7eb' }}>{detail(s)}</Box>}
         </Box>
       ); })}
     </Box>
@@ -77,7 +77,7 @@ function Suggestions({ list, market, report }) {
             <Fragment key={i}>
               <TableRow data-testid="ca-insight-item" className={ex ? 'ca-keep-next' : undefined} hover={!report} onClick={report ? undefined : toggle} sx={{ cursor: report ? 'default' : 'pointer' }}>
                 <TableCell>{s.priority ? <Tag c={PRI[s.priority]} label={s.priority} /> : '—'}</TableCell>
-                <TableCell><Typography fontSize={14} fontWeight={500}>{s.feature}</Typography></TableCell>
+                <TableCell><Typography fontSize={13.5} fontWeight={600}>{s.feature}</Typography></TableCell>
                 <TableCell sx={{ fontWeight: '400 !important' }}>{finding(s)}</TableCell>
                 <TableCell>{strength(s)}</TableCell>
                 {!report && <TableCell><IconButton size="small" aria-label={ex ? '收合' : '展開'} aria-expanded={ex} onClick={(e) => { e.stopPropagation(); toggle(); }}><ExpandMore sx={{ fontSize: 18, transform: ex ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }} /></IconButton></TableCell>}
@@ -99,7 +99,7 @@ function PairTable({ head, rows, testid }) {
     <TableContainer data-testid={testid}>
       <Table size="small">
         <TableHead><TableRow><TableCell>{head[0]}・{head[1]}</TableCell></TableRow></TableHead>
-        <TableBody>{rows.map(([a, b], i) => <TableRow key={i}><TableCell sx={{ fontWeight: '400 !important' }}><Typography fontSize={14} fontWeight={600} mb={0.25}>{a}</Typography><Box sx={{ fontSize: 13.5, color: 'text.secondary' }}>{b}</Box></TableCell></TableRow>)}</TableBody>
+        <TableBody>{rows.map(([a, b], i) => <TableRow key={i}><TableCell sx={{ fontWeight: '400 !important' }}><Typography fontSize={14.5} fontWeight={600} mb={0.25}>{a}</Typography><Box sx={{ fontSize: 13.5, color: 'text.secondary' }}>{b}</Box></TableCell></TableRow>)}</TableBody>
       </Table>
     </TableContainer>
   );
@@ -139,24 +139,24 @@ export default function MarketInsight({ insight, codes, ctl = {}, title = 'AI �
         )}
         {insight?.insufficient && <Box sx={{ px: padX, py: { xs: 1.5, sm: 2 } }}><Alert severity="info">資料不足：{insight.reason}</Alert></Box>}
         {has && (<>
-          {changed && <Box sx={{ px: padX, pt: { xs: 1.5, sm: 2 } }}><Alert severity="warning" sx={{ fontSize: 13 }}>產業已變更，請重新產生。</Alert></Box>}
+          {changed && <Box sx={{ px: padX, pt: { xs: 1.5, sm: 2 } }}><Alert severity="warning" sx={{ fontSize: 13.5 }}>產業已變更，請重新產生。</Alert></Box>}
           <Stack gap={2} sx={{ px: padX, pt: { xs: 1.5, sm: 2 }, pb: { xs: 1.5, sm: 2 }, ...DOC_TABLE_SX }}>
             <Box>
               {/* 有改善建議時：功能建議已整合到分析結果的行動清單，這裡不再顯示（依需求移除「功能建議的去向」區塊） */}
               {actions ? null : (<>
-                <Typography fontSize={14} fontWeight={700} mb={1}>功能建議（{insight.suggestions.length}）</Typography>
+                <Typography fontSize={14.5} fontWeight={700} mb={1}>功能建議（{insight.suggestions.length}）</Typography>
                 <Suggestions list={insight.suggestions} market={market} report={report} />
               </>)}
             </Box>
             {!!insight.opportunities?.length && !suggestionsOnly && (
               <Box>
                 <PairTable testid="ca-insight-opps" head={['機會', '說明與市場指標']} rows={insight.opportunities.map((x) => [x.title,
-                  <><Typography fontSize={13.5} lineHeight={1.65}>{x.detail}{x.sites?.length ? `（競品：${x.sites.join('、')}）` : ''}</Typography><Box mt={0.5}>{x.metrics.map((m) => <MetricChip key={m.id} m={m} />)}</Box></>])} />
+                  <><Typography fontSize={13.5} lineHeight={1.7}>{x.detail}{x.sites?.length ? `（競品：${x.sites.join('、')}）` : ''}</Typography><Box mt={0.5}>{x.metrics.map((m) => <MetricChip key={m.id} m={m} />)}</Box></>])} />
               </Box>
             )}
           </Stack>
-          {!!insight.rejected && !suggestionsOnly && <Typography fontSize={12} color="text.secondary" sx={{ px: padX, py: 1, borderTop: '1px solid #eceae6' }}>已剔除 {insight.rejected} 條含未經資料庫驗證數字的內容</Typography>}
-          {!!insight.weakLinks && !suggestionsOnly && <Typography fontSize={12} color="text.secondary" sx={{ px: padX, py: 1, borderTop: '1px solid #eceae6' }} data-testid="ca-insight-weak">已略過 {insight.weakLinks} 條市場數據無法直接支持的對應（只有整體產業指標，或屬於加盟、介面設計等市場數據無法說明的類型）</Typography>}
+          {!!insight.rejected && !suggestionsOnly && <Typography fontSize={12.5} color="text.secondary" sx={{ px: padX, py: 1, borderTop: '1px solid #e5e7eb' }}>已剔除 {insight.rejected} 條含未經資料庫驗證數字的內容</Typography>}
+          {!!insight.weakLinks && !suggestionsOnly && <Typography fontSize={12.5} color="text.secondary" sx={{ px: padX, py: 1, borderTop: '1px solid #e5e7eb' }} data-testid="ca-insight-weak">已略過 {insight.weakLinks} 條市場數據無法直接支持的對應（只有整體產業指標，或屬於加盟、介面設計等市場數據無法說明的類型）</Typography>}
         </>)}
       </Box>
     </Section>

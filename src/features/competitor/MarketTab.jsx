@@ -22,6 +22,7 @@ import PopulationSection, { AGE_PRESETS, presetFromAudience } from './Population
 import { isMarketMode } from './constants';
 import { cachedMarket } from './marketCache';
 import { ENTRANT_INDEX, UNDERCOUNT } from './marketConstants.js';
+import { Card, useChartWidth } from './ui';
 
 export { ENTRANT_INDEX, UNDERCOUNT };
 
@@ -70,9 +71,9 @@ function EntrantBars({ data }) {
   const max = Math.max(1, data.previous, data.recent);
   const bar = (n, label, color) => (
     <Stack alignItems="center" justifyContent="flex-end" sx={{ height: '100%', flex: 1 }}>
-      <Typography fontSize={16} fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>{n.toLocaleString('zh-TW')} 家</Typography>
+      <Typography fontSize={15} fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>{n.toLocaleString('zh-TW')} 家</Typography>
       <Box sx={{ width: '56%', maxWidth: 96, height: `${(n / max) * 120}px`, bgcolor: color, borderRadius: '4px 4px 0 0', mt: 0.5 }} />
-      <Typography fontSize={13} color="text.secondary" mt={0.75}>{label}</Typography>
+      <Typography fontSize={13.5} color="text.secondary" mt={0.75}>{label}</Typography>
     </Stack>
   );
   return <Stack direction="row" gap={2} sx={{ height: 190 }} role="img" aria-label={`新設業者：前 12 個月 ${data.previous} 家、近 12 個月 ${data.recent} 家`}>{bar(data.previous, '前 12 個月', '#c4c1f5')}{bar(data.recent, '近 12 個月', INK)}</Stack>;
@@ -98,12 +99,12 @@ function PopTop({ api, audience }) {
         {top.map((c) => (
           <Stack key={c.county} direction="row" alignItems="center" gap={1}>
             <Typography fontSize={13.5} sx={{ width: 52, flex: 'none' }}>{c.county}</Typography>
-            <Box flex={1} sx={{ height: 8, borderRadius: 4, bgcolor: '#f1f0ee' }}><Box sx={{ width: `${(c.target / max) * 100}%`, height: '100%', borderRadius: 4, bgcolor: INK }} /></Box>
+            <Box flex={1} sx={{ height: 8, borderRadius: 4, bgcolor: '#f3f4f6' }}><Box sx={{ width: `${(c.target / max) * 100}%`, height: '100%', borderRadius: 4, bgcolor: INK }} /></Box>
             <Typography fontSize={12.5} sx={{ width: 52, flex: 'none', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmt(c.target)}</Typography>
           </Stack>
         ))}
       </Stack>
-      <Typography fontSize={12} color="text.secondary" mt={1.25}>前 5 名・共 {d.counties.length} 個縣市</Typography>
+      <Typography fontSize={12.5} color="text.secondary" mt={1.25}>前 5 名・共 {d.counties.length} 個縣市</Typography>
     </Box>
   );
 }
@@ -123,19 +124,20 @@ export function overviewLead(o, season, period) {
 // ── 指標 ──
 function Kpi({ label, value, sub }) {
   return (
-    <Paper variant="outlined" sx={{ borderRadius: 1.5, p: { xs: 1.5, sm: 2 }, minWidth: 0 }}>
+    <Card>
       <Typography fontSize={12.5} color="text.secondary">{label}</Typography>
       <Typography fontSize={{ xs: 20, sm: 24 }} fontWeight={700} lineHeight={1.3} sx={{ fontVariantNumeric: 'tabular-nums' }}>{value}</Typography>
-      {sub && <Typography fontSize={12} color="text.secondary" mt={0.25}>{sub}</Typography>}
-    </Paper>
+      {sub && <Typography fontSize={12.5} color="text.secondary" mt={0.25}>{sub}</Typography>}
+    </Card>
   );
 }
 
 // ── 每月趨勢：本期實線、去年同月虛線（同一軸，金額）；滑過顯示數值；可切換表格 ──
 function TrendChart({ rows, compact }) {
   const [hover, setHover] = useState(null);
-  // 手機用較窄的座標系，文字縮放後仍可讀
-  const W = compact ? 360 : 720, H = compact ? 220 : 260, L = compact ? 48 : 56, R = compact ? 52 : 64, T = 16, B = 28;
+  const [box, W] = useChartWidth(compact ? 360 : 720); // 座標寬度＝容器實際寬度（文字不縮放）
+  // 高度依寬度等比例（與原本版面相同），文字不縮放
+  const H = Math.round(Math.min(360, Math.max(200, W * (compact ? 0.61 : 0.36)))), L = compact ? 48 : 56, R = compact ? 52 : 64, T = 16, B = 28;
   const max = Math.max(1, ...rows.flatMap((r) => [r.amount, r.amountLastYear || 0]));
   const step = 10 ** Math.floor(Math.log10(max)); const top = Math.ceil(max / step) * step;
   const ticks = Array.from({ length: 5 }, (_, i) => (top / 4) * i);
@@ -153,12 +155,12 @@ function TrendChart({ rows, compact }) {
   const lastLy = [...rows].reverse().findIndex((r) => r.amountLastYear != null);
   const h = hover != null ? rows[hover] : null;
   return (
-    <Box sx={{ position: 'relative' }}>
+    <Box ref={box} sx={{ position: 'relative' }}>
       <Box component="svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="每月電子發票金額與去年同月比較" sx={{ width: '100%', height: 'auto', display: 'block' }}
         onMouseLeave={() => setHover(null)}
         onMouseMove={(e) => { const b = e.currentTarget.getBoundingClientRect(); const px = ((e.clientX - b.left) / b.width) * W; const i = Math.round(((px - L) / (W - L - R)) * last); setHover(i >= 0 && i <= last ? i : null); }}>
-        {ticks.map((t) => <g key={t}><line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke="#eceae6" /><text x={L - 8} y={y(t) + 4} textAnchor="end" fontSize="11" fill="#6b7280">{axis(t)}</text></g>)}
-        {rows.map((r, i) => (i % every === 0 || i === last) && <text key={r.month} x={x(i)} y={H - 8} textAnchor="middle" fontSize="11" fill="#6b7280">{ymLabel(r.month)}</text>)}
+        {ticks.map((t) => <g key={t}><line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke="#e5e7eb" /><text x={L - 8} y={y(t) + 4} textAnchor="end" fontSize="11.5" fill="#4b5563">{axis(t)}</text></g>)}
+        {rows.map((r, i) => (i % every === 0 || i === last) && <text key={r.month} x={x(i)} y={H - 8} textAnchor="middle" fontSize="11.5" fill="#4b5563">{ymLabel(r.month)}</text>)}
         <path d={path('amountLastYear')} fill="none" stroke={REF} strokeWidth="2" strokeDasharray="5 4" />
         <path d={path('amount')} fill="none" stroke={INK} strokeWidth="2" />
         {/* 線尾直接標示（取代圖例） */}
@@ -177,7 +179,7 @@ function TrendChart({ rows, compact }) {
           {h.amountLastYear != null && <circle cx={x(hover)} cy={y(h.amountLastYear)} r="4" fill={REF} stroke="#fff" strokeWidth="2" />}</g>}
       </Box>
       {h && (
-        <Box role="status" sx={{ position: 'absolute', top: 8, left: `${Math.min(70, Math.max(8, (x(hover) / W) * 100 - 10))}%`, bgcolor: '#fff', border: '1px solid #e2e0dc', borderRadius: 1, px: 1.25, py: 0.75, boxShadow: 1, pointerEvents: 'none', minWidth: 150 }}>
+        <Box role="status" sx={{ position: 'absolute', top: 8, left: `${Math.min(70, Math.max(8, (x(hover) / W) * 100 - 10))}%`, bgcolor: '#fff', border: '1px solid #e5e7eb', borderRadius: 1, px: 1.25, py: 0.75, boxShadow: 1, pointerEvents: 'none', minWidth: 150 }}>
           <Typography fontSize={12.5} fontWeight={700}>{ymLabel(h.month)}</Typography>
           <Typography fontSize={12.5}>金額 {fmtMoney(h.amount)} 元</Typography>
           <Typography fontSize={12.5} color="text.secondary">去年同月 {fmtMoney(h.amountLastYear)}{h.amountLastYear != null && <>（<Pct x={h.yoy} />）</>}</Typography>
@@ -201,11 +203,11 @@ function Seasonality({ data, compact }) {
     <Box>
       <Box sx={{ overflowX: 'auto' }}>
         <Table size="small" sx={{ minWidth: compact ? 0 : 640, tableLayout: 'fixed', '& td, & th': { px: compact ? 0.25 : 0.75, py: 0.75, textAlign: 'center', fontSize: compact ? 10.5 : 12.5, border: '1px solid #fff', fontVariantNumeric: 'tabular-nums' } }} aria-label="各月份電子發票金額">
-          <TableHead><TableRow><TableCell sx={{ width: compact ? 36 : 64, bgcolor: '#f4f3f1' }} /> {Array.from({ length: 12 }, (_, i) => <TableCell key={i} sx={{ bgcolor: '#f4f3f1', fontWeight: 700 }}>{i + 1}{compact ? '' : ' 月'}</TableCell>)}</TableRow></TableHead>
+          <TableHead><TableRow><TableCell sx={{ width: compact ? 36 : 64, bgcolor: '#f3f4f6' }} /> {Array.from({ length: 12 }, (_, i) => <TableCell key={i} sx={{ bgcolor: '#f3f4f6', fontWeight: 700 }}>{i + 1}{compact ? '' : ' 月'}</TableCell>)}</TableRow></TableHead>
           <TableBody>
             {years.map((y) => (
               <TableRow key={y}>
-                <TableCell sx={{ fontWeight: 600, bgcolor: '#f4f3f1' }}>{compact ? String(y).slice(2) : y}</TableCell>
+                <TableCell sx={{ fontWeight: 600, bgcolor: '#f3f4f6' }}>{compact ? String(y).slice(2) : y}</TableCell>
                 {Array.from({ length: 12 }, (_, i) => { const c = cell(y, i + 1); return (
                   <Tooltip key={i} title={c ? `${y}/${String(i + 1).padStart(2, '0')}：${fmtMoney(c.amount)} 元・${fmtCount(c.invoices)} 張` : '沒有資料'}>
                     <TableCell sx={{ bgcolor: c ? shade(c.amount) : '#fafafa', color: c && c.amount / max > 0.55 ? '#fff' : 'text.primary' }}>{c ? (compact ? '' : fmtMoney(c.amount)) : ''}</TableCell>
@@ -215,8 +217,8 @@ function Seasonality({ data, compact }) {
             ))}
             {idx.length > 0 && (
               <TableRow>
-                <TableCell sx={{ fontWeight: 700, bgcolor: '#f4f3f1' }}>{compact ? '指數' : '季節指數'}</TableCell>
-                {idx.map((x) => <TableCell key={x.month} sx={{ fontWeight: 700, bgcolor: '#fff', borderTop: '2px solid #e2e0dc !important', color: peak.includes(x.month) ? '#047857' : low.includes(x.month) ? '#b91c1c' : 'text.primary' }}>{x.index.toFixed(2)}</TableCell>)}
+                <TableCell sx={{ fontWeight: 700, bgcolor: '#f3f4f6' }}>{compact ? '指數' : '季節指數'}</TableCell>
+                {idx.map((x) => <TableCell key={x.month} sx={{ fontWeight: 700, bgcolor: '#fff', borderTop: '2px solid #e5e7eb !important', color: peak.includes(x.month) ? '#047857' : low.includes(x.month) ? '#b91c1c' : 'text.primary' }}>{x.index.toFixed(2)}</TableCell>)}
               </TableRow>
             )}
           </TableBody>
@@ -249,12 +251,12 @@ function Cities({ data, compact }) {
                 {compact ? (
                   // 手機：金額與占比上下兩行，占比條放在下方，不撐寬表格
                   <Box minWidth={0}>
-                    <Typography fontSize={13.5} sx={{ fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(r.amount)}<Box component="span" color="text.secondary" sx={{ fontSize: 12, ml: 0.5 }}>{fmtPct(r.share, false)}</Box></Typography>
-                    <Box sx={{ mt: 0.5, height: 4, bgcolor: '#eceae6', borderRadius: 2, overflow: 'hidden' }} aria-hidden><Box sx={{ width: `${(r.share / maxShare) * 100}%`, height: '100%', bgcolor: INK }} /></Box>
+                    <Typography fontSize={13.5} sx={{ fontVariantNumeric: 'tabular-nums' }}>{fmtMoney(r.amount)}<Box component="span" color="text.secondary" sx={{ fontSize: 12.5, ml: 0.5 }}>{fmtPct(r.share, false)}</Box></Typography>
+                    <Box sx={{ mt: 0.5, height: 4, bgcolor: '#e5e7eb', borderRadius: 2, overflow: 'hidden' }} aria-hidden><Box sx={{ width: `${(r.share / maxShare) * 100}%`, height: '100%', bgcolor: INK }} /></Box>
                   </Box>
                 ) : (
                   <Stack direction="row" alignItems="center" gap={1}>
-                    <Box sx={{ flex: 'none', width: 120, height: 8, bgcolor: '#eceae6', borderRadius: 4, overflow: 'hidden' }} aria-hidden><Box sx={{ width: `${(r.share / maxShare) * 100}%`, height: '100%', bgcolor: INK, borderRadius: 4 }} /></Box>
+                    <Box sx={{ flex: 'none', width: 120, height: 8, bgcolor: '#e5e7eb', borderRadius: 4, overflow: 'hidden' }} aria-hidden><Box sx={{ width: `${(r.share / maxShare) * 100}%`, height: '100%', bgcolor: INK, borderRadius: 4 }} /></Box>
                     <Typography fontSize={13.5} sx={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{fmtMoney(r.amount)}<Box component="span" color="text.secondary" sx={{ fontSize: 12.5 }}>（{fmtPct(r.share, false)}）</Box></Typography>
                   </Stack>
                 )}
@@ -274,7 +276,7 @@ function Cities({ data, compact }) {
 // 新進業者與競爭趨勢：KPI、每月同期比較（可切換累計）、地區分布、相對全部行業基準、程式產生的一句洞察
 // 全部由 mk_new_entrants 的數字計算（不經 AI）；新設家數不等於競爭強度
 const PREV_C = '#c7c4f5';
-const CITY_C = [INK, '#8b85ec', '#b9b5f5', '#d6d3d1'];
+const CITY_C = [INK, '#8b85ec', '#b9b5f5', '#d1d5db'];
 export function entrantTrend(change) { return change == null ? null : change > 0.05 ? '增加' : change < -0.05 ? '減少' : '持平'; }
 export function entrantInsight(data, { businesses, marketYoy } = {}) {
   const change = data.previous > 0 ? data.recent / data.previous - 1 : null;
@@ -294,7 +296,8 @@ function MonthCompare({ rows, compact }) {
   const prev = rows.slice(0, 12); const cur = rows.slice(12, 24);
   const acc = (l) => l.reduce((o, r) => [...o, (o[o.length - 1] || 0) + r.businesses], []);
   const pv = mode === 'month' ? prev.map((r) => r.businesses) : acc(prev); const cv = mode === 'month' ? cur.map((r) => r.businesses) : acc(cur);
-  const W = compact ? 360 : 460, H = compact ? 200 : 220, L = 34, R = 8, T = 12, B = 26;
+  const [box, W] = useChartWidth(compact ? 360 : 460); // 座標寬度＝容器實際寬度（文字不縮放）
+  const H = Math.round(Math.min(320, Math.max(180, W * (compact ? 0.56 : 0.48)))), L = 34, R = 8, T = 12, B = 26;
   const max = Math.max(1, ...pv, ...cv); const step = 10 ** Math.floor(Math.log10(max)); const top = Math.ceil(max / step) * step;
   const gw = (W - L - R) / 12; const y = (v) => T + (H - T - B) * (1 - v / top);
   const mon = (r) => `${Number(r.month.slice(5, 7))}月`;
@@ -308,13 +311,13 @@ function MonthCompare({ rows, compact }) {
           <ToggleButton value="acc" sx={{ px: 1.25, fontSize: 12.5 }}>累計</ToggleButton>
         </ToggleButtonGroup>
       </Stack>
-      <Box sx={{ position: 'relative' }}>
+      <Box ref={box} sx={{ position: 'relative' }}>
         <Box component="svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={mode === 'month' ? '每月新設家數：近 12 個月與前 12 個月同月比較' : '累計新設家數：近 12 個月與前 12 個月'} sx={{ width: '100%', height: 'auto', display: 'block' }} onMouseLeave={() => setHover(null)}>
-          {[0, top / 2, top].map((t) => <g key={t}><line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke="#eceae6" /><text x={L - 6} y={y(t) + 4} textAnchor="end" fontSize="11" fill="#6b7280">{t.toLocaleString('zh-TW')}</text></g>)}
+          {[0, top / 2, top].map((t) => <g key={t}><line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke="#e5e7eb" /><text x={L - 6} y={y(t) + 4} textAnchor="end" fontSize="11.5" fill="#4b5563">{t.toLocaleString('zh-TW')}</text></g>)}
           {cur.map((r, i) => (
             <g key={r.month} onMouseEnter={() => setHover(i)}>
-              <rect x={L + i * gw} y={T} width={gw} height={H - T - B} fill={hover === i ? '#f7f6f4' : 'transparent'} />
-              {(!compact || i % 2 === 0) && <text x={L + i * gw + gw / 2} y={H - 8} textAnchor="middle" fontSize="11" fill="#6b7280">{mon(r)}</text>}
+              <rect x={L + i * gw} y={T} width={gw} height={H - T - B} fill={hover === i ? '#f9fafb' : 'transparent'} />
+              {(!compact || i % 2 === 0) && <text x={L + i * gw + gw / 2} y={H - 8} textAnchor="middle" fontSize="11.5" fill="#4b5563">{mon(r)}</text>}
             </g>
           ))}
           {mode === 'month' ? cur.map((_, i) => {
@@ -330,14 +333,14 @@ function MonthCompare({ rows, compact }) {
           ))}
         </Box>
         {h && (
-          <Box role="status" sx={{ position: 'absolute', top: 2, left: `${Math.min(70, Math.max(2, ((L + hover * gw) / W) * 100 - 6))}%`, bgcolor: '#fff', border: '1px solid #e2e0dc', borderRadius: 1, px: 1.25, py: 0.5, boxShadow: 1, pointerEvents: 'none' }}>
+          <Box role="status" sx={{ position: 'absolute', top: 2, left: `${Math.min(70, Math.max(2, ((L + hover * gw) / W) * 100 - 6))}%`, bgcolor: '#fff', border: '1px solid #e5e7eb', borderRadius: 1, px: 1.25, py: 0.5, boxShadow: 1, pointerEvents: 'none' }}>
             <Typography fontSize={12.5} fontWeight={700}>{mon(h.m)}{mode === 'acc' ? '（累計）' : ''}</Typography>
             <Typography fontSize={12.5}>近 12 個月 {h.c} 家・前 12 個月 {h.p} 家</Typography>
           </Box>
         )}
       </Box>
       <Stack direction="row" gap={2} mt={0.5} justifyContent="center">
-        {[[PREV_C, `前 12 個月（${ymLabel(prev[0]?.month)}–${ymLabel(prev[11]?.month)}）`], [INK, '近 12 個月']].map(([c, l]) => <Stack key={l} direction="row" alignItems="center" gap={0.75}><Box sx={{ width: 10, height: 10, borderRadius: '50%', bgcolor: c }} /><Typography fontSize={12} color="text.secondary">{l}</Typography></Stack>)}
+        {[[PREV_C, `前 12 個月（${ymLabel(prev[0]?.month)}–${ymLabel(prev[11]?.month)}）`], [INK, '近 12 個月']].map(([c, l]) => <Stack key={l} direction="row" alignItems="center" gap={0.75}><Box sx={{ width: 10, height: 10, borderRadius: '50%', bgcolor: c }} /><Typography fontSize={12.5} color="text.secondary">{l}</Typography></Stack>)}
       </Stack>
     </Box>
   );
@@ -359,21 +362,21 @@ function CityDonut({ data }) {
           <Box component="svg" viewBox="0 0 140 140" role="img" aria-label={`近 12 個月新設家數地區分布：${parts.map(([n, v]) => `${n} ${v} 家`).join('、')}`} sx={{ width: 128, flex: 'none' }}>
             {parts.map(([n, v], i) => <path key={n} d={arc(v)} fill={CITY_C[i]} stroke="#fff" strokeWidth="2" />)}
             <text x={C} y={C + 2} textAnchor="middle" fontSize="22" fontWeight="700" fill="#111827">{data.recent}</text>
-            <text x={C} y={C + 20} textAnchor="middle" fontSize="11" fill="#6b7280">家</text>
+            <text x={C} y={C + 20} textAnchor="middle" fontSize="11.5" fill="#4b5563">家</text>
           </Box>
           <Stack gap={0.75} flex={1} minWidth={0}>
             {parts.map(([n, v], i) => (
               <Stack key={n} direction="row" alignItems="center" gap={1}>
                 <Box sx={{ width: 9, height: 9, borderRadius: '50%', bgcolor: CITY_C[i], flex: 'none' }} />
                 <Typography fontSize={13.5} flex={1}>{n}</Typography>
-                <Typography fontSize={13} sx={{ fontVariantNumeric: 'tabular-nums' }}>{v} 家</Typography>
+                <Typography fontSize={13.5} sx={{ fontVariantNumeric: 'tabular-nums' }}>{v} 家</Typography>
                 <Typography fontSize={12.5} color="text.secondary" sx={{ width: 46, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtPct(v / total, false)}</Typography>
               </Stack>
             ))}
           </Stack>
         </Stack>
-      ) : <Typography fontSize={13} color="text.secondary">近 12 個月沒有新設登記。</Typography>}
-      <Typography fontSize={12} color="text.secondary" mt={0.75}>依營業登記地址；多為公司登記地，不代表服務地區。</Typography>
+      ) : <Typography fontSize={13.5} color="text.secondary">近 12 個月沒有新設登記。</Typography>}
+      <Typography fontSize={12.5} color="text.secondary" mt={0.75}>依營業登記地址；多為公司登記地，不代表服務地區。</Typography>
     </Box>
   );
 }
@@ -387,14 +390,14 @@ function Benchmark({ data }) {
       <Typography fontSize={14.5} fontWeight={700}>相對全部行業</Typography>
       <Box sx={{ position: 'relative', height: 44, mt: 2.5, mx: 0.5 }} role="img" aria-label={`相對全部行業 ${v.toFixed(2)} 倍；整體基準 1.0、明顯增加門檻 ${ENTRANT_INDEX}`}>
         <Typography fontSize={15} fontWeight={700} color={INK} sx={{ position: 'absolute', top: -24, left: xp(v), transform: 'translateX(-50%)', whiteSpace: 'nowrap' }}>{v.toFixed(2)} 倍</Typography>
-        <Box sx={{ position: 'absolute', top: 6, left: 0, right: 0, height: 10, borderRadius: 5, bgcolor: '#efeeec' }} />
+        <Box sx={{ position: 'absolute', top: 6, left: 0, right: 0, height: 10, borderRadius: 5, bgcolor: '#f3f4f6' }} />
         <Box sx={{ position: 'absolute', top: 6, left: 0, width: xp(v), height: 10, borderRadius: 5, bgcolor: v >= ENTRANT_INDEX ? '#b45309' : INK }} />
         <Box sx={{ position: 'absolute', top: 0, left: xp(1), width: '2px', height: 22, bgcolor: '#4b5563' }} />
         <Box sx={{ position: 'absolute', top: 0, left: xp(ENTRANT_INDEX), height: 22, borderLeft: '2px dashed #9ca3af' }} />
         <Typography fontSize={11.5} color="text.secondary" sx={{ position: 'absolute', top: 26, left: xp(1), transform: 'translateX(-50%)', whiteSpace: 'nowrap' }}>1.0 整體</Typography>
         <Typography fontSize={11.5} color="text.secondary" sx={{ position: 'absolute', top: 26, left: xp(ENTRANT_INDEX), whiteSpace: 'nowrap', pl: 0.5 }}>{ENTRANT_INDEX} 門檻</Typography>
       </Box>
-      <Typography fontSize={12} color="text.secondary" mt={0.5}>
+      <Typography fontSize={12.5} color="text.secondary" mt={0.5}>
         計算：（近 12 個月 ÷ 前 12 個月）÷ 全部行業同一比值 ＝（{data.recent.toLocaleString('zh-TW')} ÷ {data.previous.toLocaleString('zh-TW')}）÷（{data.baseline.recent.toLocaleString('zh-TW')} ÷ {data.baseline.previous.toLocaleString('zh-TW')}）。高於 1 表示新設增加得比整體快，{ENTRANT_INDEX} 以上視為明顯增加。
       </Typography>
     </Box>
@@ -411,16 +414,16 @@ function NewEntrants({ data, compact, businesses, marketYoy }) {
     <Box data-testid="ca-market-entrants">
       <Stack direction="row" justifyContent="space-between" alignItems="flex-start" gap={1}>
         <Box>
-          <Typography fontSize={16} fontWeight={700}>新進業者與競爭趨勢</Typography>
+          <Typography fontSize={15} fontWeight={700}>新進業者與競爭趨勢</Typography>
           <Typography fontSize={12.5} color="text.secondary">{ymLabel(data.period.recentFrom)}–{ymLabel(data.period.recentTo)}・近 12 個月</Typography>
         </Box>
-        {trend && <Box sx={{ px: 1, py: 0.25, borderRadius: 99, bgcolor: '#f3f2f0', fontSize: 12.5, whiteSpace: 'nowrap' }}>新設家數{trend}</Box>}
+        {trend && <Box sx={{ px: 1, py: 0.25, borderRadius: 99, bgcolor: '#f3f4f6', fontSize: 12.5, whiteSpace: 'nowrap' }}>新設家數{trend}</Box>}
       </Stack>
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0,1fr))', md: `repeat(${businesses ? 4 : 3}, minmax(0,1fr))` }, gap: 2, mt: 2, pb: 2, borderBottom: '1px solid #eceae6' }} data-testid="ca-entrant-kpis">
-        <Box><Typography fontSize={12.5} color="text.secondary">新設業者</Typography><Typography fontSize={22} fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>{data.recent.toLocaleString('zh-TW')} 家</Typography><Typography fontSize={12} color="text.secondary">前期 {data.previous.toLocaleString('zh-TW')} 家</Typography></Box>
-        <Box><Typography fontSize={12.5} color="text.secondary">新設家數年增率</Typography><Typography fontSize={22} fontWeight={700}><Pct x={change} /></Typography><Typography fontSize={12} color="text.secondary">較前期{data.recent >= data.previous ? '增加' : '減少'} {Math.abs(data.recent - data.previous).toLocaleString('zh-TW')} 家</Typography></Box>
-        <Box><Typography fontSize={12.5} color="text.secondary">相對全部行業</Typography><Typography fontSize={22} fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>{v != null ? `${v.toFixed(2)} 倍` : '—'}</Typography><Typography fontSize={12} color="text.secondary">{level || '資料不足'}</Typography></Box>
-        {businesses > 0 && <Box><Typography fontSize={12.5} color="text.secondary">新設占營業中家數</Typography><Typography fontSize={22} fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>{fmtPct(data.recent / businesses, false)}</Typography><Typography fontSize={12} color="text.secondary">營業中 {businesses.toLocaleString('zh-TW')} 家</Typography></Box>}
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0,1fr))', md: `repeat(${businesses ? 4 : 3}, minmax(0,1fr))` }, gap: 2, mt: 2, pb: 2, borderBottom: '1px solid #e5e7eb' }} data-testid="ca-entrant-kpis">
+        <Box><Typography fontSize={12.5} color="text.secondary">新設業者</Typography><Typography fontSize={22} fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>{data.recent.toLocaleString('zh-TW')} 家</Typography><Typography fontSize={12.5} color="text.secondary">前期 {data.previous.toLocaleString('zh-TW')} 家</Typography></Box>
+        <Box><Typography fontSize={12.5} color="text.secondary">新設家數年增率</Typography><Typography fontSize={22} fontWeight={700}><Pct x={change} /></Typography><Typography fontSize={12.5} color="text.secondary">較前期{data.recent >= data.previous ? '增加' : '減少'} {Math.abs(data.recent - data.previous).toLocaleString('zh-TW')} 家</Typography></Box>
+        <Box><Typography fontSize={12.5} color="text.secondary">相對全部行業</Typography><Typography fontSize={22} fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>{v != null ? `${v.toFixed(2)} 倍` : '—'}</Typography><Typography fontSize={12.5} color="text.secondary">{level || '資料不足'}</Typography></Box>
+        {businesses > 0 && <Box><Typography fontSize={12.5} color="text.secondary">新設占營業中家數</Typography><Typography fontSize={22} fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>{fmtPct(data.recent / businesses, false)}</Typography><Typography fontSize={12.5} color="text.secondary">營業中 {businesses.toLocaleString('zh-TW')} 家</Typography></Box>}
       </Box>
       <Box sx={{ display: 'grid', gridTemplateColumns: compact ? 'minmax(0,1fr)' : 'minmax(0, 7fr) minmax(0, 5fr)', gap: 3, mt: 2 }}>
         <MonthCompare rows={data.monthly || []} compact={compact} />
@@ -430,12 +433,12 @@ function NewEntrants({ data, compact, businesses, marketYoy }) {
         </Stack>
       </Box>
       {insight && (
-        <Stack direction="row" gap={1} alignItems="flex-start" sx={{ mt: 2, pt: 1.5, borderTop: '1px solid #eceae6' }} data-testid="ca-entrant-insight">
+        <Stack direction="row" gap={1} alignItems="flex-start" sx={{ mt: 2, pt: 1.5, borderTop: '1px solid #e5e7eb' }} data-testid="ca-entrant-insight">
           <LightbulbOutlined sx={{ fontSize: 18, color: INK, mt: '2px' }} />
           <Typography fontSize={13.5} lineHeight={1.7}><b>重點</b>　{insight}</Typography>
         </Stack>
       )}
-      <Typography fontSize={12} color="text.secondary" mt={1}>
+      <Typography fontSize={12.5} color="text.secondary" mt={1}>
         資料來源：財政部全國營業（稅籍）登記{data.statDate ? `（${data.statDate}）` : ''}{data.demo ? '・示範資料' : ''}。只含目前營業中的店家（已歇業不計，越早期間可能越少）；新設家數不等於實際競爭強度。
       </Typography>
     </Box>
@@ -453,11 +456,11 @@ function Sources({ list, latest, demo }) {
   const day = (t) => new Date(t).toLocaleDateString('zh-TW', { month: 'numeric', day: 'numeric' });
   return (
     <Stack gap={1}>
-      {demo && <Typography fontSize={13} color="warning.dark">示範資料，非真實統計。</Typography>}
+      {demo && <Typography fontSize={13.5} color="warning.dark">示範資料，非真實統計。</Typography>}
       {list.map((s) => (
         <Box key={s.key}>
-          <Typography fontSize={14} fontWeight={600}><Link href={s.url} target="_blank" rel="noopener noreferrer">{s.name}</Link><Box component="span" sx={{ fontWeight: 400, color: 'text.secondary', ml: 1, fontSize: 12.5 }}>{String(s.agency || '').replace('財政資訊中心', '')}・{String(s.updateFreq || '').replace(/^每日（系統每月取一次快照）$/, '每月快照').replace(/（.*?）/, '')}{s.lastSyncedAt ? `・更新 ${day(s.lastSyncedAt)}` : ''}</Box></Typography>
-          <Typography fontSize={13} color="text.secondary" title={[s.definition, s.notes].filter(Boolean).join(' ')}>{SOURCE_SHORT[s.key] || s.definition}</Typography>
+          <Typography fontSize={14.5} fontWeight={600}><Link href={s.url} target="_blank" rel="noopener noreferrer">{s.name}</Link><Box component="span" sx={{ fontWeight: 400, color: 'text.secondary', ml: 1, fontSize: 12.5 }}>{String(s.agency || '').replace('財政資訊中心', '')}・{String(s.updateFreq || '').replace(/^每日（系統每月取一次快照）$/, '每月快照').replace(/（.*?）/, '')}{s.lastSyncedAt ? `・更新 ${day(s.lastSyncedAt)}` : ''}</Box></Typography>
+          <Typography fontSize={13.5} color="text.secondary" title={[s.definition, s.notes].filter(Boolean).join(' ')}>{SOURCE_SHORT[s.key] || s.definition}</Typography>
         </Box>
       ))}
       {latest && <Typography fontSize={12.5} color="text.secondary">消費資料最新到 {ymLabel(latest)}（約落後 2–3 個月）</Typography>}
@@ -529,7 +532,7 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
     <Paper variant="outlined" sx={{ borderRadius: 1.5, px: { xs: 1.5, sm: 2 }, pt: { xs: 1.5, sm: 2 } }}>
       <Stack direction="row" gap={1.5} alignItems="flex-start" justifyContent="space-between">
         <Box minWidth={0}>
-          <Typography fontSize={18} fontWeight={700}>市場分析</Typography>
+          <Typography fontSize={15} fontWeight={700}>市場分析</Typography>
           {confirmed.length > 1 ? (
             <TextField select variant="standard" size="small" value={pick} onChange={(e) => setPick(e.target.value)} sx={{ mt: 0.25, minWidth: 180, '& .MuiInputBase-input': { fontSize: 13.5, color: 'text.secondary' } }} slotProps={{ htmlInput: { 'aria-label': '產業' } }} InputProps={{ disableUnderline: true }}>
               <MenuItem value="all">{confirmed.map((x) => x.name).join('＋')}（合計）</MenuItem>
@@ -540,24 +543,24 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
         {/* 期間只影響電子發票數據（市場總覽）；其他分頁各自標示統計期間 */}
         {tab === 'overview' && (
           <TextField select size="small" label="發票期間" value={period} onChange={(e) => setPeriod(e.target.value)} sx={{ minWidth: 140, '& .MuiInputBase-input': { fontSize: 13.5 } }} slotProps={{ htmlInput: { 'aria-label': '發票期間' } }}
-            InputProps={{ startAdornment: <CalendarMonthOutlined sx={{ fontSize: 17, color: 'text.secondary', mr: 0.75 }} /> }}>
+            InputProps={{ startAdornment: <CalendarMonthOutlined sx={{ fontSize: 18, color: 'text.secondary', mr: 0.75 }} /> }}>
             {PERIODS.map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
           </TextField>
         )}
       </Stack>
-      <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" scrollButtons={false} sx={{ mt: 1, minHeight: 40, '& .MuiTab-root': { minHeight: 40, px: 1.25, minWidth: 0, fontSize: 14 } }} aria-label="市場分析分頁">
+      <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" scrollButtons={false} sx={{ mt: 1, minHeight: 40, '& .MuiTab-root': { minHeight: 40, px: 1.25, minWidth: 0, fontSize: 13.5 } }} aria-label="市場分析分頁">
         {MARKET_TABS.map(([k, l]) => <Tab key={k} value={k} label={l} />)}
       </Tabs>
     </Paper>
   );
   const goLink = (to) => { const l = MARKET_TABS.find(([k]) => k === to)?.[1]; return <Link component="button" type="button" underline="hover" onClick={() => setTab(to)} sx={{ fontSize: 12.5, whiteSpace: 'nowrap' }}>看{l} →</Link>; };
   const card = (title, children, foot, testId, sub, go) => (
-    <Paper variant="outlined" sx={{ borderRadius: 1.5, p: { xs: 1.5, sm: 2 }, minWidth: 0, display: 'flex', flexDirection: 'column' }} data-testid={testId}>
+    <Card sx={{ display: 'flex', flexDirection: 'column' }} data-testid={testId}>
       <Stack direction="row" alignItems="baseline" justifyContent="space-between" gap={1} mb={sub ? 0 : 1.25}><Typography fontSize={15} fontWeight={700}>{title}</Typography>{go && goLink(go)}</Stack>
-      {sub && <Typography fontSize={12} color="text.secondary" mb={1.25}>{sub}</Typography>}
+      {sub && <Typography fontSize={12.5} color="text.secondary" mb={1.25}>{sub}</Typography>}
       <Box flex={1} minWidth={0}>{children}</Box>
       {foot && <Typography fontSize={12.5} color="text.secondary" mt={1.25}>{foot}</Typography>}
-    </Paper>
+    </Card>
   );
   const grid = { display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1.5 };
   return (
@@ -568,20 +571,20 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
       {data && !o.hasData && <Alert severity="info">這段期間沒有資料。</Alert>}
       {data && o.hasData && tab === 'overview' && (<>
         {/* AI 市場洞察：一句結論（程式依數據產生）、市場機會（AI）、競爭壓力（稅籍登記） */}
-        <Paper variant="outlined" sx={{ borderRadius: 1.5, p: { xs: 1.5, sm: 2 } }} data-testid="ca-market-brief">
+        <Card data-testid="ca-market-brief">
           <Stack direction="row" alignItems="center" gap={1} mb={1}>
-            <AutoAwesomeOutlined sx={{ fontSize: 19, color: INK }} />
+            <AutoAwesomeOutlined sx={{ fontSize: 18, color: INK }} />
             <Typography fontSize={15} fontWeight={700} flex={1}>AI 市場洞察</Typography>
             {insightCtl?.canRun && <Button size="small" variant={insight && !insight.insufficient ? 'text' : 'contained'} onClick={insightCtl.onRun} disabled={insightCtl.running || !!insightCtl.disabledReason} title={insightCtl.disabledReason || ''} data-testid="ca-insight-run">{insightCtl.running ? '產生中' : insight && !insight.insufficient ? '重新產生' : '產生市場洞察'}</Button>}
           </Stack>
-          <Typography fontSize={14} lineHeight={1.75} data-testid="ca-market-lead">{marketBrief(o, entrants, voc)}</Typography>
-          {(insight?.opportunities?.length > 0 || growth > 0) && <Box sx={{ borderTop: '1px solid #eceae6', mt: 1.5, pt: 1.25 }} />}
+          <Typography fontSize={13.5} lineHeight={1.7} data-testid="ca-market-lead">{marketBrief(o, entrants, voc)}</Typography>
+          {(insight?.opportunities?.length > 0 || growth > 0) && <Box sx={{ borderTop: '1px solid #e5e7eb', mt: 1.5, pt: 1.25 }} />}
           <Stack gap={1.25}>
             {insight?.opportunities?.length > 0 && (
               <Stack direction="row" gap={1} alignItems="flex-start">
                 <TrendingUp sx={{ fontSize: 18, color: '#047857', mt: '2px' }} />
                 <Box minWidth={0}>
-                  <Typography fontSize={14} fontWeight={700}>市場機會</Typography>
+                  <Typography fontSize={14.5} fontWeight={700}>市場機會</Typography>
                   {insight.opportunities.slice(0, 2).map((x, i) => (
                     <Box key={i} data-testid="ca-market-opportunity">
                       <Typography fontSize={13.5} color="text.secondary" lineHeight={1.7}>{x.title}：{x.detail}{showInsight && x.sites?.length ? `（競品：${x.sites.join('、')}）` : ''}</Typography>
@@ -594,21 +597,21 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
             {growth != null && growth > 0 && (
               <Stack direction="row" gap={1} alignItems="flex-start" data-testid="ca-market-pressure">
                 <WarningAmberRounded sx={{ fontSize: 18, color: '#b45309', mt: '2px' }} />
-                <Box minWidth={0}><Typography fontSize={14} fontWeight={700}>競爭壓力</Typography><Typography fontSize={13.5} color="text.secondary" lineHeight={1.7}>新設業者數量較前期增加 {fmtPct(growth, false)}</Typography></Box>
+                <Box minWidth={0}><Typography fontSize={14.5} fontWeight={700}>競爭壓力</Typography><Typography fontSize={13.5} color="text.secondary" lineHeight={1.7}>新設業者數量較前期增加 {fmtPct(growth, false)}</Typography></Box>
               </Stack>
             )}
           </Stack>
           {showInsight && insight && !insight.insufficient && (
             <Stack gap={0.25} mt={1.25} data-testid="ca-market-brief-notes">
-              {!sameCodes(insight.industryCodes, confirmed.map((x) => x.code)) && <Alert severity="warning" sx={{ fontSize: 13 }}>產業已變更，請重新產生。</Alert>}
-              {!!insight.rejected && <Typography fontSize={12} color="text.secondary">已剔除 {insight.rejected} 條含未經資料庫驗證數字的內容</Typography>}
-              {!!insight.weakLinks && <Typography fontSize={12} color="text.secondary">已略過 {insight.weakLinks} 條市場數據無法直接支持的對應</Typography>}
+              {!sameCodes(insight.industryCodes, confirmed.map((x) => x.code)) && <Alert severity="warning" sx={{ fontSize: 13.5 }}>產業已變更，請重新產生。</Alert>}
+              {!!insight.rejected && <Typography fontSize={12.5} color="text.secondary">已剔除 {insight.rejected} 條含未經資料庫驗證數字的內容</Typography>}
+              {!!insight.weakLinks && <Typography fontSize={12.5} color="text.secondary">已略過 {insight.weakLinks} 條市場數據無法直接支持的對應</Typography>}
             </Stack>
           )}
           {insight && !insight.insufficient && insightCtl && (insight.opportunities?.length > 0 || insight.rejected || insight.weakLinks || (!actions && insight.suggestions?.length > 0)) && (
             <Button size="small" onClick={() => setShowInsight((v) => !v)} aria-expanded={showInsight} endIcon={<ExpandMore sx={{ transform: showInsight ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />} sx={{ mt: 1, px: 0.75, fontSize: 12.5 }}>{showInsight ? '收合依據' : '查看依據'}</Button>
           )}
-        </Paper>
+        </Card>
         {showInsight && insightCtl && !actions && insight?.suggestions?.length > 0 && <MarketInsight insight={insight} codes={confirmed.map((x) => x.code)} ctl={{ ...insightCtl, canRun: false }} actions={actions} market={isMarketMode(project)} title="功能建議" suggestionsOnly />}
         {/* 重點指標 */}
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: 1.5 }} data-testid="ca-market-kpis">
@@ -624,14 +627,14 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
         </Box>
         {/* 圖表卡片 */}
         <Box sx={grid}>
-          {card('產業成長趨勢', data.trend.rows.length ? <TrendChart rows={data.trend.rows} compact /> : <Typography fontSize={13} color="text.disabled">沒有資料</Typography>,
+          {card('產業成長趨勢', data.trend.rows.length ? <TrendChart rows={data.trend.rows} compact /> : <Typography fontSize={13.5} color="text.disabled">沒有資料</Typography>,
             <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1} component="span" sx={{ display: 'flex' }}><span>{peakText(data.season)}</span><Link component="button" type="button" underline="hover" onClick={() => setDetail((v) => !v)} aria-expanded={detail} sx={{ fontSize: 12.5, whiteSpace: 'nowrap' }}>{detail ? '收合詳細數據' : '詳細數據'}</Link></Stack>, 'ca-market-trend', `${shownPeriod}・電子發票口徑${o.demo ? '・示範資料' : ''}`)}
           {card('消費需求', pains.length ? (
             <Stack gap={1.25}>
               {pains.map((t) => (
                 <Box key={t.id}>
                   <Stack direction="row" justifyContent="space-between"><Typography fontSize={13.5}>{t.topic}</Typography><Typography fontSize={13.5} fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>{t.negative}</Typography></Stack>
-                  <Box sx={{ height: 8, borderRadius: 4, bgcolor: '#f1f0ee', mt: 0.5 }}><Box sx={{ width: `${(t.negative / pains[0].negative) * 100}%`, height: '100%', borderRadius: 4, bgcolor: '#b91c1c' }} /></Box>
+                  <Box sx={{ height: 8, borderRadius: 4, bgcolor: '#f3f4f6', mt: 0.5 }}><Box sx={{ width: `${(t.negative / pains[0].negative) * 100}%`, height: '100%', borderRadius: 4, bgcolor: '#b91c1c' }} /></Box>
                 </Box>
               ))}
             </Stack>
@@ -641,39 +644,39 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
         </Box>
         {/* 淡旺季與縣市：由趨勢卡片的「詳細數據」展開（全寬） */}
         {detail && (
-          <Paper variant="outlined" sx={{ borderRadius: 1.5, p: { xs: 1.5, sm: 2 } }} data-testid="ca-market-detail">
+          <Card data-testid="ca-market-detail">
             <Stack gap={2}>
               <Box><Typography fontSize={14.5} fontWeight={700} mb={0.75}>淡旺季</Typography><Seasonality data={data.season} compact={isMobile} /></Box>
               <Box>
                 <Typography fontSize={14.5} fontWeight={700} mb={0.25}>縣市分布</Typography>
-                <Typography fontSize={12} color="text.secondary" mb={0.75}>商家所在地・{shownPeriod}{warn.length ? '。多為總公司登記地，不代表客群所在地' : ''}</Typography>
+                <Typography fontSize={12.5} color="text.secondary" mb={0.75}>商家所在地・{shownPeriod}{warn.length ? '。多為總公司登記地，不代表客群所在地' : ''}</Typography>
                 <Cities data={data.city} compact={isMobile} />
               </Box>
             </Stack>
-          </Paper>
+          </Card>
         )}
       </>)}
       {data && o.hasData && tab === 'needs' && (
         <Section title="消費需求與痛點分析"><Box sx={{ p: { xs: 1.5, sm: 2 } }}>{voc ? <VocNeeds voc={voc} sites={project.sites || []} /> : <Typography fontSize={13.5} color="text.secondary">產生市場洞察後顯示市場口碑。</Typography>}</Box></Section>
       )}
       {data && o.hasData && tab === 'people' && (
-<Paper variant="outlined" sx={{ borderRadius: 1.5, p: { xs: 1.5, sm: 2 } }}><PopulationSection api={api} compact={isMobile} audience={project.settings?.audience} /></Paper>
+<Card><PopulationSection api={api} compact={isMobile} audience={project.settings?.audience} /></Card>
       )}
       {data && o.hasData && tab === 'competition' && (<>
-        {entrants && <Paper variant="outlined" sx={{ borderRadius: 1.5, p: { xs: 1.5, sm: 2 } }}><NewEntrants data={entrants} compact={isMobile} businesses={o.businesses?.count} marketYoy={period === '12' ? o.yoyPeriod : null} /></Paper>}
+        {entrants && <Card><NewEntrants data={entrants} compact={isMobile} businesses={o.businesses?.count} marketYoy={period === '12' ? o.yoyPeriod : null} /></Card>}
         {voc?.brands?.length > 0 && (
-          <Paper variant="outlined" sx={{ borderRadius: 1.5, p: { xs: 1.5, sm: 2 } }} data-testid="ca-market-brands">
-            <Typography fontSize={16} fontWeight={700}>品牌口碑比較</Typography>
+          <Card data-testid="ca-market-brands">
+            <Typography fontSize={15} fontWeight={700}>品牌口碑比較</Typography>
             <Typography fontSize={12.5} color="text.secondary" mb={1.5}>公開評論中的消費者心得・近一年{voc.fetchedAt ? `・${String(voc.fetchedAt).slice(0, 10).replace(/-/g, '/')} 蒐集` : ''}</Typography>
             <VocBrands voc={voc} legend />
-          </Paper>
+          </Card>
         )}
         {!entrants && !voc?.brands?.length && <Typography fontSize={13.5} color="text.secondary">沒有競爭資料。</Typography>}
       </>)}
       {data && o.hasData && (
-        <Section title={<Stack direction="row" alignItems="center" gap={0.75} component="span"><InfoOutlined sx={{ fontSize: 17, color: 'text.secondary' }} /><span>資料來源與限制</span></Stack>} open={showSources} onToggle={() => setShowSources((v) => !v)}>
+        <Section title={<Stack direction="row" alignItems="center" gap={0.75} component="span"><InfoOutlined sx={{ fontSize: 18, color: 'text.secondary' }} /><span>資料來源與限制</span></Stack>} open={showSources} onToggle={() => setShowSources((v) => !v)}>
           <Stack gap={2} sx={{ p: { xs: 1.5, sm: 2 } }}>
-            {warn.map((c) => <Alert key={c} severity="warning" sx={{ fontSize: 13 }}>{UNDERCOUNT[c]}</Alert>)}
+            {warn.map((c) => <Alert key={c} severity="warning" sx={{ fontSize: 13.5 }}>{UNDERCOUNT[c]}</Alert>)}
             <Sources list={o.sources || []} latest={o.latestMonth} demo={!!o.demo} />
           </Stack>
         </Section>

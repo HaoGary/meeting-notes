@@ -1,4 +1,5 @@
 // AI 工具 › 競品分析：共用常數、狀態、驗證
+import { TONE } from './tones.js';
 export const MIN_SITES = 3;
 export const MAX_SITES = 5;
 export const PAGE_LIMITS = [10, 20, 30, 50];
@@ -84,24 +85,24 @@ export const FOCUS = [
 
 // 專案狀態
 export const PROJECT_STATUS = {
-  draft: { label: '尚未開始', color: '#6b7280', bg: '#f3f4f6' },
-  crawling: { label: '擷取中', color: '#0369a1', bg: '#e0f2fe', busy: true },
-  crawled: { label: '擷取完成', color: '#4338ca', bg: '#eef2ff' },
-  partial: { label: '部分失敗', color: '#b45309', bg: '#fffbeb' },
-  analyzing: { label: 'AI 分析中', color: '#7c3aed', bg: '#f5f3ff', busy: true },
-  completed: { label: '分析完成', color: '#047857', bg: '#ecfdf5' },
-  failed: { label: '失敗', color: '#b91c1c', bg: '#fef2f2' },
-  cancelled: { label: '已取消', color: '#6b7280', bg: '#f3f4f6' },
+  draft: { label: '尚未開始', color: TONE.neutral.fg, bg: TONE.neutral.bg },
+  crawling: { label: '擷取中', color: TONE.info.fg, bg: TONE.info.bg, busy: true },
+  crawled: { label: '擷取完成', color: TONE.brand.fg, bg: TONE.brand.bg },
+  partial: { label: '部分失敗', color: TONE.caution.fg, bg: TONE.caution.bg },
+  analyzing: { label: 'AI 分析中', color: TONE.ai.fg, bg: TONE.ai.bg, busy: true },
+  completed: { label: '分析完成', color: TONE.positive.fg, bg: TONE.positive.bg },
+  failed: { label: '失敗', color: TONE.negative.fg, bg: TONE.negative.bg },
+  cancelled: { label: '已取消', color: TONE.neutral.fg, bg: TONE.neutral.bg },
 };
 
 export const SITE_STATUS = {
-  pending: { label: '等待開始', color: '#6b7280' },
-  queued: { label: '排隊中', color: '#6b7280' },
-  crawling: { label: '擷取中', color: '#0369a1' },
-  done: { label: '完成', color: '#047857' },
-  partial: { label: '部分失敗', color: '#b45309' },
-  failed: { label: '無法擷取', color: '#b91c1c' },
-  cancelled: { label: '已取消', color: '#6b7280' },
+  pending: { label: '等待開始', color: TONE.neutral.fg },
+  queued: { label: '排隊中', color: TONE.neutral.fg },
+  crawling: { label: '擷取中', color: TONE.info.fg },
+  done: { label: '完成', color: TONE.positive.fg },
+  partial: { label: '部分失敗', color: TONE.caution.fg },
+  failed: { label: '無法擷取', color: TONE.negative.fg },
+  cancelled: { label: '已取消', color: TONE.neutral.fg },
 };
 
 export const PAGE_CATEGORIES = {
@@ -122,24 +123,14 @@ export const AGENTS = [
 export const AGENT = Object.fromEntries(AGENTS.map((a) => [a.key, a]));
 
 export const AGENT_STATUS = {
-  pending: { label: '等待中', color: '#6b7280', bg: '#f3f4f6' },
-  running: { label: '執行中', color: '#0369a1', bg: '#e0f2fe' },
-  done: { label: '完成', color: '#047857', bg: '#ecfdf5' },
-  failed: { label: '失敗', color: '#b91c1c', bg: '#fef2f2' },
-  skipped: { label: '已略過', color: '#6b7280', bg: '#f3f4f6' },
-  disabled: { label: '尚未啟用', color: '#b45309', bg: '#fffbeb' },
+  pending: { label: '等待中', color: TONE.neutral.fg, bg: TONE.neutral.bg },
+  running: { label: '執行中', color: TONE.info.fg, bg: TONE.info.bg },
+  done: { label: '完成', color: TONE.positive.fg, bg: TONE.positive.bg },
+  failed: { label: '失敗', color: TONE.negative.fg, bg: TONE.negative.bg },
+  skipped: { label: '已略過', color: TONE.neutral.fg, bg: TONE.neutral.bg },
+  disabled: { label: '尚未啟用', color: TONE.caution.fg, bg: TONE.caution.bg },
 };
 
-export const PRIORITY = {
-  P0: { label: 'P0・立即處理', color: '#b91c1c', bg: '#fef2f2', desc: '明顯影響轉換或造成使用障礙' },
-  P1: { label: 'P1・近期改善', color: '#b45309', bg: '#fffbeb', desc: '對體驗與競爭力有明顯幫助' },
-  P2: { label: 'P2・持續優化', color: '#0369a1', bg: '#f0f9ff', desc: '細節提升或長期規劃' },
-};
-export const SEVERITY = {
-  high: { label: '高', color: '#b91c1c', bg: '#fef2f2' },
-  medium: { label: '中', color: '#b45309', bg: '#fffbeb' },
-  low: { label: '低', color: '#4b5563', bg: '#f3f4f6' },
-};
 
 // 網址正規化：小寫主機、去掉 fragment 與追蹤參數、去掉結尾斜線（根目錄除外）
 const TRACKING = /^(utm_|mtm_|pk_|gad_|fbclid$|gclid$|gbraid$|wbraid$|dclid$|mc_|_ga$|_gl$|yclid$|msclkid$|ttclid$|twclid$|igshid$|srsltid$|li_fat_id$)/i;

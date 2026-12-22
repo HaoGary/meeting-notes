@@ -55,7 +55,7 @@ export function SettingsFields({ value: s, onChange, errors = {}, canBudget = tr
       <Field label="截圖裝置" error={errors.devices}>
         <Stack direction="row" gap={2}>
           {[['desktop', 'Desktop（1440）'], ['mobile', 'Mobile（390）']].map(([k, l]) => (
-            <FormControlLabel key={k} control={<Checkbox size="small" checked={s.devices.includes(k)} onChange={() => toggle('devices', k)} />} label={<Typography fontSize={14}>{l}</Typography>} />
+            <FormControlLabel key={k} control={<Checkbox size="small" checked={s.devices.includes(k)} onChange={() => toggle('devices', k)} />} label={<Typography fontSize={13.5}>{l}</Typography>} />
           ))}
         </Stack>
       </Field>
@@ -64,7 +64,7 @@ export function SettingsFields({ value: s, onChange, errors = {}, canBudget = tr
           {TASKS.map((t) => { const on = (s.tasks || DEFAULT_SETTINGS.tasks).includes(t.key); return (
             <Box key={t.key} component="label" sx={{ display: 'flex', gap: 1, alignItems: 'flex-start', p: 1.25, border: 1, borderColor: on ? 'primary.main' : 'divider', borderRadius: 2, cursor: 'pointer', bgcolor: on ? '#f8f8ff' : 'transparent' }}>
               <Checkbox size="small" checked={on} onChange={() => set({ tasks: on ? (s.tasks || DEFAULT_SETTINGS.tasks).filter((x) => x !== t.key) : TASKS.map((x) => x.key).filter((k) => k === t.key || (s.tasks || DEFAULT_SETTINGS.tasks).includes(k)) })} sx={{ p: 0.25 }} slotProps={{ input: { 'aria-label': `分析任務：${t.label}` } }} />
-              <Box><Typography fontSize={14} fontWeight={600}>{t.label}</Typography><Typography fontSize={12} color="text.secondary">{t.desc}</Typography></Box>
+              <Box><Typography fontSize={14.5} fontWeight={600}>{t.label}</Typography><Typography fontSize={12.5} color="text.secondary">{t.desc}</Typography></Box>
             </Box>
           ); })}
         </Box>
@@ -85,16 +85,16 @@ export function SettingsFields({ value: s, onChange, errors = {}, canBudget = tr
           {FOCUS.map((f) => (
             <Box key={f.key} component="label" sx={{ display: 'flex', gap: 1, alignItems: 'flex-start', p: 1.25, border: 1, borderColor: s.focus.includes(f.key) ? 'primary.main' : 'divider', borderRadius: 2, cursor: 'pointer', bgcolor: s.focus.includes(f.key) ? '#f8f8ff' : 'transparent' }}>
               <Checkbox size="small" checked={s.focus.includes(f.key)} onChange={() => toggle('focus', f.key)} sx={{ p: 0.25 }} />
-              <Box><Typography fontSize={14} fontWeight={600}>{f.label}</Typography><Typography fontSize={12} color="text.secondary">{f.desc}</Typography></Box>
+              <Box><Typography fontSize={14.5} fontWeight={600}>{f.label}</Typography><Typography fontSize={12.5} color="text.secondary">{f.desc}</Typography></Box>
             </Box>
           ))}
         </Box>
       </Field>
       <FormControlLabel control={<Checkbox size="small" checked={s.scopePath !== false} onChange={(e) => set({ scopePath: e.target.checked })} />}
-        label={<Box><Typography fontSize={14}>起始網址有路徑時，只擷取該路徑下的頁面</Typography><Typography fontSize={12} color="text.secondary">例如 /re4/zh-hant/；系統會依起始頁的連結自動判斷，路徑其實是首頁時不限制</Typography></Box>}
+        label={<Box><Typography fontSize={13.5}>起始網址有路徑時，只擷取該路徑下的頁面</Typography><Typography fontSize={12.5} color="text.secondary">例如 /re4/zh-hant/；系統會依起始頁的連結自動判斷，路徑其實是首頁時不限制</Typography></Box>}
         sx={{ alignItems: 'flex-start', '& .MuiCheckbox-root': { pt: 0.25 } }} />
       <Field label="排除路徑（選填）" error={errors.exclude} hint="每行一個，以 / 開頭，例如 /blog、/en">
-        <TextField fullWidth multiline minRows={2} value={s.exclude} onChange={(e) => set({ exclude: e.target.value })} placeholder={'/blog\n/en'} slotProps={{ htmlInput: { 'aria-label': '排除路徑', style: { fontFamily: 'ui-monospace, monospace', fontSize: 13 } } }} />
+        <TextField fullWidth multiline minRows={2} value={s.exclude} onChange={(e) => set({ exclude: e.target.value })} placeholder={'/blog\n/en'} slotProps={{ htmlInput: { 'aria-label': '排除路徑', style: { fontFamily: 'ui-monospace, monospace', fontSize: 13.5 } } }} />
       </Field>
       {canBudget && (
         <Field label="AI 分析預算上限" error={errors.budgetUsd} hint="超過即停止分析並標記，不會繼續產生費用">
@@ -115,7 +115,7 @@ function ShotsTargets({ brief, setBrief, targets, setTargets, errors }) {
         <TextField id="ca-brief" fullWidth multiline minRows={3} value={brief} onChange={(e) => setBrief(e.target.value)} error={!!errors.brief}
           placeholder={'例如：這兩張是同一個報名功能的兩種流程圖，比較哪一種步驟比較少、比較不容易放棄。\n例如：比較兩個官網首頁的第一印象、導覽與行動呼籲。'} slotProps={{ htmlInput: { maxLength: 1000 } }} />
       </Field>
-      <Typography fontSize={13} color="text.secondary">比較對象 2～5 個（例如「方案 A」「喜鴻首頁」）；可勾選一個「我方」，改善建議會以我方為對象。截圖在建立後上傳。</Typography>
+      <Typography fontSize={13.5} color="text.secondary">比較對象 2～5 個（例如「方案 A」「喜鴻首頁」）；可勾選一個「我方」，改善建議會以我方為對象。截圖在建立後上傳。</Typography>
       {errors.count && <Alert severity="error" sx={{ py: 0 }}>{errors.count}</Alert>}
       {targets.map((t, i) => (
         <Stack key={i} direction="row" gap={1} alignItems="flex-start">
@@ -243,15 +243,15 @@ export function NewProjectDialog({ open, api, defaults, aiEnabled, canBudget = t
               {MODES.map((m) => { const on = settings.mode === m.key; return (
                 <Box key={m.key} component="button" type="button" role="radio" aria-checked={on} onClick={() => { setSettings({ ...settings, mode: m.key }); setErrors({ ...errors, count: null }); }}
                   sx={{ all: 'unset', boxSizing: 'border-box', cursor: 'pointer', p: 1.25, border: 1, borderColor: on ? 'primary.main' : 'divider', borderRadius: 2, bgcolor: on ? '#f8f8ff' : 'transparent', '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' } }}>
-                  <Typography fontSize={14} fontWeight={600} color={on ? 'primary.main' : 'text.primary'}>{m.label}</Typography>
-                  <Typography fontSize={12} color="text.secondary">{m.desc}</Typography>
+                  <Typography fontSize={14.5} fontWeight={600} color={on ? 'primary.main' : 'text.primary'}>{m.label}</Typography>
+                  <Typography fontSize={12.5} color="text.secondary">{m.desc}</Typography>
                 </Box>
               ); })}
             </Box>
             {shots ? (
               <ShotsTargets brief={brief} setBrief={(x) => { setBrief(x); if (errors.brief) setErrors({ ...errors, brief: null }); }} targets={targets} setTargets={(x) => { setTargets(x); if (errors.targets || errors.count) setErrors({ ...errors, targets: null, count: null }); }} errors={errors} />
             ) : (<>
-            <Typography fontSize={13} color="text.secondary">
+            <Typography fontSize={13.5} color="text.secondary">
               輸入 {MIN_SITES}～{MAX_SITES} 個網站網址{settings.mode === 'own' ? '，並勾選一個「我方網站」' : ''}。可以為每個網站補上關鍵頁面（例如搜尋結果、商品詳情頁），擷取時會優先擷取。
             </Typography>
             {errors.count && <Alert severity="error" sx={{ py: 0 }}>{errors.count}</Alert>}
@@ -277,7 +277,7 @@ export function NewProjectDialog({ open, api, defaults, aiEnabled, canBudget = t
                 <TextField fullWidth multiline minRows={2} value={rows[i].keyPages} onChange={(e) => setRow(i, { keyPages: e.target.value })} error={!!errors.keyPages?.[i]}
                   helperText={errors.keyPages?.[i] || `每行一個網址，最多 ${MAX_KEY_PAGES} 個，需與上方網站同網域；例如搜尋結果頁、商品或行程詳情頁、預訂頁`}
                   placeholder={'https://www.example.com/search?q=日本\nhttps://www.example.com/tour/12345'}
-                  slotProps={{ htmlInput: { 'aria-label': `第 ${i + 1} 個網站的關鍵頁面網址`, spellCheck: false, style: { fontFamily: 'ui-monospace, monospace', fontSize: 13 } } }} />
+                  slotProps={{ htmlInput: { 'aria-label': `第 ${i + 1} 個網站的關鍵頁面網址`, spellCheck: false, style: { fontFamily: 'ui-monospace, monospace', fontSize: 13.5 } } }} />
               </Box>
             )])}
             <Box><Button startIcon={<Add />} disabled={rows.length >= MAX_SITES} onClick={() => setRows([...rows, blankRow()])}>新增網址（{rows.length}／{MAX_SITES}）</Button></Box>
@@ -292,9 +292,9 @@ export function NewProjectDialog({ open, api, defaults, aiEnabled, canBudget = t
                   slotProps={{ input: { startAdornment: <InputAdornment position="start">US$</InputAdornment> }, htmlInput: { min: 0.5, max: 20, step: 0.5, 'aria-label': '預算上限' } }} />
               </Field>
             )}
-            <Box sx={{ bgcolor: '#f9fafb', borderRadius: 2, p: 2 }}>
-              <Typography fontSize={13} fontWeight={700} mb={0.75}>接下來</Typography>
-              <Typography fontSize={13} color="text.secondary" lineHeight={1.8}>
+            <Box sx={{ bgcolor: '#f9fafb', borderRadius: 1.5, p: 2 }}>
+              <Typography fontSize={13.5} fontWeight={700} mb={0.75}>接下來</Typography>
+              <Typography fontSize={13.5} color="text.secondary" lineHeight={1.7}>
                 建立後到「截圖」分頁，為每個比較對象上傳截圖（每個最多 {MAX_SHOTS_PER_TARGET} 張，依順序代表步驟），再按「分析」。AI 只依截圖判斷。每次分析約 US$0.05–0.20，依截圖數量而定。
               </Typography>
               {!aiEnabled && <Stack direction="row" gap={0.75} alignItems="center" mt={1.5}><Dot color="#b45309" /><Typography fontSize={12.5} color="warning.dark">AI 分析尚未啟用，可以先建立並上傳截圖</Typography></Stack>}
@@ -304,12 +304,12 @@ export function NewProjectDialog({ open, api, defaults, aiEnabled, canBudget = t
         {step === 2 && !shots && (
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 1fr) 260px' }, gap: 3 }}>
             <SettingsFields value={settings} onChange={setSettings} errors={errors.settings} canBudget={canBudget} />
-            <Box sx={{ bgcolor: '#f9fafb', borderRadius: 2, p: 2, alignSelf: 'start' }}>
-              <Typography fontSize={13} fontWeight={700} mb={1}>預估</Typography>
+            <Box sx={{ bgcolor: '#f9fafb', borderRadius: 1.5, p: 2, alignSelf: 'start' }}>
+              <Typography fontSize={13.5} fontWeight={700} mb={1}>預估</Typography>
               {[['網站', `${filled} 個`], ['頁面上限', `${est.pages} 頁`], ['截圖', `最多 ${est.shots} 張`], ['擷取時間', `約 ${est.minutes}–${est.minutes * 2} 分鐘`]].map(([k, val]) => (
-                <Stack key={k} direction="row" justifyContent="space-between" py={0.5}><Typography fontSize={13} color="text.secondary">{k}</Typography><Typography fontSize={13} fontWeight={600}>{val}</Typography></Stack>
+                <Stack key={k} direction="row" justifyContent="space-between" py={0.5}><Typography fontSize={13.5} color="text.secondary">{k}</Typography><Typography fontSize={13.5} fontWeight={600}>{val}</Typography></Stack>
               ))}
-              <Typography fontSize={12} color="text.disabled" mt={1}>實際費用依頁面內容而定，由 Worker 回報後記錄在平台費用管理。</Typography>
+              <Typography fontSize={12.5} color="text.disabled" mt={1}>實際費用依頁面內容而定，由 Worker 回報後記錄在平台費用管理。</Typography>
               {!aiEnabled && <Stack direction="row" gap={0.75} alignItems="center" mt={1.5}><Dot color="#b45309" /><Typography fontSize={12.5} color="warning.dark">AI 分析尚未啟用，可以先完成擷取</Typography></Stack>}
             </Box>
           </Box>
@@ -347,11 +347,11 @@ export function SettingsDialog({ open, api, config, onClose, onSaved }) {
   return (
     <AppDialog open={open} title="競品分析設定" onClose={onClose} maxWidth="sm"
       actions={config.canConfigure ? <><Button color="inherit" onClick={onClose}>取消</Button><Button variant="contained" onClick={save} disabled={busy}>{busy ? '儲存中…' : '儲存'}</Button></> : <Button variant="contained" onClick={onClose}>關閉</Button>}>
-      <Typography fontSize={13} fontWeight={700} color="text.primary" mb={0.5}>執行環境</Typography>
+      <Typography fontSize={13.5} fontWeight={700} color="text.primary" mb={0.5}>執行環境</Typography>
       {row('Worker', w.online, w.online ? `連線中・${w.version || ''}` : w.mode === 'preview' ? '預覽模式（未部署）' : w.lastSeen ? `離線・最後回報 ${new Date(w.lastSeen).toLocaleString()}` : '尚未部署')}
       {row('OpenAI', ai.enabled, ai.enabled ? `已設定・${ai.models?.fast} / ${ai.models?.strong}` : '尚未啟用')}
       {!ai.enabled && <Typography fontSize={12.5} color="text.secondary" mt={1}>{ai.reason} API Key 只設定在 Worker 的環境變數，不會經過瀏覽器。</Typography>}
-      <Typography fontSize={13} fontWeight={700} color="text.primary" mt={2.5} mb={1.5}>新專案預設值</Typography>
+      <Typography fontSize={13.5} fontWeight={700} color="text.primary" mt={2.5} mb={1.5}>新專案預設值</Typography>
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
         <Field label="每個網站頁數上限" error={err.maxPages}>
           <TextField select fullWidth disabled={!config.canConfigure} value={v.maxPages} onChange={(e) => setV({ ...v, maxPages: e.target.value })}>{PAGE_LIMITS.map((n) => <MenuItem key={n} value={n}>{n} 頁</MenuItem>)}</TextField>

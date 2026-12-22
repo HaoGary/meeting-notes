@@ -3,34 +3,33 @@
 // - 建議功能以表格呈現（不列參考、整合、依據）；流程節點仍可查看原始截圖；AI 補充、推論或優化的內容一律標示「AI 規劃建議」
 import { useMemo, useState } from 'react';
 import { useDevice } from '../../hooks/useDevice';
-import { Alert, Box, Chip, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
+import { Alert, Box, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
 import FlowDiagram from './LazyFlowDiagram';
 import { EDGE_COLOR, EDGE_NAME } from './flowStyle';
 import { Section } from './OverviewTab';
 import { useEvidence } from './ResultTabs';
 import { DOC_TABLE_SX, DOC_TYPE, useDoc } from './doc';
 import { noEndPunct } from './constants';
+import { Tag } from './ui';
 
-const LEVEL = { 必要: { color: '#b91c1c', bg: '#fef2f2' }, 輔助: { color: '#b45309', bg: '#fffbeb' }, 選用: { color: '#475569', bg: '#f1f5f9' } };
+const LEVEL = { 必要: 'negative', 輔助: 'caution', 選用: 'neutral' };
 export const isFlowplan = (d) => d?.kind === 'flowplan';
 
-export const SourceChip = ({ source }) => (source === 'ai'
-  ? <Chip size="small" label="AI 規劃建議" sx={{ height: 20, fontSize: 11, color: '#6d28d9', bgcolor: '#ede9fe' }} />
-  : <Chip size="small" label="競品觀察" sx={{ height: 20, fontSize: 11, color: '#047857', bgcolor: '#ecfdf5' }} />);
-const LevelChip = ({ level }) => { const x = LEVEL[level] || LEVEL.輔助; return <Chip size="small" label={level} sx={{ height: 20, fontSize: 11, fontWeight: 700, color: x.color, bgcolor: x.bg }} />; };
+export const SourceChip = ({ source }) => (source === 'ai' ? <Tag tone="ai" label="AI 規劃建議" /> : <Tag tone="positive" label="競品觀察" />);
+const LevelChip = ({ level }) => <Tag tone={LEVEL[level] || LEVEL.輔助} label={level} />;
 
 // 圖例：節點來源與連線類型
 function Legend() {
   const line = (kind) => (
     <Stack key={kind} direction="row" gap={0.5} alignItems="center">
       <Box component="svg" width={26} height={8} aria-hidden><line x1="0" y1="4" x2="26" y2="4" stroke={EDGE_COLOR[kind]} strokeWidth="2" strokeDasharray={{ back: '6 4', alt: '3 3', error: '6 3' }[kind]} /></Box>
-      <Typography fontSize={12} color="text.secondary">{EDGE_NAME[kind]}</Typography>
+      <Typography fontSize={12.5} color="text.secondary">{EDGE_NAME[kind]}</Typography>
     </Stack>
   );
   return (
     <Stack direction="row" gap={1.5} flexWrap="wrap" alignItems="center" data-testid="ca-flowplan-legend">
-      <Stack direction="row" gap={0.5} alignItems="center"><Box sx={{ width: 18, height: 12, border: '1.5px solid #a5b4fc', borderRadius: 0.5 }} /><Typography fontSize={12} color="text.secondary">競品觀察</Typography></Stack>
-      <Stack direction="row" gap={0.5} alignItems="center"><Box sx={{ width: 18, height: 12, border: '1.5px dashed #a78bfa', bgcolor: '#faf5ff', borderRadius: 0.5 }} /><Typography fontSize={12} color="text.secondary">AI 規劃建議</Typography></Stack>
+      <Stack direction="row" gap={0.5} alignItems="center"><Box sx={{ width: 18, height: 12, border: '1.5px solid #a5b4fc', borderRadius: 0.5 }} /><Typography fontSize={12.5} color="text.secondary">競品觀察</Typography></Stack>
+      <Stack direction="row" gap={0.5} alignItems="center"><Box sx={{ width: 18, height: 12, border: '1.5px dashed #a78bfa', bgcolor: '#faf5ff', borderRadius: 0.5 }} /><Typography fontSize={12.5} color="text.secondary">AI 規劃建議</Typography></Stack>
       {['next', 'branch', 'back', 'alt', 'error'].map(line)}
     </Stack>
   );
@@ -55,7 +54,7 @@ function Features({ plan }) {
           <TableBody>
             {plan.groups.map((g) => [
               <TableRow key={`g-${g}`} className="ca-keep-next">
-                <TableCell colSpan={4} sx={{ '&&': { bgcolor: '#faf9f7 !important', fontWeight: 700, fontSize: '13px !important', color: 'text.secondary', py: '7px !important' } }}>{g}</TableCell>
+                <TableCell colSpan={4} sx={{ '&&': { bgcolor: '#f9fafb !important', fontWeight: 700, fontSize: '13px !important', color: 'text.secondary', py: '7px !important' } }}>{g}</TableCell>
               </TableRow>,
               ...plan.features.filter((f) => f.group === g).map((f) => (
                 <TableRow key={f.key} data-testid="ca-flowplan-feature">
@@ -93,10 +92,10 @@ export function FlowPlanView({ project, plan, pages }) {
       {plan.summary && (
         <Section title="規劃摘要" {...fold('summary')}>
           <Box p={2}>
-            <Typography fontSize={14.5} lineHeight={1.8}>{plan.summary}</Typography>
+            <Typography fontSize={14.5} lineHeight={1.7}>{plan.summary}</Typography>
             {plan.principles?.length > 0 && (
-              <Box component="ul" sx={{ m: 0, mt: 1, pl: 2.25, '& li': { fontSize: 13.5, lineHeight: 1.8 } }}>
-                {plan.principles.map((p, i) => <li key={i}><b>{noEndPunct(p.text)}</b>{p.reason && <Typography component="span" fontSize={13} color="text.secondary">：{p.reason}</Typography>}</li>)}
+              <Box component="ul" sx={{ m: 0, mt: 1, pl: 2.25, '& li': { fontSize: 13.5, lineHeight: 1.7 } }}>
+                {plan.principles.map((p, i) => <li key={i}><b>{noEndPunct(p.text)}</b>{p.reason && <Typography component="span" fontSize={13.5} color="text.secondary">：{p.reason}</Typography>}</li>)}
               </Box>
             )}
           </Box>
@@ -107,13 +106,13 @@ export function FlowPlanView({ project, plan, pages }) {
       </Section>
       <Section title="建議流程" {...fold('flows')}>
         <Box sx={{ px: 2, pt: 1.5 }} className="ca-legend"><Legend /></Box>
-        {!plan.flows.length && <Typography fontSize={13} color="text.disabled" p={2}>這次沒有產生建議流程。</Typography>}
+        {!plan.flows.length && <Typography fontSize={13.5} color="text.disabled" p={2}>這次沒有產生建議流程。</Typography>}
         {plan.flows.map((fl, i) => (
           <Box key={`${fl.name}-${i}`} data-testid="ca-flowplan-flow" sx={doc ? { mt: i ? 4 : 2 } : { p: 2, borderBottom: 1, borderColor: 'divider', '&:last-child': { borderBottom: 0 }, breakInside: 'avoid' }}>
             <Typography component={doc ? 'h4' : 'p'} sx={doc ? DOC_TYPE.h4 : { fontSize: 15, fontWeight: 700 }}>{fl.name}</Typography>
-            {fl.goal && <Typography fontSize={13} color="text.secondary" mt={0.25}>{fl.goal}</Typography>}
+            {fl.goal && <Typography fontSize={13.5} color="text.secondary" mt={0.25}>{fl.goal}</Typography>}
             {fl.rationale?.length > 0 && (
-              <Box component="ul" sx={{ m: 0, mt: 0.75, mb: 1.25, pl: 2.25, '& li': { fontSize: 13, lineHeight: 1.7 } }}>{fl.rationale.map((t, k) => <li key={k}>{t}</li>)}</Box>
+              <Box component="ul" sx={{ m: 0, mt: 0.75, mb: 1.25, pl: 2.25, '& li': { fontSize: 13.5, lineHeight: 1.7 } }}>{fl.rationale.map((t, k) => <li key={k}>{t}</li>)}</Box>
             )}
             <FlowDiagram flow={fl} pagesById={pagesById} chips={ev.chips} features={features} title={false} />
           </Box>
@@ -126,7 +125,7 @@ export function FlowPlanView({ project, plan, pages }) {
 
 export default function FlowPlanTab({ project, results, pages }) {
   const plan = results.function?.project;
-  if (plan?.insufficient) return <Alert severity="warning" sx={{ fontSize: 13 }}>資料不足：{plan.reason}</Alert>;
-  if (!isFlowplan(plan)) return <Alert severity="info" sx={{ fontSize: 13 }}>尚未產生建議流程，請重新分析。</Alert>;
+  if (plan?.insufficient) return <Alert severity="warning" sx={{ fontSize: 13.5 }}>資料不足：{plan.reason}</Alert>;
+  if (!isFlowplan(plan)) return <Alert severity="info" sx={{ fontSize: 13.5 }}>尚未產生建議流程，請重新分析。</Alert>;
   return <FlowPlanView project={project} plan={plan} pages={pages} />;
 }

@@ -1,8 +1,9 @@
 // 截圖分析的總覽：分析需求、各比較對象的截圖、AI 執行狀態
-import { Alert, Box, Button, Chip, Paper, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Paper, Stack, Typography } from '@mui/material';
 import { MAX_SHOTS_PER_TARGET, fmtUsd } from './constants';
 import { AgentStatus } from './common';
 import { Section } from './OverviewTab';
+import { Tag } from './ui';
 
 export default function ShotsOverview({ project: p, config, pages, onManual }) {
   const aiOn = !!config?.ai.enabled;
@@ -12,11 +13,11 @@ export default function ShotsOverview({ project: p, config, pages, onManual }) {
   return (
     <Stack gap={2}>
       {p.analysisJob?.status === 'failed' && p.status !== 'analyzing' && p.analysisJob.runNo === p.runNo && (
-        <Alert severity="error" sx={{ '& .MuiAlert-message': { fontSize: 13 } }}>分析失敗：{p.analysisJob.error || '原因不明'}</Alert>
+        <Alert severity="error" sx={{ '& .MuiAlert-message': { fontSize: 13.5 } }}>分析失敗：{p.analysisJob.error || '原因不明'}</Alert>
       )}
-      {p.queued && !p.running && <Alert severity="info" sx={{ '& .MuiAlert-message': { fontSize: 13 } }}>等待開始執行</Alert>}
+      {p.queued && !p.running && <Alert severity="info" sx={{ '& .MuiAlert-message': { fontSize: 13.5 } }}>等待開始執行</Alert>}
       <Section title="分析需求">
-        <Typography fontSize={14} lineHeight={1.8} sx={{ p: 2, whiteSpace: 'pre-wrap' }}>{p.settings.brief}</Typography>
+        <Typography fontSize={13.5} lineHeight={1.7} sx={{ p: 2, whiteSpace: 'pre-wrap' }}>{p.settings.brief}</Typography>
       </Section>
       <Section title="比較對象與截圖" extra={<Typography fontSize={12.5} color="text.secondary">每個對象最多 {MAX_SHOTS_PER_TARGET} 張，依順序代表步驟</Typography>}>
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', lg: `repeat(${Math.min(p.sites.length, 3)}, 1fr)` }, gap: 1.5, p: 1.5 }}>
@@ -26,7 +27,7 @@ export default function ShotsOverview({ project: p, config, pages, onManual }) {
               <Paper key={s.id} variant="outlined" data-testid={`shots-${s.id}`} sx={{ p: 1.75, borderRadius: 1.5, borderColor: list.length ? 'divider' : '#fde68a' }}>
                 <Stack direction="row" alignItems="center" gap={1}>
                   <Typography fontSize={14.5} fontWeight={700} flex={1} noWrap>{s.name}</Typography>
-                  {s.isOwn && <Chip size="small" label="我方" color="primary" sx={{ height: 18, fontSize: 11 }} />}
+                  {s.isOwn && <Tag tone="brand" label="我方" />}
                   <Typography fontSize={12.5} color={list.length ? 'text.secondary' : 'warning.dark'}>{list.length ? `${list.length} 張` : '尚未上傳'}</Typography>
                 </Stack>
                 {list.length > 0 && (
@@ -51,7 +52,7 @@ export default function ShotsOverview({ project: p, config, pages, onManual }) {
       </Section>
       <Section title="AI 分析">
         <Stack direction="row" alignItems="center" gap={1.5} sx={{ p: 2 }} flexWrap="wrap">
-          <Typography fontSize={14} fontWeight={600}>截圖分析</Typography>
+          <Typography fontSize={14.5} fontWeight={600}>截圖分析</Typography>
           <AgentStatus status={run ? run.status : aiOn ? 'pending' : 'disabled'} />
           {run?.error && <Typography fontSize={12.5} color="error.main">{run.error}</Typography>}
           {run?.model && <Typography fontSize={12.5} color="text.secondary" sx={{ fontFamily: 'ui-monospace, monospace' }}>{run.model}</Typography>}

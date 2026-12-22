@@ -10,6 +10,7 @@ import { AGENTS, AGENT_STATUS, FOCUS, TASK, coverageOf, fmtUsd, shortPath } from
 import { AgentStatus, Progress, SiteLabel, SiteStatus } from './common';
 import { DOC_TYPE, DocContext, useDoc } from './doc';
 import IndustryField from './IndustryField';
+import { Tag } from './ui';
 
 // 10 步驟對應：設定（1-3）→ 擷取（4-5）→ AI 分析（6-7）→ 比較（8）→ 報告（9-10）
 const FLOW = ['建立專案', '網站探索', 'AI Agent 分析', '競品比較', '產生報告'];
@@ -26,7 +27,7 @@ function flowStep(p, hasReport) {
 const CachedChip = ({ rs }) => {
   const list = (rs || []).filter((r) => /^沿用快取/.test(r.note || ''));
   if (!list.length) return null;
-  return <Tooltip title={list.map((r) => r.note).join('\n')}><Chip size="small" label={list.length > 1 ? `沿用 ${list.length}` : '沿用'} data-testid="ca-agent-cached" sx={{ height: 22, fontSize: 12, fontWeight: 600, color: '#4338ca', bgcolor: '#eef2ff', '& .MuiChip-label': { px: 1 } }} /></Tooltip>;
+  return <Tooltip title={list.map((r) => r.note).join('\n')}><Tag tone="brand" label={list.length > 1 ? `沿用 ${list.length}` : '沿用'} data-testid="ca-agent-cached" /></Tooltip>;
 };
 
 export const Section = ({ title, extra, children, sx, open, onToggle }) => {
@@ -76,15 +77,15 @@ export default function OverviewTab({ project: p, config, hasReport, pages, onAd
   return (
     <Stack gap={2}>
       {p.queued && !p.running && (
-        <Alert severity="info" sx={{ '& .MuiAlert-message': { fontSize: 13 } }}>
+        <Alert severity="info" sx={{ '& .MuiAlert-message': { fontSize: 13.5 } }}>
           等待開始執行{config?.worker?.online ? '' : '（Worker 尚未上線）'}
         </Alert>
       )}
       {p.analysisJob?.status === 'failed' && p.status !== 'analyzing' && p.analysisJob.runNo === p.runNo && (
-        <Alert severity="error" sx={{ '& .MuiAlert-message': { fontSize: 13 } }}>分析失敗：{p.analysisJob.error || '原因不明'}</Alert>
+        <Alert severity="error" sx={{ '& .MuiAlert-message': { fontSize: 13.5 } }}>分析失敗：{p.analysisJob.error || '原因不明'}</Alert>
       )}
       {p.analysisJob?.status === 'cancelled' && p.status !== 'analyzing' && p.analysisJob.runNo === p.runNo && (
-        <Alert severity="info" sx={{ '& .MuiAlert-message': { fontSize: 13 } }}>分析已取消，已完成的結果仍可查看。</Alert>
+        <Alert severity="info" sx={{ '& .MuiAlert-message': { fontSize: 13.5 } }}>分析已取消，已完成的結果仍可查看。</Alert>
       )}
       <Section>
         <Box sx={{ px: { xs: 1.5, sm: 2 }, py: { xs: 1.5, sm: 2.5 }, overflowX: 'auto' }}>
@@ -94,7 +95,7 @@ export default function OverviewTab({ project: p, config, hasReport, pages, onAd
               <Stack direction="row" gap={0.5} aria-hidden>
                 {FLOW.map((l, i) => <Box key={l} sx={{ flex: 1, height: 6, borderRadius: 3, bgcolor: i < step || step >= FLOW.length ? 'primary.main' : i === step ? '#a5b4fc' : '#e5e7eb' }} />)}
               </Stack>
-              <Typography fontSize={13} mt={1} color="text.secondary">
+              <Typography fontSize={13.5} mt={1} color="text.secondary">
                 {step >= FLOW.length ? `已完成 ${FLOW.length} 個步驟` : `第 ${step + 1}／${FLOW.length} 步：`}<Box component="span" sx={{ color: 'text.primary', fontWeight: 600 }}>{step >= FLOW.length ? '' : FLOW[step]}</Box>
                 {step === 2 && !aiOn && !p.demo && <Box component="span" sx={{ color: 'warning.dark' }}>（尚未啟用）</Box>}
               </Typography>
@@ -129,7 +130,7 @@ export default function OverviewTab({ project: p, config, hasReport, pages, onAd
                   ) : (
                     <Stack direction="row" gap={2}>
                       {[['已擷取', s.pagesDone, 'text.primary'], ['失敗', s.pagesFailed, s.pagesFailed ? 'warning.dark' : 'text.disabled'], ['發現', s.pagesFound, 'text.secondary']].map(([k, n, c]) => (
-                        <Box key={k}><Typography fontSize={20} fontWeight={700} color={c} lineHeight={1.2}>{n}</Typography><Typography fontSize={12} color="text.disabled">{k}</Typography></Box>
+                        <Box key={k}><Typography fontSize={22} fontWeight={700} color={c} lineHeight={1.2}>{n}</Typography><Typography fontSize={12.5} color="text.disabled">{k}</Typography></Box>
                       ))}
                     </Stack>
                   )}
@@ -156,7 +157,7 @@ export default function OverviewTab({ project: p, config, hasReport, pages, onAd
                       {/* 覆蓋率不顯示網域；手機只顯示名稱（不加圖示），減少寬度 */}
                       {isMobile ? (
                         <Box minWidth={0}>
-                          <Stack direction="row" alignItems="center" gap={0.75}><Typography fontSize={14} fontWeight={600} noWrap>{s.name}</Typography>{s.isOwn && <Chip size="small" label="我方" color="primary" sx={{ height: 18, fontSize: 11, fontWeight: 600 }} />}</Stack>
+                          <Stack direction="row" alignItems="center" gap={0.75}><Typography fontSize={14.5} fontWeight={600} noWrap>{s.name}</Typography>{s.isOwn && <Tag tone="brand" label="我方" />}</Stack>
                         </Box>
                       ) : <SiteLabel site={s} hideHost />}
                     </Box>
@@ -166,7 +167,7 @@ export default function OverviewTab({ project: p, config, hasReport, pages, onAd
                           label={c.ok ? `${c.label}（${[c.count - manualOf(c.key) > 0 && `${c.count - manualOf(c.key)} 頁`, manualOf(c.key) > 0 && `手動 ${manualOf(c.key)} 張`].filter(Boolean).join('・')}）` : `${c.label}：缺少${c.need}`}
                           // 桌機、手機統一：實心淺色標籤（已涵蓋淺綠、缺少淺黃）
                           // 同一組實心圓形圖示（已涵蓋 ✓、缺少 ✕），大小一致；淺色底＋同色系文字
-                          sx={{ height: 26, borderRadius: 13, fontSize: { xs: 12, sm: 12.5 }, fontWeight: 500, border: '1px solid', borderColor: c.ok ? '#a7f3d0' : '#fde68a', bgcolor: c.ok ? '#ecfdf5' : '#fffbeb', color: c.ok ? '#065f46' : '#92400e',
+                          sx={{ height: 26, borderRadius: 13, fontSize: { xs: 12, sm: 12.5 }, fontWeight: 600, border: '1px solid', borderColor: c.ok ? '#a7f3d0' : '#fde68a', bgcolor: c.ok ? '#ecfdf5' : '#fffbeb', color: c.ok ? '#065f46' : '#92400e',
                             '& .MuiChip-label': { pl: 0.5, pr: 1 }, '& .MuiChip-icon': { fontSize: '16px !important', ml: 0.625, mr: 0 } }} />
                       ))}
                     </Stack>
@@ -179,7 +180,7 @@ export default function OverviewTab({ project: p, config, hasReport, pages, onAd
                     )}
                   </Stack>
                   {s.keyPages?.length > 0 && (
-                    <Typography fontSize={12} color="text.secondary" mt={0.75} sx={{ overflowWrap: 'anywhere' }}>關鍵頁面：{s.keyPages.map((u) => { try { return shortPath(new URL(u).pathname + new URL(u).search, 40); } catch { return u; } }).join('、')}</Typography>
+                    <Typography fontSize={12.5} color="text.secondary" mt={0.75} sx={{ overflowWrap: 'anywhere' }}>關鍵頁面：{s.keyPages.map((u) => { try { return shortPath(new URL(u).pathname + new URL(u).search, 40); } catch { return u; } }).join('、')}</Typography>
                   )}
                 </Box>
               );
@@ -192,7 +193,7 @@ export default function OverviewTab({ project: p, config, hasReport, pages, onAd
       <Section title="AI Agent 執行狀態" {...fold('agents')}>
         {!aiOn && !p.demo && (
           <Box sx={{ px: 2, py: 1.25, bgcolor: '#fffbeb', borderBottom: 1, borderColor: '#fde68a' }}>
-            <Typography fontSize={13} color="warning.dark">AI 分析尚未啟用：{config?.ai.reason || '尚未設定 OpenAI API Key。'}不會產生任何分析結果。</Typography>
+            <Typography fontSize={13.5} color="warning.dark">AI 分析尚未啟用：{config?.ai.reason || '尚未設定 OpenAI API Key。'}不會產生任何分析結果。</Typography>
           </Box>
         )}
         {isMobile ? (
@@ -200,9 +201,9 @@ export default function OverviewTab({ project: p, config, hasReport, pages, onAd
             {agentRows.map((a) => (
               <Box component="li" key={a.key} sx={{ py: 1.25, borderBottom: 1, borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}>
                 {/* 手機：不顯示 Agent 說明，只留名稱、狀態與完成數（減少高度） */}
-                <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}><Typography fontSize={14} fontWeight={600} noWrap>{a.label}</Typography><Stack direction="row" gap={0.5}><CachedChip rs={a.rs} /><AgentStatus status={a.status} /></Stack></Stack>
-                {a.rs.find((r) => r.error || (r.status === 'skipped' && r.note)) && <Typography fontSize={12} color={a.rs.some((r) => r.error) ? 'error.main' : 'warning.dark'} mt={0.25}>{(a.rs.find((r) => r.error) || a.rs.find((r) => r.note)).error || a.rs.find((r) => r.note).note}</Typography>}
-                {a.rs.length > 0 && <Typography fontSize={12} color="text.disabled">{a.done}/{a.rs.length} 完成・{a.tokens.toLocaleString()} tokens</Typography>}
+                <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1}><Typography fontSize={14.5} fontWeight={600} noWrap>{a.label}</Typography><Stack direction="row" gap={0.5}><CachedChip rs={a.rs} /><AgentStatus status={a.status} /></Stack></Stack>
+                {a.rs.find((r) => r.error || (r.status === 'skipped' && r.note)) && <Typography fontSize={12.5} color={a.rs.some((r) => r.error) ? 'error.main' : 'warning.dark'} mt={0.25}>{(a.rs.find((r) => r.error) || a.rs.find((r) => r.note)).error || a.rs.find((r) => r.note).note}</Typography>}
+                {a.rs.length > 0 && <Typography fontSize={12.5} color="text.disabled">{a.done}/{a.rs.length} 完成・{a.tokens.toLocaleString()} tokens</Typography>}
               </Box>
             ))}
           </Box>
@@ -212,18 +213,18 @@ export default function OverviewTab({ project: p, config, hasReport, pages, onAd
             <TableBody>
               {agentRows.map((a) => (
                 <TableRow key={a.key} sx={{ '&:last-child td': { borderBottom: 0 } }}>
-                  <TableCell><Typography fontSize={14} fontWeight={600}>{a.label}</Typography><Typography fontSize={12} color="text.secondary">{a.desc}</Typography></TableCell>
-                  <TableCell><Stack direction="row" gap={0.5} alignItems="center" flexWrap="wrap"><AgentStatus status={a.status} /><CachedChip rs={a.rs} /></Stack>{a.rs.find((r) => r.error) && <Typography fontSize={12} color="error.main">{a.rs.find((r) => r.error).error}</Typography>}
-                    {!a.rs.some((r) => r.error) && a.rs.find((r) => r.status === 'skipped' && r.note) && <Tooltip title={a.rs.filter((r) => r.status === 'skipped' && r.note).map((r) => `${r.siteId ? `${siteName(r.siteId)}：` : ''}${r.note}`).join('\n')}><Typography fontSize={12} color="warning.dark" sx={{ cursor: 'help' }}>{a.rs.filter((r) => r.status === 'skipped').length} 項略過</Typography></Tooltip>}</TableCell>
+                  <TableCell><Typography fontSize={14.5} fontWeight={600}>{a.label}</Typography><Typography fontSize={12.5} color="text.secondary">{a.desc}</Typography></TableCell>
+                  <TableCell><Stack direction="row" gap={0.5} alignItems="center" flexWrap="wrap"><AgentStatus status={a.status} /><CachedChip rs={a.rs} /></Stack>{a.rs.find((r) => r.error) && <Typography fontSize={12.5} color="error.main">{a.rs.find((r) => r.error).error}</Typography>}
+                    {!a.rs.some((r) => r.error) && a.rs.find((r) => r.status === 'skipped' && r.note) && <Tooltip title={a.rs.filter((r) => r.status === 'skipped' && r.note).map((r) => `${r.siteId ? `${siteName(r.siteId)}：` : ''}${r.note}`).join('\n')}><Typography fontSize={12.5} color="warning.dark" sx={{ cursor: 'help' }}>{a.rs.filter((r) => r.status === 'skipped').length} 項略過</Typography></Tooltip>}</TableCell>
                   <TableCell>
                     {a.scope === 'site'
                       ? <Stack direction="row" gap={0.5} flexWrap="wrap">{(a.rs.length ? a.rs : p.sites.map((s) => ({ siteId: s.id, status: a.status }))).map((r) => (
                         <Tooltip key={r.siteId} title={`${siteName(r.siteId)}：${AGENT_STATUS[r.status]?.label || r.status}`}><Chip size="small" label={siteName(r.siteId)} variant="outlined"
-                          sx={{ height: 20, fontSize: 11, maxWidth: 100, borderColor: r.status === 'done' ? '#a7f3d0' : r.status === 'failed' ? '#fecaca' : 'divider', color: r.status === 'done' ? '#047857' : 'text.secondary' }} /></Tooltip>))}</Stack>
-                      : <Typography fontSize={13} color="text.secondary">全部網站</Typography>}
+                          sx={{ height: 20, fontSize: 11.5, maxWidth: 100, borderColor: r.status === 'done' ? '#a7f3d0' : r.status === 'failed' ? '#fecaca' : 'divider', color: r.status === 'done' ? '#047857' : 'text.secondary' }} /></Tooltip>))}</Stack>
+                      : <Typography fontSize={13.5} color="text.secondary">全部網站</Typography>}
                   </TableCell>
                   <TableCell><Typography fontSize={12.5} color="text.secondary" sx={{ fontFamily: 'ui-monospace, monospace' }}>{a.rs[0]?.model || '—'}</Typography></TableCell>
-                  <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', fontSize: 13 }}>{a.tokens ? a.tokens.toLocaleString() : '—'}</TableCell>
+                  <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', fontSize: 13.5 }}>{a.tokens ? a.tokens.toLocaleString() : '—'}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -245,7 +246,7 @@ export default function OverviewTab({ project: p, config, hasReport, pages, onAd
             ['分析重點', FOCUS.filter((f) => p.settings.focus.includes(f.key)).map((f) => f.label).join('、')],
             ['排除路徑', p.settings.exclude?.trim() ? p.settings.exclude.split('\n').filter(Boolean).join('、') : '無'],
             ...(config?.canBudget ? [['預算上限', fmtUsd(p.settings.budgetUsd)]] : []),
-          ].map(([k, v]) => [<Typography key={k} fontSize={13} color="text.disabled" sx={typeof v === 'string' ? undefined : { pt: 0.5 }}>{k}</Typography>, typeof v === 'string' ? <Typography key={`${k}v`} fontSize={13.5}>{v}</Typography> : <Box key={`${k}v`} minWidth={0}>{v}</Box>])}
+          ].map(([k, v]) => [<Typography key={k} fontSize={13.5} color="text.disabled" sx={typeof v === 'string' ? undefined : { pt: 0.5 }}>{k}</Typography>, typeof v === 'string' ? <Typography key={`${k}v`} fontSize={13.5}>{v}</Typography> : <Box key={`${k}v`} minWidth={0}>{v}</Box>])}
         </Box>}
       </Section>
     </Stack>

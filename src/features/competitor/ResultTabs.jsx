@@ -11,6 +11,7 @@ import { shortPath } from './constants';
 import { SHOT_UNAVAILABLE, ShotDialog } from './Screenshot';
 import { IS_SUPABASE } from '../../services/config';
 import { useDoc } from './doc';
+import { TONE } from './ui';
 
 
 // 分析結果引用、但目前已不存在的依據頁面（分析後重新擷取，頁面被取代或移除）
@@ -69,7 +70,7 @@ export function useEvidence(pages, sites) {
         <Box component={pg ? 'button' : 'div'} type={pg ? 'button' : undefined} onClick={pg ? () => setOpen({ page: pg, device }) : undefined} aria-label={pg ? `放大截圖：${label}・${pg.title || pg.path}` : undefined}
           sx={{ all: 'unset', boxSizing: 'border-box', display: 'block', width: '100%', aspectRatio: '16 / 10', border: 1, borderColor: 'divider', borderRadius: 1, overflow: 'hidden', bgcolor: '#f3f4f6', cursor: pg ? 'zoom-in' : 'default', '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' } }}>
           {url && broken[url] !== true ? <Box component="img" src={url} alt="" loading="lazy" onError={() => setBroken((b) => ({ ...b, [url]: true }))} sx={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'top', display: 'block' }} />
-            : <Stack alignItems="center" justifyContent="center" sx={{ height: '100%', color: 'text.disabled', fontSize: 12, px: 1, textAlign: 'center' }}>{pg ? (IS_SUPABASE ? SHOT_UNAVAILABLE : '模擬截圖（預覽模式）') : ev && pages ? '依據已更新，請重新分析' : '沒有截圖'}</Stack>}
+            : <Stack alignItems="center" justifyContent="center" sx={{ height: '100%', color: 'text.disabled', fontSize: 12.5, px: 1, textAlign: 'center' }}>{pg ? (IS_SUPABASE ? SHOT_UNAVAILABLE : '模擬截圖（預覽模式）') : ev && pages ? '依據已更新，請重新分析' : '沒有截圖'}</Stack>}
         </Box>
         <Typography component="figcaption" fontSize={11.5} color="text.secondary" mt={0.4} noWrap title={pg?.url}>{label}{pg ? `・${siteName(pg.siteId) || ''} ${shortPath(pg.path)}` : ''}</Typography>
       </Box>
@@ -95,8 +96,8 @@ export const VAL = {
 
 // 比較判定：領先／相近／較弱
 export const VERDICT = {
-  lead: { label: '領先', mark: '▲', color: '#047857', bg: '#ecfdf5' },
-  par: { label: '相近', mark: '●', color: '#4b5563', bg: '#f3f4f6' },
-  lag: { label: '較弱', mark: '▼', color: '#b91c1c', bg: '#fef2f2' },
-  unknown: { label: '資料不足', mark: '？', color: '#9ca3af', bg: '#f9fafb' },
+  lead: { label: '領先', mark: '▲', color: TONE.positive.fg, bg: TONE.positive.surface },
+  par: { label: '相近', mark: '●', color: TONE.neutral.fg, bg: TONE.neutral.bg },
+  lag: { label: '較弱', mark: '▼', color: TONE.negative.fg, bg: TONE.negative.surface },
+  unknown: { label: '資料不足', mark: '？', color: '#9ca3af', bg: TONE.neutral.surface },
 };

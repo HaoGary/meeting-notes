@@ -5,12 +5,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { Background, BaseEdge, Controls, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, useEdgesState, useNodesState, useReactFlow } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import dagre from '@dagrejs/dagre';
-import { Alert, Box, Chip, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import { Alert, Box, Stack, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import WarningAmberRounded from '@mui/icons-material/WarningAmberRounded';
 import { useDevice } from '../../hooks/useDevice';
 import { shortPath, cleanSourceNote } from './constants';
 import { useDoc } from './doc';
 import { EDGE_COLOR, EDGE_NAME } from './flowStyle';
+import { Tag } from './ui';
 
 export { EDGE_COLOR, EDGE_NAME };
 
@@ -88,15 +89,15 @@ function StepNode({ data, selected }) {
     <Box sx={{ width: w, minHeight: h, boxSizing: 'border-box', px: 1.25, py: 0.85, borderRadius: system ? 1 : 2, bgcolor: ai ? '#faf5ff' : system ? '#f8fafc' : '#fff', cursor: 'pointer', boxShadow: ring(selected),
       border: '1.5px solid', borderStyle: node.pageId && !ai ? 'solid' : 'dashed', borderColor: node.friction ? '#f59e0b' : ai ? '#a78bfa' : node.pageId ? '#a5b4fc' : '#cbd5e1', position: 'relative' }}>
       {(ai || system) && (
-        <Typography component="span" fontSize={10} fontWeight={700} sx={{ display: 'inline-block', mb: 0.25, px: 0.5, borderRadius: 0.5, color: ai ? '#6d28d9' : '#475569', bgcolor: ai ? '#ede9fe' : '#e2e8f0' }}>
+        <Typography component="span" fontSize={11.5} fontWeight={700} sx={{ display: 'inline-block', mb: 0.25, px: 0.5, borderRadius: 0.5, color: ai ? '#6d28d9' : '#475569', bgcolor: ai ? '#ede9fe' : '#e2e8f0' }}>
           {ai ? 'AI 規劃建議' : '系統處理'}{ai && system ? '・系統' : ''}
         </Typography>
       )}
       <Handles dir={dir} />
-      {node.friction && <WarningAmberRounded sx={{ position: 'absolute', top: 6, right: 6, fontSize: 15, color: '#d97706' }} aria-label="有卡關點" />}
-      <Typography fontSize={13} fontWeight={600} lineHeight={1.35} pr={node.friction ? 2 : 0} sx={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{node.label}</Typography>
-      {node.sites?.length > 0 ? <Typography fontSize={11} color="text.secondary" noWrap mt={0.25}>參考：{node.sites.join('、')}</Typography>
-        : node.pageId && <Typography fontSize={11} color="text.secondary" noWrap mt={0.25} sx={{ fontFamily: 'ui-monospace, monospace' }}>{shortPath(page?.path || '', 26)}</Typography>}
+      {node.friction && <WarningAmberRounded sx={{ position: 'absolute', top: 6, right: 6, fontSize: 16, color: '#d97706' }} aria-label="有卡關點" />}
+      <Typography fontSize={13.5} fontWeight={600} lineHeight={1.35} pr={node.friction ? 2 : 0} sx={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{node.label}</Typography>
+      {node.sites?.length > 0 ? <Typography fontSize={11.5} color="text.secondary" noWrap mt={0.25}>參考：{node.sites.join('、')}</Typography>
+        : node.pageId && <Typography fontSize={11.5} color="text.secondary" noWrap mt={0.25} sx={{ fontFamily: 'ui-monospace, monospace' }}>{shortPath(page?.path || '', 26)}</Typography>}
     </Box>
   );
 }
@@ -204,28 +205,28 @@ function NodeDetail({ graph, nodeId, pagesById, chips, features }) {
   const evidence = n.evidence?.length ? n.evidence : null;
   return (
     <Stack gap={1}>
-      <Stack direction="row" gap={0.75} alignItems="center" flexWrap="wrap"><Chip size="small" label={TYPE_LABEL[n.type] || '步驟'} sx={{ height: 20, fontSize: 11 }} />
-        {n.source === 'ai' && <Chip size="small" label="AI 規劃建議" sx={{ height: 20, fontSize: 11, color: '#6d28d9', bgcolor: '#ede9fe' }} />}
-        {n.source === 'observed' && <Chip size="small" label="競品觀察" sx={{ height: 20, fontSize: 11, color: '#047857', bgcolor: '#ecfdf5' }} />}</Stack>
+      <Stack direction="row" gap={0.75} alignItems="center" flexWrap="wrap"><Tag label={TYPE_LABEL[n.type] || '步驟'} />
+        {n.source === 'ai' && <Tag tone="ai" label="AI 規劃建議" />}
+        {n.source === 'observed' && <Tag tone="positive" label="競品觀察" />}</Stack>
       <Typography fontSize={15} fontWeight={700}>{n.label}</Typography>
-      {cleanSourceNote(n.detail) && <Typography fontSize={13} color="text.secondary" lineHeight={1.7}>{cleanSourceNote(n.detail)}</Typography>}
+      {cleanSourceNote(n.detail) && <Typography fontSize={13.5} color="text.secondary" lineHeight={1.7}>{cleanSourceNote(n.detail)}</Typography>}
       {n.friction && <Alert severity="warning" icon={<WarningAmberRounded fontSize="small" />} sx={{ py: 0, fontSize: 12.5 }}>卡關點：{cleanSourceNote(n.friction)}</Alert>}
       {feature && <Typography fontSize={12.5} color="text.secondary">對應功能：{feature.name}</Typography>}
       {evidence && (
         <Box>
-          <Typography fontSize={12} fontWeight={700} color="text.secondary" mb={0.5}>參考畫面{n.sites?.length ? `（${n.sites.join('、')}）` : ''}</Typography>
+          <Typography fontSize={12.5} fontWeight={700} color="text.secondary" mb={0.5}>參考畫面{n.sites?.length ? `（${n.sites.join('、')}）` : ''}</Typography>
           {chips(evidence)}
         </Box>
       )}
       {!evidence && page && (
         <Box>
-          <Typography fontSize={12} fontWeight={700} color="text.secondary" mb={0.25}>對應頁面</Typography>
+          <Typography fontSize={12.5} fontWeight={700} color="text.secondary" mb={0.25}>對應頁面</Typography>
           <Typography fontSize={12.5} mb={0.5}>{page.title || page.path}</Typography>{chips([{ pageId: n.pageId }])}
         </Box>
       )}
       {(inc.length > 0 || out.length > 0) && (
         <Box>
-          <Typography fontSize={12} fontWeight={700} color="text.secondary" mb={0.25}>連接</Typography>
+          <Typography fontSize={12.5} fontWeight={700} color="text.secondary" mb={0.25}>連接</Typography>
           {inc.map((e) => <Typography key={`i${e.id}`} fontSize={12.5} color="text.secondary">來自：{label(e.source)}{e.label ? `（${e.label}）` : ''}</Typography>)}
           {out.map((e) => <Typography key={`o${e.id}`} fontSize={12.5}>下一步：{edgeText(e, label(e.target))}</Typography>)}
         </Box>
@@ -264,10 +265,10 @@ export default function FlowDiagram({ flow, pagesById, chips, features, title = 
     <Box>
       {/* 手機（設計稿 M40）：固定縱向、不顯示橫向／縱向切換 */}
       {(title || !isMobile || doc) && <Stack direction="row" alignItems="center" gap={1} mb={1} flexWrap="wrap">
-        <Typography fontWeight={700} fontSize={14} flex={1}>{title ? flow.name : ''}</Typography>
+        <Typography fontWeight={700} fontSize={14.5} flex={1}>{title ? flow.name : ''}</Typography>
         {(!isMobile || doc) && <ToggleButtonGroup className="ca-flow-dir" sx={{ '@media print': { display: 'none' } }} size="small" exclusive value={dir} onChange={(_, v) => v && setDir(v)} aria-label={`${flow.name}排列方向`}>
-          <ToggleButton value="LR" sx={{ px: 1.25, py: 0.25, fontSize: 12 }}>橫向</ToggleButton>
-          <ToggleButton value="TB" sx={{ px: 1.25, py: 0.25, fontSize: 12 }}>縱向</ToggleButton>
+          <ToggleButton value="LR" sx={{ px: 1.25, py: 0.25, fontSize: 12.5 }}>橫向</ToggleButton>
+          <ToggleButton value="TB" sx={{ px: 1.25, py: 0.25, fontSize: 12.5 }}>縱向</ToggleButton>
         </ToggleButtonGroup>}
       </Stack>}
       <Stack gap={1.25}>

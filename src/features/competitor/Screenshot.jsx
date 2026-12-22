@@ -15,7 +15,7 @@ function Wireframe({ page, device }) {
   return (
     <Box sx={{ bgcolor: '#fff', p: m ? 1.25 : 2, display: 'flex', flexDirection: 'column', gap: m ? 1 : 1.5, minHeight: m ? 420 : 300 }}>
       <Stack direction="row" alignItems="center" justifyContent="space-between">{bar(m ? 40 : 70, 10, '#c7d2fe')}{m ? bar(18, 12) : <Stack direction="row" gap={1}>{[1, 2, 3, 4].map((i) => <Box key={i}>{bar(36)}</Box>)}</Stack>}</Stack>
-      {hero && <Box sx={{ height: m ? 120 : 110, bgcolor: '#eef2ff', borderRadius: 1.5 }} />}
+      {hero && <Box sx={{ height: m ? 120 : 110, bgcolor: 'primary.light', borderRadius: 1.5 }} />}
       {bar('60%', 14, '#d1d5db')}
       {bar('90%')}{bar('80%')}
       <Box sx={{ display: 'grid', gridTemplateColumns: m ? '1fr' : 'repeat(3, 1fr)', gap: 1 }}>
@@ -33,7 +33,7 @@ export const SHOT_UNAVAILABLE = '截圖暫時無法載入，請重新整理頁�
 function Unavailable({ height = 240 }) {
   return (
     <Stack alignItems="center" justifyContent="center" gap={1} sx={{ height, color: 'text.disabled', px: 2, textAlign: 'center' }}>
-      <ImageNotSupportedOutlined /><Typography fontSize={13}>{SHOT_UNAVAILABLE}</Typography>
+      <ImageNotSupportedOutlined /><Typography fontSize={13.5}>{SHOT_UNAVAILABLE}</Typography>
     </Stack>
   );
 }
@@ -52,14 +52,14 @@ export function ShotFrame({ page, device, maxHeight = 560 }) {
       <Box sx={{ maxHeight, overflow: 'auto', position: 'relative' }}>
         {!page || !has ? (
           <Stack alignItems="center" justifyContent="center" gap={1} sx={{ height: 240, color: 'text.disabled' }}>
-            <ImageNotSupportedOutlined /><Typography fontSize={13}>{page?.status === 'failed' ? '頁面擷取失敗，沒有截圖' : '沒有這個裝置的截圖'}</Typography>
+            <ImageNotSupportedOutlined /><Typography fontSize={13.5}>{page?.status === 'failed' ? '頁面擷取失敗，沒有截圖' : '沒有這個裝置的截圖'}</Typography>
           </Stack>
         ) : url && broken !== url ? (
           <Box component="img" src={url} alt={`${page.title || page.path}（${m ? 'Mobile' : 'Desktop'} 截圖）`} sx={{ width: '100%', display: 'block' }} loading="lazy" onError={() => setBroken(url)} />
         ) : IS_SUPABASE ? <Unavailable /> : (
           <Box sx={{ position: 'relative' }}>
             <Wireframe page={page} device={device} />
-            <Chip size="small" label="模擬截圖（預覽模式）" sx={{ position: 'absolute', top: 8, right: 8, height: 20, fontSize: 11, bgcolor: 'rgba(17,24,39,.75)', color: '#fff' }} />
+            <Chip size="small" label="模擬截圖（預覽模式）" sx={{ position: 'absolute', top: 8, right: 8, height: 20, fontSize: 11.5, bgcolor: 'rgba(17,24,39,.75)', color: '#fff' }} />
           </Box>
         )}
       </Box>
@@ -80,9 +80,9 @@ export function ShotDialog({ page, device: initial = 'desktop', onClose }) {
   const [device, setDevice] = useState(initial);
   return (
     <Dialog open={!!page} onClose={onClose} maxWidth="md" fullWidth>
-      <DialogTitle sx={{ pr: 6, fontSize: 16, overflowWrap: 'anywhere' }}>
+      <DialogTitle sx={{ pr: 6, fontSize: 17, overflowWrap: 'anywhere' }}>
         {page?.title || page?.path}
-        <Typography fontSize={12} color="text.disabled" noWrap title={displayUrl(page)}>{displayUrl(page)}</Typography>
+        <Typography fontSize={12.5} color="text.disabled" noWrap title={displayUrl(page)}>{displayUrl(page)}</Typography>
         <IconButton aria-label="關閉" onClick={onClose} sx={{ position: 'absolute', right: 10, top: 10 }}><CloseIcon fontSize="small" /></IconButton>
       </DialogTitle>
       <DialogContent>

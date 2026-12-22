@@ -9,6 +9,7 @@ import PieChartOutline from '@mui/icons-material/PieChartOutline';
 import TrendingUp from '@mui/icons-material/TrendingUp';
 import { DOC_TABLE_SX } from './doc';
 import { MIN_TARGET, growth, popHighlights, rankCounties } from './populationStats';
+import { selectRowSx, useChartWidth } from './ui';
 
 export const AGE_PRESETS = [['all', '全部年齡', 0, null], ['0-19', '0–19 歲', 0, 19], ['20-39', '20–39 歲', 20, 39], ['40-59', '40–59 歲', 40, 59], ['60-69', '60–69 歲', 60, 69], ['60+', '60 歲以上', 60, null]];
 const INK = '#4f46e5'; const MALE = '#3a8fd4'; const FEMALE = '#c0569a';
@@ -20,12 +21,14 @@ const ym = (s) => (s ? `${s.slice(0, 4)}/${s.slice(5, 7)}` : '—');
 function Pyramid({ bands, from, to, compact }) {
   const rows = bands.slice().sort((a, b) => b.band - a.band);
   const max = Math.max(1, ...rows.flatMap((r) => [r.male, r.female]));
-  const W = compact ? 360 : 400; const rowH = compact ? 13 : 15; const mid = W / 2; const label = compact ? 40 : 52; const H = rows.length * rowH + 22;
+  const [box, cw] = useChartWidth(compact ? 360 : 400); const W = Math.min(cw, 560); // 座標寬度＝容器實際寬度（最寬 560，文字不縮放）
+  // 列高隨寬度等比例（與原本版面相同）
+  const rowH = Math.min(22, Math.round((compact ? 13 : 15) * Math.max(1, W / (compact ? 360 : 400)))); const mid = W / 2; const label = compact ? 40 : 52; const H = rows.length * rowH + 22;
   const w = (v) => ((mid - label / 2 - 4) * v) / max;
   const inT = (b) => b >= from && (to == null || b <= to);
   return (
-    <Box>
-      <Box component="svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="年齡結構（男女人口）" sx={{ width: '100%', height: 'auto', display: 'block' }}>
+    <Box ref={box}>
+      <Box component="svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="年齡結構（男女人口）" sx={{ width: W, maxWidth: '100%', height: 'auto', display: 'block', mx: 'auto' }}>
         {rows.map((r, i) => {
           const y = i * rowH; const on = inT(r.band);
           return (
@@ -33,7 +36,7 @@ function Pyramid({ bands, from, to, compact }) {
               <title>{`${r.band === 100 ? '100 歲以上' : `${r.band}–${r.band + 4} 歲`}：男 ${r.male.toLocaleString('zh-TW')}、女 ${r.female.toLocaleString('zh-TW')}`}</title>
               <rect x={mid - label / 2 - w(r.male)} y={y + 1} width={w(r.male)} height={rowH - 3} rx="1.5" fill={MALE} opacity={on ? 1 : 0.3} />
               <rect x={mid + label / 2} y={y + 1} width={w(r.female)} height={rowH - 3} rx="1.5" fill={FEMALE} opacity={on ? 1 : 0.3} />
-              {(r.band % 10 === 0 || r.band === 100) && <text x={mid} y={y + rowH - 3} textAnchor="middle" fontSize={compact ? 10 : 11} fill="#6b7280">{r.band === 100 ? '100+' : r.band}</text>}
+              {(r.band % 10 === 0 || r.band === 100) && <text x={mid} y={y + rowH - 3} textAnchor="middle" fontSize={compact ? 10 : 11} fill="#4b5563">{r.band === 100 ? '100+' : r.band}</text>}
             </g>
           );
         })}
@@ -61,7 +64,7 @@ function Metric({ label, value, sub, color }) {
     <Box minWidth={0}>
       <Typography fontSize={12.5} color="text.secondary">{label}</Typography>
       <Typography fontSize={{ xs: 19, sm: 22 }} fontWeight={700} lineHeight={1.35} color={color} sx={{ fontVariantNumeric: 'tabular-nums' }}>{value}</Typography>
-      {sub && <Typography fontSize={12} color="text.secondary">{sub}</Typography>}
+      {sub && <Typography fontSize={12.5} color="text.secondary">{sub}</Typography>}
     </Box>
   );
 }
@@ -80,14 +83,14 @@ function RankBars({ rows, sortKey, selected, onPick, compact }) {
         const w = v == null ? 0 : (Math.abs(v) / span) * 100;
         return (
           <Box key={c.county} component="button" type="button" onClick={() => onPick(c.county)} aria-pressed={on} data-testid="ca-pop-rank-row"
-            sx={{ border: 0, m: 0, font: 'inherit', color: 'inherit', textAlign: 'left', width: '100%', display: 'flex', alignItems: 'center', gap: 1, px: 1, py: 0.5, minHeight: 36, borderRadius: 1, cursor: 'pointer', bgcolor: on ? '#eef0ff' : 'transparent', '&:hover': { bgcolor: on ? '#eef0ff' : '#f7f6f4' }, '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' } }}>
-            <Typography fontSize={12} color="text.secondary" sx={{ width: 18, flex: 'none', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{i + 1}</Typography>
+            sx={{ border: 0, m: 0, font: 'inherit', color: 'inherit', textAlign: 'left', width: '100%', display: 'flex', alignItems: 'center', gap: 1, px: 1, py: 0.5, minHeight: 36, borderRadius: 1, cursor: 'pointer', ...selectRowSx(on, 'transparent') }}>
+            <Typography fontSize={12.5} color="text.secondary" sx={{ width: 18, flex: 'none', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{i + 1}</Typography>
             <Typography fontSize={13.5} fontWeight={on ? 700 : 400} sx={{ width: compact ? 48 : 56, flex: 'none' }}>{c.county}</Typography>
             <Box flex={1} sx={{ position: 'relative', height: 10 }}>
-              {neg && <Box sx={{ position: 'absolute', left: `${zero}%`, top: -3, bottom: -3, width: '1px', bgcolor: '#d3d1cb' }} />}
+              {neg && <Box sx={{ position: 'absolute', left: `${zero}%`, top: -3, bottom: -3, width: '1px', bgcolor: '#d1d5db' }} />}
               {v != null && <Box sx={{ position: 'absolute', top: 0, height: '100%', borderRadius: 5, left: v < 0 ? `${zero - w}%` : `${zero}%`, width: `${w}%`, bgcolor: v < 0 ? '#b91c1c' : (c.target || 0) < MIN_TARGET && sortKey !== 'target' ? '#a5a1f0' : INK }} />}
             </Box>
-            <Typography fontSize={13} sx={{ width: compact ? 58 : 66, flex: 'none', textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: sortKey === 'yoy' && v != null ? (v >= 0 ? '#047857' : '#b91c1c') : undefined }}>{fmt(v)}</Typography>
+            <Typography fontSize={13.5} sx={{ width: compact ? 58 : 66, flex: 'none', textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: sortKey === 'yoy' && v != null ? (v >= 0 ? '#047857' : '#b91c1c') : undefined }}>{fmt(v)}</Typography>
           </Box>
         );
       })}
@@ -97,9 +100,10 @@ function RankBars({ rows, sortKey, selected, onPick, compact }) {
 
 // 規模 × 成長：橫軸目標人口（對數刻度），縱軸年增率，虛線為全國年增率；空心點為目標人口未滿 10 萬
 function Scatter({ counties, base, selected, onPick, compact }) {
+  const [box, W] = useChartWidth(compact ? 360 : 680); // 座標寬度＝容器實際寬度（文字不縮放）
   const pts = counties.filter((c) => c.target > 0 && c.yoy != null);
-  if (!pts.length) return <Typography fontSize={13} color="text.secondary">沒有可比較的年增率資料。</Typography>;
-  const W = compact ? 360 : 680; const H = compact ? 300 : 340; const L = 46; const R = 16; const T = 14; const B = 40;
+  if (!pts.length) return <Typography fontSize={13.5} color="text.secondary">沒有可比較的年增率資料。</Typography>;
+  const H = Math.round(Math.min(420, Math.max(260, W * (compact ? 0.83 : 0.5)))); const L = 46; const R = 16; const T = 14; const B = 40;
   const lx = (v) => Math.log10(v);
   // 對數座標的範圍貼近資料（左右各留一點空間），刻度只放範圍內的 10 的次方
   const xMin = lx(Math.min(...pts.map((c) => c.target))) - 0.15; const xMax = lx(Math.max(...pts.map((c) => c.target))) + 0.15;
@@ -114,12 +118,12 @@ function Scatter({ counties, base, selected, onPick, compact }) {
   const label = new Set([...rankCounties(big, 'target').slice(0, compact ? 4 : 6), ...rankCounties(big, 'yoy').slice(0, 1), ...rankCounties(big, 'yoy').slice(-1)].map((c) => c.county).concat(selected ? [selected] : []));
   const xLabel = (v) => (v >= 1e4 ? `${(v / 1e4).toLocaleString('zh-TW')} 萬` : v.toLocaleString('zh-TW'));
   return (
-    <Box data-testid="ca-pop-scatter">
+    <Box ref={box} data-testid="ca-pop-scatter">
       <Box component="svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="各縣市目標人口與年增率" sx={{ width: '100%', height: 'auto', display: 'block' }}>
-        {yt.map((v) => <g key={v}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="#eceae6" /><text x={L - 6} y={y(v) + 4} textAnchor="end" fontSize="11" fill="#6b7280">{`${(v * 100).toFixed(1)}%`}</text></g>)}
-        {xt.map((v) => <text key={v} x={x(v)} y={H - B + 16} textAnchor="middle" fontSize="11" fill="#6b7280">{xLabel(v)}</text>)}
+        {yt.map((v) => <g key={v}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="#e5e7eb" /><text x={L - 6} y={y(v) + 4} textAnchor="end" fontSize="11.5" fill="#4b5563">{`${(v * 100).toFixed(1)}%`}</text></g>)}
+        {xt.map((v) => <text key={v} x={x(v)} y={H - B + 16} textAnchor="middle" fontSize="11.5" fill="#4b5563">{xLabel(v)}</text>)}
         <text x={(L + W - R) / 2} y={H - 6} textAnchor="middle" fontSize="11.5" fill="#4b5563">目標人口（對數刻度）</text>
-        {base != null && <g><line x1={L} x2={W - R} y1={y(base)} y2={y(base)} stroke="#047857" strokeDasharray="5 4" /><text x={L + 4} y={y(base) - 5} fontSize="11" fill="#047857">{`全國 ${pct(base, true)}`}</text></g>}
+        {base != null && <g><line x1={L} x2={W - R} y1={y(base)} y2={y(base)} stroke="#047857" strokeDasharray="5 4" /><text x={L + 4} y={y(base) - 5} fontSize="11.5" fill="#047857">{`全國 ${pct(base, true)}`}</text></g>}
         {pts.map((c) => {
           const on = selected === c.county; const small = c.target < MIN_TARGET; const above = base != null && c.yoy > base;
           return (
@@ -135,7 +139,7 @@ function Scatter({ counties, base, selected, onPick, compact }) {
           );
         })}
       </Box>
-      <Typography fontSize={12} color="text.secondary" mt={0.5}>深色：高於全國年增率；灰色：低於全國；空心：目標人口未滿 10 萬，年增率容易受小基數影響。</Typography>
+      <Typography fontSize={12.5} color="text.secondary" mt={0.5}>深色：高於全國年增率；灰色：低於全國；空心：目標人口未滿 10 萬，年增率容易受小基數影響。</Typography>
     </Box>
   );
 }
@@ -191,7 +195,7 @@ export default function PopulationSection({ api, compact, audience = '' }) {
       {/* 標題與篩選 */}
       <Stack direction={{ xs: 'column', sm: 'row' }} gap={1.25} justifyContent="space-between" alignItems={{ sm: 'flex-start' }}>
         <Box>
-          <Typography fontSize={16} fontWeight={700}>潛在客群分布</Typography>
+          <Typography fontSize={15} fontWeight={700}>潛在客群分布</Typography>
           <Typography fontSize={12.5} color="text.secondary">{ageText}・{region}・戶籍人口 {ym(nat.statMonth)}</Typography>
         </Box>
         <Stack direction="row" gap={1} flexWrap="wrap">
@@ -216,7 +220,7 @@ export default function PopulationSection({ api, compact, audience = '' }) {
       </Stack>
 
       {/* 重點指標：人口數、占總人口、年增率（選縣市時加占全國目標人口） */}
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: `repeat(${sel ? 2 : 3}, minmax(0,1fr))`, sm: `repeat(${sel ? 4 : 3}, minmax(0,1fr))` }, gap: 2, mt: 2, pb: 2, borderBottom: '1px solid #eceae6' }} data-testid="ca-pop-kpis">
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: `repeat(${sel ? 2 : 3}, minmax(0,1fr))`, sm: `repeat(${sel ? 4 : 3}, minmax(0,1fr))` }, gap: 2, mt: 2, pb: 2, borderBottom: '1px solid #e5e7eb' }} data-testid="ca-pop-kpis">
         <Metric label={`${region}${whole ? '人口' : '目標人口'}`} value={fmtWan(whole ? t.total : t.target)} color={INK} sub={ageText} />
         {!whole && <Metric label={`占${region}總人口`} value={pct(t.total ? t.target / t.total : null)} sub={`總人口 ${fmtWan(t.total)}`} />}
         {sel && <Metric label="占全國目標人口" value={pct(sel.ofNation)} sub={`全國 ${fmtWan(nat.totals?.target)}`} />}
@@ -235,16 +239,16 @@ export default function PopulationSection({ api, compact, audience = '' }) {
         <Stack direction="row" gap={0.5} mb={1} role="tablist" aria-label="排序">
           {sorts.map(([k, l]) => (
             <Button key={k} role="tab" aria-selected={key === k} size="small" onClick={() => setSortKey(k)}
-              sx={{ borderRadius: 99, px: 1.5, fontSize: 13, color: key === k ? 'text.primary' : 'text.secondary', bgcolor: key === k ? '#efeeec' : 'transparent', fontWeight: key === k ? 700 : 400, '&:hover': { bgcolor: '#f3f2f0' } }}>{l}</Button>
+              sx={{ borderRadius: 99, px: 1.5, fontSize: 13.5, color: key === k ? 'text.primary' : 'text.secondary', bgcolor: key === k ? '#f3f4f6' : 'transparent', fontWeight: key === k ? 700 : 400, '&:hover': { bgcolor: '#f3f4f6' } }}>{l}</Button>
           ))}
         </Stack>
         <RankBars rows={shown} sortKey={key} selected={county} onPick={pick} compact={compact} />
         {ranked.length > 10 && <Button size="small" onClick={() => setAll(!all)} endIcon={<ExpandMore sx={{ transform: all ? 'rotate(180deg)' : 'none' }} />} sx={{ mt: 0.5, fontSize: 12.5 }}>{all ? '只顯示前 10 名' : `展開全部 ${ranked.length} 個縣市`}</Button>}
-        {key !== 'target' && <Typography fontSize={12} color="text.secondary" mt={0.5}>淺色長條：目標人口未滿 10 萬，比例與年增率容易受小基數影響。</Typography>}
+        {key !== 'target' && <Typography fontSize={12.5} color="text.secondary" mt={0.5}>淺色長條：目標人口未滿 10 萬，比例與年增率容易受小基數影響。</Typography>}
       </>) : <Scatter counties={nat.counties} base={natYoy} selected={county} onPick={pick} compact={compact} />}
 
       {/* 年齡結構與重點 */}
-      <Box sx={{ display: 'grid', gridTemplateColumns: compact ? 'minmax(0,1fr)' : 'minmax(0, 1fr) minmax(0, 1fr)', gap: 3, mt: 2.5, pt: 2, borderTop: '1px solid #eceae6' }}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: compact ? 'minmax(0,1fr)' : 'minmax(0, 1fr) minmax(0, 1fr)', gap: 3, mt: 2.5, pt: 2, borderTop: '1px solid #e5e7eb' }}>
         <Box>
           <Typography fontSize={14.5} fontWeight={700} mb={0.75}>年齡結構・{region}</Typography>
           <Pyramid bands={reg.bands} from={whole ? 0 : reg.ageFrom} to={whole ? null : reg.ageTo == null ? null : reg.ageTo - 4} compact={compact} />
@@ -255,22 +259,22 @@ export default function PopulationSection({ api, compact, audience = '' }) {
             <Stack gap={1.25}>
               {hl.map((h) => { const [Icon, l, d] = HL[h.kind]; return (
                 <Stack key={h.kind} direction="row" gap={1.25} alignItems="flex-start">
-                  <Icon sx={{ fontSize: 19, color: INK, mt: '2px' }} />
+                  <Icon sx={{ fontSize: 18, color: INK, mt: '2px' }} />
                   <Box minWidth={0}>
-                    <Typography fontSize={13} color="text.secondary">{l}</Typography>
+                    <Typography fontSize={13.5} color="text.secondary">{l}</Typography>
                     <Link component="button" type="button" underline="hover" onClick={() => setCounty(h.county)} sx={{ fontSize: 14.5, fontWeight: 700, color: 'text.primary' }}>{h.county}</Link>
-                    <Typography fontSize={13}>{d(h)}</Typography>
+                    <Typography fontSize={13.5}>{d(h)}</Typography>
                   </Box>
                 </Stack>
               ); })}
             </Stack>
-            <Typography fontSize={12} color="text.secondary" mt={1.25}>只比較目標人口 10 萬以上的縣市。年增率包含年齡自然移入（例如滿 40 歲），不代表人口遷入或需求增加。</Typography>
+            <Typography fontSize={12.5} color="text.secondary" mt={1.25}>只比較目標人口 10 萬以上的縣市。年增率包含年齡自然移入（例如滿 40 歲），不代表人口遷入或需求增加。</Typography>
           </Box>
         )}
       </Box>
 
       {/* 完整數據（預設收合）與來源 */}
-      <Box mt={2} pt={1} sx={{ borderTop: '1px solid #eceae6' }}>
+      <Box mt={2} pt={1} sx={{ borderTop: '1px solid #e5e7eb' }}>
         <Button size="small" onClick={() => setShowTable((v) => !v)} aria-expanded={showTable} endIcon={<ExpandMore sx={{ transform: showTable ? 'rotate(180deg)' : 'none' }} />} sx={{ px: 0.75, fontSize: 12.5 }}>完整數據（{nat.counties.length} 個縣市）</Button>
         {showTable && (
           <Box sx={{ ...DOC_TABLE_SX, mt: 0.75, overflowX: 'auto', ...(compact ? { '& td, & th': { px: '6px !important' } } : {}) }}>
@@ -290,7 +294,7 @@ export default function PopulationSection({ api, compact, audience = '' }) {
             </Table>
           </Box>
         )}
-        <Typography fontSize={12} color="text.secondary" mt={1}>
+        <Typography fontSize={12.5} color="text.secondary" mt={1}>
           資料來源：<Link href={nat.source?.url} target="_blank" rel="noopener noreferrer">{nat.source?.agency}・{nat.source?.name}</Link>（{ym(nat.statMonth)}，年增率比較 {ym(nat.prevMonth)}）。戶籍地人口，不一定是實際居住地，也不等於消費客群、購買意願或市場需求。
         </Typography>
       </Box>

@@ -1,6 +1,7 @@
 // SWOT：彙整現有分析結果（不重新呼叫 AI、不改寫內容）
 // S／W：競品比較的我方優點、缺點（頁面依據）；O：市場數據的市場機會；T：威脅預警的威脅清單
 // 沒有標示我方網站（市場研究）時不產生；缺少某項分析時該格標示原因，不由 AI 補內容
+import { TONE } from './tones.js';
 export const SWOT_MAX = 4;
 const okData = (x) => (x && !x.insufficient ? x : null);
 
@@ -26,8 +27,8 @@ export function buildSwot({ project, results = {}, threats = null }) {
 }
 
 export const SWOT_CELLS = [
-  ['S', '優勢', '我方相對競品做得好的地方', '#047857', '#ecfdf5'],
-  ['W', '劣勢', '我方相對競品不足的地方', '#b45309', '#fffbeb'],
-  ['O', '機會', '市場數據顯示的機會', '#1d4ed8', '#eff6ff'],
-  ['T', '威脅', '競品動態與市場變化', '#b91c1c', '#fef2f2'],
+  ['S', '優勢', '我方相對競品做得好的地方', TONE.positive.fg, TONE.positive.surface],
+  ['W', '劣勢', '我方相對競品不足的地方', TONE.caution.fg, TONE.caution.surface],
+  ['O', '機會', '市場數據顯示的機會', TONE.info.fg, TONE.info.surface],
+  ['T', '威脅', '競品動態與市場變化', TONE.negative.fg, TONE.negative.surface],
 ];
