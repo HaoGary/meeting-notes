@@ -20,6 +20,7 @@ import MarketInsight, { MetricChip, sameCodes } from './MarketInsight';
 import { VocBrands, VocNeeds } from './VocSection';
 import PopulationSection, { AGE_PRESETS, presetFromAudience } from './PopulationSection';
 import { isMarketMode } from './constants';
+import { cachedMarket } from './marketCache';
 
 // 代收轉付比例高、電子發票金額明顯低於實際營業額的產業（實測：旅行業 2026-10 全國僅約 9,900 萬元）
 export const UNDERCOUNT = { '79': '旅行業多用代收轉付收據，發票金額偏低，請看趨勢，不要當成市場規模。' };
@@ -82,7 +83,7 @@ function PopTop({ api, audience }) {
   useEffect(() => {
     if (!api.market.population) { setD(null); return undefined; }
     let live = true;
-    api.market.population(null, preset[2], preset[3]).then((r) => live && setD(r?.hasData ? r : null)).catch(() => live && setD(null));
+    cachedMarket(api, 'population', null, preset[2], preset[3]).then((r) => live && setD(r?.hasData ? r : null)).catch(() => live && setD(null));
     return () => { live = false; };
   }, [api, preset[2], preset[3]]); // eslint-disable-line react-hooks/exhaustive-deps
   if (d === undefined) return <CircularProgress size={20} />;
@@ -483,7 +484,7 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
   useEffect(() => {
     if (!codes.length || !api.market.newEntrants) return undefined;
     let live = true; setEntrants(null);
-    api.market.newEntrants(codes).then((r) => live && setEntrants(r?.hasData ? r : null)).catch(() => live && setEntrants(null));
+    cachedMarket(api, 'newEntrants', codes).then((r) => live && setEntrants(r?.hasData ? r : null)).catch(() => live && setEntrants(null));
     return () => { live = false; };
   }, [api, codes]);
   useEffect(() => {
@@ -492,7 +493,7 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
     setData(null); setErr('');
     (async () => {
       // 先取最新月份，再依期間計算起始月份（期間以資料最新月份往前推）
-      const [base, season] = await Promise.all([api.market.overview(codes), api.market.seasonality(codes)]);
+      const [base, season] = await Promise.all([cachedMarket(api, 'overview', codes), cachedMarket(api, 'seasonality', codes)]);
       const latest = base.latestMonth;
       // 「全部」：從資料最早的月份開始
       const first = season.cells.length ? season.cells.reduce((m, c) => Math.min(m, c.year * 12 + c.month - 1), Infinity) : null;
@@ -500,7 +501,7 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
       const from = !latest ? null : period === 'all' ? firstYm : addMonths(latest, -(Number(period) - 1));
       const range = latest && from ? { from: `${from}-01`, to: `${latest}-01` } : {};
       const [overview, trend, city] = await Promise.all([
-        period === '12' ? base : api.market.overview(codes, range), api.market.trend(codes, range), api.market.byCity(codes, range),
+        period === '12' ? base : cachedMarket(api, 'overview', codes, range), cachedMarket(api, 'trend', codes, range), cachedMarket(api, 'byCity', codes, range),
       ]);
       if (live) setData({ overview, trend, city, season });
     })().catch((e) => live && setErr(e.message || '讀取失敗'));
