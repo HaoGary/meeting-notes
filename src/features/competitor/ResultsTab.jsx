@@ -20,7 +20,7 @@ import { Section } from './OverviewTab';
 import { DOC_TABLE_SX, useDoc } from './doc';
 import { VAL, VERDICT, staleEvidence, useEvidence } from './ResultTabs';
 import { useDevice } from '../../hooks/useDevice';
-import { coreMatrix } from './CompareViz'; // VerdictOverview、FeatureGap 保留於 CompareViz（目前未使用）
+import { coreMatrix } from './coreMatrix';
 import { featureSplit, groupThemes } from './opportunity';
 
 const ok = (d) => (d && !d.insufficient ? d : null);

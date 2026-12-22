@@ -21,9 +21,10 @@ import { VocBrands, VocNeeds } from './VocSection';
 import PopulationSection, { AGE_PRESETS, presetFromAudience } from './PopulationSection';
 import { isMarketMode } from './constants';
 import { cachedMarket } from './marketCache';
+import { ENTRANT_INDEX, UNDERCOUNT } from './marketConstants.js';
 
-// 代收轉付比例高、電子發票金額明顯低於實際營業額的產業（實測：旅行業 2026-10 全國僅約 9,900 萬元）
-export const UNDERCOUNT = { '79': '旅行業多用代收轉付收據，發票金額偏低，請看趨勢，不要當成市場規模。' };
+export { ENTRANT_INDEX, UNDERCOUNT };
+
 const PERIODS = [['12', '近 12 個月'], ['36', '近 36 個月'], ['all', '全部']];
 const INK = '#4f46e5'; // 本期（品牌主色）
 const REF = '#6b7280'; // 去年同月（參考線，虛線＋直接標示）
@@ -270,7 +271,6 @@ function Cities({ data, compact }) {
 }
 
 // ── 新進入者：近 24 個月每月新設立家數（稅籍登記），前 12 個月淺色、近 12 個月深色 ──
-export const ENTRANT_INDEX = 1.15; // 與 Worker 威脅偵測門檻相同
 // 新進業者與競爭趨勢：KPI、每月同期比較（可切換累計）、地區分布、相對全部行業基準、程式產生的一句洞察
 // 全部由 mk_new_entrants 的數字計算（不經 AI）；新設家數不等於競爭強度
 const PREV_C = '#c7c4f5';

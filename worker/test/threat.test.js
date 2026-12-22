@@ -285,3 +285,14 @@ test('已移除的功能事件不交給 AI；說明不用條件句與粗體；�
   assert.deepEqual(v.basis.detail, { change: '競品B 推出機票買一送一', why: '我方搜尋結果未見優惠標籤', purpose: '讓比價旅客看到我方優惠', owner: '產品', gap: '競品B 官網活動頁是否上線' });
   assert.deepEqual(v.basis.explain, { likelihood: '2 家媒體報導，尚未核對競品官網', impact: '只有 1 個競品', credibility: '新聞媒體，多個來源互相印證' });
 });
+
+test('與前端一致：新進業者門檻、電子發票低估產業（只部署 Worker 時略過）', async (t) => {
+  const { existsSync } = await import('node:fs');
+  const url = new URL('../../src/features/competitor/marketConstants.js', import.meta.url);
+  if (!existsSync(url)) return t.skip('沒有前端程式（只部署 Worker 時）');
+  const front = await import(url.href);
+  const { ENTRANTS } = await import('../src/threat/detect.js');
+  const { UNDERCOUNT } = await import('../src/agents/market.js');
+  assert.equal(front.ENTRANT_INDEX, ENTRANTS.index);
+  assert.deepEqual(Object.keys(front.UNDERCOUNT).sort(), Object.keys(UNDERCOUNT).sort());
+});
