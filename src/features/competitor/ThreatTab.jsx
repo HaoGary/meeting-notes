@@ -274,7 +274,6 @@ function ChangeText({ t }) {
 function ThreatCard({ t, n, open, onToggle, events, siteName, hasOwn, onGoMarket, action, onGoResults, voc }) {
   const [showEv, setShowEv] = useState(false);
   const evs = events.filter((e) => e.ids.some((id) => t.eventIds.includes(id)));
-  const who = [...t.siteIds.map(siteName).filter(Boolean), ...(t.markets || []).map((m) => m.name)];
   const { explain, detail } = basisOf(t.basis);
   const what = detail.change || evs.slice(0, 2).map((e) => e.title).join('；');
   const summary = eventSummary(evs);
@@ -290,7 +289,7 @@ function ThreatCard({ t, n, open, onToggle, events, siteName, hasOwn, onGoMarket
         <Box flex={1} minWidth={0}>
           <Typography fontSize={14.5} fontWeight={700} lineHeight={1.45}>{t.name}</Typography>
           <Typography fontSize={12.5} color="text.secondary" lineHeight={1.6}>
-            {[who.join('、'), CATEGORY[t.category]].filter(Boolean).join('・')}{CHANGE[t.change] && <>・<ChangeText t={t} /></>}
+            {CATEGORY[t.category]}{CHANGE[t.change] && <>・<ChangeText t={t} /></>}
           </Typography>
         </Box>
         <Box sx={{ mt: '2px', flex: 'none' }}><Tag c={LEVEL[t.level].slice(1)} label={levelChip(t)} title="分數＝事件確定度 × 影響程度：低 1–7、中 8–14、高 15–25；評分細節在「進階分析」" /></Box>
@@ -308,12 +307,12 @@ function ThreatCard({ t, n, open, onToggle, events, siteName, hasOwn, onGoMarket
           <Row label="建議行動" testId="ca-threat-action">
             {action
               ? <><b>{action.label}</b>{onGoResults && <Link component="button" type="button" onClick={onGoResults} underline="hover" sx={{ ...linkSx, ml: 1 }}>前往行動清單 →</Link>}<Box sx={{ color: 'text.secondary', fontSize: 12.5 }}>已列入行動清單，不另外建議</Box></>
-              : <><Em text={t.strategy || '—'} />{detail.owner && <Box component="span" sx={{ color: 'text.secondary' }}>（{detail.owner}）</Box>}{t.validation && <Box sx={{ color: 'text.secondary', fontSize: 12.5 }}>成效指標：<Em text={t.validation} /></Box>}</>}
-            {!!t.features?.length && <Box sx={{ color: 'text.secondary', fontSize: 12.5 }}>可做的功能：{t.features.join('、')}</Box>}
+              : <><Em text={t.strategy || '—'} />{detail.owner && <Box component="span" sx={{ color: 'text.secondary' }}>（{detail.owner}）</Box>}{t.validation && <Box sx={{ color: 'text.secondary', fontSize: 12.5 }}><b>成效指標：</b><Em text={t.validation} /></Box>}</>}
+            {!!t.features?.length && <Box sx={{ color: 'text.secondary', fontSize: 12.5 }}><b>可做的功能：</b>{t.features.join('、')}</Box>}
           </Row>
           <Row label="查證狀態" testId="ca-threat-verify">
             <Box component="span" sx={{ mr: 0.75, verticalAlign: 'middle' }}><Tag c={STATUS[t.status].slice(1, 3)} label={STATUS[t.status][0]} /></Box>
-            {detail.gap ? <>需確認：{detail.gap}</> : <Box component="span" sx={{ color: 'text.secondary' }}>{STATUS[t.status][3]}</Box>}
+            {detail.gap ? <>{detail.gap}</> : <Box component="span" sx={{ color: 'text.secondary' }}>{STATUS[t.status][3]}</Box>}
           </Row>
           {/* 證據（收合）、相關口碑與市場數據（只並列，不代表因果） */}
           <Stack direction="row" gap={1.5} flexWrap="wrap" alignItems="center" sx={{ pl: { sm: '82px' } }} data-testid="ca-threat-links">
@@ -376,7 +375,12 @@ function HistoryBars({ history }) {
           </Stack>
         ))}
       </Stack>
-      <Stack direction="row" gap={1} mt={0.5}>{rows.map((h) => <Typography key={h.runNo} flex={1} maxWidth={56} fontSize={11.5} color="text.secondary" textAlign="center">第 {h.runNo} 次</Typography>)}</Stack>
+      {/* 標籤一律直排（第／N／次），次數多或位數不同時對齊一致 */}
+      <Stack direction="row" gap={1} mt={0.5}>{rows.map((h) => (
+        <Stack key={h.runNo} flex={1} maxWidth={56} alignItems="center" aria-label={`第 ${h.runNo} 次`}>
+          {['第', h.runNo, '次'].map((x, i) => <Typography key={i} fontSize={11.5} lineHeight={1.35} color="text.secondary" aria-hidden sx={{ fontVariantNumeric: 'tabular-nums' }}>{x}</Typography>)}
+        </Stack>
+      ))}</Stack>
     </Box>
   );
 }

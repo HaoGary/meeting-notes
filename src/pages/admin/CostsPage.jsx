@@ -48,13 +48,16 @@ function StatusChip({ status }) {
 function Kpi({ label, value, sub, estimated, loading, hint }) {
   return (
     <Paper variant="outlined" sx={{ borderRadius: 1.5, p: 2, minWidth: 0 }}>
-      <Stack direction="row" alignItems="center" gap={0.75}>
-        <Typography fontSize={13} color="text.secondary" sx={{ minWidth: 0 }}>{label}</Typography>
-        {estimated && <Chip size="small" label="估算" sx={{ height: 18, fontSize: 11, fontWeight: 600, bgcolor: '#fffbeb', color: '#b45309' }} />}
-        {hint && <Tooltip title={hint}><InfoOutlined sx={{ fontSize: 15, color: 'text.disabled' }} /></Tooltip>}
+      {/* 標題一行（不換行，窄卡片時以省略號顯示）；「估算」標籤放在下方說明列，避免擠壓標題 */}
+      <Stack direction="row" alignItems="center" gap={0.5}>
+        <Typography fontSize={13} color="text.secondary" noWrap title={label} sx={{ minWidth: 0 }}>{label}</Typography>
+        {hint && <Tooltip title={hint}><InfoOutlined sx={{ fontSize: 15, color: 'text.disabled', flex: 'none' }} /></Tooltip>}
       </Stack>
       {loading ? <Skeleton width="70%" height={36} /> : <Typography fontSize={{ xs: 20, sm: 24 }} fontWeight={700} sx={{ mt: 0.5, fontVariantNumeric: 'tabular-nums' }} noWrap>{value}</Typography>}
-      <Typography fontSize={12} color="text.disabled" mt={0.25} noWrap>{loading ? ' ' : sub}</Typography>
+      <Stack direction="row" alignItems="center" gap={0.75} mt={0.25} minWidth={0}>
+        {estimated && <Chip size="small" label="估算" sx={{ height: 18, fontSize: 11, fontWeight: 600, bgcolor: '#fffbeb', color: '#b45309', flex: 'none' }} />}
+        <Typography fontSize={12} color="text.disabled" noWrap>{loading ? ' ' : sub}</Typography>
+      </Stack>
     </Paper>
   );
 }
@@ -153,7 +156,6 @@ export default function CostsPage({ api }) {
     );
   }
   const o = overview;
-  const lastSync = o?.sources?.find((s) => s.source === 'recraft_vectorize');
   const mom = o && o.lastMonth.total > 0 ? (o.forecast.total - o.lastMonth.total) / o.lastMonth.total : null;
   const actions = (
     <>
@@ -175,14 +177,6 @@ export default function CostsPage({ api }) {
       </Menu>
 
       <Stack gap={{ xs: 2, sm: 2.5 }} sx={{ px: { xs: 1.5, sm: 2, md: 3 }, pb: 12 }}>
-        {/* 資料來源與更新時間 */}
-        <Paper variant="outlined" sx={{ borderRadius: 1.5, px: 2, py: 1.25 }}>
-          <Stack direction={{ xs: 'column', md: 'row' }} gap={{ xs: 0.75, md: 3 }} sx={{ fontSize: 12.5, color: 'text.secondary' }}>
-            <Box>Recraft：自動估算・更新於 {o ? fmtTime(lastSync?.ranAt) : '…'}</Box>
-            <Box>手動登錄／CSV 匯入：最後更新 {o ? fmtTime(o.manualUpdatedAt) : '…'}</Box>
-            <Box>匯率：依使用日期換算為新台幣</Box>
-          </Stack>
-        </Paper>
         {o?.missingRates > 0 && <Alert severity="warning">有 {o.missingRates} 筆費用找不到對應匯率，未計入新台幣金額。請到「匯率設定」補上該幣別的匯率。</Alert>}
 
         {/* 費用總覽 */}

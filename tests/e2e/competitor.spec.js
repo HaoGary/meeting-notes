@@ -873,8 +873,8 @@ test('威脅預警：白話摘要＋等級數量、依分數排序的可展開�
   const items = page.getByTestId('ca-threat-item');
   const rows = page.getByTestId('ca-threat-row');
   await expect(rows).toHaveCount(3);
-  await expect(rows.nth(0)).toContainText('競品陸續推出線上付款示範旅行社 B、示範旅行社 C・新功能・↑ 本期升級（上期 12）高風險 25/25');
-  await expect(rows.nth(2)).toContainText('示範旅行社 B 推機票買一送一示範旅行社 B・價格策略・本期新增觀察 3/25'); // 低風險稱「觀察」
+  await expect(rows.nth(0)).toContainText('競品陸續推出線上付款新功能・↑ 本期升級（上期 12）高風險 25/25'); // 標題已有競品名稱，副標不重複
+  await expect(rows.nth(2)).toContainText('示範旅行社 B 推機票買一送一價格策略・本期新增觀察 3/25'); // 低風險稱「觀察」
   await expect(rows.nth(0)).toHaveAttribute('aria-expanded', 'true');
   await expect(rows.nth(1)).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByTestId('ca-threat-body')).toHaveCount(1);
@@ -897,7 +897,7 @@ test('威脅預警：白話摘要＋等級數量、依分數排序的可展開�
   const third = items.nth(2);
   await expect(third.getByTestId('ca-threat-what')).toContainText('2 則報導（2 家媒體）');
   await expect(third.getByTestId('ca-threat-action')).toContainText('搜尋結果加入「優惠中」標籤與篩選（行銷）成效指標：追蹤優惠標籤點擊與詢問數');
-  await expect(third.getByTestId('ca-threat-verify')).toContainText('待確認需確認：示範旅行社 B 官網活動頁是否上線');
+  await expect(third.getByTestId('ca-threat-verify')).toContainText('待確認示範旅行社 B 官網活動頁是否上線'); // 標籤已寫待確認，內容不重複「需確認」
   await expect(third).not.toContainText('目的');
   await expect(third.getByTestId('ca-threat-own')).toHaveCount(0); // 新聞事件沒有對應功能
   await third.getByRole('button', { name: '看證據（1）' }).click();

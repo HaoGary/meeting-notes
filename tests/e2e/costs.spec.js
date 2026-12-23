@@ -11,7 +11,7 @@ test('系統管理員可以看到平台費用總覽、圖表與明細', async ({
   await expect(page.getByRole('heading', { name: '平台費用管理' })).toBeVisible();
   for (const k of ['本月累計花費', '今日花費', '上月花費', '預估本月總花費', '累計總花費']) await expect(page.getByText(k, { exact: true })).toBeVisible();
   for (const k of ['每日費用趨勢', '每月費用趨勢', '各服務費用占比', '各 AI 模型費用比較']) await expect(page.getByText(k, { exact: true })).toBeVisible();
-  await expect(page.getByText(/Recraft：自動估算・更新於/)).toBeVisible();
+  await expect(page.getByText(/Recraft：自動估算・更新於/)).toHaveCount(0); // 資料來源列已移除
   // 明細：實際與估算分開標示；自動計算的紀錄不可修改
   const table = page.locator('table');
   await expect(table.getByText('估算').first()).toBeVisible();

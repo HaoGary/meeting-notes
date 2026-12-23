@@ -581,24 +581,28 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
           {(insight?.opportunities?.length > 0 || growth > 0) && <Box sx={{ borderTop: '1px solid #e5e7eb', mt: 1.5, pt: 1.25 }} />}
           <Stack gap={1.25}>
             {insight?.opportunities?.length > 0 && (
-              <Stack direction="row" gap={1} alignItems="flex-start">
-                <TrendingUp sx={{ fontSize: 18, color: '#047857', mt: '2px' }} />
-                <Box minWidth={0}>
+              <Box minWidth={0}>
+                {/* 圖示與標題同一行；內容與卡片左緣（上方結論）對齊，不再內縮 */}
+                <Stack direction="row" gap={0.75} alignItems="center" mb={0.25}>
+                  <TrendingUp sx={{ fontSize: 18, color: '#047857' }} />
                   <Typography fontSize={14.5} fontWeight={700}>市場機會</Typography>
-                  {insight.opportunities.slice(0, 2).map((x, i) => (
-                    <Box key={i} data-testid="ca-market-opportunity">
-                      <Typography fontSize={13.5} color="text.secondary" lineHeight={1.7}>{x.title}：{x.detail}{showInsight && x.sites?.length ? `（競品：${x.sites.join('、')}）` : ''}</Typography>
-                      {showInsight && x.metrics?.length > 0 && <Box mt={0.5}>{x.metrics.map((mm) => <MetricChip key={mm.id} m={mm} />)}</Box>}
-                    </Box>
-                  ))}
-                </Box>
-              </Stack>
+                </Stack>
+                {insight.opportunities.slice(0, 2).map((x, i) => (
+                  <Box key={i} data-testid="ca-market-opportunity" mt={i ? 0.5 : 0}>
+                    <Typography fontSize={13.5} color="text.secondary" lineHeight={1.7}><Box component="b" sx={{ color: 'text.primary' }}>{x.title}：</Box>{x.detail}{showInsight && x.sites?.length ? `（競品：${x.sites.join('、')}）` : ''}</Typography>
+                    {showInsight && x.metrics?.length > 0 && <Box mt={0.5}>{x.metrics.map((mm) => <MetricChip key={mm.id} m={mm} />)}</Box>}
+                  </Box>
+                ))}
+              </Box>
             )}
             {growth != null && growth > 0 && (
-              <Stack direction="row" gap={1} alignItems="flex-start" data-testid="ca-market-pressure">
-                <WarningAmberRounded sx={{ fontSize: 18, color: '#b45309', mt: '2px' }} />
-                <Box minWidth={0}><Typography fontSize={14.5} fontWeight={700}>競爭壓力</Typography><Typography fontSize={13.5} color="text.secondary" lineHeight={1.7}>新設業者數量較前期增加 {fmtPct(growth, false)}</Typography></Box>
-              </Stack>
+              <Box minWidth={0} data-testid="ca-market-pressure">
+                <Stack direction="row" gap={0.75} alignItems="center" mb={0.25}>
+                  <WarningAmberRounded sx={{ fontSize: 18, color: '#b45309' }} />
+                  <Typography fontSize={14.5} fontWeight={700}>競爭壓力</Typography>
+                </Stack>
+                <Typography fontSize={13.5} color="text.secondary" lineHeight={1.7}>新設業者數量較前期增加 {fmtPct(growth, false)}</Typography>
+              </Box>
             )}
           </Stack>
           {showInsight && insight && !insight.insufficient && (
