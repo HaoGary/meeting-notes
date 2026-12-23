@@ -807,26 +807,30 @@ test('報告匯出到 Notion：複製（HTML＋Markdown）與下載 .md，章節
   expect(clip.text).toContain('## 1. 整體分析摘要');
 });
 
-test('綜合報告：Notion 頁面風格（標題、屬性、提示框、清單、表格）；依據可追溯；不含附錄；匯出一致', async ({ page }) => {
+test('綜合報告：5 段總結（核心結論、關鍵洞察、我方機會、潛在風險、行動建議）；「重點名稱：內容」、事實／推論／待驗證；依據可追溯；不含附錄；匯出一致', async ({ page }) => {
   const errors = trackErrors(page);
   await login(page, 'competitor-cp_demo~report');
   const d = page.getByTestId('ca-digest');
-  for (const t of ['核心摘要', '關鍵洞察', '競爭優劣勢', '市場機會與潛在威脅', '改善與策略建議', '綜合結論', '下一步']) await expect(d.getByRole('heading', { name: t, exact: true })).toBeVisible();
+  await expect(d.getByRole('heading', { level: 2 })).toHaveText(['核心結論', '關鍵洞察', '我方機會', '潛在風險', '行動建議']);
+  for (const t of ['核心摘要', '競爭優劣勢', '市場機會與潛在威脅', '綜合結論', '下一步']) await expect(d.getByRole('heading', { name: t, exact: true })).toHaveCount(0);
   await expect(page.getByTestId('ca-digest-props')).toContainText('網站示範旅行社 A（我方）示範旅行社 B示範旅行社 C');
   await expect(page.getByTestId('ca-digest-headline')).toContainText('轉換流程落後');
-  const f = page.getByTestId('ca-digest-findings');
-  await expect(f.getByRole('listitem')).toHaveCount(4);
-  await expect(f.getByRole('listitem').first()).toContainText('事實行動版首屏沒有搜尋入口');
-  await expect(f.getByRole('listitem').last()).toContainText('推論旺季集中在春季與年底');
-  await expect(f.getByRole('listitem').last()).toContainText('財政部・旺季月份');
+  const ins = page.getByTestId('ca-digest-insights').getByRole('listitem');
+  await expect(ins).toHaveCount(2);
+  await expect(ins.first()).toContainText('事實轉換流程兩個關卡：行動版首屏沒有搜尋入口');
+  await expect(ins.first()).toContainText('為何重要：手機訪客在找行程與預約兩個關卡流失');
+  await expect(ins.first().locator('b')).toHaveText('轉換流程兩個關卡：'); // 只有重點名稱粗體
+  await expect(page.getByTestId('ca-digest-opps').getByRole('listitem').first()).toContainText('待驗證旺季前導購：');
+  await expect(page.getByTestId('ca-digest-opps')).toContainText('財政部・旺季月份');
+  await expect(page.getByTestId('ca-digest-risks')).toContainText('待驗證中線上客服差距：');
   // 依據：點截圖開啟放大檢視
-  await f.getByRole('listitem').first().getByRole('button', { name: /示範旅行社 B截圖/ }).click();
+  await ins.first().getByRole('button', { name: /示範旅行社 B截圖/ }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.getByTestId('ca-digest-market')).toContainText('威脅競品陸續推出線上付款威脅預警高');
   const recs = page.getByTestId('ca-digest-recs');
-  await expect(recs).toContainText('P0加入預約後線上付款想立即成交的顧客流向競品（因高風險威脅提前）');
-  await expect(page.getByTestId('ca-digest-next').getByRole('listitem')).toHaveCount(3);
+  await expect(recs.getByRole('listitem')).toHaveCount(3);
+  await expect(recs.getByRole('listitem').nth(1)).toContainText('P0加入預約後線上付款：想立即成交的顧客流向競品');
+  await expect(recs.getByRole('listitem').nth(1)).toContainText('成效指標：線上成交訂單數・成本高・因高風險威脅提前');
   // 舊版的章節不在正文：SWOT、其他來源建議、AI 市場洞察
   await expect(page.getByTestId('ca-swot')).toHaveCount(0);
   await expect(page.getByTestId('ca-other-sources')).toHaveCount(0);
@@ -837,10 +841,10 @@ test('綜合報告：Notion 頁面風格（標題、屬性、提示框、清單�
   const dl = page.waitForEvent('download');
   await page.getByTestId('ca-export-md').click();
   const md = await (await import('node:fs/promises')).readFile(await (await dl).path(), 'utf8');
-  for (const t of ['## 核心摘要', '【事實】行動版首屏沒有搜尋入口', '## 改善與策略建議', '| P0 | 加入預約後線上付款 |', '## 綜合結論']) expect(md).toContain(t);
+  for (const t of ['## 核心結論', '## 關鍵洞察', '【事實】**轉換流程兩個關卡**：行動版首屏沒有搜尋入口', '## 我方機會', '## 潛在風險', '## 行動建議', 'P0 **加入預約後線上付款**：想立即成交的顧客流向競品']) expect(md).toContain(t);
   expect(md).not.toContain('附錄');
   // 威脅預警的依據可前往威脅頁
-  await page.getByTestId('ca-digest-market').getByRole('button', { name: '威脅預警' }).first().click();
+  await ins.nth(1).getByRole('button', { name: '威脅預警' }).click();
   await expect(page.getByRole('tab', { name: '威脅預警', selected: true })).toBeVisible();
   errors.assertNone();
 });

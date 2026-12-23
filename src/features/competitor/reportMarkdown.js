@@ -197,7 +197,7 @@ export function downloadMarkdown(blocks, name) {
 }
 
 // 綜合報告（報告 Agent）：與畫面相同的 Notion 頁面結構（標題、屬性、提示框、H2／H3、清單、表格），不含附錄
-const TYPE_TXT = { fact: '事實', inference: '推論' };
+const TYPE_TXT = { fact: '事實', inference: '推論', hypothesis: '待驗證' };
 const URG_TXT = { high: '高', medium: '中', low: '低' };
 const srcText = (list = [], sites = []) => {
   const name = (id) => sites.find((s) => s.id === id)?.name || '';
@@ -213,6 +213,7 @@ function buildDigestBlocks({ project: p, results, digest: d }) {
   B.push({ t: 'p', text: `產出時間：${fmtTime(results.report?.createdAt) || '—'}` });
   B.push({ t: 'p', text: `網站：${sites.map(siteName).join('、')}` });
   if (p.description) B.push({ t: 'p', text: `分析說明：${p.description}` });
+  if (d.v === 2) return [...B, ...digestV2Blocks(d, s)];
   B.push({ t: 'h2', text: '核心摘要' });
   if (d.headline) B.push({ t: 'note', text: `**${d.headline}**` });
   if (d.findings.length) B.push({ t: 'ul', items: d.findings.map((x) => `【${TYPE_TXT[x.type]}】${x.text}${s(x)}`) });
@@ -236,6 +237,23 @@ function buildDigestBlocks({ project: p, results, digest: d }) {
   B.push({ t: 'h2', text: '綜合結論' });
   if (d.conclusion?.situation) B.push({ t: 'p', text: d.conclusion.situation });
   if (d.conclusion?.nextSteps?.length) { B.push({ t: 'h3', text: '下一步' }); B.push({ t: 'ol', items: d.conclusion.nextSteps }); }
+  if (d.limitations?.length) B.push({ t: 'p', text: `資料限制：${d.limitations.join('；')}` });
+  return B;
+}
+
+// 綜合報告 v2（Worker 0.43.0 起）：核心結論、關鍵洞察、我方機會、潛在風險、行動建議；「**重點名稱**：內容」
+function digestV2Blocks(d, s) {
+  const B = [];
+  const line = (x, body) => `【${TYPE_TXT[x.basis] || '推論'}】**${x.title}**：${body}${s(x)}`;
+  B.push({ t: 'h2', text: '核心結論' });
+  if (d.conclusion) B.push({ t: 'note', text: d.conclusion });
+  if (d.insights?.length) { B.push({ t: 'h2', text: '關鍵洞察' }); B.push({ t: 'ul', items: d.insights.map((x) => `${line(x, x.point)}${x.soWhat ? `　為何重要：${x.soWhat}` : ''}`) }); }
+  if (d.opportunities?.length) { B.push({ t: 'h2', text: '我方機會' }); B.push({ t: 'ul', items: d.opportunities.map((x) => line(x, x.detail)) }); }
+  if (d.risks?.length) { B.push({ t: 'h2', text: '潛在風險' }); B.push({ t: 'ul', items: d.risks.map((x) => `${['high', 'medium'].includes(x.urgency) ? `〔${URG_TXT[x.urgency]}風險〕` : ''}${line(x, x.detail)}`) }); }
+  if (d.actions?.length) {
+    B.push({ t: 'h2', text: '行動建議' });
+    B.push({ t: 'ol', items: d.actions.map((x) => `${x.priority} **${x.title}**：${x.why}${s(x)}${[x.metric && `成效指標：${x.metric}`, x.cost && `成本${x.cost}`, x.raised && '因高風險威脅提前', x.offTopic && '主題以外'].filter(Boolean).map((t) => `・${t}`).join('')}`) });
+  }
   if (d.limitations?.length) B.push({ t: 'p', text: `資料限制：${d.limitations.join('；')}` });
   return B;
 }

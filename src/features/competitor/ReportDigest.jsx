@@ -1,6 +1,7 @@
 // 綜合報告（報告 Agent 的二次分析結果）：Notion 頁面風格的文件
 // - 版面：單欄置中（最寬 760px）、頁面標題＋屬性列、提示框（Callout）、H2／H3 標題、項目清單、簡單表格、標籤
-// - 章節：核心摘要、關鍵洞察、競爭優劣勢、市場機會與潛在威脅、改善與策略建議、綜合結論（不含附錄）
+// - 章節（v2，Worker 0.43.0 起）：核心結論、關鍵洞察、我方機會、潛在風險、行動建議；舊版報告（v1）沿用原本 6 章
+// - 呈現：「重點名稱：內容」，只有重點名稱粗體；事實／推論／待驗證以標籤區分
 // - 每一項附依據（截圖、市場指標、新聞、威脅預警）；事實與推論以標籤區分；優先順序、急迫性由 Worker 程式計算
 import { Fragment } from 'react';
 import { Box, Link, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
@@ -9,12 +10,14 @@ import { useDevice } from '../../hooks/useDevice';
 import { hostOf } from './constants';
 
 export const DIGEST_CHAPTERS = ['核心摘要', '關鍵洞察', '競爭優劣勢', '市場機會與潛在威脅', '改善與策略建議', '綜合結論'];
-export const usableDigest = (d) => !!(d && !d.insufficient && (d.findings?.length || d.recommendations?.length));
+export const DIGEST_V2_CHAPTERS = ['核心結論', '關鍵洞察', '我方機會', '潛在風險', '行動建議'];
+export const isDigestV2 = (d) => d?.v === 2;
+export const usableDigest = (d) => !!(d && !d.insufficient && (isDigestV2(d) ? (d.insights?.length || d.actions?.length || d.conclusion) : (d.findings?.length || d.recommendations?.length)));
 
 // Notion 色彩（文字、次要文字、分隔線、淺底）與標籤色
 const N = { text: '#37352f', muted: '#787774', line: '#e9e9e7', soft: '#f7f6f3', callout: '#f1f1ef', warn: '#fbf3db' };
 const TAGS = {
-  fact: ['事實', '#337ea9', '#e7f3f8'], inference: ['推論', '#9065b0', '#f4f0f7'],
+  fact: ['事實', '#337ea9', '#e7f3f8'], inference: ['推論', '#9065b0', '#f4f0f7'], hypothesis: ['待驗證', '#cb912f', '#fbf3db'],
   P0: ['P0', '#d44c47', '#fdebec'], P1: ['P1', '#d9730d', '#fbecdd'], P2: ['P2', '#787774', '#f1f1ef'],
   high: ['高', '#d44c47', '#fdebec'], medium: ['中', '#d9730d', '#fbecdd'], low: ['低', '#787774', '#f1f1ef'],
   threat: ['威脅', '#d44c47', '#fdebec'], opportunity: ['機會', '#448361', '#edf3ec'],
@@ -55,11 +58,46 @@ function Sources({ list = [], ev, sites, onGoThreats }) {
   );
 }
 
+// v2：5 段總結。每項一行「重點名稱：內容」＋標籤＋依據；「為何重要」放在下一行次要文字
+const subSx = { fontSize: 14.5, color: N.muted, lineHeight: 1.6, mt: '2px' };
+function DigestV2Body({ d, src }) {
+  const item = (x, body, sub, extra) => (
+    <li key={x.title}><Tag k={x.basis} />{extra}<b>{x.title}：</b>{body}{sub ? <Box sx={subSx}>{sub}{src(x)}</Box> : src(x)}</li>
+  );
+  const urg = (x) => (x.urgency === 'high' || x.urgency === 'medium' ? <Tag k={x.urgency} /> : null);
+  return (<>
+    <H2>{DIGEST_V2_CHAPTERS[0]}</H2>
+    {d.conclusion && <Callout icon={LightbulbOutlined} testid="ca-digest-headline">{d.conclusion}</Callout>}
+    {d.insights.length > 0 && (<>
+      <H2>{DIGEST_V2_CHAPTERS[1]}</H2>
+      <Box component="ul" sx={listSx} data-testid="ca-digest-insights">{d.insights.map((x) => item(x, x.point, x.soWhat && <>為何重要：{x.soWhat}</>))}</Box>
+    </>)}
+    {d.opportunities.length > 0 && (<>
+      <H2>{DIGEST_V2_CHAPTERS[2]}</H2>
+      <Box component="ul" sx={listSx} data-testid="ca-digest-opps">{d.opportunities.map((x) => item(x, x.detail))}</Box>
+    </>)}
+    {d.risks.length > 0 && (<>
+      <H2>{DIGEST_V2_CHAPTERS[3]}</H2>
+      <Box component="ul" sx={listSx} data-testid="ca-digest-risks">{d.risks.map((x) => item(x, x.detail, null, urg(x)))}</Box>
+    </>)}
+    {d.actions.length > 0 && (<>
+      <H2>{DIGEST_V2_CHAPTERS[4]}</H2>
+      <Box component="ol" sx={listSx} data-testid="ca-digest-recs">
+        {d.actions.map((x) => (
+          <li key={x.title}><Tag k={x.priority} /><b>{x.title}：</b>{x.why}
+            <Box sx={subSx}>{[x.metric && `成效指標：${x.metric}`, x.cost && `成本${x.cost}`, x.raised && '因高風險威脅提前', x.offTopic && '主題以外'].filter(Boolean).join('・')}{src(x)}</Box>
+          </li>
+        ))}
+      </Box>
+    </>)}
+  </>);
+}
+
 export default function ReportDigest({ digest: d, project: p, ev, createdAt, onGoThreats }) {
   const { isMobile } = useDevice();
   const sites = p.sites || [];
   const src = (x) => <Sources list={x.sources} ev={ev} sites={sites} onGoThreats={onGoThreats} />;
-  const sw = Array.from({ length: Math.max(d.strengths.length, d.weaknesses.length) }, (_, i) => [d.strengths[i], d.weaknesses[i]]);
+  const sw = isDigestV2(d) ? [] : Array.from({ length: Math.max(d.strengths.length, d.weaknesses.length) }, (_, i) => [d.strengths[i], d.weaknesses[i]]);
   const props = [
     ['產出時間', createdAt ? new Date(createdAt).toLocaleString('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }) : '—'],
     ['網站', <Stack key="s" direction="row" gap={0.75} flexWrap="wrap">{sites.map((s) => <Box key={s.id} component="span" sx={{ px: '6px', borderRadius: '3px', bgcolor: s.isOwn ? '#e7f3f8' : '#f1f1ef', color: s.isOwn ? '#337ea9' : N.text, fontSize: 14, lineHeight: '22px' }}>{s.name}{s.isOwn && !s.name.includes('我方') ? '（我方）' : ''}</Box>)}</Stack>],
@@ -83,7 +121,8 @@ export default function ReportDigest({ digest: d, project: p, ev, createdAt, onG
         </Box>
         <Box component="hr" sx={{ border: 0, borderTop: `1px solid ${N.line}`, my: 2.5 }} />
 
-        {/* 核心摘要 */}
+        {isDigestV2(d) ? <DigestV2Body d={d} src={src} /> : (<>
+        {/* 核心摘要（舊版報告） */}
         <H2>{DIGEST_CHAPTERS[0]}</H2>
         {d.headline && <Callout icon={LightbulbOutlined} testid="ca-digest-headline"><b>{d.headline}</b></Callout>}
         <Box component="ul" sx={listSx} data-testid="ca-digest-findings">
@@ -177,6 +216,7 @@ export default function ReportDigest({ digest: d, project: p, ev, createdAt, onG
         {d.conclusion?.nextSteps?.length > 0 && (<>
           <H3>下一步</H3>
           <Box component="ol" sx={listSx} data-testid="ca-digest-next">{d.conclusion.nextSteps.map((t, i) => <li key={i}>{t}</li>)}</Box>
+        </>)}
         </>)}
         {d.limitations?.length > 0 && <Typography sx={{ fontSize: 14, color: N.muted, mt: 2 }}>資料限制：{d.limitations.join('；')}</Typography>}
       </Box>

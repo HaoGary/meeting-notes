@@ -1,7 +1,7 @@
 // 報告 Agent：整合各分析模組結果做二次分析（去重、找關聯、提煉重點），產生綜合報告
 // - 輸入：比較（我方優缺點、關鍵差異、功能差距）、改善建議、市場洞察（指標與機會）、威脅（含相關事件與新聞）、資料限制
 // - 每項輸入有來源編號（C／H／G／O／D／P／T／E）；AI 只能引用這些編號，不能自己產生事實或數字
-// - 程式負責：來源驗證（沒有來源的事實降為推論或剔除）、數字檢查、優先順序與急迫性計算、來源連結
+// - 程式負責：來源驗證（fact／inference／hypothesis 依來源降級）、數字檢查、跨段落去重、重要性排序、補上未引用的高風險威脅、行動優先順序與急迫性
 import { z } from 'zod';
 import { briefText, profileText, cleanText } from './common.js';
 import { aiHidden, monthWithTrend } from './market.js';
@@ -9,47 +9,52 @@ import { estimateTextTokens } from './context.js';
 
 const LV = { high: '高', medium: '中', low: '低' };
 const ref = z.array(z.string()).describe('引用的來源編號（例如 C1、O2、D3、T1），至少 1 個');
+const basis = z.enum(['fact', 'inference', 'hypothesis']).describe('fact＝來源直接寫出的事實；inference＝綜合多個來源的判斷；hypothesis＝證據不足、需要驗證的假設');
+// 0.43.0：統一為 5 段（核心結論、關鍵洞察、我方機會、潛在風險、行動建議）；移除一句話結論、核心發現、優劣勢、綜合結論與下一步（與其他段落重複）
 export const ReportSchema = z.object({
-  headline: z.string().describe('一句話的局勢判斷，60 字以內'),
-  findings: z.array(z.object({ text: z.string().describe('發現，50 字以內'), type: z.enum(['fact', 'inference']).describe('fact＝來源直接顯示的事實；inference＝由多個來源推論'), refs: ref })).describe('3–5 項最重要的發現，依重要性排序；不可重複'),
+  conclusion: z.string().describe('核心結論：本次分析最重要的判斷，1–2 句、90 字以內；寫局勢與最該處理的一件事，不逐站介紹'),
   insights: z.array(z.object({
-    title: z.string().describe('洞察標題，16 字以內'),
-    finding: z.string().describe('發現：看到什麼，50 字以內'),
-    why: z.string().describe('原因：為什麼會這樣，50 字以內；無法從來源判斷時寫「資料不足以判斷原因」'),
-    impact: z.string().describe('影響：對我方的意義，50 字以內'),
+    title: z.string().describe('重點名稱，14 字以內'),
+    point: z.string().describe('發現：跨競品比較或交叉多個來源後看到的關鍵差異、趨勢或缺口，60 字以內'),
+    soWhat: z.string().describe('為何值得關注：對我方產品、競爭力或使用者體驗的影響，50 字以內；不可重述發現'),
+    basis, refs: ref,
+  })).describe('1–5 則，只留有決策價值的；依重要性排序；三站都有的共通功能、常識性內容不要寫'),
+  opportunities: z.array(z.object({
+    title: z.string().describe('機會名稱，14 字以內'),
+    detail: z.string().describe('值得投入或建立差異化的方向與依據，60 字以內（可延伸我方優勢或補上市場缺口）'),
+    basis, refs: ref,
+  })).describe('0–3 項；與關鍵洞察重複的不要再寫'),
+  risks: z.array(z.object({
+    title: z.string().describe('風險名稱，14 字以內'),
+    detail: z.string().describe('需要優先關注的競爭威脅或我方落後項目，以及可能的影響，60 字以內'),
+    basis, refs: ref,
+  })).describe('0–3 項；與關鍵洞察重複的不要再寫'),
+  actions: z.array(z.object({
+    title: z.string().describe('行動，動詞開頭，18 字以內'),
+    why: z.string().describe('對應哪個洞察、機會或風險（解決什麼），35 字以內'),
+    metric: z.string().describe('成效指標：要看的具體指標，20 字以內'),
     refs: ref,
-  })).describe('2–4 則；優先寫跨模組的關聯（例如競品動態＋市場季節），不要重述單一發現'),
-  strengths: z.array(z.object({ text: z.string().describe('我方相對競品的優勢，40 字以內'), refs: ref })).describe('最多 4 項，合併相似內容'),
-  weaknesses: z.array(z.object({ text: z.string().describe('我方相對競品的劣勢，40 字以內'), refs: ref })).describe('最多 4 項，合併相似內容'),
-  recommendations: z.array(z.object({
-    title: z.string().describe('建議，動詞開頭，18 字以內'),
-    solves: z.string().describe('解決什麼問題或掌握什麼機會，40 字以內'),
-    refs: ref,
-  })).describe('最多 6 項；優先引用既有改善建議（O 編號），相似的合併成一項；不要寫優先級'),
-  conclusion: z.object({
-    situation: z.string().describe('目前競爭局勢，80 字以內'),
-    nextSteps: z.array(z.string().describe('下一步行動，動詞開頭，30 字以內')).describe('3 項，依先後順序'),
-  }),
+  })).describe('1–5 項；優先引用既有改善建議（O 編號），相似的合併；不要寫優先級'),
 });
 
-const INSTRUCTIONS = `你是競品分析報告的主筆，要把各分析模組的結果整合成給主管看的綜合報告。
+const INSTRUCTIONS = `你是資深市場分析師兼產品策略顧問，要把各分析模組的結果做二次分析，產出給主管做決策的總結。
+總結不是前面內容的摘要：要跨競品比較、交叉不同來源（比較、改善建議、市場、口碑、威脅），只留下有決策價值的重點。
 規則（必須遵守）：
-- 只能使用輸入的來源（每項都有編號），不可加入新的事實、數字、品牌印象或外部資訊。
+- 只能使用輸入的來源（每項都有編號），不可加入新的事實、數字、品牌印象或外部資訊；不可為了補齊數量而捏造需求或競品缺點，沒有就少寫。
 - 每一項都要在 refs 寫出依據的來源編號；文字中不要寫編號。
-- 合併重複與相似的內容：同一件事在不同模組出現時只寫一次（例如比較表的缺點與改善建議是同一件事）。
-- 找出跨模組的關聯：例如競品促銷（威脅）＋旺季月份（市場指標）＋我方缺少入口（劣勢）→ 影響放大。
-- 區分事實與推論：fact 只能是來源直接寫出的內容；綜合多個來源得出的判斷是 inference。
-- 功能差距與「未發現」類來源只代表擷取頁面中未見，不等於網站沒有；寫成「擷取頁面未見…」，不可寫成「缺少」「沒有」。
-- 消費者口碑（V 編號）是公開評論的彙整：來源數是文章數，不是評論數或市場比例；標示「單一來源」的主題不可寫成多數消費者的看法；可用來佐證優劣勢、市場機會與建議，但不可單獨證明我方網站的功能缺失。
-- 改善建議標示的類型（已確認缺點、潛在缺點、改善機會、策略差異）要照實沿用：潛在缺點寫成「待確認」，策略差異不寫成我方缺點。
-- 標示「延續優勢」的改善建議是我方已經做得好的地方，寫在優勢，不要放進建議。
-- 有使用者的分析說明時，報告以說明的主題為主；標示「其他」的來源（主題以外）不要放進核心發現、關鍵洞察與主要建議，只能寫在優劣勢。
-- 市場機會與威脅由系統直接帶入報告，不用另外整理；可以在洞察與建議中引用它們的編號。
-- 數字只能照抄來源中的數字，不可自己計算或估計。
-- 人口指標（全國人口，戶籍地）只能說明潛在客群住在哪裡與年齡結構，不可寫成需求、購買力或市場規模，也不可推論競品的客群。
-- 資料限制（例如某競品資料不足）要在局勢判斷或結論中簡短提到。
+- 去重：同一件事只寫在一個段落（洞察、機會、風險擇一）；行動建議可以對應它們，但不要重述內容。
+- 過濾：三站都有的共通功能、常識、單純描述現象而沒有影響的內容不要寫。
+- 每則洞察、機會、風險都要說明為何值得關注與可能的影響，不只描述現象。
+- 標示 basis：fact 只能是來源直接寫出的內容；綜合多個來源得出的判斷是 inference；只有單一來源、「未發現」類來源或 AI 推論支持時寫 hypothesis。
+- 功能差距與「未發現」類來源只代表擷取頁面中未見，不等於網站沒有；寫成「擷取頁面未見…」。
+- 消費者口碑（V 編號）的來源數是文章數，不是評論數或市場比例；標示「單一來源」的主題不可寫成多數消費者的看法，也不可單獨證明我方網站的功能缺失。
+- 改善建議標示的類型要照實沿用：潛在缺點是待確認，策略差異不寫成缺點；標示「延續優勢」的是我方做得好的地方，可寫在機會，不放進行動。
+- 威脅只依系統計算的風險等級判斷急迫性，不可把低風險的一般動態寫成重大威脅。
+- 有使用者的分析說明時，總結以說明的主題為主；標示「其他」的來源（主題以外）不要放進核心結論、洞察與前段行動。
+- 數字只能照抄來源中的數字，不可自己計算或估計；人口指標只能說明潛在客群住在哪裡與年齡結構，不可寫成需求或市場規模。
+- 資料限制（例如某競品資料不足）會由系統列出，不用在結論中重複。
 - 沒有標示我方網站（市場研究）時，不可出現「我方」，改寫成各網站或業界的做法。
-- 文字精簡、直接，不寫背景說明；一律使用繁體中文。`;
+- 文字精簡、直接，不寫背景說明與套話；一律使用繁體中文。`;
 
 const CODE = /(?<![A-Za-z0-9])([CGHOPDTEV])(\d{1,2})(?![A-Za-z0-9])/g;
 const stripCodes = (t) => String(t || '').replace(/[（(]\s*(?:見|依據|來源)?\s*[CGHOPDTEV]\d{1,2}(?:\s*[、,，/／及和與]\s*[CGHOPDTEV]\d{1,2})*\s*[)）]/g, '').replace(CODE, '').replace(/\s{2,}/g, ' ').replace(/\s+([，。、；：])/g, '$1').trim();
@@ -77,7 +82,7 @@ const onTopic = (brief, text) => { if (!brief.size) return true; for (const k of
 /**
  * results：各模組結果（compare／optimize／market／master 的 project 資料）；threats：目前的威脅（含最新評分與相關事件）
  */
-export function buildReportSpec({ project, sites, results, threats = [], events = [], gaps = null, limitations = [], pagesById, model, maxOutputTokens = 8000 }) {
+export function buildReportSpec({ project, sites, results, threats = [], events = [], gaps = null, limitations = [], pagesById, model, maxOutputTokens = 5000 }) {
   const base = { agent: 'report', siteId: null, model, maxOutputTokens, schema: ReportSchema, instructions: INSTRUCTIONS, evidenceFields: [], pagesById, reasoningEffort: 'low' };
   const ok = (d) => (d && !d.insufficient ? d : null);
   const compare = ok(results.compare); const optimize = ok(results.optimize); const market = ok(results.market);
@@ -117,7 +122,7 @@ export function buildReportSpec({ project, sites, results, threats = [], events 
         lines.push(`${code}｜功能差距${o ? '（其他）' : ''}：${g.text}`);
       }
     }
-    if (compare.summary) lines.push(`比較摘要：${compare.summary}`);
+    // 比較摘要不再傳入：內容與上方 C／H／G 來源重複（減少 Token）
   }
   // 改善建議（O）：沿用 Optimize 的優先級、影響、成本；主題以外標示「其他」
   const oByCode = new Map();
@@ -129,7 +134,7 @@ export function buildReportSpec({ project, sites, results, threats = [], events 
     lines.push(`${code}｜改善建議${it.offTopic ? '（其他）' : ''}${it.keep ? '（延續優勢）' : it.defectType ? `（${it.defectType}）` : ''}｜${it.priority}｜影響${it.impact || '—'}｜成本${it.cost || '—'}｜${it.title}：${it.current || it.problem || ''}${it.competitor ? `；競品：${it.competitor}` : ''}`);
   }
   // 市場機會（P）、口碑主題（V）的編號：市場章節由程式直接帶入原文，不由 AI 重寫
-  const pList = []; const pPush = (x, code) => { pList.push({ x, code }); return code; }; const vCodeOf = new Map(); let vocData = null;
+  const pPush = (x, code) => code; const vCodeOf = new Map(); const weakV = new Set(); // weakV：單一來源或只有業界觀點的口碑主題
   // 市場（D 指標、P 機會）
   if (market) {
     for (const m of (market.metrics || []).filter((x) => !aiHidden(x)).slice(0, 20)) {
@@ -138,12 +143,18 @@ export function buildReportSpec({ project, sites, results, threats = [], events 
       lines.push(`${code}｜市場指標｜${m.industry}・${m.label}｜${m.text}${m.period ? `（${m.period}）` : ''}`);
     }
     // 消費者口碑（V）：主題、來源數、觀點；依據為來源連結（公開評論）
-    const voc = market.voc; vocData = voc || null; const vItems = new Map((voc?.items || []).map((x) => [x.code, x]));
+    const voc = market.voc; const vItems = new Map((voc?.items || []).map((x) => [x.code, x]));
     for (const t of (voc?.themes || []).slice(0, 8)) {
       vCodeOf.set(t.id, `V${vCodeOf.size + 1}`);
       const samples = t.samples.map((c) => vItems.get(c)).filter(Boolean);
       const code = add('V', `${t.topic}：${samples.map((x) => x.point).filter(Boolean).join('；')}`, samples.slice(0, 3).map((x) => ({ type: 'link', url: x.url, title: x.title, domain: x.domain })));
+      if (!t.multi) weakV.add(code);
       lines.push(`${code}｜消費者口碑${t.multi ? '' : t.sources ? '（單一來源）' : '（只有業界觀點）'}｜${t.topic}｜消費者心得 ${t.sources}（負面 ${t.negative}、正面 ${t.positive}）｜業界觀點 ${t.views || 0}｜品牌：${t.brands.map((b) => `${b.name} ${b.sources}`).join('、') || '產業整體'}｜觀點：${samples.map((x) => x.point).filter(Boolean).slice(0, 3).join('；')}`);
+    }
+    // 口碑結論中的改善機會與未被滿足的需求（AI 推論，依據為 V 主題）
+    for (const x of (voc?.insights || []).filter((y) => ['改善機會', '未被滿足的需求'].includes(y.kind)).slice(0, 2)) {
+      const refs = (x.refs || []).map((r) => vCodeOf.get(r)).filter(Boolean);
+      if (refs.length) lines.push(`口碑結論（AI 推論${x.weak ? '，證據較弱' : ''}）｜${x.kind}｜${x.text}｜依據 ${refs.join('、')}`);
     }
     for (const x of (market.opportunities || []).slice(0, 4)) lines.push(`${pPush(x, add('P', `${x.title}：${x.detail}`, (x.metrics || []).map((m) => ({ type: 'metric', label: m.label, text: m.text, source: String(m.label).startsWith('全國人口') ? '內政部戶政司' : '財政部' }))))}｜市場機會（AI 推論）｜${x.title}：${x.detail}`);
     for (const w of market.warnings || []) lines.push(`資料限制：${w}`);
@@ -198,30 +209,56 @@ export function buildReportSpec({ project, sites, results, threats = [], events 
     estInputTokens: estimateTextTokens(INSTRUCTIONS + text) + 300, meta: { sources: src.size, tiles: 0, pages: [] },
     postProcess: (o) => {
       dropped = 0;
-      // 核心發現：事實必須引用事實類來源（比較、指標、事件、改善建議的現況），否則改為推論
-      // 核心發現、洞察：只引用主題以外來源（比較、功能差距、改善建議）的不採用；市場與威脅來源不受影響
       const offOnly = (r) => r.refs.every((c) => off.has(c));
       const nfOnly = (x) => x.refs.length > 0 && x.refs.every((c) => nf.has(c) || c[0] === 'H') && x.refs.some((c) => nf.has(c));
-      const findings = (o.findings || []).map((x) => { const r = item(x, ['text']); if (!r) return null; if (offOnly(r)) { dropped++; return null; } const fact = x.type === 'fact' && r.refs.some((c) => FACT_KINDS.includes(c[0])); return { ...r, text: nfOnly(r) ? keepNotFound(r.text) : r.text, type: fact ? 'fact' : 'inference' }; }).filter(Boolean).slice(0, 5);
-      const insights = (o.insights || []).map((x) => item(x, ['title', 'finding', 'why', 'impact'])).filter((x) => x && !offOnly(x)).slice(0, 4);
-      const strengths = (o.strengths || []).map((x) => item(x, ['text'])).filter(Boolean).slice(0, 4);
-      // 只引用「未發現」類來源的劣勢：保留「擷取頁面未見」的前提
-      const weaknesses = (o.weaknesses || []).map((x) => item(x, ['text'])).filter(Boolean).slice(0, 4)
-        .map((x) => (nfOnly(x) ? { ...x, text: keepNotFound(x.text) } : x));
-      // 市場機會與威脅：威脅的急迫性依威脅等級（程式計算）；機會最高為中
-      // 市場機會與威脅（程式帶入原文）：市場洞察的機會、口碑結論中的改善機會與未被滿足的需求、威脅預警
-      const vocOpps = (vocData?.insights || []).filter((x) => ['改善機會', '未被滿足的需求'].includes(x.kind)).slice(0, 2)
-        .map((x) => { const refs = x.refs.map((r) => vCodeOf.get(r)).filter(Boolean); return refs.length ? { kind: 'opportunity', text: x.text, refs, sources: sourcesOf(refs), urgency: 'medium', weak: !!x.weak } : null; }).filter(Boolean);
-      const marketItems = [
-        ...pList.slice(0, 3).map(({ x, code }) => ({ kind: 'opportunity', text: `${x.title}：${x.detail}`, refs: [code], sources: sourcesOf([code]), urgency: 'medium' })),
-        ...vocOpps,
-        ...[...tByCode.entries()].slice(0, 3).map(([code, t]) => ({ kind: 'threat', text: `${t.name}${t.impactText ? `：${String(t.impactText).replace(/\*\*/g, '').replace(/^(若確認|若屬實)[，,、\s]*/, '')}` : ''}`, refs: [code], sources: sourcesOf([code]), urgency: t.level || 'low' })),
-      ].sort((a, b) => ({ high: 0, medium: 1, low: 2 }[a.urgency] - { high: 0, medium: 1, low: 2 }[b.urgency])).slice(0, 6);
-      // 建議：優先順序由程式計算 —— 沿用對應改善建議的優先級（取最高）；對應高風險威脅提高一級；主題以外不列 P0；沒有對應改善建議的最高 P1
-      const recommendations = (o.recommendations || []).map((x) => {
-        const r = item(x, ['title', 'solves']); if (!r) return null;
+      // 證據驗證：fact 必須引用事實類來源；只有「未發現」、單一來源口碑或 AI 市場推論支持的一律為 hypothesis
+      const weakOnly = (r) => r.refs.every((c) => nf.has(c) || c[0] === 'P' || (c[0] === 'V' && weakV.has(c)) || c[0] === 'H');
+      const basisOf = (x, r) => {
+        if (weakOnly(r) && r.refs.some((c) => c[0] !== 'H')) return 'hypothesis';
+        if (x.basis === 'hypothesis') return 'hypothesis';
+        return x.basis === 'fact' && r.refs.some((c) => FACT_KINDS.includes(c[0])) && !nfOnly(r) ? 'fact' : 'inference';
+      };
+      // 重要性：威脅等級、改善建議優先級、跨來源數量（比較／改善建議／市場與口碑／威脅）
+      const GROUP = { C: 'cmp', G: 'cmp', H: 'cmp', O: 'opt', D: 'mkt', P: 'mkt', V: 'mkt', T: 'thr', E: 'thr' };
+      const weightOf = (c) => {
+        if (c[0] === 'T') return { high: 4, medium: 2, low: 0.5 }[tByCode.get(c)?.level] ?? 0.5;
+        if (c[0] === 'O') { const it = oByCode.get(c); return ({ P0: 3, P1: 2, P2: 1 }[it?.priority] ?? 1) + (it?.defectType === '已確認缺點' ? 1 : 0) - (it?.offTopic ? 1.5 : 0); }
+        if ('CGH'.includes(c[0])) return off.has(c) ? 0.2 : 1;
+        return 0.5;
+      };
+      const scoreOf = (r) => r.refs.reduce((n, c) => n + weightOf(c), 0) + (new Set(r.refs.map((c) => GROUP[c[0]])).size - 1);
+      const take = (list, fields, max) => (list || []).map((x) => {
+        const r = item(x, fields); if (!r || offOnly(r)) { if (r) dropped++; return null; }
+        const t = { ...r, basis: basisOf(x, r) };
+        for (const f of fields) if (nfOnly(r)) t[f] = keepNotFound(t[f]);
+        return { ...t, score: scoreOf(r), urgency: urgencyOf(r.refs) };
+      }).filter(Boolean).sort((a, b) => b.score - a.score).slice(0, max + 2);
+      // 跨段落去重：引用來源大幅重疊，或標題有共同關鍵詞且共用核心來源（比較、改善建議、威脅）→ 視為同一件事，保留先出現的段落
+      const CORE = /^[CGHOT]/;
+      const kw = (t) => grams(t);
+      const same = (a, b) => {
+        const A = new Set(a.refs); const inter = b.refs.filter((c) => A.has(c)).length;
+        if (inter / new Set([...a.refs, ...b.refs]).size >= 0.5) return true;
+        const ka = kw(a.title); const sharedKw = [...kw(b.title)].some((g) => ka.has(g));
+        return sharedKw && b.refs.some((c) => CORE.test(c) && A.has(c));
+      };
+      const kept = [];
+      const dedupe = (list, max) => { const out = []; for (const x of list) { if (kept.some((k) => same(k, x))) { dropped++; continue; } kept.push(x); out.push(x); if (out.length >= max) break; } return out; };
+      const insights = dedupe(take(o.insights, ['title', 'point', 'soWhat'], 5), 5);
+      const risks = dedupe(take(o.risks, ['title', 'detail'], 3), 3);
+      // 高風險威脅一定要出現在總結：洞察與風險都沒有引用時，由程式補上（文字取自威脅預警）
+      for (const [code, t] of tByCode) {
+        if (t.level !== 'high' || [...insights, ...risks].some((x) => x.refs.includes(code))) continue;
+        const detail = String(t.impactText || '').replace(/\*\*/g, '').replace(/^(若確認|若屬實)[，,、\s]*/, '');
+        risks.unshift({ title: t.name, detail: detail || '高風險威脅，詳見威脅預警', basis: t.status === 'confirmed' ? 'inference' : 'hypothesis', refs: [code], sources: sourcesOf([code]), score: 4, urgency: 'high', auto: true });
+      }
+      risks.sort((a, b) => ({ high: 0, medium: 1, low: 2 }[a.urgency] ?? 3) - ({ high: 0, medium: 1, low: 2 }[b.urgency] ?? 3) || b.score - a.score);
+      const opportunities = dedupe(take(o.opportunities, ['title', 'detail'], 3), 3);
+      // 行動建議：優先順序由程式計算 —— 沿用對應改善建議的優先級（取最高）；對應高風險威脅提高一級；主題以外不列 P0 並排在後面
+      const actionsAll = (o.actions || []).map((x) => {
+        const r = item(x, ['title', 'why', 'metric']); if (!r) return null;
         const os = r.refs.map((c) => oByCode.get(c)).filter(Boolean);
-        if (os.length && os.every((it) => it.keep)) { dropped++; return null; } // 延續優勢不是建議（已在優勢）
+        if (os.length && os.every((it) => it.keep)) { dropped++; return null; } // 延續優勢不是行動
         let p = os.length ? os.map((it) => it.priority || 'P2').sort((a, b) => RANK[a] - RANK[b])[0] : 'P2';
         const urgency = urgencyOf(r.refs);
         const raised = urgency === 'high' && p !== 'P0';
@@ -231,14 +268,17 @@ export function buildReportSpec({ project, sites, results, threats = [], events 
         const cost = os.length ? os.map((it) => it.cost).filter(Boolean).sort((a, b) => COST[b] - COST[a])[0] || null : null;
         return { ...r, priority: p, raised, urgency, cost, offTopic, actionIds: os.map((it) => it.id) };
       }).filter(Boolean);
-      let p0 = 0; for (const x of recommendations) if (x.priority === 'P0' && ++p0 > 3) x.priority = 'P1'; // 與改善建議相同：P0 最多 3 項
-      recommendations.sort((a, b) => RANK[a.priority] - RANK[b.priority] || (COST[a.cost] ?? 1) - (COST[b.cost] ?? 1));
-      const situation = clean(o.conclusion?.situation); const nextSteps = (o.conclusion?.nextSteps || []).map(clean).filter(Boolean).slice(0, 3);
-      const headline = clean(o.headline);
+      const actions = [];
+      for (const x of actionsAll) { if (actions.some((k) => same(k, x))) { dropped++; continue; } actions.push(x); }
+      let p0 = 0; for (const x of actions) if (x.priority === 'P0' && ++p0 > 3) x.priority = 'P1'; // 與改善建議相同：P0 最多 3 項
+      actions.sort((a, b) => (a.offTopic - b.offTopic) || RANK[a.priority] - RANK[b.priority] || (COST[a.cost] ?? 1) - (COST[b.cost] ?? 1));
+      const conclusion = clean(o.conclusion);
+      const allCodes = [...src.keys()];
+      const strip = ({ score, ...x }) => x; // eslint-disable-line no-unused-vars
       return {
-        headline: numbersIn(headline).length ? '' : headline,
-        findings, insights, strengths, weaknesses, market: marketItems, recommendations: recommendations.slice(0, 6),
-        conclusion: { situation: numbersIn(situation).length ? '' : situation, nextSteps: nextSteps.filter((t) => !numbersIn(t).length) },
+        v: 2,
+        conclusion: numbersOk([conclusion], allCodes) ? conclusion : '',
+        insights: insights.map(strip), opportunities: opportunities.map(strip), risks: risks.map(strip), actions: actions.slice(0, 5),
         limitations: limitations.slice(0, 6), target: own ? { siteId: own.id, name: own.name } : null,
         generatedAt: new Date().toISOString(), _dropped: dropped,
       };

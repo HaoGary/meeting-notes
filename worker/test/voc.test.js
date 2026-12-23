@@ -86,8 +86,9 @@ test('口碑結論：引用的主題必須存在、不可有數字、只引用�
   const text = s.input[0].content[0].text;
   assert.match(text, /V1｜消費者口碑｜客服與售後｜消費者心得 3（負面 2、正面 1）｜業界觀點 0｜品牌：我方鞋店 2｜觀點：客服回覆慢/);
   assert.match(text, /V2｜消費者口碑（單一來源）｜價格/);
-  const r = s.postProcess({ headline: 'h', findings: [{ text: '客服回覆慢是痛點', type: 'fact', refs: ['V1'] }], insights: [], strengths: [], weaknesses: [], market: [], recommendations: [], conclusion: { situation: 's', nextSteps: [] } });
-  assert.deepEqual([r.findings[0].type, r.findings[0].sources], ['inference', [{ type: 'link', url: 'https://www.ptt.cc/a1', title: '客服慢', domain: 'ptt.cc' }]], '口碑彙整是推論，依據為來源連結');
+  const r = s.postProcess({ conclusion: 'c', insights: [{ title: '客服痛點', point: '客服回覆慢是痛點', soWhat: '影響回購', basis: 'fact', refs: ['V1'] }, { title: '價格', point: '價格偏高', soWhat: 'x', basis: 'inference', refs: ['V2'] }], opportunities: [], risks: [], actions: [] });
+  assert.deepEqual([r.insights[0].basis, r.insights[0].sources], ['inference', [{ type: 'link', url: 'https://www.ptt.cc/a1', title: '客服慢', domain: 'ptt.cc' }]], '口碑彙整是推論，依據為來源連結');
+  assert.equal(r.insights.find((x) => x.title === '價格').basis, 'hypothesis', '只有單一來源口碑支持：待驗證');
   assert.ok(aggregateVoc([], sites).themes.length === 0);
 });
 
