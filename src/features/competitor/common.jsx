@@ -78,3 +78,20 @@ export function PreviewNotice({ demo, preview }) {
 // 截圖分析的比較對象沒有網址（shots://）：顯示名稱
 export const isShotsTarget = (s) => /^shots:/.test(s?.url || s?.origin || '');
 export const shortHost = (s) => (isShotsTarget(s) ? s.name : hostOf(s.origin || s.url));
+
+// 彈窗資訊列：「欄位名稱：內容」，只有欄位名稱粗體，每項一行；note 為次要說明（放最下方）
+export function FieldList({ items, note, ...rest }) {
+  return (
+    <Stack gap={0.75} {...rest}>
+      {items.filter(([, v]) => v != null && v !== '').map(([k, v, extra], i) => (
+        <Typography key={`${k}-${i}`} fontSize={13.5} lineHeight={1.7}><b>{k}：</b>{v}{extra}</Typography>
+      ))}
+      {note && <Typography fontSize={12.5} lineHeight={1.7} color="text.secondary" mt={0.25}>{note}</Typography>}
+    </Stack>
+  );
+}
+
+// 缺少的頁面類型：每個網站一行（網站名稱：缺少的類型）
+export const MissingList = ({ missing }) => (
+  <FieldList items={missing.map(({ site, missing: m }) => [site.name, m.map((c) => c.label).join('、')])} />
+);

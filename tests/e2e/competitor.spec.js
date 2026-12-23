@@ -440,7 +440,7 @@ test('截圖分析：建立（需求＋比較對象）、上傳截圖、每個�
   await dlg.getByLabel('第 2 個比較對象名稱').fill('方案 B');
   await dlg.getByRole('checkbox', { name: '我方' }).first().check();
   await dlg.getByRole('button', { name: '下一步' }).click();
-  await expect(dlg.getByText(/建立後到「截圖」分頁/)).toBeVisible();
+  await expect(dlg.getByText(/上傳截圖：建立後在「截圖」分頁上傳/)).toBeVisible();
   await dlg.getByRole('button', { name: '建立專案' }).click();
   await expect(page.getByRole('heading', { name: '報名流程比較' })).toBeVisible();
   // 總覽：需求、比較對象；沒有擷取相關分頁與按鈕
@@ -458,7 +458,7 @@ test('截圖分析：建立（需求＋比較對象）、上傳截圖、每個�
     await page.getByTestId(/^shots-/).filter({ hasText: target }).getByRole('button', { name: '上傳截圖' }).click();
     const md = page.getByRole('dialog');
     await expect(md.getByText(`上傳截圖：${target}`)).toBeVisible();
-    await expect(md.getByText(/每個比較對象最多 6 張/)).toBeVisible();
+    await expect(md.getByText(/最多 6 張（已有/)).toBeVisible();
     await md.getByTestId('manual-file').setInputFiles(files.map((name) => ({ name, mimeType: 'image/png', buffer: png })));
     await md.getByRole('checkbox', { name: /截圖不含個人資料/ }).check();
     await md.getByRole('button', { name: '上傳' }).click();

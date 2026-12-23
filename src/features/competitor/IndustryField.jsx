@@ -67,8 +67,7 @@ export default function IndustryField({ api, project, busy = false }) {
           <Stack gap={0.5} mb={1.5} data-testid="ca-industry-suggest">
             {suggested.map((x) => (
               <Stack key={x.code} direction="row" gap={0.75} alignItems="center" flexWrap="wrap">
-                <SourceChip source={x.source} /><Typography fontSize={13.5} color="text.primary">{x.name}</Typography>
-                {x.reason && <Typography fontSize={12.5} color="text.secondary">{x.reason}</Typography>}
+                <SourceChip source={x.source} /><Typography fontSize={13.5} lineHeight={1.7} color="text.primary"><b>{x.name}{x.reason ? '：' : ''}</b>{x.reason}</Typography>
               </Stack>
             ))}
           </Stack>

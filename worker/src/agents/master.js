@@ -11,7 +11,7 @@ export const MasterSchema = z.object({
   keyPoints: z.array(z.string()).describe('最多 3 條重點，每條 30 字以內的短句；不要重複摘要內容'),
   industries: z.array(z.object({
     code: z.string().describe('產業候選清單中的代碼，原樣照抄'),
-    reason: z.string().describe('20 字以內，依網站內容說明為何屬於此產業'),
+    reason: z.string().describe('15 字以內，只寫網站上的依據（例：販售國內外團體旅遊行程）；不重複產業名稱、不寫「屬於此產業」這類套話'),
   })).describe('只有輸入提供「產業候選清單」時才填 1–3 個；沒有清單時回傳空陣列'),
 });
 

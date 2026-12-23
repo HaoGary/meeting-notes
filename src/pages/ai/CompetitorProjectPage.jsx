@@ -18,7 +18,7 @@ import { AppDialog, ConfirmDialog, loadErrorMessage, useToast } from '../../comp
 import { useDevice } from '../../hooks/useDevice';
 import { IS_SUPABASE } from '../../services/config';
 import { isMarketMode, MAX_KEY_PAGES, MAX_MANUAL_SHOTS, MAX_SHOTS_PER_TARGET, TASK, isShotsProject, cleanFocus, isBusy, missingCoverage, parseKeyPages, quotaFailure, validateSettings } from '../../features/competitor/constants';
-import { Empty, PreviewNotice, ProjectStatusChip } from '../../features/competitor/common';
+import { Empty, FieldList, MissingList, PreviewNotice, ProjectStatusChip } from '../../features/competitor/common';
 import { SettingsFields } from '../../features/competitor/dialogs';
 import OverviewTab from '../../features/competitor/OverviewTab';
 import SitesTab from '../../features/competitor/SitesTab';
@@ -332,61 +332,52 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
       </Menu>
       <AppDialog open={dialog === 'scope'} title="分析範圍" onClose={() => setDialog(null)} maxWidth="sm"
         actions={<><Button color="inherit" onClick={() => setDialog(null)}>取消</Button><Button variant="contained" onClick={saveScope} disabled={acting}>儲存</Button></>}>
-        <Typography fontSize={13.5} mb={2}>修改後需要重新擷取或重新分析才會套用。</Typography>
+        <Typography fontSize={13.5} color="text.secondary" mb={2}>修改後需重新擷取或重新分析才會套用。</Typography>
         {/* 說明：AI 分析時作為比較與建議的重點（不影響擷取哪些頁面） */}
         <Typography component="label" htmlFor="ca-scope-desc" fontSize={13.5} fontWeight={600} display="block" mb={0.75}>說明（選填）</Typography>
         <TextField id="ca-scope-desc" fullWidth multiline minRows={2} value={scopeDesc} onChange={(e) => setScopeDesc(e.target.value)} sx={{ mb: 2.5 }}
-          placeholder="分析目的、想特別注意的地方（AI 分析時會作為比較與建議的重點）" slotProps={{ htmlInput: { maxLength: 200 } }} helperText={`${scopeDesc.length}/200`} />
+          placeholder="分析目的或想特別注意的地方，AI 會優先比較" slotProps={{ htmlInput: { maxLength: 200 } }} helperText={`${scopeDesc.length}/200`} />
         {scope && <SettingsFields value={scope} onChange={setScope} errors={scopeErr} canBudget={!!config?.canBudget} />}
       </AppDialog>
       <AppDialog open={dialog === 'keys'} title={`補上關鍵頁面：${keySite?.name || ''}`} onClose={() => setDialog(null)} maxWidth="sm"
         actions={<><Button color="inherit" onClick={() => setDialog(null)}>取消</Button><Button variant="contained" onClick={saveKeys} disabled={acting}>開始擷取</Button></>}>
-        <Typography fontSize={13.5} mb={1.5}>貼上這個網站的搜尋結果、商品或行程詳情、預訂頁網址。只會擷取這幾頁，其他已擷取的頁面保留；完成後重新 AI 分析即可納入。</Typography>
+        <Typography fontSize={13.5} color="text.secondary" mb={1.5}>只擷取這幾頁，完成後重新 AI 分析即可納入。</Typography>
         <TextField fullWidth multiline minRows={3} autoFocus value={keyText} onChange={(e) => { setKeyText(e.target.value); setKeyErr(''); }} error={!!keyErr}
-          helperText={keyErr || `每行一個網址，最多 ${MAX_KEY_PAGES} 個（已設定 ${keySite?.keyPages?.length || 0} 個），需與 ${keySite?.origin || '網站'} 同網域`}
+          helperText={keyErr || `搜尋結果、商品或行程詳情、預訂頁；每行一個，最多 ${MAX_KEY_PAGES} 個（已設定 ${keySite?.keyPages?.length || 0} 個），需與 ${keySite?.origin || '網站'} 同網域`}
           slotProps={{ htmlInput: { 'aria-label': '關鍵頁面網址', spellCheck: false, style: { fontFamily: 'ui-monospace, monospace', fontSize: 13.5 } } }} />
       </AppDialog>
-      <AppDialog open={dialog === 'coverage'} title="部分頁面類型缺少" onClose={() => setDialog(null)} maxWidth="sm"
+      <AppDialog open={dialog === 'coverage'} title="缺少部分頁面" onClose={() => setDialog(null)} maxWidth="sm"
         actions={<>
           <Button color="inherit" onClick={() => { const first = missing[0]?.site; setDialog(null); if (first) openKey(first); }}>關鍵頁面</Button>
           <Button color="inherit" onClick={() => { const first = missing[0]?.site; setDialog(null); if (first) openManual(first); }}>手動上傳</Button>
           <Button variant="contained" disabled={acting} onClick={() => { setDialog(null); run(() => api.competitor.startAnalysis(p.id), '已開始 AI 分析'); }}>仍要分析</Button>
         </>}>
-        <Typography fontSize={13.5} mb={1}>以下項目缺少需要的頁面：</Typography>
-        <Box component="ul" sx={{ m: 0, pl: 2.5, mb: 1.5, '& li': { fontSize: 13.5, lineHeight: 1.7 } }}>
-          {missing.map(({ site, missing: m }) => <li key={site.id}><b>{site.name}</b>：{m.map((c) => c.label).join('、')}</li>)}
-        </Box>
-        <Typography fontSize={13.5} color="text.secondary">仍要分析時，AI 會依已擷取頁面的文字與截圖判定；找不到的功能顯示為「無」。</Typography>
+        <MissingList missing={missing} />
+        <Typography fontSize={13.5} color="text.secondary" mt={1.5}>仍要分析時，找不到的功能會顯示為「無」。</Typography>
       </AppDialog>
       {/* 重新 AI 分析：同網站內容未變時沿用單站分析結果；可勾選全部重新分析 */}
       <AppDialog open={dialog === 'reanalyze'} title="重新 AI 分析" onClose={() => setDialog(null)} maxWidth="sm"
         actions={<><Button color="inherit" onClick={() => setDialog(null)}>取消</Button>
           <Button variant="contained" disabled={acting} onClick={() => { setDialog(null); run(() => api.competitor.startAnalysis(p.id, { noCache }), '已開始 AI 分析'); }}>開始分析</Button></>}>
-        {missing.length > 0 && (<>
-          <Typography fontSize={13.5} mb={1}>以下項目缺少需要的頁面：</Typography>
-          <Box component="ul" sx={{ m: 0, pl: 2.5, mb: 1.5, '& li': { fontSize: 13.5, lineHeight: 1.7 } }}>
-            {missing.map(({ site, missing: m }) => <li key={site.id}><b>{site.name}</b>：{m.map((c) => c.label).join('、')}</li>)}
-          </Box>
-        </>)}
-        <Typography fontSize={13.5}>網站內容沒有變動時，網站架構與功能分析會沿用之前的結果，不重複計費。</Typography>
+        {missing.length > 0 && <Box mb={1.5}><Typography fontSize={13.5} fontWeight={700} mb={0.5}>缺少頁面</Typography><MissingList missing={missing} /></Box>}
+        <Typography fontSize={13.5} lineHeight={1.7}>網站內容沒變時，沿用上次的架構與功能分析，不重複計費。</Typography>
         <FormControlLabel sx={{ mt: 1 }} control={<Checkbox checked={noCache} onChange={(e) => setNoCache(e.target.checked)} />} label={<Typography fontSize={13.5}>不使用快取，全部重新分析</Typography>} />
       </AppDialog>
       <ManualUploadDialog open={!!manual} site={manual?.site} defaults={manual?.defaults} existing={manual ? manualCount(manual.site.id) : 0} shots={shotsMode} max={shotsMode ? MAX_SHOTS_PER_TARGET : MAX_MANUAL_SHOTS} busy={acting} onClose={() => setManual(null)} onSubmit={saveManual} />
       <ConfirmDialog open={!!delPage} title="刪除手動截圖" confirmText="刪除" onClose={() => setDelPage(null)} onConfirm={removeManual}>
-        <Typography fontSize={13.5}>確定要刪除「{delPage?.title || delPage?.path}」？截圖檔案會一併刪除，無法復原；已產生的分析結果不受影響。</Typography>
+        <Typography fontSize={13.5} lineHeight={1.7}>刪除「{delPage?.title || delPage?.path}」與截圖檔案，無法復原。已產生的分析結果不受影響。</Typography>
       </ConfirmDialog>
       <AppDialog open={!!quota} title="AI 使用額度不足" onClose={() => setQuota(null)} maxWidth="sm"
         actions={<Button variant="contained" onClick={() => setQuota(null)}>我知道了</Button>}>
-        <Stack gap={1.25} data-testid="ca-quota-dialog">
-          <Typography fontSize={13.5} lineHeight={1.7}>OpenAI 帳戶額度不足或已達用量上限，{quota?.items.length ? <b>{quota.items.join('、')}</b> : 'AI 分析'}沒有完成。已完成的分析結果不受影響。</Typography>
-          <Typography fontSize={13.5} lineHeight={1.7}>{canManage
-            ? '請到 OpenAI Platform 的 Billing 頁面儲值，或調高每月用量上限；完成後再按「重新分析」或「重新產生」。'
-            : '請通知系統管理員處理 OpenAI 帳戶額度；處理完成前，重新分析仍會失敗。'}</Typography>
-        </Stack>
+        <FieldList data-testid="ca-quota-dialog" items={[
+          ['未完成', quota?.items.length ? quota.items.join('、') : 'AI 分析'],
+          ['原因', 'OpenAI 帳戶額度不足或已達用量上限'],
+          ['處理方式', canManage ? '到 OpenAI Platform 的 Billing 儲值或調高每月上限，再按「重新分析」或「重新產生」' : '請系統管理員處理 OpenAI 帳戶額度，處理前重新分析仍會失敗'],
+        ]} note="已完成的分析結果不受影響。" />
       </AppDialog>
       <ConfirmDialog open={dialog === 'recrawl'} title="全部重新擷取" confirmText="重新擷取" onClose={() => setDialog(null)}
         onConfirm={() => { setDialog(null); run(() => api.competitor.startCrawl(p.id), '已開始重新擷取'); }}>
-        <Typography fontSize={13.5}>目前擷取的頁面與截圖會被取代（手動上傳的截圖保留）。已產生的分析報告會保留在歷史紀錄。</Typography>
+        <Typography fontSize={13.5} lineHeight={1.7}>目前的頁面與截圖會被取代；手動上傳的截圖與歷史報告保留。</Typography>
       </ConfirmDialog>
       <ConfirmDialog open={dialog === 'delete'} title="刪除分析專案" onClose={() => setDialog(null)} busy={acting}
         onConfirm={async () => {
@@ -394,7 +385,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
           setActing(true);
           try { await api.competitor.remove(p.id); toast(`已刪除「${p.name}」`); onBack(); } catch (e) { toast(e.message, 'error'); setActing(false); }
         }}>
-        <Typography fontSize={13.5}>確定要刪除「{p.name}」？擷取的頁面、截圖、分析結果與報告都會刪除，無法復原；已產生的 AI 費用紀錄會保留在「平台費用管理」。</Typography>
+        <Typography fontSize={13.5} lineHeight={1.7}>刪除「{p.name}」的頁面、截圖、分析結果與報告，無法復原。AI 費用紀錄保留在「平台費用管理」。</Typography>
       </ConfirmDialog>
     </Box>
   );

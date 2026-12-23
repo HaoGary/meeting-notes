@@ -47,7 +47,7 @@ export default function ManualUploadDialog({ open, site, existing = 0, max = MAX
   return (
     <AppDialog open={open} title={`${shots ? '上傳截圖' : '手動上傳截圖'}：${site?.name || ''}`} onClose={onClose} maxWidth="sm"
       actions={<><Button color="inherit" onClick={onClose}>取消</Button><Button variant="contained" onClick={submit} disabled={busy}>上傳</Button></>}>
-      <Typography fontSize={13.5} mb={1.5}>{shots ? '上傳這個比較對象的截圖（例如流程圖、首頁）。多張時依選擇順序代表步驟；看不清楚的文字 AI 可能讀錯，建議寬度至少 1,000px。' : '用於系統擷取不到的頁面（需登入、被網站阻擋、要點選才出現）。分析時會標示「依手動截圖」，完成後重新 AI 分析即可納入。'}</Typography>
+      <Typography fontSize={13.5} color="text.secondary" mb={1.5}>{shots ? '多張時依選擇順序代表步驟；文字太小 AI 可能讀錯，建議寬度至少 1,000px。' : '用於系統擷取不到的頁面（需登入、被阻擋、要點選才出現），上傳後重新 AI 分析即可納入。'}</Typography>
       <Stack gap={2}>
         <Stack direction={{ xs: 'column', sm: 'row' }} gap={1.5}>
           <TextField select size="small" label="頁面類型" value={category} onChange={(e) => setCategory(e.target.value)} sx={{ flex: 1 }}>
@@ -63,7 +63,7 @@ export default function ManualUploadDialog({ open, site, existing = 0, max = MAX
             <input hidden type="file" multiple accept={Object.keys(MANUAL_TYPES).join(',')} onChange={pick} data-testid="manual-file" />
           </Button>
           <Typography fontSize={12.5} color={err.files ? 'error.main' : 'text.secondary'} mt={0.75}>
-            {err.files || `PNG、JPG、WebP，單張 ${MAX_MANUAL_MB}MB 以內；每個${shots ? '比較對象' : '網站'}最多 ${max} 張（已有 ${existing} 張）。多張時依順序代表操作步驟。`}
+            {err.files || `PNG、JPG、WebP，單張 ${MAX_MANUAL_MB}MB 以內；最多 ${max} 張（已有 ${existing} 張）`}
           </Typography>
           {files.length > 0 && (
             <Stack direction="row" gap={1} mt={1} flexWrap="wrap">
@@ -85,7 +85,7 @@ export default function ManualUploadDialog({ open, site, existing = 0, max = MAX
           slotProps={{ htmlInput: { spellCheck: false, style: { fontFamily: 'ui-monospace, monospace', fontSize: 13.5 } } }} />
         <Box>
           <FormControlLabel control={<Checkbox checked={agree} onChange={(e) => setAgree(e.target.checked)} />}
-            label={<Typography fontSize={13.5}>截圖不含個人資料（姓名、電話、Email、訂單編號等），已遮蔽或裁掉</Typography>} />
+            label={<Typography fontSize={13.5}>截圖不含個人資料（姓名、電話、Email、訂單編號），或已遮蔽</Typography>} />
           {err.agree && <Typography fontSize={12.5} color="error.main" ml={4}>{err.agree}</Typography>}
         </Box>
       </Stack>
