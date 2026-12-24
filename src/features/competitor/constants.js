@@ -115,7 +115,7 @@ export const AGENTS = [
   { key: 'research', label: 'Website Research Agent', desc: '網站架構、頁面分類與導覽', scope: 'site' },
   { key: 'function', label: 'Function Analysis Agent', desc: '功能清單、操作流程、表單與互動', scope: 'site', focus: 'function' },
   { key: 'rwd', label: 'RWD Agent', desc: 'Desktop／Mobile 響應式差異', scope: 'site', focus: 'rwd' },
-  { key: 'compare', label: 'Competitor Comparison Agent', desc: '多網站比較矩陣', scope: 'project' },
+  { key: 'compare', label: 'Competitor Comparison Agent', desc: '跨網站比較：關鍵差異、各站優弱勢、重要功能', scope: 'project' },
   { key: 'optimize', label: 'Optimization Agent', desc: '改善建議與優先級', scope: 'project' },
   // 流程規劃：Worker 記在 agent = function、site_id = null（資料表的 agent 欄位有固定清單）
   { key: 'flowplan', label: 'Flow Planning Agent', desc: '跨競品功能整合與建議流程', scope: 'project', focus: 'function', runAgent: 'function' },
@@ -259,7 +259,7 @@ export function reportChapters({ project, results = {} }) {
   const shots = project?.settings?.mode === 'shots';
   const list = [
     { key: 'summary', title: '整體分析摘要' },
-    // 競品比較、功能差異、優先改善建議整合為一章（功能矩陣、體驗面向、依主題合併的改善建議、各網站詳細分析）
+    // 競品比較、功能差異、優先改善建議整合為一章（功能矩陣、依主題合併的改善建議、各網站詳細分析；截圖分析另有體驗面向）
     { key: 'diff', title: isMarketMode(project) ? '競品差異與值得參考的做法' : '競品差異與改善機會' },
     results.function?.project?.kind === 'flowplan' && { key: 'flowplan', title: '建議功能與流程' },
     !shots && usable(results.market?.project) && { key: 'market', title: '市場數據與產品機會' },

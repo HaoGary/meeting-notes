@@ -53,11 +53,9 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   await expect(fg.getByText(/相關改善/)).toHaveCount(0); // 展開內容不附截圖與連結
   await expect(fg.getByRole('button', { name: /^查看依據截圖：/ })).toHaveCount(0);
   await expect(fg.getByLabel('示範旅行社 B：有').first()).toBeVisible(); // 圖示的狀態給螢幕閱讀器
-  // 體驗面向（原競品比較）：領先／相近／較弱，點列看各品牌做法
-  const tp = page.getByTestId('ca-diff-topics');
-  await tp.getByTestId('ca-diff-row').first().click();
-  await expect(tp.getByTestId('ca-diff-detail')).toContainText('首屏即有搜尋');
-  await expect(tp.getByTestId('ca-diff-detail')).not.toContainText(/領先|相近|較弱|做法：/);
+  // 體驗面向：網站分析不再產生與顯示（Worker 0.43.2；示範資料有舊資料也不顯示）
+  await expect(page.getByTestId('ca-diff-topics')).toHaveCount(0);
+  await expect(page.getByText('體驗面向', { exact: true })).toHaveCount(0);
   // 整合改善建議：依主題分組，預設只顯示主題、說明、優先級；展開看每一項（保留原優先級、成本、來源）
   const themes = page.getByTestId('ca-theme');
   await expect(themes.first()).toContainText('P0強化搜尋與篩選');
@@ -270,8 +268,8 @@ test('報告列印：網站分組、表格不超出頁寬', async ({ page }) => 
   await expect(rep.locator('h2')).toHaveText(['1. 整體分析摘要', '2. 競品差異與改善機會', '3. 建議功能與流程', '4. 市場數據與產品機會']);
   await expect(rep.locator('h3')).toHaveText(['規劃摘要', '建議功能', '建議流程']);
   await expect(rep.locator('.MuiPaper-outlined')).toHaveCount(0);
-  // 比較面向只顯示名稱，不顯示副標（結論句）
-  await expect(rep.getByText('首屏搜尋入口', { exact: true }).first()).toBeVisible();
+  // 體驗面向不再顯示（Worker 0.43.2）
+  await expect(rep.getByText('首屏搜尋入口', { exact: true })).toHaveCount(0);
   await expect(page.getByText('B 首屏即可搜尋；我方行動版搜尋落在第二屏。')).toHaveCount(0);
   await expect(page.getByText('各站最具代表性的項目')).toHaveCount(0);
   // 表格（參考 Claude）：桌機完整顯示；較窄時只有表格區左右滑動，頁面不被撐寬
@@ -795,9 +793,8 @@ test('報告匯出到 Notion：複製（HTML＋Markdown）與下載 .md，章節
   const file = await dl;
   // 檔名為「專案名稱-第 N 次分析.md」；測試環境的 headless Chromium 不保留中文檔名，只檢查內容
   const md = await (await import('node:fs/promises')).readFile(await file.path(), 'utf8');
-  for (const t of ['# ', '## 1. 整體分析摘要', '## 2. 競品差異與改善機會', '### 功能差異', '### 體驗面向', '### 整合改善建議', '## 3. 建議功能與流程']) expect(md).toContain(t);
-  expect(md).toMatch(/\| 比較面向 \| 示範旅行社 A（我方） \| 示範旅行社 B \|/);
-  expect(md).toContain('首屏目的地搜尋');
+  expect(md).not.toContain('體驗面向'); for (const t of ['# ', '## 1. 整體分析摘要', '## 2. 競品差異與改善機會', '### 功能差異', '### 整合改善建議', '## 3. 建議功能與流程']) expect(md).toContain(t);
+  expect(md).not.toMatch(/\| 比較面向 \|/);
   // 複製：剪貼簿同時有 HTML（表格）與 Markdown
   await page.getByTestId('ca-export-notion').click();
   await page.getByTestId('ca-export-copy').click();

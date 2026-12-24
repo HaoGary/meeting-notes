@@ -62,7 +62,7 @@ export function buildReportBlocks({ project: p, results, threats = null, digest 
     table(['', '重點'], SWOT_CELLS.map(([k, label]) => { const x = swot[k]; return [`${k} ${label}`, x.items.length ? x.items.map((y, i) => `${i + 1}. ${y.text}${y.sub ? `（${y.sub}）` : ''}`).join('；') + (x.more ? `；另有 ${x.more} 項` : '') : x.empty]; }));
   }
 
-  // 2. 競品差異與改善機會：指標與洞察 → 功能差異 → 體驗面向 → 依主題整合的改善建議 → 各網站詳細分析（內容與畫面相同）
+  // 2. 競品差異與改善機會：指標與洞察 → 功能差異 →（截圖分析才有）體驗面向 → 依主題整合的改善建議（內容與畫面相同）
   h(2, chap('diff'));
   const fsplit = featureSplit(core, sites);
   const themes = groupThemes(actionPlan);
@@ -75,7 +75,7 @@ export function buildReportBlocks({ project: p, results, threats = null, digest 
       featureTable(fsplit.diff);
       if (fsplit.same.length) note(`各站狀態相同：${fsplit.same.map((x) => `${x.feature}（${VAL[x.values?.[sites[0].id]] || '無分析'}）`).join('、')}。`);
     }
-    const topics = (c?.rows || []).filter((r) => r.cells);
+    const topics = shots ? (c?.rows || []).filter((r) => r.cells) : []; // 網站分析不再輸出體驗面向（Worker 0.43.2）
     if (topics.length) {
       h(3, '體驗面向');
       table(['比較面向', ...sites.map(siteName)], topics.map((r) => [r.topic, ...sites.map((s) => {

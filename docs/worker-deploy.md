@@ -43,7 +43,7 @@ unzip -q meeting-notes.zip && cd meeting-notes/worker
 
 ```bash
 gcloud artifacts repositories create ca --repository-format=docker --location=$REGION --description="競品分析 Worker"
-gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.43.0 .
+gcloud builds submit --tag $REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.43.2 .
 ```
 
 （第一次建置約 5–8 分鐘；之後更新只要重跑 `gcloud builds submit`，版本號改成新的）
@@ -81,7 +81,7 @@ gcloud run jobs update ca-worker --region=$REGION --update-secrets=TAVILY_API_KE
 
 ```bash
 gcloud run jobs create ca-worker \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.43.0 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.43.2 --region=$REGION \
   --service-account=ca-worker@$PROJECT_ID.iam.gserviceaccount.com \
   --cpu=2 --memory=4Gi --task-timeout=3600 --max-retries=0 --tasks=1 \
   --set-env-vars=SUPABASE_URL=https://lvfpljcpyajhkdpzxcde.supabase.co,CONCURRENCY=2,MAX_RUNTIME_MIN=50 \
@@ -117,7 +117,7 @@ gcloud secrets add-iam-policy-binding ca-trigger-secret \
 
 # 部署喚醒服務
 gcloud run deploy ca-trigger \
-  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.43.0 --region=$REGION \
+  --image=$REGION-docker.pkg.dev/$PROJECT_ID/ca/worker:0.43.2 --region=$REGION \
   --service-account=ca-dispatcher@$PROJECT_ID.iam.gserviceaccount.com \
   --command=node --args=src/trigger.js \
   --cpu=1 --memory=512Mi --min-instances=0 --max-instances=1 --concurrency=10 \
@@ -254,6 +254,8 @@ unset TRIGGER_SECRET
 - 0.17.0：功能判定改由 AI 依頁面文字與截圖判定：除圖片為主的頁面外，其他擷取頁面也附截圖（每種頁面類型先取 1 張，每站最多 8 張；功能分析每站約多 US$0.003–0.01）；看完仍找不到的功能標為「無」。報告不再顯示「未擷取」「未驗證」。不需執行 SQL；需重新分析才會套用
 - 0.18.0：新增流程規劃（跨競品功能整合與建議流程）：單站功能分析後，以強模型看各站截圖（Desktop 優先、有 Mobile 一併附上，合計最多 24 張）與功能分析摘要，依使用情境整合功能並規劃建議流程；競品觀察的功能與節點附原始截圖，AI 補充的標示「AI 規劃建議」。結果與執行紀錄記在 function／site_id = null（不改資料表）。每次分析約多 US$0.10–0.35。不需執行 SQL；需重新分析
 - 0.18.1：建立專案時填寫的「說明」交給競品比較、改善建議、結論摘要與流程規劃，作為分析重點（只依擷取資料判斷，不推測看不到的內容）；不影響擷取哪些頁面。不需執行 SQL；需重新分析
+- 0.43.2：競品比較（compare）不再產生「體驗面向」矩陣（面向 × 網站的領先／相近／較弱與優缺點），改為 2–4 條關鍵差異（供改善建議、結論摘要、報告使用）；比較與報告的輸出上限 8000 → 5000 tokens，預算保留同步調低。截圖分析的體驗面向不受影響。包含 0.43.1 的變更。不需執行 SQL
+- 0.43.1：端對端測試修正——改善建議說「我方沒有／未顯示」某項內容，但我方擷取頁面文字出現該內容的關鍵詞時，改為待確認（潛在缺點）、影響降一級並附上頁面原文（實測：首頁有「熱門關鍵字」卻建議加入熱門搜尋提示）；報告引用待確認的建議時一律標為待驗證；口碑分類加入產業脈絡，排除目的地當地消費、其他國家市場與無關新聞（實測：韓國觀光宰客貼文被當成旅行社價格不透明的依據）。口碑快取 7 天內仍沿用舊分類，需要時在市場洞察按「重新產生」。不需執行 SQL
 - 0.43.0：報告 Agent 改為 5 段總結（核心結論、關鍵洞察、我方機會、潛在風險、行動建議），移除與其他段落重複的一句話結論、核心發現、優劣勢、綜合結論與下一步（輸出上限 8000 → 5000 tokens）；不再傳入與 C／H／G 重複的比較摘要；程式新增 basis 驗證（事實／推論／待驗證，證據不足自動降級）、跨段落去重、依威脅等級／建議優先級／跨來源數量排序、未被引用的高風險威脅自動補進潛在風險、主題以外的行動排在最後。舊報告照原樣顯示，新報告在下次分析或重新產生市場洞察時產生。包含 0.42.3、0.42.4 的變更。不需執行 SQL
 - 0.42.4：產業建議的理由改為 15 字以內、只寫網站上的依據，不重複產業名稱（顯示在「確認產業」彈窗）。包含 0.42.3 的變更，尚未部署 0.42.3 時直接部署 0.42.4 即可。不需執行 SQL
 - 0.42.3：威脅分析 AI 不再產生畫面沒用到的 summary、why、purpose（減少輸出 Token）；補充規則：一般動態不過度解讀（寫「影響有限，持續觀察」）、缺少證據或我方資料一定寫待確認、成效指標要寫可量測的指標。評分仍由程式計算。不需執行 SQL

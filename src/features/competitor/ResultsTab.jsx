@@ -15,7 +15,7 @@ import SouthRounded from '@mui/icons-material/SouthRounded';
 import DragHandleRounded from '@mui/icons-material/DragHandleRounded';
 import { buildActionPlan } from './actionPlan';
 import { SWOT_CELLS, buildSwot } from './swot';
-import { chapterLabel, cleanSourceNote, isMarketMode, reportChapters } from './constants';
+import { chapterLabel, cleanSourceNote, isMarketMode, isShotsProject, reportChapters } from './constants';
 import { Section } from './OverviewTab';
 import { DOC_TABLE_SX, useDoc } from './doc';
 import { VAL, VERDICT, staleEvidence, useEvidence } from './ResultTabs';
@@ -152,7 +152,8 @@ function ActionDetail({ it, market, thumb, compact = false }) {
   );
 }
 
-// ── 2. 競品差異與改善機會：指標＋洞察 → 功能差異矩陣（含體驗面向，點列展開）｜整合改善建議（依主題） → 各網站詳細分析（收合） ──
+// ── 2. 競品差異與改善機會：指標＋洞察 → 功能差異矩陣（點列展開）｜整合改善建議（依主題） → 各網站詳細分析（收合） ──
+// 體驗面向（面向 × 網站的領先／相近／較弱）：Worker 0.43.2 起網站分析不再產生，只在截圖分析（沒有功能矩陣）顯示
 // 部分：半實心圓
 const HalfDot = () => <Box component="svg" viewBox="0 0 16 16" sx={{ width: 15, height: 15 }} aria-hidden><circle cx="8" cy="8" r="6.5" fill="none" stroke="#b45309" strokeWidth="1.6" /><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="#b45309" /></Box>;
 // 說明去掉來源備註（例如「（依手動截圖）」「（依頁面截圖）」）
@@ -168,14 +169,14 @@ function Metric({ label, value, sub, color }) {
   );
 }
 
-function DiffMatrix({ c, sites, results, report }) {
+function DiffMatrix({ c, sites, results, report, shots = false }) {
   const [mode, setMode] = useState('diff');
   const [open, setOpen] = useState({});
   const matrix = useMemo(() => coreMatrix(c), [c]);
   const f = useMemo(() => featureSplit(matrix, sites), [matrix, sites]);
   const rows = mode === 'diff' ? f.diff : mode === 'same' ? f.same : matrix;
   const shown = report ? matrix : rows;
-  const topics = (c?.rows || []).filter((r) => r.cells);
+  const topics = shots ? (c?.rows || []).filter((r) => r.cells) : []; // 網站分析不顯示體驗面向（舊資料也不顯示）
   const toggle = (k) => setOpen((o) => ({ ...o, [k]: !o[k] }));
   const fnOf = (s, name) => (results.function?.[s.id]?.features || []).find((x) => x.name === name);
   const mob = !report; // 畫面版（M39 設計稿，桌機同步）：欄名可換兩行、展開框較緊湊；報告維持原樣
@@ -319,7 +320,7 @@ function ThemeList({ themes, market, thumb, report, openTheme, setOpenTheme }) {
   );
 }
 
-function DiffOpportunitySection({ results, sites, c, o, plan, chips, thumb, report, market, title }) {
+function DiffOpportunitySection({ results, sites, c, o, plan, chips, thumb, report, market, title, shots = false }) {
   const [openTheme, setOpenTheme] = useState(null);
   const { isMobile } = useDevice();
   const themes = useMemo(() => groupThemes(plan), [plan]);
@@ -337,7 +338,7 @@ function DiffOpportunitySection({ results, sites, c, o, plan, chips, thumb, repo
           <Metric label={market ? '參考做法' : '改善主題'} value={`${themes.filter((t) => t.id !== 'keep').length} 類`} />
         </Box>
         <Box sx={{ display: 'grid', gridTemplateColumns: isMobile || report ? 'minmax(0,1fr)' : 'minmax(0, 6fr) minmax(0, 5fr)', gap: 3, mt: 2 }}>
-          {c ? <DiffMatrix c={c} sites={sites} results={results} report={report} /> : <NoData>沒有競品比較結果</NoData>}
+          {c ? <DiffMatrix c={c} sites={sites} results={results} report={report} shots={shots} /> : <NoData>沒有競品比較結果</NoData>}
           <Box minWidth={0}>
             <Typography fontSize={14.5} fontWeight={700} mb={0.75}>{market ? '值得參考的做法' : '整合改善建議'}</Typography>
             {o ? <ThemeList themes={themes} market={market} thumb={thumb} report={report} openTheme={openTheme} setOpenTheme={setOpenTheme} /> : <NoData>沒有產生{market ? '可參考的做法' : '改善建議'}</NoData>}
@@ -375,7 +376,7 @@ export default function ResultsTab({ project, results, pages, report = false, li
         </Alert>
       )}
       {on('summary') && <SummarySection c={c} m={m} items={items} sites={sites} market={market} title={chapterLabel(chapters, 'summary')} links={report ? [] : links} swot={swot} chips={ev.chips} swotLinks={report ? [] : links} />}
-      {(on('diff') || on('compare') || on('actions')) && <DiffOpportunitySection results={results} sites={sites} c={c} o={o} plan={plan} chips={ev.chips} thumb={ev.thumb} report={report} market={market} title={labels.diff || chapterLabel(chapters, 'diff')} />}
+      {(on('diff') || on('compare') || on('actions')) && <DiffOpportunitySection results={results} sites={sites} c={c} o={o} plan={plan} chips={ev.chips} thumb={ev.thumb} report={report} market={market} shots={isShotsProject(project)} title={labels.diff || chapterLabel(chapters, 'diff')} />}
       {!c && !o && !m && <Alert severity="info" sx={{ fontSize: 13.5 }}>沒有跨網站比較。</Alert>}
       {ev.dialog}
     </Stack>

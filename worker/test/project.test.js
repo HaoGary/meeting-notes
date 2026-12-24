@@ -57,25 +57,22 @@ test('Compare：引用換成依據、無效引用剔除、各站優弱勢只能�
   assert.match(spec.input[0].content[0].text, /S1＝我方（我方）/);
   const out = spec.postProcess({
     summary: `我方首屏較弱（${own}）。`,
-    rows: [
-      { topic: '首屏搜尋', takeaway: '競品B 首屏即可搜尋', cells: [{ site: 'S1', verdict: 'lag', pros: [], cons: ['手機首屏只有輪播'], facts: [own] }, { site: 'S2', verdict: 'lead', pros: ['首屏即有搜尋'], cons: [], facts: [comp] }] },
-      { topic: '引用別站', takeaway: 'x', cells: [{ site: 'S1', verdict: 'lead', pros: ['用競品的事實'], cons: [], facts: [comp] }, { site: 'S2', verdict: 'par', pros: ['x'], cons: [], facts: [comp] }] },
-      { topic: '編造', takeaway: 'x', cells: [{ site: 'S1', verdict: 'lead', pros: ['x'], cons: [], facts: ['F999'] }, { site: 'S2', verdict: 'lag', pros: [], cons: ['x'], facts: ['F999'] }] },
+    highlights: [
+      { title: '首屏搜尋', detail: '競品B 首屏即可搜尋', facts: [own, comp] },
+      { title: '編造', detail: 'x', facts: ['F999'] },
+      { title: '未確認', detail: '我方會員流程無法確認', facts: [own] },
     ],
     perSite: [{ site: 'S1', strengths: [{ text: '引用別站', facts: [comp] }], weaknesses: [{ text: '首屏沒有搜尋', facts: [own] }] }, { site: 'S2', strengths: [{ text: '首屏搜尋', facts: [comp] }], weaknesses: [{ text: '重複擷取影響判讀', facts: [comp] }, { text: '未見完整詳情頁', facts: [comp] }] }],
     dataGaps: [],
   });
   assert.equal(out.summary, '我方首屏較弱。');
-  // 矩陣：每格依據必須是該網站自己的事實；不成立的格子改為資料不足；少於 2 格有效的列剔除
-  assert.deepEqual(out.rows.map((r) => r.topic), ['首屏搜尋']);
-  assert.deepEqual(out.rows[0].cells.a, { verdict: 'lag', pros: [], cons: ['手機首屏只有輪播'], text: '待改善：手機首屏只有輪播', evidence: [{ siteId: 'a', pageId: 'a1', device: 'mobile' }] });
-  assert.deepEqual(out.rows[0].cells.b.pros, ['首屏即有搜尋']);
-  assert.equal(out.rows[0].cells.b.verdict, 'lead');
+  // 0.43.2 起不再產生體驗面向矩陣：rows 為空陣列；關鍵差異必須有有效事實編號，資料不足的不採用
+  assert.deepEqual(out.rows, []);
   assert.equal(out.highlights.length, 1); assert.deepEqual(out.highlights[0].sites, ['我方', '競品B']);
   // 已引用的單站發現（畫面「重點發現」不再重複）
   assert.ok(out.cited.includes('a|uiux:issue:0')); assert.ok(out.cited.includes('b|uiux:strength:0')); assert.equal(out.highlights[0].detail, '競品B 首屏即可搜尋');
   assert.deepEqual(out.perSite.a.strengths, []); assert.equal(out.perSite.a.weaknesses[0].evidence[0].pageId, 'a1');
-  assert.equal(out._dropped, 6);
+  assert.equal(out._dropped, 3);
   // 系統擷取問題不是網站缺點：移到資料限制
   assert.deepEqual(out.perSite.b.weaknesses, []); assert.deepEqual(out.dataGaps, ['競品B：重複擷取影響判讀']);
   assert.ok(out.unverified.b.includes('未見完整詳情頁'), '「未見」不是缺點：移到未驗證項目');
@@ -83,6 +80,25 @@ test('Compare：引用換成依據、無效引用剔除、各站優弱勢只能�
   // 少於 2 個網站有結果：資料不足
   const one = buildFacts({ sites: [sites[0]], results: siteResults, pagesById });
   assert.match(buildCompareSpec({ project: { name: 'P' }, sites: [sites[0]], facts: one, pagesById, model: 'gpt-5.5' }).insufficient, /少於 2/);
+});
+
+test('Optimize：「我方沒有」與我方頁面文字矛盾時改為待確認並降一級（旅遊官網搜尋功能第 17 次實測：首頁有「熱門關鍵字」卻建議加入熱門搜尋提示）', async () => {
+  const { presentInOwnText } = await import('../src/agents/optimize.js');
+  assert.equal(presentInOwnText('強化熱門搜尋提示', ['更多活動 搜 尋 連假攻略 熱門關鍵字 銀山溫泉 關東']), '更多活動搜尋連假攻略熱門關鍵字銀山溫泉關');
+  assert.equal(presentInOwnText('加入線上付款', ['首頁 行程 價格 聯絡我們']), null);
+  assert.equal(presentInOwnText('補上功能', ['功能 頁面']), null, '泛用詞不算');
+  const F = buildFacts({ sites, results: siteResults, pagesById });
+  const own = F.facts.find((f) => f.siteId === 'a' && f.kind === 'issue').id;
+  const withText = new Map([...pagesById].map(([k, v]) => [k, k === 'a1' ? { ...v, text_excerpt: '首頁 搜 尋 連假攻略 熱門關鍵字 銀山溫泉 關東 郵輪' } : v]));
+  const spec = buildOptimizeSpec({ project: { name: 'P', settings: { tasks: ['find', 'convert'] } }, sites, facts: F, compare: null, pagesById: withText, model: 'gpt-5.5' });
+  const item = (title, o = {}) => ({ area: 'UI/UX', title, current: '首頁搜尋框在第二屏', competitor: null, gap: '入口較晚出現', solution: '移到首屏', task: 'find', metric: '搜尋使用率', impact: '高', cost: '低', ownFacts: [own], compFacts: [], ...o });
+  const out = spec.postProcess({ items: [item('強化熱門搜尋提示', { current: '首頁有搜尋入口，資料未顯示熱門搜尋提示' }), item('移動搜尋框')], dataGaps: [] });
+  const by = Object.fromEntries(out.items.map((x) => [x.title, x]));
+  assert.equal(by['強化熱門搜尋提示'].defectType, '潛在缺點');
+  assert.equal(by['強化熱門搜尋提示'].impact, '中', '影響降一級');
+  assert.match(by['強化熱門搜尋提示'].verify, /擷取頁面文字有「.*熱門關鍵字.*」，請確認是否已提供/);
+  assert.equal(by['移動搜尋框'].defectType, '已確認缺點', '沒有「我方沒有」敘述的不檢查');
+  assert.equal(out.contradicted, 1);
 });
 
 test('Optimize（比較模式）：必要欄位、我方依據、假設語氣、未驗證、程式計算優先順序', () => {
@@ -154,12 +170,11 @@ test('未驗證：卡關點分 observed／unverified；無法確認的不進事�
   assert.ok(F.unverified.a.includes('預約：是否需登入'));
   const spec = buildCompareSpec({ project: { name: 'P' }, sites, facts: F, pagesById, model: 'gpt-5.5' });
   const fa = F.facts.find((f) => f.siteId === 'a').id; const fb = F.facts.find((f) => f.siteId === 'b').id;
-  const out = spec.postProcess({ summary: 's', rows: [{ topic: '預訂', takeaway: 't', cells: [{ site: 'S1', verdict: 'lag', pros: [], cons: ['欄位多', '會員證據不足', '價格資訊未發現'], facts: [fa] }, { site: 'S2', verdict: 'lead', pros: ['清楚'], cons: [], facts: [fb] }] }],
-    perSite: [{ site: 'S1', strengths: [], weaknesses: [{ text: '表單驗證未確認', facts: [fa] }, { text: '欄位多', facts: [fa] }] }], dataGaps: [] });
-  assert.deepEqual(out.rows[0].cells.a.cons, ['欄位多']);
+  const out = spec.postProcess({ summary: 's', highlights: [{ title: '預訂', detail: '競品B 預訂流程較清楚', facts: [fa, fb] }],
+    perSite: [{ site: 'S1', strengths: [], weaknesses: [{ text: '表單驗證未確認', facts: [fa] }, { text: '欄位多', facts: [fa] }, { text: '價格資訊未發現', facts: [fa] }] }], dataGaps: [] });
+  assert.deepEqual(out.highlights.map((h) => h.title), ['預訂']);
   assert.deepEqual(out.perSite.a.weaknesses.map((x) => x.text), ['欄位多']);
-  assert.ok(out.unverified.a.includes('預訂：會員證據不足'));
-  assert.ok(out.unverified.a.includes('預訂：價格資訊未發現'), '「未發現」＝擷取頁面中沒看到，移到未驗證');
+  assert.ok(out.unverified.a.includes('價格資訊未發現'), '「未發現」＝擷取頁面中沒看到，移到未驗證');
   assert.ok(out.unverified.a.includes('表單驗證未確認'));
 });
 
@@ -194,7 +209,7 @@ const router = ({ failCompare = false } = {}) => {
       uiux: () => ({ summary: 's', scores: { firstImpression: sc(site === 'a' ? 60 : 80, site), navigation: sc(70, site), readability: sc(70, site), cta: sc(60, site), trust: sc(60, site), accessibility: sc(60, site) },
         strengths: [{ text: '優點', evidence: [{ pageId: p('1'), device: 'desktop' }] }], issues: [{ title: '首屏問題', severity: 'high', detail: 'd', recommendation: 'r', evidence: [{ pageId: p('1'), device: 'desktop' }] }], dataGaps: [] }),
       function: () => ({ summary: 's', features: [{ name: '線上付款', value: site === 'b' ? 'yes' : 'not_found', detail: 'd', evidence: site === 'b' ? [{ pageId: 'b2' }] : [] }], flows: [], formIssues: [], dataGaps: [] }),
-      compare: () => { if (failCompare) throw Object.assign(new Error('boom'), { status: 500 }); return { summary: '比較摘要', rows: [{ topic: '首屏', takeaway: '差異', cells: [{ site: 'S1', verdict: 'lag', pros: [], cons: ['首屏問題'], facts: ['F1'] }, { site: 'S2', verdict: 'lead', pros: ['較好'], cons: [], facts: ['F3'] }] }], perSite: [{ site: 'S1', strengths: [], weaknesses: [{ text: '首屏', facts: ['F1'] }] }], dataGaps: [] }; },
+      compare: () => { if (failCompare) throw Object.assign(new Error('boom'), { status: 500 }); return { summary: '比較摘要', highlights: [{ title: '首屏', detail: '差異', facts: ['F1', 'F3'] }], perSite: [{ site: 'S1', strengths: [], weaknesses: [{ text: '首屏', facts: ['F1'] }] }], dataGaps: [] }; },
       optimize: () => ({ items: [{ area: '功能', title: '補上線上付款', current: '我方擷取頁面中未發現線上付款', competitor: '競品B 提供線上付款', gap: '少了付款', solution: '串接付款', task: 'convert', metric: '線上成交數', impact: '高', cost: '高', ownFacts: ['M1'], compFacts: [] },
         { area: 'UI/UX', title: '首屏', current: '首屏問題', competitor: null, gap: '首屏較弱', solution: 's', task: 'find', metric: '跳出率', impact: '中', cost: '低', ownFacts: ['F1'], compFacts: [] }], dataGaps: [] }),
       master: () => ({ summary: '總結', keyPoints: ['重點一'] }),
@@ -277,11 +292,11 @@ test('預算：單站分析保留跨網站分析的費用；預算太少時跨�
   const reserve = projectReserve(pricing, models);
   assert.ok(reserve > 0.2 && reserve < 0.6, `保留 ${reserve}`);
   const store = await mkProjectStore();
-  const out = await runAnalysis({ store, project: store.db.project, runNo: 1, budgetUsd: 0.12, models, callModel: router(), log: () => {} });
+  const out = await runAnalysis({ store, project: store.db.project, runNo: 1, budgetUsd: 0.07, models, callModel: router(), log: () => {} });
   const st = Object.fromEntries(store.db.agentRuns.filter((r) => !r.site_id).map((r) => [r.agent, r.status]));
   assert.equal(st.compare, 'skipped'); assert.match(store.db.agentRuns.find((r) => r.agent === 'compare').note, /預算不足/);
   assert.ok(out.limitations.some((l) => l.startsWith('競品比較未完成')));
-  assert.ok(out.spent <= 0.12);
+  assert.ok(out.spent <= 0.07); // 0.43.2 比較的輸出上限降為 5000，預算門檻同步調低
   assert.match(store.db.reports[0].summary, /AI 結論摘要未完成/);
 });
 

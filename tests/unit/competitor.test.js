@@ -126,12 +126,11 @@ describe('buildReportBlocks／toMarkdown／toHtml（匯出到 Notion）', () => 
     const heads = blocks.filter((b) => b.t === 'h2').map((b) => b.text);
     expect(heads).toEqual(reportChapters({ project, results }).map((x) => x.label));
   });
-  it('競品差異：功能差異（未觀察到）、體驗面向（判定＋做法／待改善）；| 與換行會跳脫', () => {
+  it('競品差異：功能差異（未觀察到）；網站分析不輸出體驗面向（舊資料有也不輸出）；| 與換行會跳脫', () => {
     expect(md).toContain('| 功能 | 甲站（我方） | 乙站｜分店 | 挑選理由 |');
     expect(md).toContain('| 站內搜尋 | 有 | 未觀察到 | 先找到想喝的飲料 |');
-    expect(md).toContain('| 比較面向 | 甲站（我方） | 乙站｜分店 |');
-    expect(md).toMatch(/\| 首屏搜尋 \| ▲領先；做法：1\. 首屏即可搜尋 \|/);
-    expect(md).toContain('待改善：1. 搜尋在第二屏');
+    expect(md).not.toContain('體驗面向');
+    expect(md).not.toContain('| 比較面向 |');
     expect(md).not.toContain('各網站詳細分析');
     expect(md).toContain('我方優勢 1 項・功能差異 1 項・改善主題 1 類');
     expect(md).not.toContain('綜合洞察');
