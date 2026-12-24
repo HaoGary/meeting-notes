@@ -75,3 +75,22 @@ export function featureSplit(matrix = [], sites = []) {
 
 // 功能列與改善主題的關聯（同一組關鍵字）
 export const themeIdOfFeature = (name) => themeOfText(name)[0];
+
+// ── 分析結果（決策優先）──
+// 優先行動：改善建議依 P0→P1→P2 排序（同級維持原順序）取前 n 項；其他發現、延續優勢不列入
+const PRI_ORDER = ['P0', 'P1', 'P2'];
+export const topActions = (plan, n = 3) => (plan?.items || [])
+  .filter((it) => !it.offTopic && it.defectType !== '延續優勢')
+  .map((it, i) => ({ it, i, p: PRI_ORDER.includes(it.priority) ? PRI_ORDER.indexOf(it.priority) : 9 }))
+  .sort((a, b) => a.p - b.p || a.i - b.i).slice(0, n).map((x) => x.it);
+
+// 結論的數量標籤 [文字, 語意色]：沒有功能矩陣（截圖分析）不顯示功能差異；威脅、市場機會有才顯示
+export function conclusionCounts({ matrixCount, diff, themes = [], hasOptimize, market, threats, opportunities }) {
+  const high = (threats || []).filter((t) => t.level === 'high').length;
+  return [
+    ...(matrixCount ? [[`功能差異 ${diff} 項`, 'neutral']] : []),
+    ...(hasOptimize ? [[`${market ? '參考做法' : '改善主題'} ${themes.filter((t) => t.id !== 'keep').length} 類`, 'neutral']] : []),
+    ...(high ? [[`高風險威脅 ${high}`, 'negative']] : []),
+    ...(opportunities ? [[`市場機會 ${opportunities}`, 'info']] : []),
+  ];
+}

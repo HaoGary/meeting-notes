@@ -21,7 +21,7 @@ import { DOC_TABLE_SX, useDoc } from './doc';
 import { VERDICT, staleEvidence, useEvidence } from './ResultTabs';
 import { useDevice } from '../../hooks/useDevice';
 import { coreMatrix } from './coreMatrix';
-import { featureSplit, groupThemes } from './opportunity';
+import { conclusionCounts, featureSplit, groupThemes, topActions } from './opportunity';
 import { TONE, Tag, pair } from './ui';
 
 const ok = (d) => (d && !d.insufficient ? d : null);
@@ -86,12 +86,6 @@ function SummarySection({ c, m, title, swot = null }) {
 }
 
 // ── 1. 整體分析摘要（畫面版，決策優先）：左＝結論、重點、數量標籤；右＝優先行動前 3 項（點「看依據」展開對應建議）──
-const PRI_ORDER = ['P0', 'P1', 'P2'];
-const topActions = (plan, n = 3) => (plan.items || [])
-  .filter((it) => !it.offTopic && it.defectType !== '延續優勢')
-  .map((it, i) => ({ it, i, p: PRI_ORDER.includes(it.priority) ? PRI_ORDER.indexOf(it.priority) : 9 }))
-  .sort((a, b) => a.p - b.p || a.i - b.i).slice(0, n).map((x) => x.it);
-
 function ConclusionSection({ c, m, title, market, actions, counts, onEvidence, onAll }) {
   const summary = m?.summary || c?.summary;
   return (
@@ -138,7 +132,7 @@ function ConclusionSection({ c, m, title, market, actions, counts, onEvidence, o
   );
 }
 
-// ── 4. 優先改善建議（同樣的格線表格樣式；點列展開問題、方案、效益） ──
+// ── 改善建議的共用常數與內容 ──
 const PRI_CHIP = { P0: pair('negative'), P1: pair('caution'), P2: pair('neutral') };
 
 // market：市場研究模式（沒有我方網站）→ 標題改為「值得參考的做法」、不分 P0–P2，依採用網站數排序
@@ -163,7 +157,6 @@ const refRows = (it) => [
   ...(it.raisedFrom ? [['優先級', `原為 ${it.raisedFrom}，因對應高風險威脅調升為 ${it.priority}`]] : []),
 ];
 
-// 其他來源建議：市場洞察、威脅中沒有對應到上方項目的建議（完整保留，不遺失）
 // 建議的完整內容（我方現況、競品做法、差距、截圖、驗證指標、判斷依據…）
 // compact（畫面版）：只留重點——我方現況、競品做法、影響、改善做法、驗證指標，類型／嚴重度／判斷依據併成一行；報告維持完整欄位
 function ActionDetail({ it, market, thumb, compact = false }) {
@@ -199,7 +192,7 @@ function ActionDetail({ it, market, thumb, compact = false }) {
   );
 }
 
-// ── 2. 競品差異與改善機會：指標＋洞察 → 功能差異矩陣（點列展開）｜整合改善建議（依主題） → 各網站詳細分析（收合） ──
+// ── 功能差異矩陣（點列展開各站說明）──
 // 體驗面向（面向 × 網站的領先／相近／較弱）：Worker 0.43.2 起網站分析不再產生，只在截圖分析（沒有功能矩陣）顯示
 // 說明去掉來源備註（例如「（依手動截圖）」「（依頁面截圖）」）
 const cleanNote = cleanSourceNote;
@@ -215,15 +208,12 @@ function MatrixFilter({ mode, setMode, diff, all }) {
   );
 }
 
-// heading=false：標題與篩選由外層卡片顯示（mode／setMode 由外層傳入）
-function DiffMatrix({ c, sites, results, report, shots = false, heading = true, mode: modeProp, setMode: setModeProp }) {
-  const [modeState, setModeState] = useState('diff');
-  const mode = modeProp ?? modeState; const setMode = setModeProp ?? setModeState;
+// 畫面版：標題與篩選（mode）在外層卡片標題列；報告版：自帶標題、列出全部功能
+function DiffMatrix({ c, sites, results, report, shots = false, mode = 'diff' }) {
   const [open, setOpen] = useState({});
   const matrix = useMemo(() => coreMatrix(c), [c]);
   const f = useMemo(() => featureSplit(matrix, sites), [matrix, sites]);
-  const rows = mode === 'diff' ? f.diff : matrix;
-  const shown = report ? matrix : rows;
+  const shown = report || mode === 'all' ? matrix : f.diff;
   const topics = shots ? (c?.rows || []).filter((r) => r.cells) : []; // 網站分析不顯示體驗面向（舊資料也不顯示）
   const toggle = (k) => setOpen((o) => ({ ...o, [k]: !o[k] }));
   const fnOf = (s, name) => (results.function?.[s.id]?.features || []).find((x) => x.name === name);
@@ -280,12 +270,7 @@ function DiffMatrix({ c, sites, results, report, shots = false, heading = true, 
   return (
     <Box data-testid="ca-feature-gap">
       {matrix.length > 0 && (<>
-        {heading && (
-          <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1} flexWrap="wrap" mb={0.5}>
-            <Typography fontSize={15} fontWeight={700}>功能差異</Typography>
-            {!report && <MatrixFilter mode={mode} setMode={setMode} diff={f.diff.length} all={matrix.length} />}
-          </Stack>
-        )}
+        {report && <Typography fontSize={15} fontWeight={700} mb={0.5}>功能差異</Typography>}
         {headRow('功能')}
         {shown.map((m) => rowBtn(`f-${m.feature}`, m.feature, sites.map((s) => valCell(m.values?.[s.id], s)), (
           siteRows(sites.filter((s) => m.values?.[s.id] === 'yes').map((s) => ({ s, text: cleanNote(fnOf(s, m.feature)?.detail) })).filter((x) => x.text))
@@ -310,7 +295,7 @@ function DiffMatrix({ c, sites, results, report, shots = false, heading = true, 
 }
 
 // 改善建議（依主題）：主題列＝優先級、名稱、市場／威脅標籤、項目數與成本；展開為建議卡片（桌機 2 欄）
-// 卡片先顯示 現況／做法／成效指標，點「詳細」看完整依據與截圖；報告全部展開
+// 卡片先顯示 現況／做法／成效指標，點「詳細依據」看完整依據與截圖；報告全部展開
 const CARD_TAGS = ['其他發現', '市場', '威脅']; // 「改善建議」是預設來源，不另外標示
 function ThemeList({ themes, market, thumb, report, openTheme, setOpenTheme, openItem, setOpenItem }) {
   const priChip = (p) => (p ? <Tag c={PRI_CHIP[p.split('／')[0]] || pair('neutral')} label={p} /> : null);
@@ -376,7 +361,7 @@ function DiffOpportunitySection({ results, sites, c, o, themes, f, thumb, report
   const [mode, setMode] = useState('diff');
   const matrixCount = f.diff.length + f.same.length;
   if (!c && !o) return <Section title={title}><Box p={2}><NoData>資料不足：{results.compare?.project?.reason || '沒有進行競品比較'}</NoData></Box></Section>;
-  const themeList = o ? <ThemeList themes={themes} market={market} thumb={thumb} report={report} openTheme={openTheme} setOpenTheme={setOpenTheme} openItem={openItem} setOpenItem={setOpenItem} /> : <Box px={2.5} pb={2}><NoData>沒有產生{market ? '可參考的做法' : '改善建議'}</NoData></Box>;
+  const themeList = o ? <ThemeList themes={themes} market={market} thumb={thumb} report={report} openTheme={openTheme} setOpenTheme={setOpenTheme} openItem={openItem} setOpenItem={setOpenItem} /> : <Box sx={{ px: { xs: 1.5, sm: 2.5 }, py: 1.5 }}><NoData>沒有產生{market ? '可參考的做法' : '改善建議'}</NoData></Box>;
   const matrix = c ? <DiffMatrix c={c} sites={sites} results={results} report={report} shots={shots} /> : <NoData>沒有競品比較結果</NoData>;
   const themeCount = themes.filter((t) => t.id !== 'keep').length;
   const themeHead = (
@@ -403,7 +388,7 @@ function DiffOpportunitySection({ results, sites, c, o, themes, f, thumb, report
     <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0,1fr)', md: swot && c ? 'minmax(0,7fr) minmax(0,5fr)' : 'minmax(0,1fr)' }, gap: 1.5, alignItems: 'start' }}>
       {c && (
         <Section title={matrixCount ? '功能差異' : '比較結果'} extra={matrixCount ? <MatrixFilter mode={mode} setMode={setMode} diff={f.diff.length} all={matrixCount} /> : null}>
-          <Box sx={{ p: { xs: 1.5, sm: 2 }, pt: { xs: 0.5, sm: 0.5 } }}><DiffMatrix c={c} sites={sites} results={results} report={false} shots={shots} heading={false} mode={mode} setMode={setMode} /></Box>
+          <Box sx={{ p: { xs: 1.5, sm: 2 }, pt: { xs: 0.5, sm: 0.5 } }}><DiffMatrix c={c} sites={sites} results={results} report={false} shots={shots} mode={mode} /></Box>
         </Section>
       )}
       {swot && <Section title="SWOT"><Box sx={{ p: { xs: 1.5, sm: 2 } }}><SwotBlock swot={swot} links={swotLinks} heading={false} /></Box></Section>}
@@ -443,14 +428,7 @@ export default function ResultsTab({ project, results, pages, report = false, li
     scrollTo(`ca-rec-${it.id}`);
   };
   const showAll = () => { if (!openTheme && themes[0]) setOpenTheme(themes[0].id); scrollTo('ca-themes-anchor'); };
-  const highThreats = (threats || []).filter((t) => t.level === 'high').length;
-  const opps = ok(results.market?.project)?.opportunities?.length || 0;
-  const counts = [
-    ...(c ? [[`功能差異 ${f.diff.length} 項`, 'neutral']] : []),
-    ...(o ? [[`${market ? '參考做法' : '改善主題'} ${themes.filter((t) => t.id !== 'keep').length} 類`, 'neutral']] : []),
-    ...(highThreats ? [[`高風險威脅 ${highThreats}`, 'negative']] : []),
-    ...(opps ? [[`市場機會 ${opps}`, 'info']] : []),
-  ];
+  const counts = conclusionCounts({ matrixCount: f.diff.length + f.same.length, diff: f.diff.length, themes, hasOptimize: !!o, market, threats, opportunities: ok(results.market?.project)?.opportunities?.length || 0 });
   const plain = (t) => (report ? t : String(t || '').replace(/^\d+\.\s*/, '')); // 畫面不編號（章節編號只用在報告）
   const summaryTitle = plain(chapterLabel(chapters, 'summary'));
   return (

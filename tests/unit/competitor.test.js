@@ -426,3 +426,25 @@ describe('來源備註不顯示', () => {
     expect(cleanSourceNote('依截圖比較（競品）')).toBe('依截圖比較（競品）');
   });
 });
+
+import { topActions, conclusionCounts } from '../../src/features/competitor/opportunity.js';
+describe('分析結果（決策優先）：優先行動與數量標籤', () => {
+  const it_ = (id, priority, extra = {}) => ({ id, priority, title: id, ...extra });
+  it('優先行動：依 P0→P1→P2 排序、同級維持原順序，最多 3 項；排除其他發現與延續優勢', () => {
+    const plan = { items: [it_('a', 'P1'), it_('b', 'P0'), it_('keep', 'P0', { defectType: '延續優勢' }), it_('off', 'P0', { offTopic: true }), it_('c', 'P0'), it_('d', 'P2')] };
+    expect(topActions(plan).map((x) => x.id)).toEqual(['b', 'c', 'a']);
+    expect(topActions(plan, 5).map((x) => x.id)).toEqual(['b', 'c', 'a', 'd']);
+    expect(topActions({ items: [] })).toEqual([]);
+  });
+  it('數量標籤：沒有功能矩陣（截圖分析）時不顯示「功能差異 0 項」；有威脅、市場機會才顯示', () => {
+    const themes = [{ id: 'search' }, { id: 'keep' }];
+    expect(conclusionCounts({ matrixCount: 0, diff: 0, themes, hasOptimize: true, market: false, threats: [], opportunities: 0 }))
+      .toEqual([['改善主題 1 類', 'neutral']]);
+    expect(conclusionCounts({ matrixCount: 5, diff: 3, themes, hasOptimize: true, market: false, threats: [{ level: 'high' }, { level: 'low' }], opportunities: 2 }))
+      .toEqual([['功能差異 3 項', 'neutral'], ['改善主題 1 類', 'neutral'], ['高風險威脅 1', 'negative'], ['市場機會 2', 'info']]);
+    expect(conclusionCounts({ matrixCount: 5, diff: 0, themes, hasOptimize: false, market: true, threats: null, opportunities: 0 }))
+      .toEqual([['功能差異 0 項', 'neutral']]); // 有矩陣、各站相同：0 項是有意義的結果
+    expect(conclusionCounts({ matrixCount: 0, diff: 0, themes, hasOptimize: true, market: true, threats: null, opportunities: 0 }))
+      .toEqual([['參考做法 1 類', 'neutral']]);
+  });
+});
