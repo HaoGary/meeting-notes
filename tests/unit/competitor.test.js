@@ -126,9 +126,10 @@ describe('buildReportBlocks／toMarkdown／toHtml（匯出到 Notion）', () => 
     const heads = blocks.filter((b) => b.t === 'h2').map((b) => b.text);
     expect(heads).toEqual(reportChapters({ project, results }).map((x) => x.label));
   });
-  it('競品差異：功能差異（未觀察到）；網站分析不輸出體驗面向（舊資料有也不輸出）；| 與換行會跳脫', () => {
+  it('競品差異：功能差異只分有／無；網站分析不輸出體驗面向（舊資料有也不輸出）；| 與換行會跳脫', () => {
     expect(md).toContain('| 功能 | 甲站（我方） | 乙站｜分店 | 挑選理由 |');
-    expect(md).toContain('| 站內搜尋 | 有 | 未觀察到 | 先找到想喝的飲料 |');
+    expect(md).toContain('| 站內搜尋 | 有 | 無 | 先找到想喝的飲料 |');
+    expect(md).not.toMatch(/部分|未觀察到/);
     expect(md).not.toContain('體驗面向');
     expect(md).not.toContain('| 比較面向 |');
     expect(md).not.toContain('各網站詳細分析');
@@ -404,6 +405,16 @@ describe('競品差異與改善機會：主題分組與功能矩陣', () => {
     const f = featureSplit(m, sites);
     expect([f.diff.length, f.same.length, f.ownLead.map((x) => x.feature), f.allHave.length]).toEqual([2, 1, ['評價／口碑'], 1]);
     expect([themeIdOfFeature('評價／口碑'), themeIdOfFeature('線上付款'), themeIdOfFeature('多語系')]).toEqual(['trust', 'order', 'other']);
+  });
+  it('功能狀態只分有／無：部分算有，其餘（未觀察到、未驗證、缺資料）算無', async () => {
+    const { coreMatrix } = await import('../../src/features/competitor/coreMatrix.js');
+    const c = { keyFeatures: { items: [{ feature: '站內搜尋' }] }, matrix: [{ feature: '站內搜尋', values: { a: 'partial', b: 'not_found', c: 'unverified', d: 'yes' } }, { feature: '其他', values: { a: 'yes' } }] };
+    const m = coreMatrix(c);
+    expect(m).toHaveLength(1);
+    expect(m[0].values).toEqual({ a: 'yes', b: 'no', c: 'no', d: 'yes' });
+    expect(featureSplit(m, [{ id: 'a' }, { id: 'd' }]).diff).toHaveLength(0);
+    expect(featureSplit(m, [{ id: 'a' }, { id: 'e' }]).diff).toHaveLength(1); // 缺資料＝無
+    expect(c.matrix[0].values.a).toBe('partial'); // 不改動原始資料
   });
 });
 

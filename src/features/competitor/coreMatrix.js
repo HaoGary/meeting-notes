@@ -2,4 +2,10 @@
 import { CORE_FEATURES } from './constants';
 
 export const keyFeatureNames = (c) => (c?.keyFeatures?.items?.length ? c.keyFeatures.items.map((x) => x.feature) : CORE_FEATURES);
-export const coreMatrix = (c) => { const names = keyFeatureNames(c); return (c?.matrix || []).filter((m) => names.includes(m.feature)); };
+// 功能狀態只分「有／無」：有（含部分提供）→ yes；未觀察到、沒有、未驗證、沒有分析 → no
+export const binaryValue = (v) => (v === 'yes' || v === 'partial' ? 'yes' : 'no');
+export const coreMatrix = (c) => {
+  const names = keyFeatureNames(c);
+  return (c?.matrix || []).filter((m) => names.includes(m.feature))
+    .map((m) => ({ ...m, values: Object.fromEntries(Object.entries(m.values || {}).map(([k, v]) => [k, binaryValue(v)])) }));
+};

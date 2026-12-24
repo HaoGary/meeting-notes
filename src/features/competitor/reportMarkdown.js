@@ -4,11 +4,12 @@
 // - 內容全部取自已存的分析結果，不另外呼叫 AI；章節編號與畫面相同
 import { buildActionPlan } from './actionPlan';
 import { SWOT_CELLS, buildSwot } from './swot';
-import { CORE_FEATURES, chapterLabel, isMarketMode, reportChapters } from './constants';
+import { chapterLabel, isMarketMode, reportChapters } from './constants';
+import { coreMatrix } from './coreMatrix';
 import { featureSplit, groupThemes } from './opportunity';
 
 const ok = (d) => (d && !d.insufficient ? d : null);
-const VAL = { yes: '有', partial: '部分', not_found: '未觀察到', no: '沒有', unverified: '未驗證' };
+const VAL = { yes: '有', no: '無' }; // 功能狀態只分有／無（coreMatrix 已轉換）
 const cleanNote = (t) => String(t || '').replace(/[（(]依[^（）()]{0,8}截圖[）)]/g, '').trim(); // 來源備註不輸出
 const VERDICT_TXT = { lead: '▲領先', par: '●相近', lag: '▼較弱' };
 const SRC = { observed: '競品觀察', ai: 'AI 規劃建議' };
@@ -43,8 +44,7 @@ export function buildReportBlocks({ project: p, results, threats = null, digest 
   const LV = { high: '高', medium: '中', low: '低' };
   const refText = (x) => [...x.refs.market.map((m) => `市場：${m.marketFinding}${m.metrics?.length ? `（${m.metrics.map((y) => `${y.label} ${y.text}`).join('；')}）` : ''}`),
     ...x.refs.threats.map((t) => `威脅：${t.name}（${LV[t.level]} ${t.score}）`), ...(x.raisedFrom ? [`原為 ${x.raisedFrom}，因高風險威脅調升`] : [])].join('；');
-  const keyNames = c?.keyFeatures?.items?.length ? c.keyFeatures.items.map((x) => x.feature) : CORE_FEATURES;
-  const core = (c?.matrix || []).filter((x) => keyNames.includes(x.feature));
+  const core = coreMatrix(c);
 
   // 封面
   h(1, p.name);
@@ -73,7 +73,7 @@ export function buildReportBlocks({ project: p, results, threats = null, digest 
     if (core.length) {
       h(3, '功能差異');
       featureTable(fsplit.diff);
-      if (fsplit.same.length) note(`各站狀態相同：${fsplit.same.map((x) => `${x.feature}（${VAL[x.values?.[sites[0].id]] || '無分析'}）`).join('、')}。`);
+      if (fsplit.same.length) note(`各站狀態相同：${fsplit.same.map((x) => `${x.feature}（${VAL[x.values?.[sites[0].id]] || '無'}）`).join('、')}。`);
     }
     const topics = shots ? (c?.rows || []).filter((r) => r.cells) : []; // 網站分析不再輸出體驗面向（Worker 0.43.2）
     if (topics.length) {
@@ -106,7 +106,7 @@ export function buildReportBlocks({ project: p, results, threats = null, digest 
   function featureTable(list) {
     const reason = (name) => c.keyFeatures?.items?.find((x) => x.feature === name)?.reason;
     table(['功能', ...sites.map(siteName), ...(c.keyFeatures?.items?.length ? ['挑選理由'] : [])],
-      list.map((x) => [x.feature, ...sites.map((s) => VAL[x.values?.[s.id]] || '無分析'), ...(c.keyFeatures?.items?.length ? [reason(x.feature) || ''] : [])]));
+      list.map((x) => [x.feature, ...sites.map((s) => VAL[x.values?.[s.id]] || '無'), ...(c.keyFeatures?.items?.length ? [reason(x.feature) || ''] : [])]));
   }
 
   // 5. 建議功能與流程

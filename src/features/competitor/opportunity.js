@@ -62,13 +62,13 @@ export function groupThemes(plan) {
 }
 
 const ABSENT = ['not_found', 'no'];
-const differs = (m, sites) => new Set(sites.map((s) => m.values?.[s.id] ?? 'none')).size > 1;
+const differs = (m, sites) => new Set(sites.map((s) => m.values?.[s.id] ?? 'no')).size > 1;
 export function featureSplit(matrix = [], sites = []) {
   const own = sites.find((s) => s.isOwn);
   return {
     diff: matrix.filter((m) => differs(m, sites)),
     same: matrix.filter((m) => !differs(m, sites)),
-    ownLead: own ? matrix.filter((m) => m.values?.[own.id] === 'yes' && sites.some((s) => !s.isOwn && ABSENT.includes(m.values?.[s.id] ?? 'not_found'))) : [],
+    ownLead: own ? matrix.filter((m) => m.values?.[own.id] === 'yes' && sites.some((s) => !s.isOwn && ABSENT.includes(m.values?.[s.id] ?? 'no'))) : [],
     allHave: matrix.filter((m) => sites.every((s) => m.values?.[s.id] === 'yes')),
   };
 }
