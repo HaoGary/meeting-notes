@@ -139,6 +139,28 @@ export function classifyDefect({ ownFs, hasComp, keep, offTopic, hasShot }) {
   const verify = defectType !== '潛在缺點' ? '' : notSeen ? `我方是否已有${features.length ? features.map((x) => `「${x}」`).join('、') : '這項功能'}（擷取頁面中未見）` : '補截圖確認問題是否存在';
   return { defectType, cap: CAP[defectType], severity: sev ? SEV[sev] : null, verify };
 }
+// 「我方沒有」的反證檢查：建議說我方未顯示／沒有某項內容，但我方擷取頁面的文字出現該內容的關鍵詞（兩個以上的詞在 14 字內）→ 回傳該段文字
+// 例：「強化熱門搜尋提示」＋現況「資料未顯示熱門搜尋提示」，但首頁文字有「搜尋 連假攻略 熱門關鍵字 銀山溫泉…」
+const ABSENT = /未顯示|未發現|未見|未提供|沒有|缺少|缺乏|欠缺/;
+const LEAD_VERB = /^(?:強化|加入|補上|補齊|補強|新增|提供|優化|增加|建立|完善|改善|調整|加強|提升|設置|設計|導入|顯示)+/;
+const WEAK_GRAMS = new Set(['功能', '資訊', '內容', '頁面', '入口', '網站', '服務', '設計', '體驗', '文字', '圖片', '說明', '方式']);
+export function presentInOwnText(title, texts) {
+  const phrase = String(title || '').replace(/[\s「」（）()、，,。：:；;！？?／/・]+/g, '').replace(LEAD_VERB, '');
+  const grams = [...new Set(Array.from({ length: Math.max(0, phrase.length - 1) }, (_, i) => phrase.slice(i, i + 2)))].filter((g) => !WEAK_GRAMS.has(g) && !/[A-Za-z0-9]/.test(g));
+  if (grams.length < 2) return null;
+  for (const raw of texts) {
+    const t = String(raw || '').replace(/\s+/g, '');
+    const hits = [];
+    for (const g of grams) { let i = t.indexOf(g); while (i >= 0 && hits.length < 200) { hits.push([i, g]); i = t.indexOf(g, i + 1); } }
+    hits.sort((a, b) => a[0] - b[0]);
+    for (let a = 0; a < hits.length; a++) for (let b = a + 1; b < hits.length && hits[b][0] - hits[a][0] <= 14; b++) {
+      if (hits[b][1] !== hits[a][1]) { const from = Math.max(0, hits[a][0] - 6); return t.slice(from, Math.min(t.length, hits[b][0] + 10)); }
+    }
+  }
+  return null;
+}
+const A11Y_AREA = /無障礙|替代文字|對比|alt|技術|載入|效能|CLS|LCP/i;
+
 const pageLabel = (p) => { if (!p) return ''; const t = String(p.title || '').split(/[｜|–—]| - /)[0].trim(); return t || (p.path === '/' ? '首頁' : p.path || ''); };
 
 // 比較模式：必要欄位檢查、假設語氣與未驗證檢查、可信度與優先順序由程式計算
@@ -148,7 +170,8 @@ function buildOwn({ base, instructions, text, own, sites, F, pagesById, clean, n
     ...base, instructions, input: [{ role: 'user', content: [{ type: 'input_text', text }] }],
     estInputTokens: estimateTextTokens(instructions + text) + 200, meta: { facts: F.facts.length, tiles: 0, pages: [] },
     postProcess: (o) => {
-      let dropped = 0; let rejected = 0; const unverified = {};
+      let dropped = 0; let rejected = 0; let contra = 0; const unverified = {};
+      const ownTexts = [...pagesById.values()].filter((p) => p.site_id === own.id && p.status === 'done' && p.text_excerpt).map((p) => p.text_excerpt);
       const out = [];
       for (const it of o.items || []) {
         const t = { title: clean(it.title), current: clean(it.current), competitor: it.competitor ? clean(it.competitor) : null, gap: clean(it.gap), solution: clean(it.solution), metric: clean(it.metric) };
@@ -170,10 +193,16 @@ function buildOwn({ base, instructions, text, own, sites, F, pagesById, clean, n
         const compShots = new Set(compEvidence.filter(hasShot).map((e) => e.pageId)).size;
         const offTopic = isOff(it, `${it.title}${it.current}`); const keep = it.kind === 'keep' || KEEP_TITLE.test(t.title);
         const c = classifyDefect({ ownFs: ownIds.map((id) => F.factById.get(id)), hasComp: compIds.length > 0, keep, offTopic, hasShot });
+        // 我方頁面文字與「我方沒有」矛盾：改為待確認（潛在缺點），影響降一級，附上頁面原文供人工確認
+        let contradicted = null;
+        if (!keep && ABSENT.test(t.current) && !A11Y_AREA.test(`${it.area}${t.title}${t.current}`)) {
+          contradicted = presentInOwnText(t.title, ownTexts);
+          if (contradicted) { c.defectType = '潛在缺點'; c.cap = CAP['潛在缺點']; c.verify = `擷取頁面文字有「${contradicted}」，請確認是否已提供`; contra++; }
+        }
         const location = [...new Set(ownEvidence.map((e) => pageLabel(pagesById.get(e.pageId))).filter(Boolean))].slice(0, 3);
         out.push({ offTopic, keep, area: it.area, ...t, ...c, location: location.length ? location : c.defectType === '潛在缺點' ? ['擷取頁面中未見'] : [],
           methods: [...new Set([...ownIds.map((id) => methodOf(F.factById.get(id))), ...(compIds.length ? ['競品差距'] : [])])],
-          userImpact: clean(it.userImpact || ''), businessImpact: OVERCLAIM.test(it.businessImpact || '') ? '' : clean(it.businessImpact || ''), task: it.task, taskLabel: TASK_LABEL[it.task], impact: it.impact, cost: it.cost, ownShots, compShots, confidence: confidenceOf(ownShots, compShots),
+          userImpact: clean(it.userImpact || ''), businessImpact: OVERCLAIM.test(it.businessImpact || '') ? '' : clean(it.businessImpact || ''), task: it.task, taskLabel: TASK_LABEL[it.task], impact: contradicted ? ({ 高: '中', 中: '低' }[it.impact] || it.impact) : it.impact, cost: it.cost, ownShots, compShots, confidence: confidenceOf(ownShots, compShots),
           ownEvidence, compEvidence, evidence: [...ownEvidence, ...compEvidence].slice(0, 6),
           sites: [...new Set([own.id, ...compIds.map((id) => F.factById.get(id).siteId)])].map(name),
           // 相容舊畫面、結論摘要：problem／benefit
@@ -189,7 +218,7 @@ function buildOwn({ base, instructions, text, own, sites, F, pagesById, clean, n
       // 主題內的建議先排；主題以外（其他發現）另外排序，不列為 P0
       const other = rankItems(merged.filter((x) => x.offTopic), { maxP0: 0 });
       const items = [...rankItems(merged.filter((x) => !x.offTopic)), ...other].map((x, i) => ({ id: `o${i + 1}`, ...x, basis: basisText(x) }));
-      return { target: { siteId: own.id, name: own.name }, items, rejected, unverified, dataGaps: dedupeGaps((o.dataGaps || []).map(clean)), _dropped: dropped };
+      return { target: { siteId: own.id, name: own.name }, items, rejected, contradicted: contra, unverified, dataGaps: dedupeGaps((o.dataGaps || []).map(clean)), _dropped: dropped };
     },
   };
 }

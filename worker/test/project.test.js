@@ -85,6 +85,25 @@ test('Compare：引用換成依據、無效引用剔除、各站優弱勢只能�
   assert.match(buildCompareSpec({ project: { name: 'P' }, sites: [sites[0]], facts: one, pagesById, model: 'gpt-5.5' }).insufficient, /少於 2/);
 });
 
+test('Optimize：「我方沒有」與我方頁面文字矛盾時改為待確認並降一級（旅遊官網搜尋功能第 17 次實測：首頁有「熱門關鍵字」卻建議加入熱門搜尋提示）', async () => {
+  const { presentInOwnText } = await import('../src/agents/optimize.js');
+  assert.equal(presentInOwnText('強化熱門搜尋提示', ['更多活動 搜 尋 連假攻略 熱門關鍵字 銀山溫泉 關東']), '更多活動搜尋連假攻略熱門關鍵字銀山溫泉關');
+  assert.equal(presentInOwnText('加入線上付款', ['首頁 行程 價格 聯絡我們']), null);
+  assert.equal(presentInOwnText('補上功能', ['功能 頁面']), null, '泛用詞不算');
+  const F = buildFacts({ sites, results: siteResults, pagesById });
+  const own = F.facts.find((f) => f.siteId === 'a' && f.kind === 'issue').id;
+  const withText = new Map([...pagesById].map(([k, v]) => [k, k === 'a1' ? { ...v, text_excerpt: '首頁 搜 尋 連假攻略 熱門關鍵字 銀山溫泉 關東 郵輪' } : v]));
+  const spec = buildOptimizeSpec({ project: { name: 'P', settings: { tasks: ['find', 'convert'] } }, sites, facts: F, compare: null, pagesById: withText, model: 'gpt-5.5' });
+  const item = (title, o = {}) => ({ area: 'UI/UX', title, current: '首頁搜尋框在第二屏', competitor: null, gap: '入口較晚出現', solution: '移到首屏', task: 'find', metric: '搜尋使用率', impact: '高', cost: '低', ownFacts: [own], compFacts: [], ...o });
+  const out = spec.postProcess({ items: [item('強化熱門搜尋提示', { current: '首頁有搜尋入口，資料未顯示熱門搜尋提示' }), item('移動搜尋框')], dataGaps: [] });
+  const by = Object.fromEntries(out.items.map((x) => [x.title, x]));
+  assert.equal(by['強化熱門搜尋提示'].defectType, '潛在缺點');
+  assert.equal(by['強化熱門搜尋提示'].impact, '中', '影響降一級');
+  assert.match(by['強化熱門搜尋提示'].verify, /擷取頁面文字有「.*熱門關鍵字.*」，請確認是否已提供/);
+  assert.equal(by['移動搜尋框'].defectType, '已確認缺點', '沒有「我方沒有」敘述的不檢查');
+  assert.equal(out.contradicted, 1);
+});
+
 test('Optimize（比較模式）：必要欄位、我方依據、假設語氣、未驗證、程式計算優先順序', () => {
   const F = buildFacts({ sites, results: siteResults, pagesById });
   const own = F.facts.find((f) => f.siteId === 'a' && f.kind === 'issue').id;

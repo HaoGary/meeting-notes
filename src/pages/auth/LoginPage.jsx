@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Checkbox, Divider, FormControlLabel, Link, Stack, Typography } from '@mui/material';
 import { useForm } from '../../hooks/useForm';
 import { loginSchema } from '../../utils/validators';
@@ -14,7 +14,14 @@ export default function LoginPage({ api, go, onLoggedIn, notice, prefill }) {
   const toast = useToast();
   const last = getLastIdentifier();
   const form = useForm({ identifier: prefill || last, password: '', remember: !!last }, loginSchema);
-  const [alert, setAlert] = useState(notice || null); // { severity, msg, action }
+  const [alert, setAlert] = useState(null); // 登入失敗等表單訊息 { severity, msg, action }
+  // 從其他頁面帶來的提示（登入逾時、在其他地方登出、帳號停用）：以 Alert 通知（toast）顯示，不佔表單版面
+  const shown = useRef(false);
+  useEffect(() => {
+    if (!notice?.msg || shown.current) return;
+    shown.current = true;
+    toast(notice.msg, notice.severity || 'warning', notice.action, 6000);
+  }, [notice, toast]);
 
   const submit = form.handleSubmit(async (v) => {
     setAlert(null);

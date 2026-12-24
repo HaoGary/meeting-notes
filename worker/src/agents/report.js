@@ -65,7 +65,7 @@ const RANK = { P0: 0, P1: 1, P2: 2 };
 const COST = { 低: 0, 中: 1, 高: 2 };
 
 // 「未發現」類來源的結論要保留前提：只在擷取頁面中未見，不等於網站沒有
-const NOT_FOUND = /未發現|未見|未擷取|未看到/;
+const NOT_FOUND = /未發現|未見|未擷取|未看到|未顯示/;
 export const keepNotFound = (t) => {
   if (NOT_FOUND.test(t)) return t;
   const m = String(t).match(/^(缺少|缺乏|沒有|欠缺|未提供|無)(.+)$/);
@@ -130,7 +130,7 @@ export function buildReportSpec({ project, sites, results, threats = [], events 
     const code = add('O', it.title, pageSrc(it.ownEvidence || it.evidence));
     oByCode.set(code, it);
     if (it.offTopic) off.add(code);
-    if (NOT_FOUND.test(it.current || it.problem || '')) nf.add(code);
+    if (NOT_FOUND.test(it.current || it.problem || '') || it.defectType === '潛在缺點') nf.add(code); // 待確認的建議：引用它的結論一律為待驗證
     lines.push(`${code}｜改善建議${it.offTopic ? '（其他）' : ''}${it.keep ? '（延續優勢）' : it.defectType ? `（${it.defectType}）` : ''}｜${it.priority}｜影響${it.impact || '—'}｜成本${it.cost || '—'}｜${it.title}：${it.current || it.problem || ''}${it.competitor ? `；競品：${it.competitor}` : ''}`);
   }
   // 市場機會（P）、口碑主題（V）的編號：市場章節由程式直接帶入原文，不由 AI 重寫

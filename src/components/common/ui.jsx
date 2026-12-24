@@ -14,10 +14,11 @@ export const useToast = () => useContext(ToastCtx);
 export function ToastProvider({ children }) {
   const [items, setItems] = useState([]);
   // action: { label, onClick } → 顯示在通知右側的按鈕（例如「復原」），停留時間較長
-  const push = useCallback((msg, type = 'success', action) => {
+  // duration：停留毫秒數（選填；預設有按鈕 7 秒、其餘 3.2 秒）
+  const push = useCallback((msg, type = 'success', action, duration) => {
     const id = Math.random();
     setItems((x) => [...x, { id, msg, type: type === 'info' ? 'success' : type, action }]);
-    setTimeout(() => setItems((x) => x.filter((t) => t.id !== id)), action ? 7000 : 3200);
+    setTimeout(() => setItems((x) => x.filter((t) => t.id !== id)), duration || (action ? 7000 : 3200));
   }, []);
   return (
     <ToastCtx.Provider value={push}>
