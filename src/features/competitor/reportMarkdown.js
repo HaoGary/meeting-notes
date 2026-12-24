@@ -62,14 +62,12 @@ export function buildReportBlocks({ project: p, results, threats = null, digest 
     table(['', '重點'], SWOT_CELLS.map(([k, label]) => { const x = swot[k]; return [`${k} ${label}`, x.items.length ? x.items.map((y, i) => `${i + 1}. ${y.text}${y.sub ? `（${y.sub}）` : ''}`).join('；') + (x.more ? `；另有 ${x.more} 項` : '') : x.empty]; }));
   }
 
-  // 2. 競品差異與改善機會：指標與洞察 → 功能差異 →（截圖分析才有）體驗面向 → 依主題整合的改善建議（內容與畫面相同）
+  // 2. 競品差異與改善機會：功能差異 →（截圖分析才有）體驗面向 → 依主題整合的改善建議（內容與畫面相同）
   h(2, chap('diff'));
   const fsplit = featureSplit(core, sites);
   const themes = groupThemes(actionPlan);
   if (!c && !o) para(`資料不足：${results.compare?.project?.reason || '沒有進行競品比較'}`);
   else {
-    const own = sites.some((s) => s.isOwn);
-    para([own ? `我方優勢 ${fsplit.ownLead.length} 項` : `各站都有 ${fsplit.allHave.length} 項`, `功能差異 ${fsplit.diff.length} 項`, `${market ? '參考做法' : '改善主題'} ${themes.filter((t) => t.id !== 'keep').length} 類`].join('・'));
     if (core.length) {
       h(3, '功能差異');
       featureTable(fsplit.diff);

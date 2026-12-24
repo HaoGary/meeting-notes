@@ -1,6 +1,6 @@
 // 分析結果（決策優先）
-// 畫面：1. 結論＋優先行動前 3 項 → 2. 改善建議（依主題，全寬）→ 功能差異｜SWOT 並排（手機上下排）
-// 報告：1. 摘要、重點、SWOT → 2. 數量指標、功能差異、改善建議（全部展開）
+// 畫面：整體分析摘要（結論＋優先行動前 3 項）→ 改善建議（依主題）→ 功能差異｜SWOT 並排（手機上下排），各自一張卡片、不編號
+// 報告：1. 摘要、重點、SWOT → 2. 功能差異、改善建議（全部展開）
 // - 功能狀態只分有／無（coreMatrix 轉換，部分算有）；看不到、無法確認的內容不列為缺點（「未驗證」不呈現）
 // - 依據、評分理由、完整欄位收在「詳細依據」或報告中，不會刪除
 import { useMemo, useState } from 'react';
@@ -33,14 +33,14 @@ const orderSites = (sites) => [...sites].sort((a, b) => Number(!!b.isOwn) - Numb
 
 
 // ── SWOT（畫面與報告共用）──
-// 2×2（手機 1 欄）淡灰卡片、標題中英並列、「·」項目清單；內容取自比較、市場數據、威脅預警，不另外產生
+// 2×2（手機 1 欄）淡灰卡片，高度依內容（同一列兩格等高，不跟功能差異拉齊）、標題中英並列、「·」項目清單；內容取自比較、市場數據、威脅預警，不另外產生
 // links：O／T 可前往原頁（只在畫面顯示，報告不含）
-function SwotBlock({ swot, links = [], sx }) {
+function SwotBlock({ swot, links = [], sx, heading = true }) {
   const go = Object.fromEntries(links.map((l) => [l.key, l]));
   return (
     <Stack gap={1.5} sx={{ minWidth: 0, ...sx }} data-testid="ca-swot">
-      <Typography fontSize={15} fontWeight={700}>SWOT</Typography>
-      <Box sx={{ flex: 1, display: 'grid', gridTemplateColumns: { xs: 'minmax(0,1fr)', sm: 'repeat(2, minmax(0,1fr))' }, gridAutoRows: { sm: '1fr' }, gap: 1.5, breakInside: 'avoid' }}>
+      {heading && <Typography fontSize={15} fontWeight={700}>SWOT</Typography>}
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0,1fr)', sm: 'repeat(2, minmax(0,1fr))' }, gap: 1.5, breakInside: 'avoid' }}>
         {SWOT_CELLS.map(([k, zh, en]) => {
           const cell = swot[k]; const link = cell.go && go[cell.go];
           return (
@@ -204,18 +204,21 @@ function ActionDetail({ it, market, thumb, compact = false }) {
 // 說明去掉來源備註（例如「（依手動截圖）」「（依頁面截圖）」）
 const cleanNote = cleanSourceNote;
 const SRC_TAG = { 改善建議: pair('brand'), 其他發現: pair('neutral'), 市場: pair('info'), 威脅: pair('negative') };
-function Metric({ label, value, sub, color }) {
+// 功能差異篩選（僅看差異／全部）：畫面版放在卡片標題列
+function MatrixFilter({ mode, setMode, diff, all }) {
   return (
-    <Box minWidth={0}>
-      <Typography fontSize={12.5} color="text.secondary">{label}</Typography>
-      <Typography fontSize={22} fontWeight={700} lineHeight={1.35} color={color} sx={{ fontVariantNumeric: 'tabular-nums' }}>{value}</Typography>
-      {sub && <Typography fontSize={12.5} color="text.secondary" noWrap title={sub}>{sub}</Typography>}
-    </Box>
+    <Stack direction="row" gap={0.5} role="tablist" aria-label="功能篩選">
+      {[['diff', `僅看差異（${diff}）`], ['all', `全部（${all}）`]].map(([k, l]) => (
+        <Button key={k} role="tab" aria-selected={mode === k} size="small" onClick={() => setMode(k)} sx={{ borderRadius: 99, px: 1.25, fontSize: 12.5, color: mode === k ? 'text.primary' : 'text.secondary', bgcolor: mode === k ? '#f3f4f6' : 'transparent', fontWeight: mode === k ? 700 : 400 }}>{l}</Button>
+      ))}
+    </Stack>
   );
 }
 
-function DiffMatrix({ c, sites, results, report, shots = false }) {
-  const [mode, setMode] = useState('diff');
+// heading=false：標題與篩選由外層卡片顯示（mode／setMode 由外層傳入）
+function DiffMatrix({ c, sites, results, report, shots = false, heading = true, mode: modeProp, setMode: setModeProp }) {
+  const [modeState, setModeState] = useState('diff');
+  const mode = modeProp ?? modeState; const setMode = setModeProp ?? setModeState;
   const [open, setOpen] = useState({});
   const matrix = useMemo(() => coreMatrix(c), [c]);
   const f = useMemo(() => featureSplit(matrix, sites), [matrix, sites]);
@@ -277,16 +280,12 @@ function DiffMatrix({ c, sites, results, report, shots = false }) {
   return (
     <Box data-testid="ca-feature-gap">
       {matrix.length > 0 && (<>
-        <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1} flexWrap="wrap" mb={0.5}>
-          <Typography fontSize={15} fontWeight={700}>功能差異</Typography>
-          {!report && (
-            <Stack direction="row" gap={0.5} role="tablist" aria-label="功能篩選">
-              {[['diff', `僅看差異（${f.diff.length}）`], ['all', `全部（${matrix.length}）`]].map(([k, l]) => (
-                <Button key={k} role="tab" aria-selected={mode === k} size="small" onClick={() => setMode(k)} sx={{ borderRadius: 99, px: 1.25, fontSize: 12.5, color: mode === k ? 'text.primary' : 'text.secondary', bgcolor: mode === k ? '#f3f4f6' : 'transparent', fontWeight: mode === k ? 700 : 400 }}>{l}</Button>
-              ))}
-            </Stack>
-          )}
-        </Stack>
+        {heading && (
+          <Stack direction="row" justifyContent="space-between" alignItems="center" gap={1} flexWrap="wrap" mb={0.5}>
+            <Typography fontSize={15} fontWeight={700}>功能差異</Typography>
+            {!report && <MatrixFilter mode={mode} setMode={setMode} diff={f.diff.length} all={matrix.length} />}
+          </Stack>
+        )}
         {headRow('功能')}
         {shown.map((m) => rowBtn(`f-${m.feature}`, m.feature, sites.map((s) => valCell(m.values?.[s.id], s)), (
           siteRows(sites.filter((s) => m.values?.[s.id] === 'yes').map((s) => ({ s, text: cleanNote(fnOf(s, m.feature)?.detail) })).filter((x) => x.text))
@@ -324,7 +323,7 @@ function ThemeList({ themes, market, thumb, report, openTheme, setOpenTheme, ope
         const on = report || openTheme === t.id;
         const tags = t.sources.filter((x) => x === '市場' || x === '威脅');
         return (
-          <Box key={t.id} id={`ca-theme-${t.id}`} sx={{ borderTop: '1px solid #e5e7eb', bgcolor: on && !report ? '#f9fafb' : 'transparent' }} data-testid="ca-theme">
+          <Box key={t.id} id={`ca-theme-${t.id}`} sx={{ borderTop: '1px solid #e5e7eb', '&:first-of-type': { borderTop: 0 }, bgcolor: on && !report ? '#f9fafb' : 'transparent' }} data-testid="ca-theme">
             <Box component={report ? 'div' : 'button'} type={report ? undefined : 'button'} onClick={report ? undefined : () => setOpenTheme(on ? null : t.id)} aria-expanded={report ? undefined : on}
               sx={{ width: '100%', border: 0, m: 0, font: 'inherit', color: 'inherit', textAlign: 'left', bgcolor: 'transparent', display: 'grid', gridTemplateColumns: { xs: 'auto minmax(0,1fr) 18px', sm: '64px minmax(0,1fr) auto 18px' }, alignItems: 'center', columnGap: { xs: 1, sm: 1.5 }, rowGap: 0.5, px: { xs: 1.5, sm: 2.5 }, py: 1.5, minHeight: 48, cursor: report ? 'default' : 'pointer', '&:hover': report ? undefined : { bgcolor: '#f9fafb' }, '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 } }}>
               <Box>{t.id !== 'keep' && (priChip(t.priority) || <Tag tone="neutral" label="—" />)}</Box>
@@ -371,10 +370,11 @@ function ThemeList({ themes, market, thumb, report, openTheme, setOpenTheme, ope
 }
 
 // ── 2. 競品差異與改善機會 ──
-// 畫面版：改善建議（全寬）→ 功能差異｜SWOT 並排（手機上下排）
-// 報告版：數量指標 → 功能差異 → 改善建議（SWOT 在第 1 章）
+// 報告版：功能差異 → 改善建議（SWOT 在第 1 章；不顯示數量指標）
 const boxSx = { minWidth: 0, border: '1px solid #e5e7eb', borderRadius: 1.5, bgcolor: '#fff' };
 function DiffOpportunitySection({ results, sites, c, o, themes, f, thumb, report, market, title, shots = false, swot, swotLinks, openTheme, setOpenTheme, openItem, setOpenItem }) {
+  const [mode, setMode] = useState('diff');
+  const matrixCount = f.diff.length + f.same.length;
   if (!c && !o) return <Section title={title}><Box p={2}><NoData>資料不足：{results.compare?.project?.reason || '沒有進行競品比較'}</NoData></Box></Section>;
   const themeList = o ? <ThemeList themes={themes} market={market} thumb={thumb} report={report} openTheme={openTheme} setOpenTheme={setOpenTheme} openItem={openItem} setOpenItem={setOpenItem} /> : <Box px={2.5} pb={2}><NoData>沒有產生{market ? '可參考的做法' : '改善建議'}</NoData></Box>;
   const matrix = c ? <DiffMatrix c={c} sites={sites} results={results} report={report} shots={shots} /> : <NoData>沒有競品比較結果</NoData>;
@@ -386,38 +386,35 @@ function DiffOpportunitySection({ results, sites, c, o, themes, f, thumb, report
     </Stack>
   );
   if (report) {
-    const own = sites.some((s) => s.isOwn);
     return (
       <Section title={title}>
         <Box sx={{ p: 2 }} data-testid="ca-diff">
-          <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0,1fr))', gap: 2, pb: 1.5, borderBottom: '1px solid #e5e7eb' }} data-testid="ca-diff-kpis">
-            {own ? <Metric label="我方優勢" value={`${f.ownLead.length} 項`} color={TONE.positive.fg} /> : <Metric label="各站都有" value={`${f.allHave.length} 項`} />}
-            <Metric label="功能差異" value={`${f.diff.length} 項`} color={TONE.brand.fg} />
-            <Metric label={market ? '參考做法' : '改善主題'} value={`${themeCount} 類`} />
-          </Box>
-          <Box mt={2}>{matrix}</Box>
+          {matrix}
           <Box mt={2.5} sx={{ ...boxSx, overflow: 'hidden' }}>{themeHead}{themeList}</Box>
         </Box>
       </Section>
     );
   }
-  return (
-    <Section title={title}>
-      <Stack gap={2} sx={{ p: { xs: 1.5, sm: 2 } }} data-testid="ca-diff">
-        <Box id="ca-themes-anchor" sx={{ ...boxSx, overflow: 'hidden' }}>{themeHead}{themeList}</Box>
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0,1fr)', md: swot ? 'minmax(0,7fr) minmax(0,5fr)' : 'minmax(0,1fr)' }, gap: 2, alignItems: 'stretch' }}>
-          <Box sx={{ ...boxSx, p: { xs: 1.5, sm: 2.5 }, pt: { sm: 2 } }}>{matrix}</Box>
-          {swot && <Box sx={{ ...boxSx, p: { xs: 1.5, sm: 2.5 }, pt: { sm: 2 }, display: 'flex' }}><SwotBlock swot={swot} links={swotLinks} sx={{ flex: 1 }} /></Box>}
-        </Box>
-      </Stack>
+  // 畫面版：改善建議、功能差異、SWOT 各自一張卡片（不再包在第 2 章裡）
+  return (<>
+    <Section title={market ? '值得參考的做法' : '改善建議'} extra={o ? <Typography fontSize={12.5} color="text.secondary">依主題整合・{themeCount} 類</Typography> : null}>
+      <Box id="ca-themes-anchor" data-testid="ca-diff">{themeList}</Box>
     </Section>
-  );
+    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0,1fr)', md: swot && c ? 'minmax(0,7fr) minmax(0,5fr)' : 'minmax(0,1fr)' }, gap: 1.5, alignItems: 'start' }}>
+      {c && (
+        <Section title={matrixCount ? '功能差異' : '比較結果'} extra={matrixCount ? <MatrixFilter mode={mode} setMode={setMode} diff={f.diff.length} all={matrixCount} /> : null}>
+          <Box sx={{ p: { xs: 1.5, sm: 2 }, pt: { xs: 0.5, sm: 0.5 } }}><DiffMatrix c={c} sites={sites} results={results} report={false} shots={shots} heading={false} mode={mode} setMode={setMode} /></Box>
+        </Section>
+      )}
+      {swot && <Section title="SWOT"><Box sx={{ p: { xs: 1.5, sm: 2 } }}><SwotBlock swot={swot} links={swotLinks} heading={false} /></Box></Section>}
+    </Box>
+  </>);
 }
 
 /**
  * 分析結果（分頁與報告共用）
  * results：各 Agent 結果（{ agent: { siteId | 'project': data } }）；report：報告模式（建議預設展開、不顯示篩選）
- * 畫面版（決策優先）：1. 結論＋優先行動 → 2. 改善建議（全寬）→ 功能差異｜SWOT
+ * 畫面版（決策優先）：整體分析摘要（結論＋優先行動）→ 改善建議 → 功能差異｜SWOT，各自一張卡片
  */
 // sections：只顯示部分章節（綜合報告的附錄用）；labels：章節標題覆寫
 export default function ResultsTab({ project, results, pages, report = false, links = [], threats = null, sections = null, labels = {} }) {
@@ -454,7 +451,8 @@ export default function ResultsTab({ project, results, pages, report = false, li
     ...(highThreats ? [[`高風險威脅 ${highThreats}`, 'negative']] : []),
     ...(opps ? [[`市場機會 ${opps}`, 'info']] : []),
   ];
-  const summaryTitle = chapterLabel(chapters, 'summary');
+  const plain = (t) => (report ? t : String(t || '').replace(/^\d+\.\s*/, '')); // 畫面不編號（章節編號只用在報告）
+  const summaryTitle = plain(chapterLabel(chapters, 'summary'));
   return (
     // 表格樣式與報告相同（報告由外層 article 套用）
     <Stack gap={doc ? 0 : 1.5} sx={doc ? undefined : DOC_TABLE_SX}>
@@ -468,7 +466,7 @@ export default function ResultsTab({ project, results, pages, report = false, li
         : <ConclusionSection c={c} m={m} title={summaryTitle} market={market} actions={topActions(plan)} counts={counts} onEvidence={showEvidence} onAll={showAll} />)}
       {(on('diff') || on('compare') || on('actions')) && (
         <DiffOpportunitySection results={results} sites={sites} c={c} o={o} themes={themes} f={f} thumb={ev.thumb} report={report} market={market} shots={isShotsProject(project)}
-          title={labels.diff || chapterLabel(chapters, 'diff')} swot={report ? null : swot} swotLinks={links} openTheme={openTheme} setOpenTheme={setOpenTheme} openItem={openItem} setOpenItem={setOpenItem} />
+          title={labels.diff || plain(chapterLabel(chapters, 'diff'))} swot={report ? null : swot} swotLinks={links} openTheme={openTheme} setOpenTheme={setOpenTheme} openItem={openItem} setOpenItem={setOpenItem} />
       )}
       {!c && !o && !m && <Alert severity="info" sx={{ fontSize: 13.5 }}>沒有跨網站比較。</Alert>}
       {ev.dialog}

@@ -133,7 +133,7 @@ describe('buildReportBlocks／toMarkdown／toHtml（匯出到 Notion）', () => 
     expect(md).not.toContain('體驗面向');
     expect(md).not.toContain('| 比較面向 |');
     expect(md).not.toContain('各網站詳細分析');
-    expect(md).toContain('我方優勢 1 項・功能差異 1 項・改善主題 1 類');
+    expect(md).not.toMatch(/我方優勢 \d+ 項/); // 不輸出數量指標
     expect(md).not.toContain('綜合洞察');
     const pipe = toMarkdown([{ t: 'table', head: ['a|b'], rows: [['x\ny']] }]);
     expect(pipe).toContain('| a\\|b |'); expect(pipe).toContain('| x y |');

@@ -2,11 +2,7 @@
 // （舊版的功能與流程分頁、判定標籤、依據按鈕等已不再顯示，已移除）
 import { useMemo, useState } from 'react';
 import { Box, Chip, Stack, Tooltip, Typography } from '@mui/material';
-import CheckCircle from '@mui/icons-material/CheckCircle';
-import RemoveCircleOutline from '@mui/icons-material/RemoveCircleOutline';
-import HighlightOff from '@mui/icons-material/HighlightOff';
 import ImageSearchOutlined from '@mui/icons-material/ImageSearchOutlined';
-import HelpOutline from '@mui/icons-material/HelpOutline';
 import { shortPath } from './constants';
 import { SHOT_UNAVAILABLE, ShotDialog } from './Screenshot';
 import { IS_SUPABASE } from '../../services/config';
@@ -83,16 +79,6 @@ export function useEvidence(pages, sites) {
   return { chips, thumb, dialog, show, hasPage };
 }
 
-
-// 功能狀態：✓ 有、◐ 部分、未觀察到（擷取的頁面中沒有看到，不代表網站沒有）
-export const VAL = {
-  yes: { icon: CheckCircle, color: '#059669', label: '有' },
-  partial: { icon: RemoveCircleOutline, color: '#d97706', label: '部分' },
-  not_found: { icon: HighlightOff, color: '#d1d5db', label: '未觀察到' }, // 擷取的頁面中沒有看到，不代表網站沒有
-  no: { icon: HighlightOff, color: '#d1d5db', label: '沒有' },
-  none: { icon: HelpOutline, color: '#e5e7eb', label: '無分析' },
-  unverified: { icon: HelpOutline, color: '#9ca3af', label: '未驗證' },
-};
 
 // 比較判定：領先／相近／較弱
 export const VERDICT = {

@@ -19,7 +19,7 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   await expect(page.getByText('Competitor Comparison Agent')).toBeVisible();
   await shot(page, 'd-overview');
   await expect(page.getByRole('tablist').first().getByRole('tab')).toHaveText(['總覽', '網站截圖', '分析結果', '市場數據', '威脅預警', '功能流程', '報告']);
-  for (const [tab, text] of [['網站截圖', '模擬截圖（預覽模式）'], ['分析結果', '1. 整體分析摘要'], ['功能流程', '建議流程'], ['報告', '2. 競品差異與改善機會']]) {
+  for (const [tab, text] of [['網站截圖', '模擬截圖（預覽模式）'], ['分析結果', '整體分析摘要'], ['功能流程', '建議流程'], ['報告', '2. 競品差異與改善機會']]) {
     await page.getByRole('tab', { name: tab, exact: true }).click();
     await expect(page.getByText(text).first()).toBeVisible();
     await shot(page, `d-${tab.replace(/\W+/g, '') || tab}`);
@@ -31,7 +31,9 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   await expect(page.getByRole('tab', { name: /UI\/UX/ })).toHaveCount(0);
   // 分析結果：摘要 → 競品差異與改善機會（競品比較、功能差異、改善建議整合為一章）
   await page.getByRole('tab', { name: '分析結果', exact: true }).click();
-  for (const t of ['1. 整體分析摘要', '2. 競品差異與改善機會']) await expect(page.getByText(t)).toBeVisible();
+  // 畫面不編號：整體分析摘要 → 改善建議 → 功能差異｜SWOT，各自一張卡片；不再有「競品差異與改善機會」外框
+  for (const t of ['整體分析摘要', '改善建議', '功能差異', 'SWOT']) await expect(page.locator('.ca-section-head').getByText(t, { exact: true })).toBeVisible();
+  await expect(page.getByText('競品差異與改善機會')).toHaveCount(0);
   for (const t of ['競品比較', '3. 功能差異', '4. 優先改善建議']) await expect(page.getByText(t, { exact: true })).toHaveCount(0);
   await expect(page.getByTestId('ca-key-numbers')).toHaveCount(0);
   await expect(page.getByTestId('ca-verdict-matrix')).toHaveCount(0);
@@ -50,7 +52,7 @@ test('選單與示範專案：各分析頁籤都有內容與依據', async ({ pa
   await expect(page.getByTestId('ca-diff-insight')).toHaveCount(0);
   // 功能差異矩陣：預設只看差異；未觀察到不等於沒有；點列看各品牌狀態與依據
   const fg = page.getByTestId('ca-feature-gap');
-  await expect(fg.getByRole('tab', { name: /^僅看差異/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: /^僅看差異/ })).toHaveAttribute('aria-selected', 'true'); // 篩選在卡片標題列
   await expect(fg).not.toContainText('不代表網站沒有'); // 圖例與說明已移除
   const fr = fg.getByTestId('ca-diff-row').filter({ hasText: '即時客服／聊天' });
   await fr.click();
@@ -181,7 +183,7 @@ test('手機版：列表與專案頁', async ({ page }) => {
   await expect(page.getByText('AI Agent 執行狀態')).toBeVisible();
   await shot(page, 'm-overview');
   await page.goto('./#competitor-cp_demo~compare'); // 舊網址導向「分析結果」
-  await expect(page.getByText('2. 競品差異與改善機會')).toBeVisible();
+  await expect(page.getByText('整體分析摘要', { exact: true })).toBeVisible();
   await shot(page, 'm-compare');
 });
 
@@ -296,6 +298,7 @@ test('報告列印：網站分組、表格不超出頁寬', async ({ page }) => 
     if (w === 390) {
       // 手機：與分析結果相同的窄表格（灰表頭、格線），不需要左右滑動
       await expect(rep.getByTestId('ca-feature-gap')).toBeVisible();
+      await expect(rep.getByTestId('ca-diff-kpis')).toHaveCount(0); // 報告也不顯示數量指標
       await expect(rep.getByTestId('ca-themes')).toBeVisible();
       expect(r.scrolls, '手機不需要左右滑動').toBe(0);
     } else expect(r.tables, `寬度 ${w} 也用表格呈現`).toBeGreaterThanOrEqual(2);
@@ -536,7 +539,7 @@ test('依據已更新：分析後重新擷取使依據頁面不存在時，提�
   await login(page, 'competitor');
   await page.getByRole('button', { name: '示範：旅遊網站比較', exact: true }).click();
   await page.getByRole('tab', { name: '分析結果', exact: true }).click();
-  await expect(page.getByText('1. 整體分析摘要')).toBeVisible();
+  await expect(page.getByText('整體分析摘要', { exact: true })).toBeVisible();
   await expect(page.getByTestId('ca-stale-notice')).toHaveCount(0);
   // 模擬重新擷取：移除一個被依據引用的頁面
   const removed = await page.evaluate((key) => {
@@ -866,7 +869,7 @@ test('載入失敗：分析結果與擷取頁面讀取失敗時顯示錯誤與�
   await expect(err).toContainText('模擬：伺服器暫時無法回應');
   await err.getByRole('button', { name: '重新載入' }).click();
   await expect(err).toHaveCount(0);
-  await expect(page.getByText('1. 整體分析摘要')).toBeVisible();
+  await expect(page.getByText('整體分析摘要', { exact: true })).toBeVisible();
   // 網站截圖頁籤：頁面清單第一次讀取也失敗過，重試後顯示
   await page.getByRole('tab', { name: '網站截圖' }).click();
   const perr = page.getByTestId('ca-load-error-pages');
