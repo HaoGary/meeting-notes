@@ -4,89 +4,162 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>隱私權政策｜Meeting Notes</title>
-<meta name="description" content="Meeting Notes 隱私權政策：說明 Google 與 Notion 授權資料的使用目的、儲存、保護、撤銷與刪除方式。">
+<meta name="description" content="Meeting Notes 隱私權政策 / Privacy Policy：說明 Google 與 Notion 授權資料的使用目的、儲存、保護、撤銷與刪除方式。">
 <meta name="robots" content="index,follow">
 <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+<script>
+  // 語言：網址 ?lang=en／zh 優先，其次上次的選擇，最後依瀏覽器語言（中文以外顯示英文）
+  (function () {
+    var q = (location.search.match(/[?&]lang=(zh|en)/) || [])[1]; var saved = null;
+    try { saved = localStorage.getItem('mn-privacy-lang'); } catch (e) {}
+    var nav = (navigator.language || 'zh').toLowerCase().indexOf('zh') === 0 ? 'zh' : 'en';
+    document.documentElement.setAttribute('data-ui', q || saved || nav);
+  })();
+</script>
 <style>
-  :root{--ink:#1f2330;--sub:#5b6170;--line:#e6e8ef;--bg:#f7f8fb;--brand:#4f46e5;--soft:#eef0ff}
+  /* 與後台 MUI Theme 相同的設計 token（src/styles/theme.js）：主色 #4f46e5、文字 #111827／#4b5563、分隔線 #e5e7eb、背景 #f6f7f9、圓角 8 */
+  :root{--ink:#111827;--sub:#4b5563;--muted:#6b7280;--line:#e5e7eb;--bg:#f6f7f9;--paper:#fff;--brand:#4f46e5;--brand-light:#eef2ff;--soft:#f9fafb;--warn:#fffbeb;--head:56px}
   *{box-sizing:border-box}
-  html{-webkit-text-size-adjust:100%}
-  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.75 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
-  a{color:var(--brand);overflow-wrap:anywhere}
-  header{background:#fff;border-bottom:1px solid var(--line)}
-  .bar{max-width:880px;margin:0 auto;padding:14px 20px;display:flex;align-items:center;gap:10px}
+  html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
+  body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.75 'Inter','Noto Sans TC',-apple-system,'PingFang TC','Microsoft JhengHei',sans-serif}
+  a{color:var(--brand);overflow-wrap:anywhere;text-underline-offset:3px}
+  a:focus-visible,summary:focus-visible{outline:2px solid var(--brand);outline-offset:2px;border-radius:4px}
+  /* 頂部列：與後台 AppBar 相同高度與分隔線 */
+  header{position:sticky;top:0;z-index:10;background:var(--paper);border-bottom:1px solid var(--line)}
+  .bar{max-width:1120px;height:var(--head);margin:0 auto;padding:0 24px;display:flex;align-items:center;gap:10px}
   .bar img{width:28px;height:28px}
-  .bar b{font-size:17px}
-  main{max-width:880px;margin:0 auto;padding:28px 20px 56px}
-  h1{font-size:30px;line-height:1.3;margin:0 0 6px}
-  .meta{color:var(--sub);font-size:14px;margin:0 0 24px}
-  .card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:22px 24px;margin:0 0 16px}
-  h2{font-size:20px;margin:0 0 10px}
-  h3{font-size:16px;margin:18px 0 6px}
+  .bar b{font-size:15px;font-weight:700;white-space:nowrap}
+  .bar .back{font-size:14px;font-weight:600;text-decoration:none;white-space:nowrap}
+  .bar .back:hover{text-decoration:underline}
+  /* 語言切換：與後台 ToggleButtonGroup 相同的外框與選取色 */
+  html[data-ui="zh"] [data-lang="en"],html[data-ui="en"] [data-lang="zh"]{display:none !important}
+  html:not([data-ui="en"]) [data-lang="en"]{display:none !important}
+  .lang{margin-left:auto;display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  .lang button{white-space:nowrap;font:inherit;font-size:13px;font-weight:600;color:var(--sub);background:var(--paper);border:0;padding:5px 12px;min-height:32px;cursor:pointer}
+  .lang button+button{border-left:1px solid var(--line)}
+  .lang button[aria-pressed="true"]{background:var(--brand-light);color:var(--brand)}
+  .lang button:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
+  .bar .back{margin-left:16px}
+
+  /* 版面：桌機左側固定目錄＋右側內文；平板與手機目錄收合在內文上方 */
+  .layout{max-width:1120px;margin:0 auto;padding:40px 24px 72px;display:grid;grid-template-columns:240px minmax(0,1fr);gap:56px}
+  .content{max-width:720px;min-width:0}
+  .meta{color:var(--muted);font-size:13px;margin:0 0 8px}
+  h1{font-size:32px;line-height:1.3;font-weight:700;margin:0 0 12px;letter-spacing:-.01em}
+  .lead{color:var(--sub);margin:0 0 8px}
+  section{padding-top:40px;scroll-margin-top:calc(var(--head) + 16px)}
+  h2{font-size:20px;line-height:1.4;font-weight:700;margin:0 0 12px}
+  h3{font-size:15px;font-weight:700;margin:20px 0 6px}
   p,li,td,th{overflow-wrap:anywhere}
-  p{margin:0 0 10px}
-  ul,ol{margin:0 0 10px;padding-left:1.4em}
-  li{margin:3px 0}
-  .note{background:var(--soft);border-radius:8px;padding:12px 14px;margin:10px 0}
-  .warn{background:#fff7ed;border-radius:8px;padding:12px 14px;margin:10px 0}
-  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9em;background:#f1f2f6;border-radius:4px;padding:1px 5px}
-  .tbl{overflow-x:auto;margin:8px 0 12px}
-  table{border-collapse:collapse;width:100%;font-size:15px}
-  th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
-  th{background:#f3f4f8;font-weight:600;white-space:nowrap}
-  nav.toc ol{columns:2;column-gap:28px;margin:0}
-  nav.toc li{margin:0 0 6px;break-inside:avoid}
-  footer{color:var(--sub);font-size:13px;text-align:center;padding:0 20px 32px}
+  p{margin:0 0 12px}
+  ul,ol{margin:0 0 12px;padding-left:1.4em}
+  li{margin:4px 0}
+  b,strong{font-weight:600}
+  .note{background:var(--brand-light);border-radius:8px;padding:12px 16px;margin:12px 0}
+  .warn{background:var(--warn);border-radius:8px;padding:12px 16px;margin:12px 0}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.88em;background:#f3f4f6;border-radius:4px;padding:1px 5px}
+  .tbl{overflow-x:auto;margin:8px 0 16px}
+  table{border-collapse:collapse;width:100%;font-size:14px;line-height:1.65}
+  th,td{border:1px solid var(--line);padding:8px 12px;text-align:left;vertical-align:top}
+  th{background:var(--soft);font-weight:600;color:var(--sub);white-space:nowrap}
+  /* 目錄：與後台側欄選單相同的選取樣式（主色淺底、圓角 6） */
+  .toc{position:sticky;top:calc(var(--head) + 24px);align-self:start;max-height:calc(100vh - var(--head) - 48px);overflow:auto}
+  .toc summary{display:none}
+  .toc .label{font-size:12.5px;font-weight:600;color:var(--muted);margin:0 0 8px;padding:0 10px}
+  .toc ol{list-style:none;margin:0;padding:0}
+  .toc li{margin:0}
+  .toc a{display:block;padding:6px 10px;border-radius:6px;color:var(--sub);font-size:13.5px;line-height:1.5;text-decoration:none}
+  .toc a:hover{background:#f3f4f6;color:var(--ink)}
+  .toc a[aria-current="true"]{background:var(--brand-light);color:var(--brand);font-weight:600}
+  .prev{display:block;margin-top:16px;padding:0 10px;font-size:13px;color:var(--muted)}
+  footer{border-top:1px solid var(--line);color:var(--muted);font-size:13px;text-align:center;padding:20px}
   [lang="en"] p,[lang="en"] li{line-height:1.6}
+  @media (max-width:1023px){
+    .layout{grid-template-columns:minmax(0,1fr);gap:0;padding-top:0}
+    .content{max-width:none;padding-top:24px}
+    /* 目錄收合成下拉，固定在頂部列下方，顯示目前章節 */
+    .toc{top:var(--head);z-index:5;max-height:none;overflow:visible;background:var(--paper);margin:0 -24px;padding:0 24px;border-bottom:1px solid var(--line)}
+    .toc summary{display:flex;align-items:center;gap:8px;min-height:48px;cursor:pointer;list-style:none;font-size:14px}
+    .toc summary::-webkit-details-marker{display:none}
+    .toc summary .cur{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+    .toc summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);margin:-4px 4px 0 0;transition:transform .2s}
+    .toc[open] summary::after{transform:rotate(-135deg);margin-top:4px}
+    .toc .label{display:none}
+    .toc summary .muted{color:var(--muted);font-size:13px;flex:none}
+    .toc ol{padding:0 0 12px;max-height:60vh;overflow:auto}
+    .prev{padding-bottom:12px}
+  }
   @media (max-width:640px){
     body{font-size:15px}
-    h1{font-size:24px}
-    .card{padding:18px 16px;border-radius:10px}
-    nav.toc ol{columns:1}
+    .bar,.layout{padding-left:16px;padding-right:16px}
+    .bar b{display:none} /* 手機：只留標誌，讓語言切換與返回系統不換行 */
+    .bar .back{margin-left:12px}
+    .toc{margin:0 -16px;padding:0 16px}
+    h1{font-size:26px}
+    section{padding-top:32px}
     th{white-space:normal}
     /* 手機：表格改成卡片 */
     .stack table,.stack tbody,.stack tr,.stack td{display:block;width:100%}
     .stack thead{display:none}
     .stack tr{border:1px solid var(--line);border-radius:8px;margin:0 0 10px;padding:4px 0}
     .stack td{border:0;padding:4px 12px}
-    .stack td::before{content:attr(data-th);display:block;color:var(--sub);font-size:12px}
+    .stack td::before{content:attr(data-th);display:block;color:var(--muted);font-size:12px}
   }
-  @media print{header,footer,nav.toc{display:none}.card{border:0;padding:0}}
+  @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+  @media print{header,footer,.toc{display:none}.layout{display:block;padding:0}section{padding-top:20px}}
 </style>
 </head>
 <body>
-<header><div class="bar"><img src="./favicon.svg" alt=""><b>Meeting Notes</b></div></header>
-<main>
-  <h1>隱私權政策</h1>
-  <p class="meta">生效與最後更新日期：2026 年 12 月 7 日</p>
-
-  <nav class="card toc" aria-label="目錄">
-    <h2>目錄</h2>
-    <ol>
-      <li><a href="#scope">適用範圍與營運者</a></li>
-      <li><a href="#google">從 Google 取得的資料與用途</a></li>
-      <li><a href="#notion">從 Notion 取得的資料與用途</a></li>
-      <li><a href="#sync">同步方式</a></li>
-      <li><a href="#stored">系統儲存的資料</a></li>
-      <li><a href="#token">授權憑證的儲存與保護</a></li>
-      <li><a href="#revoke">中斷連結與撤銷授權</a></li>
-      <li><a href="#retention">資料保存與刪除</a></li>
-      <li><a href="#share">資料分享與服務供應商</a></li>
-      <li><a href="#limited">Google API 資料使用限制（Limited Use）</a></li>
-      <li><a href="#other">其他事項</a></li>
-      <li><a href="#contact">聯絡我們與政策更新</a></li>
-      <li><a href="#en">English summary</a></li>
+<header><div class="bar"><img src="./favicon.svg" alt=""><b>Meeting Notes</b><div class="lang" role="group" aria-label="語言 / Language"><button type="button" data-set="zh" lang="zh-Hant">中文</button><button type="button" data-set="en" lang="en">English</button></div><a class="back" href="./"><span data-lang="zh">返回系統</span><span data-lang="en">Back to app</span></a></div></header>
+<div class="layout">
+  <details class="toc" open>
+    <summary><span class="muted" data-lang="zh">目錄</span><span class="muted" data-lang="en">Contents</span><span class="cur"></span></summary>
+    <p class="label"><span data-lang="zh">目錄</span><span data-lang="en">Contents</span></p>
+    <nav aria-label="目錄 / Contents">
+    <ol data-lang="zh">
+      <li><a href="#scope">1. 適用範圍與營運者</a></li>
+      <li><a href="#google">2. 從 Google 取得的資料與用途</a></li>
+      <li><a href="#notion">3. 從 Notion 取得的資料與用途</a></li>
+      <li><a href="#sync">4. 同步方式</a></li>
+      <li><a href="#stored">5. 系統儲存的資料</a></li>
+      <li><a href="#token">6. 授權憑證的儲存與保護</a></li>
+      <li><a href="#revoke">7. 中斷連結與撤銷授權</a></li>
+      <li><a href="#retention">8. 資料保存與刪除</a></li>
+      <li><a href="#share">9. 資料分享與服務供應商</a></li>
+      <li><a href="#limited">10. Google API 資料使用限制（Limited Use）</a></li>
+      <li><a href="#other">11. 其他事項</a></li>
+      <li><a href="#contact">12. 聯絡我們與政策更新</a></li>
     </ol>
-  </nav>
+    <ol data-lang="en">
+      <li><a href="#en-scope">1. Scope and operator</a></li>
+      <li><a href="#en-google">2. Data we obtain from Google</a></li>
+      <li><a href="#en-notion">3. Data we obtain from Notion</a></li>
+      <li><a href="#en-sync">4. How syncing works</a></li>
+      <li><a href="#en-stored">5. Data the System stores</a></li>
+      <li><a href="#en-token">6. Credentials and protection</a></li>
+      <li><a href="#en-revoke">7. Disconnecting and revoking</a></li>
+      <li><a href="#en-retention">8. Retention and deletion</a></li>
+      <li><a href="#en-share">9. Sharing and service providers</a></li>
+      <li><a href="#en-limited">10. Google API data use (Limited Use)</a></li>
+      <li><a href="#en-other">11. Other</a></li>
+      <li><a href="#en-contact">12. Contact and policy updates</a></li>
+    </ol>
+    </nav>
+  </details>
+<main class="content">
+<div data-lang="zh" lang="zh-Hant">
+  <p class="meta">生效與最後更新日期：2026 年 12 月 7 日</p>
+  <h1>隱私權政策</h1>
+  <p class="lead">說明 Meeting Notes 如何取得、使用、儲存與刪除 Google 與 Notion 授權的資料。</p>
 
-  <section class="card" id="scope">
+  <section id="scope">
     <h2>1. 適用範圍與營運者</h2>
-    <p>本政策適用於 Meeting Notes 會議紀錄後台系統（<a href="https://haogary.github.io/meeting-notes/">https://haogary.github.io/meeting-notes/</a>，以下稱「本系統」），由 <b>Meeting Notes 開發者</b>營運。</p>
+    <p>本政策適用於 Meeting Notes 會議紀錄後台系統（以下稱「本系統」），由 <b>Meeting Notes 開發者</b>營運。</p>
     <p>本系統是內部使用的後台：帳號由系統管理員建立，不開放自行註冊。本政策主要說明「文件工具 › Notion 文件同步」功能如何取得、使用、儲存與刪除你在 Google 與 Notion 授權給本系統的資料。</p>
     <p>本系統的後台帳號資料（例如姓名、Email、角色權限、登入狀態）僅用於登入驗證與權限控管。</p>
   </section>
 
-  <section class="card" id="google">
+  <section id="google">
     <h2>2. 從 Google 取得的資料與用途</h2>
     <p>你在「Notion 文件同步」頁按「連結 Google」時，本系統只會要求下列授權範圍：</p>
     <div class="tbl stack"><table>
@@ -104,7 +177,7 @@
     <div class="note">本系統<b>不會</b>讀取、列出或修改你 Google 雲端硬碟中其他的檔案，也不會存取 Gmail、日曆、聯絡人等其他 Google 服務。</div>
   </section>
 
-  <section class="card" id="notion">
+  <section id="notion">
     <h2>3. 從 Notion 取得的資料與用途</h2>
     <ul>
       <li>你按「連結 Notion」時，Notion 會讓你選擇要分享給本系統的頁面。本系統只要求讀取內容的權限，只能讀取你分享的頁面。</li>
@@ -114,7 +187,7 @@
     </ul>
   </section>
 
-  <section class="card" id="sync">
+  <section id="sync">
     <h2>4. 同步方式</h2>
     <ol>
       <li>你建立同步任務時，填入 Notion 頁面網址，並在 Google 選擇器中選取資料夾。</li>
@@ -125,7 +198,7 @@
     </ol>
   </section>
 
-  <section class="card" id="stored">
+  <section id="stored">
     <h2>5. 系統儲存的資料</h2>
     <div class="tbl stack"><table>
       <thead><tr><th>類別</th><th>內容</th></tr></thead>
@@ -139,7 +212,7 @@
     </table></div>
   </section>
 
-  <section class="card" id="token">
+  <section id="token">
     <h2>6. 授權憑證的儲存與保護</h2>
     <ul>
       <li><b>加密儲存</b>：Notion 與 Google 的授權憑證存放在本系統資料庫（Supabase）的 <b>Supabase Vault</b> 中，以加密形式保存；一般資料表只記錄參照編號。</li>
@@ -152,7 +225,7 @@
     </ul>
   </section>
 
-  <section class="card" id="revoke">
+  <section id="revoke">
     <h2>7. 中斷連結與撤銷授權</h2>
     <h3>在本系統中斷連結</h3>
     <p>在「Notion 文件同步」頁的帳號卡片按「中斷連結」，本系統會立即刪除該服務的連結紀錄與加密授權憑證；後台帳號被刪除時也會一併刪除。中斷後，相關同步任務會因沒有授權而無法執行，直到重新連結。</p>
@@ -164,7 +237,7 @@
     <p>在 Google 或 Notion 撤銷授權後，下一次同步會失敗，任務會顯示「授權已失效」，本系統會停止使用該授權並標示為失效。</p>
   </section>
 
-  <section class="card" id="retention">
+  <section id="retention">
     <h2>8. 資料保存與刪除</h2>
     <ul>
       <li><b>同步任務</b>：保存到你刪除任務為止。刪除任務時，任務與其執行紀錄會一併刪除。</li>
@@ -174,23 +247,23 @@
       <li><b>授權流程暫存</b>：10 分鐘內失效，使用後立即刪除。</li>
       <li><b>Notion 頁面內容</b>：不保存，只在同步當下處理。</li>
     </ul>
-    <p>如需刪除本系統保存的與你有關的全部資料，可自行中斷連結並刪除任務，或以第 12 節的聯絡方式提出請求，我們會儘速處理並回覆。</p>
+    <p>如需刪除本系統保存的與你有關的全部資料，可自行中斷連結並刪除任務，或依第 12 節聯絡系統管理員提出請求，我們會儘速處理並回覆。</p>
     <p class="note">本系統的資料庫由 Supabase 託管。已刪除的資料可能仍會在 Supabase 平台的資料庫備份中保留一段時間，並依其備份保留期限自動移除。</p>
   </section>
 
-  <section class="card" id="share">
+  <section id="share">
     <h2>9. 資料分享與服務供應商</h2>
     <p>本系統<b>不會出售</b>你的資料，不會用於廣告，也不會分享給第三方，除非是提供本功能所必要、依法律要求，或經你明確同意。</p>
     <p>本系統使用下列服務提供功能：</p>
     <ul>
-      <li><b>Supabase</b>：資料庫、Vault 加密儲存、後端函式與排程（東京區域）。</li>
+      <li><b>Supabase</b>：資料庫、Vault 加密儲存、後端函式與排程。</li>
       <li><b>GitHub Pages</b>：託管本系統的網頁介面。</li>
       <li><b>Google API</b>（Drive、Docs、Picker、OAuth）與 <b>Notion API</b>：依你的授權讀取 Notion 內容並寫入你的 Google 文件。</li>
     </ul>
     <p>從 Google 或 Notion 取得的資料<b>不會</b>傳送給任何人工智慧服務，也不會用來訓練人工智慧或機器學習模型。</p>
   </section>
 
-  <section class="card" id="limited">
+  <section id="limited">
     <h2>10. Google API 資料使用限制（Limited Use）</h2>
     <p lang="en"><b>Meeting Notes' use and transfer to any other app of information received from Google APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy" rel="noopener">Google API Services User Data Policy</a>, including the Limited Use requirements.</b></p>
     <p>本系統使用與傳輸從 Google API 取得的資訊，將遵守 Google API 服務使用者資料政策（Google API Services User Data Policy），包括有限使用（Limited Use）規定。具體而言：</p>
@@ -204,7 +277,7 @@
     </ol>
   </section>
 
-  <section class="card" id="other">
+  <section id="other">
     <h2>11. 其他事項</h2>
     <ul>
       <li>本系統是內部工作用的後台，不以兒童為對象，不會刻意蒐集兒童的個人資料。</li>
@@ -212,28 +285,193 @@
     </ul>
   </section>
 
-  <section class="card" id="contact">
+  <section id="contact">
     <h2>12. 聯絡我們與政策更新</h2>
-    <p>營運者：Meeting Notes 開發者<br>Email：<a href="mailto:chen.hao.tsung@gmail.com">chen.hao.tsung@gmail.com</a></p>
+    <p>如有隱私相關問題，或要求刪除與你有關的資料，請聯絡本系統的系統管理員。</p>
     <p>本政策若有修改，會更新本頁面上方的日期；涉及資料使用方式的重大變更，會在使用者重新授權或使用相關功能前於系統中告知。</p>
     <p class="meta">最後更新日期：2026 年 12 月 7 日</p>
   </section>
 
-  <section class="card" id="en" lang="en">
-    <h2>13. English summary</h2>
+</div>
+<div data-lang="en" lang="en">
+  <p class="meta">Effective and last updated: December 7, 2026</p>
+  <h1>Privacy Policy</h1>
+  <p class="lead">How Meeting Notes obtains, uses, stores and deletes data you authorize from Google and Notion.</p>
+
+  <section id="en-scope">
+    <h2>1. Scope and operator</h2>
+    <p>This policy applies to Meeting Notes, an internal meeting-notes admin system (“the System”), operated by the <b>Meeting Notes developer</b>.</p>
+    <p>The System is an internal back office: accounts are created by administrators and there is no public sign-up. This policy mainly explains how the “Document Tools › Notion Document Sync” feature obtains, uses, stores and deletes the data you authorize from Google and Notion.</p>
+    <p>Admin account data (such as name, email, role permissions and sign-in status) is used only for authentication and access control.</p>
+  </section>
+
+  <section id="en-google">
+    <h2>2. Data we obtain from Google and how we use it</h2>
+    <p>When you click “Connect Google” on the Notion Document Sync page, the System requests only the following scopes:</p>
+    <div class="tbl stack"><table>
+      <thead><tr><th>Scope</th><th>Data obtained</th><th>Purpose</th></tr></thead>
+      <tbody>
+        <tr><td data-th="Scope"><code>openid</code>, <code>email</code></td><td data-th="Data obtained">Your Google account email and account ID</td><td data-th="Purpose">To show which Google account is connected and identify the connection.</td></tr>
+        <tr><td data-th="Scope"><code>https://www.googleapis.com/auth/drive.file</code></td><td data-th="Data obtained">Only <b>the folders you select in the Google Picker</b> and <b>the Google Docs created by the System</b></td><td data-th="Purpose">To read the selected folder’s name and whether files can be added; create a Google Doc in that folder; update the same Doc with Notion content; check that the Doc still exists; and move the Doc to trash only when you delete a task and choose “Also move to trash”.</td></tr>
+      </tbody>
+    </table></div>
+    <p>The System also uses:</p>
     <ul>
-      <li><b>Who we are.</b> Meeting Notes (https://haogary.github.io/meeting-notes/) is an internal meeting-notes admin system operated by the Meeting Notes developer. Accounts are created by administrators; there is no public sign-up.</li>
-      <li><b>Google data.</b> We request only <code>openid</code>, <code>email</code> and <code>drive.file</code>. We use your Google email and account ID to show which account is connected. With <code>drive.file</code> we can access only the folders you pick in the Google Picker and the Google Docs this app creates, in order to create a Doc in your chosen folder, update that same Doc, check that it still exists, and move it to trash only if you choose to when deleting a task. We do not access any other Drive files or Google services.</li>
-      <li><b>Notion data.</b> We read only the Notion pages you share with the integration. Page content is processed in memory during each sync and is not stored in our database; we store only the page ID, URL, title, last-edited time and a SHA-256 hash used to detect changes.</li>
-      <li><b>Tokens.</b> OAuth tokens are stored encrypted in Supabase Vault and used only by server-side functions. The Google refresh token never reaches the browser; the Picker receives a short-lived (about 1 hour) access token only. Tables use row-level security and are not directly accessible from the frontend; the feature is limited to administrators by default.</li>
-      <li><b>Revocation.</b> “Disconnect” in the app (or deletion of your admin account) deletes the stored tokens immediately but does not revoke access at the provider. To revoke fully, remove Meeting Notes at <a href="https://myaccount.google.com/permissions" rel="noopener">myaccount.google.com/permissions</a> and in Notion › Settings › My connections.</li>
-      <li><b>Retention.</b> Tasks are kept until you delete them (run history is deleted with them and otherwise limited to the latest 200 entries within 90 days). Google Docs stay in your Drive unless you choose to trash them. Deleted data may remain in Supabase platform backups until they expire.</li>
-      <li><b>Sharing.</b> We do not sell data, use it for advertising, send it to AI services, or use it to train AI/ML models.</li>
-      <li><b>Limited Use.</b> Meeting Notes' use and transfer to any other app of information received from Google APIs will adhere to the Google API Services User Data Policy, including the Limited Use requirements.</li>
-      <li><b>Contact.</b> <a href="mailto:chen.hao.tsung@gmail.com">chen.hao.tsung@gmail.com</a>. Last updated: December 7, 2026.</li>
+      <li><b>Google Picker API</b>: opens the folder picker so you can choose where to store the Doc. When it opens, the backend issues a short-lived access token (expires in about 1 hour) to your browser for the picker only; it is not stored in the database or in browser storage.</li>
+      <li><b>Google Docs API</b>: after writing, reads the title and revision ID of the Doc created by the System to confirm it opens correctly.</li>
+    </ul>
+    <div class="note">The System <b>does not</b> read, list or modify any other files in your Google Drive, and does not access Gmail, Calendar, Contacts or any other Google service.</div>
+  </section>
+
+  <section id="en-notion">
+    <h2>3. Data we obtain from Notion and how we use it</h2>
+    <ul>
+      <li>When you click “Connect Notion”, Notion lets you choose which pages to share with the System. The System requests read-only access and can read only the pages you share.</li>
+      <li>During a sync it reads the page title, last-edited time and page content (text, headings, lists, tables, images, links, etc.), converts it into document format and writes it to your Google Doc.</li>
+      <li>Page content is processed only in backend memory during the sync and is <b>not stored in the System’s database</b>. Images are downloaded temporarily to embed them in the Google Doc and are not kept afterwards.</li>
+      <li>The database keeps only what is needed to detect changes: page ID, URL, title, last-edited time and a SHA-256 hash of the content (which cannot be turned back into the original text).</li>
     </ul>
   </section>
+
+  <section id="en-sync">
+    <h2>4. How syncing works</h2>
+    <ol>
+      <li>When you create a sync task, you enter a Notion page URL and select a folder in the Google Picker.</li>
+      <li>On the first sync, the System creates a Google Doc in that folder; later syncs update <b>the same Doc</b>, and its URL does not change.</li>
+      <li>Syncing is <b>one-way</b> (Notion → Google Docs). Notion content overwrites the Doc, so edits made in the Google Doc are overwritten at the next sync. The System never writes anything back to Notion.</li>
+      <li>You can click “Sync now” or set a schedule (every 15 minutes to every 12 hours, or at a set time daily or weekly). If the Notion content has not changed, the sync is skipped and the Doc is not updated.</li>
+      <li>The Google Doc is stored in your Drive and is owned and managed by you.</li>
+    </ol>
+  </section>
+
+  <section id="en-stored">
+    <h2>5. Data the System stores</h2>
+    <div class="tbl stack"><table>
+      <thead><tr><th>Category</th><th>Details</th></tr></thead>
+      <tbody>
+        <tr><td data-th="Category">Account connections</td><td data-th="Details">Notion workspace name, Google email, account ID, granted scopes, connection time and status, and a reference ID for the encrypted credentials.</td></tr>
+        <tr><td data-th="Category">Credentials</td><td data-th="Details">Notion: access token and refresh token (if Notion provides one). Google: only the refresh token; short-lived access tokens are obtained when needed and never written to the database.</td></tr>
+        <tr><td data-th="Category">Sync tasks</td><td data-th="Details">Task name, Notion page ID / URL / title, Google folder ID and name, Google Doc ID, schedule, status, last sync time, error messages and content hash.</td></tr>
+        <tr><td data-th="Category">Run history</td><td data-th="Details">Time, trigger, result, block and image counts, and notes or error messages for each sync. No page content.</td></tr>
+        <tr><td data-th="Category">Authorization flow state</td><td data-th="Details">A one-time anti-forgery code and return URL, which expire after 10 minutes and are deleted immediately after use.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="en-token">
+    <h2>6. How credentials are stored and protected</h2>
+    <ul>
+      <li><b>Encrypted storage</b>: Notion and Google credentials are kept encrypted in <b>Supabase Vault</b> within the System’s database (Supabase); regular tables store only a reference ID.</li>
+      <li><b>Server-side only</b>: only the System’s backend functions (Supabase Edge Functions) can decrypt and use credentials; long-lived credentials (refresh tokens) are never sent to the browser.</li>
+      <li><b>Access control</b>: the related tables use row-level security (RLS) and cannot be read or written directly from the frontend; the frontend can manage only your own tasks through database functions that check sign-in and permissions.</li>
+      <li><b>Feature permission</b>: only accounts with the “Notion Document Sync” permission can use this feature; by default it is available to administrators only.</li>
+      <li><b>Least privilege</b>: Google access is limited to <code>drive.file</code>, which cannot reach files you have not selected; Notion access is read-only.</li>
+      <li><b>Encryption in transit</b>: all connections between the System and Google, Notion and Supabase use HTTPS.</li>
+      <li><b>Anti-forgery</b>: the authorization flow uses a random one-time code valid for 10 minutes to prevent misuse of the callback.</li>
+    </ul>
+  </section>
+
+  <section id="en-revoke">
+    <h2>7. Disconnecting and revoking access</h2>
+    <h3>Disconnect in the System</h3>
+    <p>Clicking “Disconnect” on the account card of the Notion Document Sync page immediately deletes the connection record and encrypted credentials for that service; they are also deleted when your admin account is deleted. After disconnecting, the related sync tasks cannot run until you connect again.</p>
+    <div class="warn">“Disconnect” deletes only the credentials stored by the System and <b>does not notify Google or Notion to revoke access</b>. To revoke access completely, also remove the System here:</div>
+    <ul>
+      <li><b>Google</b>: go to <a href="https://myaccount.google.com/permissions" rel="noopener">Google Account › Third-party apps &amp; services</a>, find “Meeting Notes” and remove its access.</li>
+      <li><b>Notion</b>: disconnect the integration in Notion › Settings › My connections, or remove it from an individual page via “⋯ › Connections”.</li>
+    </ul>
+    <p>After you revoke access in Google or Notion, the next sync fails, the task shows “Authorization expired”, and the System stops using that authorization and marks it as invalid.</p>
+  </section>
+
+  <section id="en-retention">
+    <h2>8. Data retention and deletion</h2>
+    <ul>
+      <li><b>Sync tasks</b>: kept until you delete the task; deleting a task also deletes its run history.</li>
+      <li><b>Google Docs</b>: stored in your Drive and <b>kept</b> by default when you delete a task; if you choose “Also move the Google Doc to trash”, the System moves it to trash. You can also delete it in Google Drive at any time.</li>
+      <li><b>Run history</b>: only the latest 200 entries within 90 days are kept for each task; older entries are deleted automatically.</li>
+      <li><b>Credentials and connection records</b>: kept until you disconnect; deleted immediately when you disconnect or when your admin account is deleted.</li>
+      <li><b>Authorization flow state</b>: expires within 10 minutes and is deleted immediately after use.</li>
+      <li><b>Notion page content</b>: not stored; processed only during the sync.</li>
+    </ul>
+    <p>To delete all data the System stores about you, you can disconnect and delete your tasks, or contact a system administrator as described in Section 12, and we will process the request promptly.</p>
+    <p class="note">The System’s database is hosted by Supabase. Deleted data may remain in Supabase platform backups for a period of time and is removed automatically according to their backup retention.</p>
+  </section>
+
+  <section id="en-share">
+    <h2>9. Data sharing and service providers</h2>
+    <p>The System <b>does not sell</b> your data, does not use it for advertising, and does not share it with third parties, except as necessary to provide this feature, as required by law, or with your explicit consent.</p>
+    <p>The System uses the following services to provide its features:</p>
+    <ul>
+      <li><b>Supabase</b>: database, Vault encrypted storage, backend functions and scheduling.</li>
+      <li><b>GitHub Pages</b>: hosts the System’s web interface.</li>
+      <li><b>Google APIs</b> (Drive, Docs, Picker, OAuth) and the <b>Notion API</b>: read Notion content and write it to your Google Doc according to your authorization.</li>
+    </ul>
+    <p>Data obtained from Google or Notion is <b>not</b> sent to any artificial intelligence service and is not used to train artificial intelligence or machine learning models.</p>
+  </section>
+
+  <section id="en-limited">
+    <h2>10. Google API data use (Limited Use)</h2>
+    <p><b>Meeting Notes’ use and transfer to any other app of information received from Google APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy" rel="noopener">Google API Services User Data Policy</a>, including the Limited Use requirements.</b> Specifically:</p>
+    <ol>
+      <li>Google user data is used only to provide or improve the user-facing features described in this policy (creating and updating Google Docs, selecting folders, showing the connected account).</li>
+      <li>Google user data is not transferred to others unless necessary to provide or improve these features, to comply with the law, or as part of a merger, acquisition or sale of assets with prior notice to users.</li>
+      <li>No one is allowed to read Google user data unless we have your consent for specific data, it is necessary for security purposes (such as investigating abuse), to comply with the law, or the data is aggregated and anonymized for internal operations.</li>
+      <li>Google user data is not used or transferred for advertising, including retargeting, personalized or interest-based advertising.</li>
+      <li>Google user data is not sold and is not used to determine creditworthiness or for lending purposes.</li>
+      <li>Google user data is not used to develop, improve or train generalized artificial intelligence or machine learning models.</li>
+    </ol>
+  </section>
+
+  <section id="en-other">
+    <h2>11. Other</h2>
+    <ul>
+      <li>The System is an internal work tool, is not directed at children, and does not knowingly collect personal data from children.</li>
+      <li>This page does not use tracking or analytics cookies.</li>
+    </ul>
+  </section>
+
+  <section id="en-contact">
+    <h2>12. Contact and policy updates</h2>
+    <p>For privacy questions, or to request deletion of data about you, please contact a system administrator of the System.</p>
+    <p>If this policy changes, we will update the date at the top of this page; material changes to how data is used will be announced in the System before users re-authorize or use the related feature.</p>
+    <p class="meta">Last updated: December 7, 2026</p>
+  </section>
+</div>
 </main>
+</div>
 <footer>© 2026 Meeting Notes</footer>
+<script>
+  // 語言切換、目錄：捲動時標示目前章節；平板與手機收合成下拉（點選章節後自動收合）
+  (function () {
+    var root = document.documentElement; var toc = document.querySelector('.toc'); var cur = toc.querySelector('.cur');
+    var TITLE = { zh: '隱私權政策｜Meeting Notes', en: 'Privacy Policy | Meeting Notes' };
+    var mq = window.matchMedia('(max-width:1023px)');
+    var lang = function () { return root.getAttribute('data-ui') === 'en' ? 'en' : 'zh'; };
+    var links = function () { return [].slice.call(toc.querySelectorAll('ol[data-lang="' + lang() + '"] a[href^="#"]')); };
+    var set = function (id) {
+      links().forEach(function (a) { var on = a.getAttribute('href') === '#' + id; a.setAttribute('aria-current', on ? 'true' : 'false'); if (on) cur.textContent = a.textContent; });
+    };
+    var onScroll = function () {
+      var secs = links().map(function (a) { return document.querySelector(a.getAttribute('href')); }).filter(Boolean);
+      if (!secs.length) return;
+      var y = window.scrollY + 120; var id = secs[0].id;
+      secs.forEach(function (s) { if (s.offsetTop <= y) id = s.id; });
+      if (window.innerHeight + window.scrollY >= document.body.scrollHeight - 4) id = secs[secs.length - 1].id; // 捲到底：最後一節
+      set(id);
+    };
+    var apply = function (l, save) {
+      root.setAttribute('data-ui', l); root.setAttribute('lang', l === 'en' ? 'en' : 'zh-Hant'); document.title = TITLE[l];
+      [].forEach.call(document.querySelectorAll('.lang button'), function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-set') === l ? 'true' : 'false'); });
+      if (save) { try { localStorage.setItem('mn-privacy-lang', l); } catch (e) {} var u = new URL(location.href); u.searchParams.set('lang', l); u.hash = ''; history.replaceState(null, '', u); window.scrollTo(0, 0); }
+      onScroll();
+    };
+    [].forEach.call(document.querySelectorAll('.lang button'), function (b) { b.addEventListener('click', function () { apply(b.getAttribute('data-set'), true); }); });
+    var sync = function () { toc.open = !mq.matches; };
+    sync(); (mq.addEventListener ? mq.addEventListener('change', sync) : mq.addListener(sync));
+    toc.addEventListener('click', function (e) { if (e.target.closest('a') && mq.matches) toc.open = false; });
+    window.addEventListener('scroll', onScroll, { passive: true });
+    apply(lang(), false);
+  })();
+</script>
 </body>
 </html>
