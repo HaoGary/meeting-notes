@@ -213,7 +213,7 @@ const router = ({ failCompare = false } = {}) => {
       optimize: () => ({ items: [{ area: '功能', title: '補上線上付款', current: '我方擷取頁面中未發現線上付款', competitor: '競品B 提供線上付款', gap: '少了付款', solution: '串接付款', task: 'convert', metric: '線上成交數', impact: '高', cost: '高', ownFacts: ['M1'], compFacts: [] },
         { area: 'UI/UX', title: '首屏', current: '首屏問題', competitor: null, gap: '首屏較弱', solution: 's', task: 'find', metric: '跳出率', impact: '中', cost: '低', ownFacts: ['F1'], compFacts: [] }], dataGaps: [] }),
       master: () => ({ summary: '總結', keyPoints: ['重點一'] }),
-      report: () => ({ findings: [{ kind: '差異', text: '我方**首屏較弱**，訪客較難找到行程。', basis: 'fact', refs: ['C1'] }, { kind: '影響', text: '沒有依據', basis: 'fact', refs: ['Z9'] }] }),
+      report: () => ({ findings: [{ kind: '差異', title: '我方首屏較弱', detail: '訪客較難找到行程。', basis: 'fact', refs: ['C1'] }, { kind: '影響', title: '沒有依據', detail: 'x', basis: 'fact', refs: ['Z9'] }], tabs: { results: [], market: [], positioning: [], threats: [], function: [] } }),
       flowplan: () => ({ summary: '整合規劃', principles: [{ text: '付款前不強制登入。', reason: '減少流失' }],
         features: [{ key: 'F1', group: '下單', name: '線上付款', desc: '結帳頁直接付款', level: '必要', source: 'observed', shots: ['I3'], merged: ['競品B 結帳付款'] },
           { key: 'F2', group: '下單', name: '訂單追蹤', desc: '付款後可查詢', level: '輔助', source: 'observed', shots: [], merged: [] }],

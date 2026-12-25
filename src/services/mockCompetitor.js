@@ -739,13 +739,33 @@ export function buildCompetitorSeed(now = Date.now()) {
   // 綜合報告（報告 Agent 的二次分析結果）：示範資料
   const P = (sid, path) => ({ type: 'page', pageId: pg(sid, path), siteId: sid, device: null });
   const MT = (label, text) => ({ type: 'metric', label: `旅行及相關服務業・${label}`, text, source: '財政部電子發票開放資料' });
+  const TH = { type: 'threat', name: '競品陸續推出線上付款', level: 'high', score: 25 };
   results.push(R('report', null, {
-    v: 3, // Worker 0.45.0：3–5 項核心結論（差異、影響、風險、機會），每項 1–2 句，關鍵詞與數字粗體
+    v: 4, // Worker 0.46.0：核心結論（跨分頁 3–5 項）＋各分頁重點（1–3 項），每項「結論標題：簡短說明」
     findings: [
-      { kind: '風險', text: '**競品陸續推出線上付款**（高風險），想立即成交的顧客會流向可直接付款的網站。', basis: 'inference', urgency: 'high', refs: ['G1', 'T1'], sources: [P('cs_b', '/booking'), { type: 'threat', name: '競品陸續推出線上付款', level: 'high', score: 25 }] },
-      { kind: '差異', text: '轉換卡在兩關：**行動版首屏沒有搜尋**、預約表單 **14 個欄位**一次填寫，內容優勢無法轉成詢問。', basis: 'fact', urgency: null, refs: ['C2', 'C3'], sources: [P('cs_a', '/'), P('cs_a', '/booking')] },
-      { kind: '機會', text: '旺季在 **3 月、12 月**，旺季前上線主題行程入口，可放大**行程資訊完整**的優勢。', basis: 'inference', urgency: null, refs: ['D1', 'C1'], sources: [MT('旺季月份', '3 月、12 月'), P('cs_a', '/products')] },
+      { kind: '風險', title: '競品陸續補上線上付款', detail: 'B 預約後可直接付款，C 也改為完整提供（高風險 25）；我方預約仍需等待聯絡，想立即成交的顧客會流向競品。', basis: 'inference', urgency: 'high', refs: ['G1', 'T1'], sources: [P('cs_b', '/booking'), TH] },
+      { kind: '差異', title: '轉換卡在首屏搜尋與 14 欄表單', detail: '行動版首屏沒有搜尋、預約表單 14 個欄位一次填寫，B、C 首屏即可搜尋；內容優勢無法轉成詢問。', basis: 'fact', urgency: null, refs: ['C2', 'C3'], sources: [P('cs_a', '/'), P('cs_a', '/booking')] },
+      { kind: '機會', title: '旺季前是補齊轉換的時機', detail: '旺季在 3 月、12 月，旺季前上線主題行程入口並補齊付款，可放大行程資訊完整的優勢。', basis: 'inference', urgency: null, refs: ['D1', 'C1'], sources: [MT('旺季月份', '3 月、12 月'), P('cs_a', '/products')] },
     ],
+    tabs: {
+      results: [
+        { title: '行程卡片資訊比競品完整', detail: '我方行程卡片同時列出天數、價格與出發日，B 只列價格，比價時更容易判斷。', basis: 'fact', refs: ['C1'], sources: [P('cs_a', '/products')] },
+      ],
+      market: [
+        { title: '消費集中在 3 月與 12 月', detail: '季節指數最高的兩個月份分別為 1.68、1.63，淡季在夏季；旺季前 1–2 個月是上架主題行程的時機。', basis: 'fact', refs: ['D1'], sources: [MT('旺季月份', '3 月、12 月')] },
+        { title: '新設業者較前期增加 23.3%', detail: '近 12 個月新設 296 家、前 12 個月 240 家，增幅高於全部行業同期，競爭加劇。', basis: 'fact', refs: ['D2'], sources: [MT('新設業者', '296 家')] },
+        { title: '客服回覆是口碑最大弱點', detail: '公開評論中客服與售後的負面來源最多（7 個來源、5 個負面），集中在報名後回覆慢。', basis: 'fact', refs: ['V1'], sources: [{ type: 'link', url: 'https://forum.example/t/1', domain: 'forum.example', title: '示範旅行社 A 報名心得' }] },
+      ],
+      positioning: [
+        { title: '「團體旅遊 × 數位自助」沒有競品', detail: '我方偏團體與專人服務、B 偏自由行與線上自助、C 依據不足；團體行程的線上選位與付款是空白區隔。', basis: 'inference', refs: ['B1'], sources: [P('cs_a', '/'), P('cs_b', '/booking')] },
+      ],
+      threats: [
+        { title: 'C 新增線上客服入口', detail: '中風險（9）；目前只在最新一次分析觀察到，詢問行程的顧客可能偏好即時回覆。', basis: 'inference', refs: ['T2'], sources: [{ type: 'threat', name: '競品加入線上客服入口', level: 'medium', score: 9 }] },
+      ],
+      function: [
+        { title: '競品付款前不強制登入', detail: 'B 的預約流程可先付款再建立帳號；建議流程採訪客結帳，減少付款前流失。', basis: 'fact', refs: ['L1'], sources: [P('cs_b', '/booking')] },
+      ],
+    },
     limitations: ['C 的無障礙項目資料不足，未評分'], target: { siteId: 'cs_a', name: sites[0].name }, generatedAt: new Date(runAt + 12 * 60e3).toISOString(),
   }));
   const costUsd = agentRuns.reduce((n, r) => n + r.costUsd, 0);

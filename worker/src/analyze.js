@@ -37,7 +37,7 @@ export const PROJECT_AGENTS = ['compare', 'optimize', 'master'];
 const LABEL = { research: '網站架構', uiux: 'UI/UX', function: '功能', rwd: '響應式', compare: '競品比較', positioning: '品牌與產品定位', optimize: '優化建議', master: '結論摘要', flowplan: '流程規劃', market: '市場洞察', report: '綜合報告' };
 
 // 跨網站分析的保守預估（輸入 tokens、輸出上限），用來保留預算
-const PROJECT_EST = { compare: { input: 16000, maxOutput: 5000 }, positioning: { input: 9000, maxOutput: 4000 }, optimize: { input: 14000, maxOutput: 10000 }, master: { input: 4000, maxOutput: 3000 }, flowplan: { input: 40000, maxOutput: 16000 }, market: { input: 14000, maxOutput: 6000 }, report: { input: 12000, maxOutput: 5000 } };
+const PROJECT_EST = { compare: { input: 16000, maxOutput: 5000 }, positioning: { input: 9000, maxOutput: 4000 }, optimize: { input: 14000, maxOutput: 10000 }, master: { input: 4000, maxOutput: 3000 }, flowplan: { input: 40000, maxOutput: 16000 }, market: { input: 14000, maxOutput: 6000 }, report: { input: 14000, maxOutput: 7000 } };
 export function projectReserve(pricing, models, agents = PROJECT_AGENTS) {
   return agents.reduce((n, a) => n + maxCostOf(pricing, models.strong, PROJECT_EST[a]), 0);
 }
@@ -234,6 +234,7 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
       }
     } catch (e) { log('[report] 威脅讀取失敗', e.message); }
     const proj = Object.fromEntries(['compare', 'optimize', 'market', 'positioning'].map((k) => [k, results[k]?.project || null]));
+    proj.function = results.function?.project?.kind === 'flowplan' ? results.function.project : null; // 功能流程（各分頁重點）
     const spec = buildReportSpec({ project, sites, results: proj, threats, events, gaps: facts.facts.filter((f) => f.kind === 'gap'), limitations: [...new Set(limitations)], pagesById, model: models.strong });
     reportDone = await runProject('report', spec);
   }

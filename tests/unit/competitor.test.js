@@ -296,7 +296,7 @@ describe('buildReportBlocks（綜合報告）', () => {
     conclusion: { situation: '落後', nextSteps: ['做 A', '做 B'] }, limitations: ['乙資料不足'] };
   const md = toMarkdown(buildReportBlocks({ project, results: { report: { createdAt: 0 } }, digest }));
   it('舊版（v1）報告：只列有依據的核心發現（待驗證不列），與畫面一致；沒有其他章節', () => {
-    for (const t of ['# P', '甲站（我方）、乙站', '## 核心結論', '1. 【影響】甲首屏缺搜尋〔甲站截圖〕', '2. 【影響】旺季影響大（推論）〔財政部・旺季月份〕', '資料限制：乙資料不足']) expect(md).toContain(t);
+    for (const t of ['# P', '甲站（我方）、乙站', '## 核心結論', '1. 甲首屏缺搜尋〔甲站截圖〕', '2. 旺季影響大（推論）〔財政部・旺季月份〕', '資料限制：乙資料不足']) expect(md).toContain(t);
     for (const t of ['## 關鍵洞察', '## 競爭優劣勢', '## 綜合結論', '附錄']) expect(md).not.toContain(t);
   });
 });
@@ -457,7 +457,7 @@ describe('報告頁：核心結論（3–5 項）', () => {
     expect(coreFindings(d)).toHaveLength(5);
     expect(usableDigest({ v: 3, findings: [] })).toBe(true); // v3 沒有結論時顯示說明，不改回完整報告
     const md = toMarkdown(buildReportBlocks({ project, results: { report: { createdAt: 0 } }, digest: d }));
-    for (const t of ['## 核心結論', '1. 【差異】**重點1**：說明（推論）〔乙站截圖〕', '5. 【差異】**重點5**：說明〔乙站截圖〕', '資料限制：乙資料不足']) expect(md).toContain(t);
+    for (const t of ['## 核心結論', '1. **重點1**：說明（推論）〔乙站截圖〕', '5. **重點5**：說明〔乙站截圖〕', '資料限制：乙資料不足']) expect(md).toContain(t);
     expect(md).not.toContain('重點6');
   });
   it('v2 舊報告：高風險、洞察、其他風險、機會依序取前 5 項，待驗證不列；沒有可用結論時改用完整報告版面', async () => {
@@ -466,7 +466,7 @@ describe('報告頁：核心結論（3–5 項）', () => {
       insights: [{ title: '甲', point: '甲說明', basis: 'fact' }, { title: '乙', point: '乙說明', basis: 'hypothesis' }],
       risks: [{ title: '高', detail: '高說明', basis: 'inference', urgency: 'high' }, { title: '中', detail: '中說明', basis: 'fact', urgency: 'medium' }],
       opportunities: [{ title: '機', detail: '機說明', basis: 'inference' }] };
-    expect(coreFindings(d).map((x) => [x.kind, x.text])).toEqual([['風險', '**高**：高說明'], ['差異', '**甲**：甲說明'], ['風險', '**中**：中說明'], ['機會', '**機**：機說明']]);
+    expect(coreFindings(d).map((x) => [x.kind, x.title, x.detail])).toEqual([['風險', '高', '高說明'], ['差異', '甲', '甲說明'], ['風險', '中', '中說明'], ['機會', '機', '機說明']]);
     expect(usableDigest({ v: 2, insights: [{ title: 'x', point: 'y', basis: 'hypothesis' }], risks: [], opportunities: [] })).toBe(false);
   });
 });
@@ -489,6 +489,23 @@ describe('報告頁：各分頁結論', () => {
     expect(tabConclusions({ project, results: {}, threats: null })).toEqual([]);
     expect(tabConclusions({ project: { settings: { mode: 'shots' } }, results, threats: null }).map((x) => x.key)).toEqual(['results', 'function']);
     const md = toMarkdown(buildReportBlocks({ project: { name: 'P', settings: {}, sites: [] }, results: { ...results, report: { createdAt: 0 } }, threats, digest: { v: 3, findings: [{ kind: '差異', text: 'x', basis: 'fact', sources: [] }] } }));
-    expect(md).toContain('## 各分頁結論\n\n- **分析結果**：我方搜尋領先。\n- **市場數據**：旺季在春季與年底。');
+    expect(md).toContain('## 各分頁重點\n\n### 分析結果\n\n我方搜尋領先。\n\n### 市場數據\n\n旺季在春季與年底。'); // 舊報告沒有各分頁重點：沿用各分頁的一句結論
+  });
+});
+
+describe('報告頁：v4 核心結論與各分頁重點', () => {
+  const project = { name: 'P', settings: {}, sites: [{ id: 'a', name: '甲站', isOwn: true }, { id: 'b', name: '乙站', isOwn: false }] };
+  const x = (title, detail, basis = 'fact') => ({ title, detail, basis, sources: [{ type: 'page', pageId: 'p1', siteId: 'b' }] });
+  const d = { v: 4, findings: [{ kind: '風險', ...x('競品補上線上付款', '乙站預約後可直接付款。', 'inference') }], limitations: [],
+    tabs: { results: [x('篩選比競品完整', '條件較多。')], market: [], positioning: [x('團體自助是空白區隔', '沒有競品。', 'inference')], threats: [], function: [x('a', '1'), x('b', '2'), x('c', '3'), x('d', '4')] } };
+  it('各分頁依順序、只列有內容的分頁、每頁最多 3 項；舊報告回傳 null', async () => {
+    const { digestTabs } = await import('../../src/features/competitor/ReportDigest.jsx');
+    expect(digestTabs(d).map((t) => [t.tab, t.items.length])).toEqual([['分析結果', 1], ['品牌定位', 1], ['功能流程', 3]]);
+    expect(digestTabs({ v: 3, findings: [] })).toBeNull();
+  });
+  it('匯出：「**標題**：說明」，推論標示、依據；各分頁以小標題分組，與畫面一致', () => {
+    const md = toMarkdown(buildReportBlocks({ project, results: { report: { createdAt: 0 } }, digest: d }));
+    for (const t of ['## 核心結論', '1. **競品補上線上付款**：乙站預約後可直接付款。（推論）〔乙站截圖〕', '## 各分頁重點', '### 分析結果', '- **篩選比競品完整**：條件較多。〔乙站截圖〕', '### 品牌定位', '- **團體自助是空白區隔**：沒有競品。（推論）〔乙站截圖〕', '### 功能流程']) expect(md).toContain(t);
+    expect(md).not.toContain('### 市場數據'); expect(md).not.toContain('**d**');
   });
 });

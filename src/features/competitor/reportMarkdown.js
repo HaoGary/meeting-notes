@@ -5,7 +5,7 @@
 import { buildActionPlan } from './actionPlan';
 import { SWOT_CELLS, buildSwot } from './swot';
 import { chapterLabel, isMarketMode, reportChapters, tabConclusions } from './constants';
-import { coreFindings } from './ReportDigest';
+import { coreFindings, digestTabs } from './ReportDigest';
 import { coreMatrix } from './coreMatrix';
 import { featureSplit, groupThemes } from './opportunity';
 
@@ -233,11 +233,16 @@ const srcText = (list = [], sites = []) => {
 function buildDigestBlocks({ project: p, results, digest: d, threats = null }) {
   const sites = p.sites || [];
   const list = coreFindings(d);
+  const line = (x) => `${x.title ? `**${x.title}**：${x.detail}` : x.text}${x.basis === 'inference' ? '（推論）' : ''}${srcText(x.sources, sites)}`;
   const B = [{ t: 'h1', text: p.name }, { t: 'p', text: `${fmtTime(results.report?.createdAt) || '—'}・${sites.map(siteName).join('、')}` }, { t: 'h2', text: '核心結論' }];
-  if (list.length) B.push({ t: 'ol', items: list.map((x) => `【${x.kind}】${x.text}${x.basis === 'inference' ? '（推論）' : ''}${srcText(x.sources, sites)}`) });
+  if (list.length) B.push({ t: 'ol', items: list.map(line) });
   else B.push({ t: 'p', text: '這次的分析資料沒有足夠依據形成核心結論，請到各分頁查看分析內容。' });
-  const tabs = tabConclusions({ project: p, results, threats });
-  if (tabs.length) { B.push({ t: 'h2', text: '各分頁結論' }); B.push({ t: 'ul', items: tabs.map((x) => `**${x.tab}**：${x.text}`) }); }
+  const perTab = digestTabs(d);
+  const tabs = perTab || tabConclusions({ project: p, results, threats });
+  if (tabs.length) {
+    B.push({ t: 'h2', text: '各分頁重點' });
+    for (const t of tabs) { B.push({ t: 'h3', text: t.tab }); B.push(perTab ? { t: 'ul', items: t.items.map(line) } : { t: 'p', text: t.text }); }
+  }
   if (d.limitations?.length) B.push({ t: 'p', text: `資料限制：${d.limitations.join('；')}` });
   return B;
 }

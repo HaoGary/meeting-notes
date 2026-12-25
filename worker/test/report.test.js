@@ -34,49 +34,76 @@ test('報告 Agent：輸入有來源編號（比較、功能差距、改善建�
   assert.equal(buildReportSpec({ project: {}, sites, results: {}, pagesById, model: 'm' }).insufficient, '比較與改善建議都沒有完成，無法產生報告');
 });
 
-test('報告 Agent（0.45.0）：只留 3–5 項核心結論；來源驗證、沒有事實支持的推論剔除、數字檢查、重述剔除、粗體整理、重要性排序', () => {
+const it = (title, detail, refs, extra = {}) => ({ title, detail, basis: 'fact', refs, ...extra });
+const noTabs = { results: [], market: [], positioning: [], threats: [], function: [] };
+
+test('報告 Agent（0.46.0）：核心結論 3–5 項「標題：說明」；來源驗證、沒有事實支持的剔除、數字檢查、分類式標題剔除、重述剔除、重要性排序', () => {
   const s = spec();
-  assert.match(s.instructions, /30 秒內掌握重點/);
-  assert.match(s.instructions, /不要照抄來源的句子/);
-  const out = s.postProcess({ findings: [
-    { kind: '風險', text: '競品旺季**加碼促銷**，比價顧客可能流失（T1）。', basis: 'fact', refs: ['T1', 'E1'] },
-    { kind: '差異', text: '**表單被遮擋**讓諮詢在最後一步中斷，是最直接的轉換損失。', basis: 'fact', refs: ['c2', 'O1'] },
-    { kind: '影響', text: '沒有來源', basis: 'fact', refs: ['Z9'] },
-    { kind: '影響', text: '轉換率可能下降 **20%**。', basis: 'inference', refs: ['C2'] }, // 來源沒有的數字
-    { kind: '差異', text: '競品會員入口較完整，會員回訪較有利。', basis: 'fact', refs: ['H1'] }, // 只引用主題以外的來源
-    { kind: '差異', text: '擷取頁面未見付款，想立即成交的顧客可能流向競品。', basis: 'fact', refs: ['G1'] }, // 只有「未發現」類來源：沒有事實支持
-    { kind: '機會', text: '旺季前加入檔期入口可承接需求。', basis: 'inference', refs: ['P1'] }, // AI 市場推論：沒有事實支持
-    { kind: '機會', text: '**3 月、12 月**是旺季，旺季前加開**主題入口**能承接檢索高峰。', basis: 'inference', refs: ['D1', 'P1'] },
-    { kind: '差異', text: '篩選完整。', basis: 'fact', refs: ['C1'] }, // 照抄來源：其他分頁已呈現
+  assert.match(s.instructions, /不必進入各分頁就能掌握關鍵發現/);
+  assert.match(s.instructions, /不可用「市場機會」「競品差異」「風險」等分類名稱/);
+  const out = s.postProcess({ tabs: noTabs, findings: [
+    it('競品旺季加碼促銷', '比價顧客可能流失（T1），需在旺季前因應。', ['T1', 'E1'], { kind: '風險' }),
+    it('諮詢表單被遮擋', '表單被提示遮住，諮詢在最後一步中斷，是最直接的轉換損失。', ['c2', 'O1'], { kind: '差異' }),
+    it('沒有來源', 'x', ['Z9'], { kind: '影響' }),
+    it('轉換率下降', '轉換率可能下降 20%。', ['C2'], { kind: '影響', basis: 'inference' }), // 來源沒有的數字
+    it('會員入口落後', '競品會員入口較完整，會員回訪較有利。', ['H1'], { kind: '差異' }), // 只引用主題以外的來源
+    it('付款缺口', '擷取頁面未見付款，想立即成交的顧客可能流向競品。', ['G1'], { kind: '差異' }), // 只有「未發現」類來源
+    it('旺季檔期', '旺季前加入檔期入口可承接需求。', ['P1'], { kind: '機會', basis: 'inference' }), // AI 市場推論
+    it('市場機會', '3 月、12 月是旺季，可加開主題入口。', ['D1'], { kind: '機會' }), // 分類式標題
+    it('旺季集中在 3 月、12 月', '旺季前加開主題入口，能承接檢索高峰。', ['D1', 'P1'], { kind: '機會', basis: 'inference' }),
+    it('篩選完整', '篩選完整。', ['C1'], { kind: '差異' }), // 照抄來源
   ] });
-  assert.equal(out.v, 3);
-  assert.deepEqual(out.findings.map((x) => [x.kind, x.basis]), [['風險', 'fact'], ['差異', 'fact'], ['機會', 'inference']], '依重要性排序（高風險威脅最前）');
-  assert.equal(out.findings[0].text, '競品旺季**加碼促銷**，比價顧客可能流失。', '移除來源編號、保留粗體');
+  assert.equal(out.v, 4);
+  assert.deepEqual(out.findings.map((x) => [x.kind, x.title, x.basis]), [['風險', '競品旺季加碼促銷', 'fact'], ['差異', '諮詢表單被遮擋', 'fact'], ['機會', '旺季集中在 3 月、12 月', 'inference']]);
+  assert.equal(out.findings[0].detail, '比價顧客可能流失，需在旺季前因應。', '移除來源編號');
   assert.deepEqual(out.findings[0].sources.map((x) => x.type), ['threat', 'news']);
-  assert.equal(out.findings[0].urgency, 'high');
   assert.deepEqual(out.findings[1].sources, [{ type: 'page', pageId: 'p1', siteId: 'a', device: null }]);
-  assert.ok(!('score' in out.findings[0]), '內部排序分數不寫入結果');
-  assert.equal(out._dropped, 6);
+  assert.ok(!('score' in out.findings[0]));
+  assert.equal(out._dropped, 7);
   assert.deepEqual(out.limitations, ['KKday 資料不足']); assert.deepEqual(out.target, { siteId: 'a', name: '我方站' });
-  for (const k of ['conclusion', 'insights', 'opportunities', 'risks', 'actions']) assert.ok(!(k in out), `不再產生 ${k}`);
 });
 
-test('報告 Agent：粗體只保留成對且最多 3 處；最多 2 句；最多 5 項；同一件事只留一項；已確認的高風險威脅未被引用時由程式補上', async () => {
-  const { boldClean, shorten } = await import('../src/agents/report.js');
-  assert.equal(boldClean('**甲**、**乙**、**丙**、**丁**'), '**甲**、**乙**、**丙**、丁');
-  assert.equal(boldClean('**未成對 與 文字'), '未成對 與 文字');
-  assert.equal(boldClean('**這一段粗體實在太長了超過十六個字的內容**結尾'), '這一段粗體實在太長了超過十六個字的內容結尾');
-  assert.equal(shorten('一。二。三。'), '一。二。');
+test('報告 Agent：說明最多 150 字（在句號截斷）；最多 5 項；同一件事只留一項；已確認的高風險威脅未被引用時由程式補上', async () => {
+  const { cutDetail } = await import('../src/agents/report.js');
+  assert.equal(cutDetail(`${'甲'.repeat(100)}。${'乙'.repeat(100)}。`), `${'甲'.repeat(100)}。`);
+  assert.equal(cutDetail('丙'.repeat(200)).length, 150);
   const s = spec();
-  const out = s.postProcess({ findings: [
-    { kind: '差異', text: '**表單遮擋**讓諮詢在送出前中斷，直接損失詢問。', basis: 'fact', refs: ['C2', 'O1'] },
-    { kind: '影響', text: '表單遮擋導致諮詢流失，影響業務接單。', basis: 'inference', refs: ['O1', 'C2'] }, // 同一件事
-    ...['甲', '乙', '丙', '丁', '戊'].map((x) => ({ kind: '機會', text: `**3 月、12 月**旺季前推出${x}方案可提早卡位需求。`, basis: 'inference', refs: ['D1'] })),
+  const out = s.postProcess({ tabs: noTabs, findings: [
+    it('諮詢表單被遮擋', '表單被遮住讓諮詢在送出前中斷。', ['C2', 'O1'], { kind: '差異' }),
+    it('表單遮擋導致諮詢流失', '影響業務接單。', ['O1', 'C2'], { kind: '影響' }),
+    ...['甲', '乙', '丙', '丁', '戊'].map((x) => it(`${x}方案可卡位旺季`, `3 月、12 月旺季前推出${x}方案可提早卡位需求。`, ['D1'], { kind: '機會' })),
   ] });
   assert.ok(out.findings.length <= 5);
-  assert.equal(out.findings.filter((x) => /表單/.test(x.text)).length, 1);
+  assert.equal(out.findings.filter((x) => /表單/.test(x.title)).length, 1);
   const auto = out.findings.find((x) => x.auto);
-  assert.equal(auto.text, '**競品加碼促銷**（高風險）：顧客比價流失。'); assert.equal(auto.kind, '風險'); assert.equal(out.findings[0], auto, '高風險威脅排最前');
+  assert.deepEqual([auto.title, auto.detail, auto.kind], ['競品加碼促銷', '顧客比價流失', '風險']); assert.equal(out.findings[0], auto, '高風險威脅排最前');
+});
+
+test('報告 Agent：各分頁重點只能引用該分頁的來源、最多 3 項、與核心結論重複的不列；功能流程只有 AI 規劃的不算依據', () => {
+  const plan = { kind: 'flowplan', summary: 's', features: [
+    { key: 'F1', group: '下單', name: '線上付款', desc: '預約後直接付款', level: '必要', source: 'observed', sites: ['競品B'], evidence: [{ pageId: 'p2', siteId: 'b' }] },
+    { key: 'F2', group: '下單', name: '訂單追蹤', desc: '付款後可查詢', level: '輔助', source: 'ai', evidence: [] },
+  ] };
+  const s = buildReportSpec({ project: { name: 'P', description: '分析首頁搜尋與篩選' }, sites, results: { ...results, function: plan }, threats, events, limitations: [], pagesById, model: 'm' });
+  const text = s.input[0].content[0].text;
+  assert.match(text, /L1｜功能流程｜下單｜線上付款：預約後直接付款｜必要｜競品觀察：競品B/);
+  assert.match(text, /L2｜功能流程｜下單｜訂單追蹤.*AI 規劃建議/);
+  const out = s.postProcess({
+    findings: [it('諮詢表單被遮擋', '表單被遮住讓諮詢在送出前中斷，業務少了詢問。', ['C2', 'O1'], { kind: '差異' })],
+    tabs: {
+      results: [it('表單遮擋讓諮詢中斷', '同一件事。', ['C2', 'O1']), it('篩選條件比競品完整', '我方篩選條件較多，是比價時的優勢。', ['C1', 'O1']), it('引用別的分頁', '旺季在 3 月、12 月。', ['D1'])],
+      market: [it('旺季集中在 3 月、12 月', '兩個月份消費最高，主題行程宜提前上線。', ['D1'])],
+      positioning: [],
+      threats: [it('競品旺季加碼促銷', '已確認的高風險威脅，比價顧客可能流失。', ['T1', 'E1']), it('法規變動影響有限', '法規調整目前只有零星報導，系統評為低風險，暫不需調整流程。', ['T2'])],
+      function: [it('競品已提供預約後付款', '競品B 預約後可直接付款，可作為流程參考。', ['L1']), it('訂單追蹤', '付款後查詢訂單。', ['L2'])],
+    } });
+  assert.deepEqual(out.tabs.results.map((x) => x.title), ['篩選條件比競品完整'], '與核心結論重複、引用別的分頁來源的不列');
+  assert.deepEqual(out.tabs.market.map((x) => x.title), ['旺季集中在 3 月、12 月']);
+  assert.deepEqual(out.tabs.threats.map((x) => x.title), ['法規變動影響有限'], '高風險威脅已由程式補進核心結論，威脅分頁不重複');
+  assert.deepEqual(out.tabs.function.map((x) => x.title), ['競品已提供預約後付款'], '只有 AI 規劃的功能不算依據');
+  assert.deepEqual(out.tabs.function[0].sources, [{ type: 'page', pageId: 'p2', siteId: 'b', device: null }]);
+  assert.deepEqual(out.tabs.positioning, []);
+  assert.deepEqual(out.findings.map((x) => x.title), ['競品加碼促銷', '諮詢表單被遮擋'], '核心結論沒寫到已確認的高風險威脅：程式補上');
 });
 
 test('報告 Agent：功能差距附競品頁面依據；主題以外與只有「未發現」來源的結論不採用；未發現搭配事實來源時保留「擷取頁面未見」前提', () => {
@@ -84,28 +111,33 @@ test('報告 Agent：功能差距附競品頁面依據；主題以外與只有�
   const s = buildReportSpec({ project: { name: 'P', description: '分析首頁搜尋與篩選' }, sites, results, threats: [], events: [], gaps, pagesById, model: 'm' });
   const text = s.input[0].content[0].text;
   assert.match(text, /G1｜功能差距：我方擷取頁面中未發現「線上付款」/); assert.match(text, /G2｜功能差距（其他）：我方擷取頁面中未發現「會員登入」/);
-  const out = s.postProcess({ findings: [
-    { kind: '差異', text: '會員入口落後。', basis: 'inference', refs: ['G2', 'H1'] },
-    { kind: '差異', text: '缺少付款會讓想立即成交的顧客離開。', basis: 'fact', refs: ['G1'] },
-    { kind: '風險', text: '缺少付款，加上表單被遮擋，成交前兩個關卡都可能流失顧客。', basis: 'fact', refs: ['G1', 'C2'] },
+  const out = s.postProcess({ tabs: noTabs, findings: [
+    it('會員入口落後', '會員入口落後競品。', ['G2', 'H1'], { kind: '差異', basis: 'inference' }),
+    it('缺少線上付款', '想立即成交的顧客會離開。', ['G1'], { kind: '差異' }),
+    it('成交前兩關都可能流失', '缺少付款，加上表單被遮擋，成交前兩個關卡都可能流失顧客。', ['G1', 'C2'], { kind: '風險' }),
   ] });
-  assert.deepEqual(out.findings.map((x) => [x.text, x.basis]), [['擷取頁面未見付款，加上表單被遮擋，成交前兩個關卡都可能流失顧客。', 'fact']]);
+  assert.deepEqual(out.findings.map((x) => [x.title, x.detail, x.basis]), [['成交前兩關都可能流失', '擷取頁面未見付款，加上表單被遮擋，成交前兩個關卡都可能流失顧客。', 'fact']]);
   assert.deepEqual(out.findings[0].sources, [{ type: 'page', pageId: 'p2', siteId: 'b', device: null }, { type: 'page', pageId: 'p1', siteId: 'a', device: null }]);
 });
 
-test('報告 Agent：品牌定位的差異化機會可作為依據（B 編號，有頁面或評價依據才算有力依據）', () => {
-  const positioning = { opportunities: [
-    { kind: 'mismatch', text: '我方設定中高價團旅，但外部訊息常見折扣促銷印象', evidence: [{ type: 'setting', key: 'positioning' }, { type: 'voc', url: 'https://r.example/1', domain: 'r.example', sourceType: 'expert', point: '走經濟實惠路線' }] },
-    { kind: 'gap', text: '只有廣告支持的機會', evidence: [{ type: 'voc', url: 'https://ad.example/1', domain: 'ad.example', sourceType: 'ad', point: 'x' }] },
-  ] };
+test('報告 Agent：品牌定位（B）的差異化機會與各網站欄位可作為依據；只有廣告或專案設定支持的不算有力依據', () => {
+  const positioning = {
+    opportunities: [
+      { kind: 'mismatch', text: '我方設定中高價團旅，但外部訊息常見折扣促銷印象', evidence: [{ type: 'setting', key: 'positioning' }, { type: 'voc', url: 'https://r.example/1', domain: 'r.example', sourceType: 'expert', point: '走經濟實惠路線' }] },
+      { kind: 'gap', text: '只有廣告支持的機會', evidence: [{ type: 'voc', url: 'https://ad.example/1', domain: 'ad.example', sourceType: 'ad', point: 'x' }] },
+    ],
+    sites: [{ siteId: 'a', name: '我方站', isOwn: true, fields: { price: { text: '中高價位', basis: 'fact', declared: true, evidence: [{ type: 'setting', key: 'positioning' }] }, audience: { text: '跟團旅客', basis: 'fact', evidence: [{ type: 'page', pageId: 'p1' }] } } }],
+  };
   const s = buildReportSpec({ project: { name: 'P' }, sites, results: { ...results, positioning }, threats: [], events: [], pagesById, model: 'm' });
-  assert.match(s.input[0].content[0].text, /B1｜品牌定位（AI 推論）｜定位落差｜我方設定中高價團旅/);
-  const out = s.postProcess({ findings: [
-    { kind: '風險', text: '**價格定位**與外部印象不一致，促銷訊息可能稀釋中高價團旅的品牌。', basis: 'fact', refs: ['B1'] },
-    { kind: '機會', text: '只有廣告支持的方向。', basis: 'inference', refs: ['B2'] },
-  ] });
-  assert.deepEqual(out.findings.map((x) => [x.kind, x.basis]), [['風險', 'inference']], 'B 不是事實類來源：fact 降為 inference；只有廣告依據的剔除');
+  const text = s.input[0].content[0].text;
+  assert.match(text, /B1｜品牌定位（AI 推論）｜定位落差｜我方設定中高價團旅/);
+  assert.match(text, /B3｜品牌定位｜我方站（我方）｜目標客群：跟團旅客｜事實/);
+  assert.match(text, /B4｜品牌定位｜我方站（我方）｜價格定位：中高價位｜我方設定/);
+  const out = s.postProcess({ findings: [it('價格定位與外部印象不一致', '促銷訊息可能稀釋中高價團旅的品牌。', ['B1'], { kind: '風險' })],
+    tabs: { ...noTabs, positioning: [it('只靠廣告', 'x 方向。', ['B2']), it('我方主打中高價團旅', '設定為中高價位。', ['B4']), it('我方客群以跟團旅客為主', '首頁與行程頁以團體行程為主。', ['B3'])] } });
+  assert.deepEqual(out.findings.map((x) => [x.kind, x.basis]), [['風險', 'inference']], 'B 的差異化機會是推論');
   assert.equal(out.findings[0].sources[0].url, 'https://r.example/1');
+  assert.deepEqual(out.tabs.positioning.map((x) => [x.title, x.basis]), [['我方客群以跟團旅客為主', 'fact']], '只有廣告或專案設定支持的不列');
 });
 
 test('改善建議排序：延續既有優勢（keep）最高 P2', async () => {
@@ -141,8 +173,9 @@ test('市場指標：單月年增率沒有搭配近 12 個月年增率時不能�
   // 報告：只引用單月年增率的市場項目不採用
   const r2 = { ...results, market: { metrics: [{ id: 'D1', industry: '旅行業', key: 'yoyMonth', code: '79', label: '最新月年增率', text: '+28.0%' }], opportunities: [] } };
   const s = buildReportSpec({ project: { name: 'P' }, sites, results: r2, threats, events, pagesById, model: 'm' });
-  const out = s.postProcess({ findings: [{ kind: '機會', text: '最新月年增率 **+28.0%**，可加強承接。', basis: 'fact', refs: ['D1'] }] });
+  const out = s.postProcess({ tabs: { results: [], market: [{ title: '最新月年增率 +28.0%', detail: '可加強承接。', basis: 'fact', refs: ['D1'] }], positioning: [], threats: [], function: [] }, findings: [{ kind: '機會', title: '最新月成長 +28.0%', detail: '可加強承接。', basis: 'fact', refs: ['D1'] }] });
   assert.deepEqual(out.findings.filter((x) => !x.auto), []);
+  assert.deepEqual(out.tabs.market, []);
 });
 
 test('技術檢測：超過門檻才列為問題（實驗室數據）；摘要；走查失敗列入資料限制；產品定位提供給 Agent', async () => {
@@ -177,9 +210,9 @@ test('報告：口碑結論中的改善機會作為輸入（AI 推論，依據�
   const text = s.input[0].content[0].text;
   assert.match(text, /口碑結論（AI 推論）｜改善機會｜搜尋結果前置費用明細｜依據 V1/);
   assert.ok(!/費用不透明｜依據/.test(text), '只帶入改善機會與未被滿足的需求');
-  const out = s.postProcess({ findings: [
-    { kind: '機會', text: '搜尋結果前置**費用明細**，可回應多來源反映的價格疑慮。', basis: 'inference', refs: ['V1'] },
-    { kind: '風險', text: '客服回覆慢可能讓顧客轉向競品。', basis: 'fact', refs: ['V2'] }, // 單一來源口碑：沒有事實支持
+  const out = s.postProcess({ tabs: noTabs, findings: [
+    { kind: '機會', title: '費用不透明是反覆疑慮', detail: '多來源都提到費用明細不清楚，搜尋結果前置費用可降低比價疑慮。', basis: 'inference', refs: ['V1'] },
+    { kind: '風險', title: '客服回覆慢', detail: '可能讓顧客轉向競品。', basis: 'fact', refs: ['V2'] }, // 單一來源口碑：沒有事實支持
   ] });
   assert.deepEqual(out.findings.map((x) => [x.kind, x.basis]), [['機會', 'inference']]);
   assert.equal(out.findings[0].sources[0].url, 'https://f.example/1');

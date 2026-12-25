@@ -14,23 +14,31 @@ const basis = z.enum(['fact', 'inference', 'hypothesis']).describe('fact＝來�
 // 0.45.0：報告只保留 3–5 項核心結論（決策用，30 秒內讀完）；每項 1–2 句，關鍵詞與數字以 **粗體** 標示
 // （0.43.0 的 5 段結構：核心結論、關鍵洞察、我方機會、潛在風險、行動建議，前端仍可顯示舊報告）
 export const KINDS = ['差異', '影響', '風險', '機會'];
+// 0.46.0：每項改為「結論標題：簡短說明」；另外產生各分頁的 1–3 項重點（只能引用該分頁的來源）
+export const TABS = { results: '分析結果', market: '市場數據', positioning: '品牌定位', threats: '威脅預警', function: '功能流程' };
+export const TAB_KINDS = { results: 'CHGO', market: 'DVP', positioning: 'B', threats: 'TE', function: 'L' };
+const title = z.string().describe('結論標題：直接寫出分析發現（例如「行動版首屏沒有搜尋入口」「競品已補上線上付款」），20 字以內；不可用「市場機會」「競品差異」「風險」這類分類名稱');
+const detail = z.string().describe('簡短說明：關鍵數據、競品差異、異常現象或影響，150 字以內；不寫背景與空泛建議；數字只能照抄來源');
+const Item = z.object({ title, detail, basis, refs: ref });
+const tabList = (name) => z.array(Item).describe(`${name}分頁的 0–3 項重點：只能引用該分頁的來源；核心結論已寫過的不要重複；沒有足夠證據就少寫`);
 export const ReportSchema = z.object({
-  findings: z.array(z.object({
-    kind: z.enum(KINDS).describe('差異＝我方與競品的關鍵差距或優勢；影響＝對轉換、營收或競爭力的影響；風險＝需要優先處理的威脅或落後；機會＝值得投入的發展方向'),
-    text: z.string().describe('1–2 句、80 字以內的核心判斷：寫「所以呢」（差距造成什麼影響、該往哪裡走），不是重述來源；關鍵詞與來源中的重要數字用 **粗體**（最多 3 處）'),
-    basis: z.enum(['fact', 'inference']).describe('fact＝來源直接寫出的事實；inference＝綜合多個來源的判斷'),
-    refs: ref,
-  })).describe('3–5 則，依決策重要性排序；依據不足就少寫，不要湊數'),
+  findings: z.array(Item.extend({ kind: z.enum(KINDS).describe('差異＝我方與競品的關鍵差距或優勢；影響＝對轉換、營收或競爭力的影響；風險＝需要優先處理的威脅或落後；機會＝值得投入的發展方向') }))
+    .describe('核心結論 3–5 則：跨分頁整合（盡量交叉不同分頁的來源）的最重要判斷，依決策重要性排序；依據不足就少寫'),
+  tabs: z.object(Object.fromEntries(Object.entries(TABS).map(([k, v]) => [k, tabList(v)]))),
 });
 
-const INSTRUCTIONS = `你是資深市場分析師兼產品策略顧問，要從各分析模組的結果中提煉給主管做決策的核心結論，讓讀者 30 秒內掌握重點。
-這不是摘要：不要把比較、改善建議、市場、威脅各寫一段；要跨來源判斷「最重要的 3–5 件事」，優先寫關鍵差異、影響、風險與發展機會。
+const INSTRUCTIONS = `你是資深市場分析師兼產品策略顧問，要從各分析模組的結果中提煉給主管做決策的重點，讓讀者不必進入各分頁就能掌握關鍵發現。
+輸出兩部分：
+1. 核心結論（findings）：跨分頁整合，3–5 項最具決策價值的判斷（關鍵差異、影響、風險、發展機會），盡量交叉不同分頁的來源。
+2. 各分頁重點（tabs）：每個分頁 0–3 項，只能引用該分頁的來源：分析結果＝C／H／G／O；市場數據＝D／V／P；品牌定位＝B；威脅預警＝T／E；功能流程＝L。各分頁聚焦自己的分析面向，不要重複核心結論或其他分頁已寫的內容。
+每一項的格式：
+- title：結論標題，直接寫出發現（例如「行動版首屏沒有搜尋入口」），20 字以內；不可用「市場機會」「競品差異」「風險」等分類名稱。
+- detail：簡短說明，150 字以內；優先寫關鍵數據、競品差異、異常現象與影響；不寫背景、分析過程與空泛建議。
 規則（必須遵守）：
-- 只能使用輸入的來源（每項都有編號），不可加入新的事實、數字、品牌印象或外部資訊；依據不足就少寫，不可湊數。
-- 每項都要在 refs 寫出依據的來源編號；文字中不要寫編號。每項至少要有一個事實類來源（比較、改善建議、市場指標、威脅、多來源口碑），只有「未發現」、單一來源口碑或 AI 推論支持的不要寫。
-- 每項 1–2 句、80 字以內：寫判斷與影響，不寫背景、分析過程、方法或「本分析發現」這類套話；不要照抄來源的句子（那些內容在其他分頁已經有）。
-- 同一件事只寫一次；三站都有的共通功能、常識不要寫。
-- 關鍵詞與重要數字用 **粗體**，每項最多 3 處；數字只能照抄來源中的數字，不可自己計算或估計。
+- 只能使用輸入的來源（每項都有編號），不可加入新的事實、數字、品牌印象或外部資訊；沒有足夠證據就少寫或留空，不可推測或湊數。
+- 每項都要在 refs 寫出依據的來源編號；文字中不要寫編號。每項至少要有一個事實類來源（比較、改善建議、市場指標、威脅、多來源口碑、有依據的品牌定位、有競品觀察的功能流程）；只有「未發現」、單一來源口碑或 AI 推論支持的不要寫。
+- 不要照抄來源的句子；同一件事只寫一次；三站都有的共通功能、常識不要寫。
+- 數字只能照抄來源中的數字，不可自己計算或估計。
 - 功能差距與「未發現」類來源只代表擷取頁面中未見，不等於網站沒有；改善建議的「潛在缺點」是待確認，策略差異不寫成缺點。
 - 威脅只依系統計算的風險等級判斷急迫性；消費者口碑的來源數是文章數，不是評論數或市場比例；人口指標不可寫成需求或市場規模。
 - 有使用者的分析說明時，以說明的主題為主；標示「其他」的來源不要放進核心結論。
@@ -38,21 +46,16 @@ const INSTRUCTIONS = `你是資深市場分析師兼產品策略顧問，要從�
 - 沒有標示我方網站（市場研究）時，不可出現「我方」，改寫成各網站或業界的做法。
 - 一律使用繁體中文。`;
 
-const CODE = /(?<![A-Za-z0-9])([BCGHOPDTEV])(\d{1,2})(?![A-Za-z0-9])/g;
-const stripCodes = (t) => String(t || '').replace(/[（(]\s*(?:見|依據|來源)?\s*[BCGHOPDTEV]\d{1,2}(?:\s*[、,，/／及和與]\s*[BCGHOPDTEV]\d{1,2})*\s*[)）]/g, '').replace(CODE, '').replace(/\s{2,}/g, ' ').replace(/\s+([，。、；：])/g, '$1').trim();
+const CODE = /(?<![A-Za-z0-9])([BCGHLOPDTEV])(\d{1,2})(?![A-Za-z0-9])/g;
+const stripCodes = (t) => String(t || '').replace(/[（(]\s*(?:見|依據|來源)?\s*[BCGHLOPDTEV]\d{1,2}(?:\s*[、,，/／及和與]\s*[BCGHLOPDTEV]\d{1,2})*\s*[)）]/g, '').replace(CODE, '').replace(/\s{2,}/g, ' ').replace(/\s+([，。、；：])/g, '$1').trim();
 const NUM = /\d[\d,.]*\s*(%|％|億|萬|元|家|張|倍|成|天|個|項)?/g;
 const numbersIn = (t) => (String(t || '').match(NUM) || []).map((x) => x.replace(/\s|,/g, '').replace(/[%％]$/, ''));
 const FACT_KINDS = ['C', 'H', 'G', 'D', 'E', 'O'];
-// 粗體：只保留成對的 **…**，每項最多 3 處、每處 16 字以內（超過的取消粗體）
-export function boldClean(t) {
-  let s = String(t || '');
-  if ((s.match(/\*\*/g) || []).length % 2) s = s.replace(/\*\*/g, '');
-  let n = 0;
-  s = s.replace(/\*\*\s*(.*?)\s*\*\*/g, (m, inner) => (!inner ? '' : ++n > 3 || inner.length > 16 ? inner : `**${inner}**`));
-  return s.replace(/\s{2,}/g, ' ').trim();
-}
-// 最多 2 句（模型偶爾寫太長）
-export const shorten = (t) => { const parts = String(t || '').match(/[^。！？]+[。！？]?/g) || []; return parts.length > 2 ? parts.slice(0, 2).join('') : String(t || ''); };
+// 說明上限 150 字：在句號處截斷，仍太長才在字數處截斷
+export const MAX_DETAIL = 150;
+export const cutDetail = (t) => { const s = String(t || ''); if (s.length <= MAX_DETAIL) return s; const parts = s.match(/[^。！？]+[。！？]?/g) || []; let out = ''; for (const p of parts) { if ((out + p).length > MAX_DETAIL) break; out += p; } return out || `${s.slice(0, MAX_DETAIL - 1)}…`; };
+// 分類式標題（不是分析發現）
+export const GENERIC = /^(市場機會|競品差異|關鍵差異|主要差異|風險|潛在風險|機會|發展機會|優勢|劣勢|建議|改善建議|結論|總結|重點|分析結果|市場數據|品牌定位|威脅預警|功能流程|差異化機會|市場趨勢|競爭態勢|其他|影響)$/;
 
 // 「未發現」類來源的結論要保留前提：只在擷取頁面中未見，不等於網站沒有
 const NOT_FOUND = /未發現|未見|未擷取|未看到|未顯示/;
@@ -72,7 +75,7 @@ const onTopic = (brief, text) => { if (!brief.size) return true; for (const k of
 /**
  * results：各模組結果（compare／optimize／market／master 的 project 資料）；threats：目前的威脅（含最新評分與相關事件）
  */
-export function buildReportSpec({ project, sites, results, threats = [], events = [], gaps = null, limitations = [], pagesById, model, maxOutputTokens = 5000 }) {
+export function buildReportSpec({ project, sites, results, threats = [], events = [], gaps = null, limitations = [], pagesById, model, maxOutputTokens = 7000 }) {
   const base = { agent: 'report', siteId: null, model, maxOutputTokens, schema: ReportSchema, instructions: INSTRUCTIONS, evidenceFields: [], pagesById, reasoningEffort: 'low' };
   const ok = (d) => (d && !d.insufficient ? d : null);
   const compare = ok(results.compare); const optimize = ok(results.optimize); const market = ok(results.market);
@@ -164,7 +167,7 @@ export function buildReportSpec({ project, sites, results, threats = [], events 
     evs.forEach((e, i) => lines.push(`${evCodes[i]}｜事件｜${String(e.occurred_at || '').slice(0, 10) || '日期不明'}｜${e.source_key === 'tavily_news' ? `新聞（${e.evidence?.[0]?.domain || '媒體'}）` : '網站或市場數據'}｜${e.title}`));
   }
   // 品牌與產品定位（B）：差異化機會（AI 推論，附頁面或網路評價依據）；有頁面或非宣傳評價依據的才算有力依據
-  const bSolid = new Set();
+  const bSolid = new Set(); const bFact = new Set(); // bSolid：有力依據；bFact：可當事實（網站欄位，不含 AI 推論的差異化機會）
   const pos = ok(results.positioning);
   for (const x of (pos?.opportunities || []).slice(0, 3)) {
     const ev = x.evidence || [];
@@ -172,6 +175,24 @@ export function buildReportSpec({ project, sites, results, threats = [], events 
     const code = add('B', x.text, sources);
     if (ev.some((e) => e.type === 'page' || (e.type === 'voc' && !['ad', 'brand'].includes(e.sourceType)))) bSolid.add(code);
     lines.push(`${code}｜品牌定位（AI 推論）｜${{ whitespace: '空白區隔', mismatch: '定位落差', gap: '競品主打' }[x.kind] || '機會'}｜${x.text}`);
+  }
+  // 品牌定位的各網站欄位（B）：目標客群、核心價值、價格定位、差異化方向；只有專案設定支持的不算有力依據
+  const POS_F = [['audience', '目標客群'], ['value', '核心價值'], ['price', '價格定位'], ['differentiation', '差異化方向']];
+  for (const st of pos?.sites || []) for (const [k, label] of POS_F) {
+    const f = st.fields?.[k]; if (!f?.text || f.basis === 'insufficient') continue;
+    const ev = f.evidence || [];
+    const sources = ev.filter((e) => e.type === 'page' || e.type === 'voc').slice(0, 2).map((e) => (e.type === 'page' ? { type: 'page', pageId: e.pageId, siteId: st.siteId, device: null } : { type: 'link', url: e.url, title: e.title || e.point, domain: e.domain || null }));
+    const code = add('B', `${st.name} ${label}：${f.text}`, sources);
+    if (f.basis === 'fact' && !f.promo && ev.some((e) => e.type === 'page' || (e.type === 'voc' && !['ad', 'brand'].includes(e.sourceType)))) { bSolid.add(code); bFact.add(code); }
+    lines.push(`${code}｜品牌定位｜${st.name}${st.isOwn ? '（我方）' : ''}｜${label}：${f.text}｜${f.declared ? '我方設定' : f.basis === 'fact' ? '事實' : '推論'}`);
+  }
+  // 功能流程（L）：建議功能；有競品觀察（附頁面依據）的才算有力依據，AI 規劃的不算
+  const lSolid = new Set();
+  const plan = results.function?.kind === 'flowplan' ? results.function : null;
+  for (const f of (plan?.features || []).slice(0, 10)) {
+    const code = add('L', `${f.name}：${f.desc || ''}`, (f.evidence || []).slice(0, 2).map((e) => ({ type: 'page', pageId: e.pageId, siteId: e.siteId || null, device: e.device || null })));
+    if (f.source === 'observed' && f.evidence?.length) lSolid.add(code);
+    lines.push(`${code}｜功能流程｜${f.group || ''}｜${f.name}：${f.desc || ''}｜${f.level || ''}｜${f.source === 'observed' ? `競品觀察：${(f.sites || []).join('、') || '有'}` : 'AI 規劃建議'}`);
   }
   const text = [
     `專案：${project.name}`,
@@ -206,10 +227,10 @@ export function buildReportSpec({ project, sites, results, threats = [], events 
     postProcess: (o) => {
       dropped = 0;
       const offOnly = (codes) => codes.every((c) => off.has(c));
-      // 有力依據：事實類來源（不含「未發現」類）、威脅、多來源口碑、有頁面或評價依據的品牌定位
-      const solid = (codes) => codes.some((c) => (FACT_KINDS.includes(c[0]) && !nf.has(c)) || c[0] === 'T' || (c[0] === 'V' && !weakV.has(c)) || bSolid.has(c));
-      const factOk = (codes) => codes.some((c) => FACT_KINDS.includes(c[0]) && !nf.has(c));
-      const GROUP = { B: 'pos', C: 'cmp', G: 'cmp', H: 'cmp', O: 'opt', D: 'mkt', P: 'mkt', V: 'mkt', T: 'thr', E: 'thr' };
+      // 有力依據：事實類來源（不含「未發現」類）、威脅、多來源口碑、有頁面或評價依據的品牌定位、有競品觀察的功能流程
+      const solid = (codes) => codes.some((c) => (FACT_KINDS.includes(c[0]) && !nf.has(c)) || c[0] === 'T' || (c[0] === 'V' && !weakV.has(c)) || bSolid.has(c) || lSolid.has(c));
+      const factOk = (codes) => codes.some((c) => (FACT_KINDS.includes(c[0]) && !nf.has(c)) || bFact.has(c) || lSolid.has(c));
+      const GROUP = { B: 'pos', C: 'cmp', G: 'cmp', H: 'cmp', O: 'cmp', L: 'fn', D: 'mkt', P: 'mkt', V: 'mkt', T: 'thr', E: 'thr' };
       const weightOf = (c) => {
         if (c[0] === 'T') return { high: 4, medium: 2, low: 0.5 }[tByCode.get(c)?.level] ?? 0.5;
         if (c[0] === 'O') { const it = oByCode.get(c); return ({ P0: 3, P1: 2, P2: 1 }[it?.priority] ?? 1) + (it?.defectType === '已確認缺點' ? 1 : 0) - (it?.offTopic ? 1.5 : 0); }
@@ -217,8 +238,8 @@ export function buildReportSpec({ project, sites, results, threats = [], events 
         return 0.5;
       };
       const scoreOf = (codes) => codes.reduce((n, c) => n + weightOf(c), 0) + (new Set(codes.map((c) => GROUP[c[0]])).size - 1);
-      // 只是重述某個來源（其他分頁已呈現）：文字的關鍵詞幾乎都來自單一來源
       const norm = (t) => String(t || '').replace(/[\s，。、；：！？「」（）()]/g, '').replace(/^我方(優點|缺點)/, '');
+      // 只是重述某個來源（其他分頁已呈現）：說明的關鍵詞幾乎都來自單一來源
       const restates = (plain, codes) => {
         const p0 = norm(plain); const g = grams(plain);
         return codes.some((c) => {
@@ -229,32 +250,44 @@ export function buildReportSpec({ project, sites, results, threats = [], events 
           return n / g.size >= 0.85;
         });
       };
-      const out = [];
-      for (const x of o.findings || []) {
-        const codes = monthWithTrend(valid(x.refs), (c) => dMetric.get(c) || null);
-        const text = shorten(boldClean(clean(x.text)));
-        const plain = text.replace(/\*\*/g, '');
-        if (!codes.length || !plain || !numbersOk([plain], codes) || offOnly(codes) || !solid(codes) || restates(plain, codes)) { dropped++; continue; }
-        const basis = x.basis === 'fact' && factOk(codes) ? 'fact' : 'inference';
-        const t = codes.some((c) => nf.has(c)) ? keepNotFound(text) : text;
-        const item = { kind: KINDS.includes(x.kind) ? x.kind : '影響', text: t, basis, refs: codes, sources: sourcesOf(codes), urgency: urgencyOf(codes), score: scoreOf(codes) };
-        // 去重：引用來源大幅重疊，或關鍵詞相同且共用核心來源 → 同一件事
-        const dup = out.find((k) => { const A = new Set(k.refs); const inter = codes.filter((c) => A.has(c)).length; if (inter / new Set([...k.refs, ...codes]).size >= 0.5) return true; const kg = grams(k.text); return [...grams(plain)].filter((g) => kg.has(g)).length >= 4 && codes.some((c) => /^[CGHOT]/.test(c) && A.has(c)); });
-        if (dup) { dropped++; continue; }
-        out.push(item);
-      }
+      const sameThing = (a, b) => {
+        const A = new Set(a.refs); const inter = b.refs.filter((c) => A.has(c)).length;
+        if (inter / new Set([...a.refs, ...b.refs]).size >= 0.6) return true;
+        const ga = grams(a.title); const gb = grams(b.title); let n = 0; for (const g of gb) if (ga.has(g)) n++;
+        return gb.size > 0 && n / gb.size >= 0.5 && b.refs.some((c) => A.has(c));
+      };
+      // 驗證一項：依據、數字、主題、分類式標題、重述來源；kinds：可引用的來源類型（各分頁只能引用自己的來源）
+      const check = (x, kinds) => {
+        const codes = monthWithTrend(valid(x.refs), (c) => dMetric.get(c) || null).filter((c) => !kinds || kinds.includes(c[0]));
+        const t = clean(String(x.title || '').replace(/\*\*/g, '')).replace(/[：:。]$/, '');
+        let d = clean(String(x.detail || '').replace(/\*\*/g, ''));
+        if (d.length > MAX_DETAIL) d = cutDetail(d);
+        if (!codes.length || !t || !d || t.length > 28 || GENERIC.test(t) || !numbersOk([t, d], codes) || offOnly(codes) || !solid(codes) || restates(d, codes)) { dropped++; return null; }
+        const nfAny = codes.some((c) => nf.has(c));
+        return { title: nfAny ? keepNotFound(t) : t, detail: nfAny ? keepNotFound(d) : d, basis: x.basis === 'fact' && factOk(codes) ? 'fact' : 'inference', refs: codes, sources: sourcesOf(codes), urgency: urgencyOf(codes), score: scoreOf(codes) };
+      };
+      const core = [];
+      for (const x of o.findings || []) { const r = check(x); if (!r) continue; if (core.some((k) => sameThing(k, r))) { dropped++; continue; } core.push({ kind: KINDS.includes(x.kind) ? x.kind : '影響', ...r }); }
       // 已確認的高風險威脅一定要出現：沒有被引用時由程式補上（文字取自威脅預警，不經 AI）
       for (const [code, t] of tByCode) {
-        if (t.level !== 'high' || t.status !== 'confirmed' || out.some((x) => x.refs.includes(code))) continue;
-        const detail = String(t.impactText || '').replace(/\*\*/g, '').replace(/^(若確認|若屬實)[，,、\s]*/, '').replace(/[。．]$/, '');
-        out.push({ kind: '風險', text: `**${t.name}**（高風險）${detail ? `：${detail}` : ''}。`, basis: 'inference', refs: [code], sources: sourcesOf([code]), urgency: 'high', score: 4.5, auto: true });
+        if (t.level !== 'high' || t.status !== 'confirmed' || core.some((x) => x.refs.includes(code))) continue;
+        const d = String(t.impactText || '').replace(/\*\*/g, '').replace(/^(若確認|若屬實)[，,、\s]*/, '').trim();
+        core.push({ kind: '風險', title: t.name, detail: d ? cutDetail(d) : `高風險威脅（風險 ${t.score ?? ''}），詳見威脅預警。`, basis: 'inference', refs: [code], sources: sourcesOf([code]), urgency: 'high', score: 4.5, auto: true });
       }
-      out.sort((a, b) => b.score - a.score);
+      core.sort((a, b) => b.score - a.score);
+      const findings = core.slice(0, 5);
+      // 各分頁重點：只能引用該分頁的來源；與核心結論或其他分頁重複的不列；最多 3 項
+      const tabs = {}; const taken = [...findings];
+      for (const k of Object.keys(TABS)) {
+        const list = [];
+        for (const x of o.tabs?.[k] || []) { const r = check(x, TAB_KINDS[k]); if (!r) continue; if (taken.some((y) => sameThing(y, r))) { dropped++; continue; } list.push(r); taken.push(r); }
+        tabs[k] = list.sort((a, b) => b.score - a.score).slice(0, 3);
+      }
       const strip = ({ score: _s, ...x }) => x;
       return {
-        v: 3, findings: out.slice(0, 5).map(strip),
+        v: 4, findings: findings.map(strip), tabs: Object.fromEntries(Object.entries(tabs).map(([k, l]) => [k, l.map(strip)])),
         limitations: limitations.slice(0, 6), target: own ? { siteId: own.id, name: own.name } : null,
-        generatedAt: new Date().toISOString(), _dropped: dropped + Math.max(0, out.length - 5),
+        generatedAt: new Date().toISOString(), _dropped: dropped + Math.max(0, core.length - 5),
       };
     },
   };
