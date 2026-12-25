@@ -1037,7 +1037,9 @@ test('市場數據 › 品牌定位：定位矩陣、差異化機會、比較卡
   await expect(pos.getByTestId('ca-pos-weak')).toHaveCount(1); // 依據較少：空心點＋說明
   await expect(pos.getByTestId('ca-pos-weak-note')).toHaveText('空心點：依據較少（示範旅行社 B），位置僅供參考');
   await expect(pos.getByTestId('ca-pos-opps')).toContainText('競品主打示範旅行社 B 主打線上自助預訂');
-  await expect(pos.getByTestId('ca-pos-guide')).toContainText('不跟進　票券與單品販售、純自由行商品');
+  await expect(pos.getByTestId('ca-pos-guide')).toContainText('不符定位避免票券與單品販售、純自由行商品');
+  await expect(pos.getByTestId('ca-pos-guide')).not.toContainText('改善建議依此排除');
+  await expect(pos.getByText('資料來源：網站頁面、網路評論（2026/12/18）、專案設定。「推論」為 AI 依資料歸納。', { exact: true })).toBeVisible();
   // 比較卡片：我方排第一、推論標示、資料不足不硬填；市場數據的期間選單與資料來源不出現在定位分頁
   const cards = pos.getByTestId('ca-pos-card');
   await expect(cards).toHaveCount(3);

@@ -120,10 +120,10 @@ function SiteCard({ site, tone, pages, sites, compact }) {
   const rows = FIELD_LABELS.slice(0, compact ? MOBILE_FIELDS : MAIN_FIELDS);
   const hidden = compact ? FIELD_LABELS.slice(MOBILE_FIELDS, MAIN_FIELDS) : [];
   return (
-    <Box data-testid="ca-pos-card" sx={{ p: { xs: 1.5, sm: 2 }, borderRadius: 1.5, bgcolor: site.isOwn ? 'primary.light' : TONE.neutral.surface, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-      <Stack direction="row" alignItems="center" gap={0.75} mb={1.25}>
+    <Card data-testid="ca-pos-card" sx={{ display: 'flex', flexDirection: 'column', ...(site.isOwn ? { borderColor: 'primary.main' } : {}) }}>
+      <Stack direction="row" alignItems="center" gap={0.75} mb={1.25} minWidth={0}>
         <Box sx={{ width: 10, height: 10, borderRadius: '50%', bgcolor: tone.fg, flex: 'none' }} />
-        <Typography fontSize={15} fontWeight={700} color={site.isOwn ? 'primary.main' : 'text.primary'} noWrap title={site.name}>{site.name}</Typography>
+        <Typography fontSize={15} fontWeight={700} noWrap title={site.name}>{site.name}</Typography>
         {site.isOwn && <Tag tone="brand" label="我方" />}
       </Stack>
       <Stack gap={1} flex={1}>
@@ -137,7 +137,7 @@ function SiteCard({ site, tone, pages, sites, compact }) {
       <Button size="small" onClick={() => setOpen((v) => !v)} aria-expanded={open} endIcon={<ExpandMore sx={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />}
         sx={{ mt: 1, alignSelf: 'flex-start', px: 0.5, fontSize: 12.5 }}>依據與來源</Button>
       {open && <Box sx={{ mt: 0.5, pt: 1, borderTop: '1px solid', borderColor: 'divider' }}><Sources site={site} pages={pages} sites={sites} /></Box>}
-    </Box>
+    </Card>
   );
 }
 
@@ -172,10 +172,9 @@ export default function PositioningSection({ data, pages, sites, market = false 
             </Box>
             {!market && own && (data.guide?.fit?.length > 0 || data.guide?.avoid?.length > 0) && (
               <Box data-testid="ca-pos-guide">
-                <Typography fontSize={14.5} fontWeight={700} mb={0.25}>改善建議的定位原則</Typography>
-                <Typography fontSize={12.5} color="text.secondary" mb={0.5}>改善建議依此排除不符合我方定位的方向</Typography>
-                {data.guide.fit?.length > 0 && <Typography fontSize={13.5} lineHeight={1.7}><Box component="b" sx={{ color: TONE.positive.fg }}>強化</Box>　{data.guide.fit.join('、')}</Typography>}
-                {data.guide.avoid?.length > 0 && <Typography fontSize={13.5} lineHeight={1.7}><Box component="b" sx={{ color: TONE.neutral.fg }}>不跟進</Box>　{data.guide.avoid.join('、')}</Typography>}
+                <Typography fontSize={14.5} fontWeight={700} mb={0.5}>定位原則</Typography>
+                {data.guide.fit?.length > 0 && <Stack direction="row" gap={0.75} alignItems="baseline"><Tag tone="positive" label="建議強化" /><Typography fontSize={13.5} lineHeight={1.7}>{data.guide.fit.join('、')}</Typography></Stack>}
+                {data.guide.avoid?.length > 0 && <Stack direction="row" gap={0.75} alignItems="baseline" mt={0.5}><Tag tone="neutral" label="不符定位" /><Typography fontSize={13.5} lineHeight={1.7}>避免{data.guide.avoid.join('、')}</Typography></Stack>}
               </Box>
             )}
           </Stack>
@@ -185,7 +184,7 @@ export default function PositioningSection({ data, pages, sites, market = false 
         {ordered.map((s) => <Fragment key={s.siteId}><SiteCard site={s} tone={tones[s.siteId]} pages={pages} sites={sites} compact={isMobile} /></Fragment>)}
       </Box>
       <Typography fontSize={12.5} color="text.secondary">
-        資料來源：網站擷取頁面、{data.sources?.voc ? `公開網路評論（${String(data.sources.voc.fetchedAt).slice(0, 10).replace(/-/g, '/')} 蒐集）、` : ''}{own ? '專案設定、' : ''}擷取頁面的起價（程式統計）。標示「推論」的內容由 AI 依資料歸納；「資料不足」表示沒有可引用的依據。
+        資料來源：網站頁面{data.sources?.voc ? `、網路評論（${String(data.sources.voc.fetchedAt).slice(0, 10).replace(/-/g, '/')}）` : ''}{own ? '、專案設定' : ''}。「推論」為 AI 依資料歸納。
       </Typography>
     </Stack>
   );
