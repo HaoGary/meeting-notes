@@ -54,7 +54,7 @@ function Sources({ list = [], ev, sites, onGoThreats }) {
   );
 }
 
-export default function ReportDigest({ digest: d, project: p, ev, createdAt, onGoThreats }) {
+export default function ReportDigest({ digest: d, project: p, ev, createdAt, onGoThreats, tabs = [], onGo }) {
   const sites = p.sites || [];
   const list = coreFindings(d);
   const time = createdAt ? new Date(createdAt).toLocaleString('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }) : '—';
@@ -79,6 +79,20 @@ export default function ReportDigest({ digest: d, project: p, ev, createdAt, onG
             ))}
           </Stack>
         ) : <Typography sx={{ fontSize: 16, color: N.muted }}>這次的分析資料沒有足夠依據形成核心結論，請到各分頁查看分析內容。</Typography>}
+        {/* 各分頁結論：每個分頁一句（沿用各分頁的結論），點分頁名稱前往 */}
+        {tabs.length > 0 && (<>
+          <Typography component="h2" sx={{ fontSize: { xs: 19, sm: 21 }, fontWeight: 600, lineHeight: 1.3, color: N.text, mt: { xs: 3.5, sm: 4.5 }, mb: 1 }}>各分頁結論</Typography>
+          <Box component="dl" sx={{ m: 0 }} data-testid="ca-digest-tabs">
+            {tabs.map((t) => (
+              <Stack key={t.key} direction={{ xs: 'column', sm: 'row' }} gap={{ xs: 0.25, sm: 1.5 }} sx={{ py: 1, borderTop: `1px solid ${N.line}`, '&:first-of-type': { borderTop: 0 } }}>
+                <Box component="dt" sx={{ width: { sm: 96 }, flex: 'none', fontSize: 14.5, fontWeight: 600, color: N.text, lineHeight: 1.7 }}>
+                  {onGo ? <Link component="button" type="button" underline="hover" onClick={() => onGo(t.key)} sx={{ font: 'inherit', color: 'inherit', textAlign: 'left' }}>{t.tab}</Link> : t.tab}
+                </Box>
+                <Box component="dd" sx={{ m: 0, minWidth: 0, fontSize: 15, lineHeight: 1.7, color: N.text, '& b': { fontWeight: 700 } }}><Bold text={t.text} /></Box>
+              </Stack>
+            ))}
+          </Box>
+        </>)}
         {d.limitations?.length > 0 && <Typography sx={{ fontSize: 13.5, color: N.muted, mt: 3, pt: 1.5, borderTop: `1px solid ${N.line}` }}>資料限制：{d.limitations.join('；')}</Typography>}
       </Box>
       {ev?.dialog}

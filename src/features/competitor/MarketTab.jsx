@@ -469,7 +469,7 @@ function Sources({ list, latest, demo }) {
   );
 }
 
-export default function MarketTab({ api, project, onGoOverview, insight, insightCtl, actions, positioning, pages }) {
+export default function MarketTab({ api, project, onGoOverview, insight, insightCtl, actions, positioning, pages, initialTab = 'overview' }) {
   const { isMobile } = useDevice();
   const [ind, setInd] = useState(undefined); // undefined = 載入中；null = 讀取失敗
   const [pick, setPick] = useState('all'); // 'all' = 所選產業合計，或單一產業代碼
@@ -477,7 +477,7 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
   const [data, setData] = useState(null);
   const [entrants, setEntrants] = useState(null); // 新進入者（稅籍登記）；讀取失敗不影響其他區塊
   const [err, setErr] = useState('');
-  const [tab, setTab] = useState('overview');
+  const [tab, setTab] = useState(MARKET_TABS.some(([k]) => k === initialTab) ? initialTab : 'overview');
   const [showInsight, setShowInsight] = useState(false);
   const [detail, setDetail] = useState(false); // 淡旺季與縣市（詳細數據）
   const [showSources, setShowSources] = useState(false);

@@ -470,3 +470,25 @@ describe('報告頁：核心結論（3–5 項）', () => {
     expect(usableDigest({ v: 2, insights: [{ title: 'x', point: 'y', basis: 'hypothesis' }], risks: [], opportunities: [] })).toBe(false);
   });
 });
+
+describe('報告頁：各分頁結論', () => {
+  it('每個分頁一句：沿用各分頁的結論，取第一句；沒有資料的分頁不列；威脅依風險分數最高者', async () => {
+    const { tabConclusions, firstSentence } = await import('../../src/features/competitor/constants.js');
+    expect(firstSentence('第一句。第二句。')).toBe('第一句。');
+    expect(firstSentence('本次比較 3 個網站、36 頁。建議優先處理首屏搜尋。')).toBe('建議優先處理首屏搜尋。'); // 背景敘述不是結論
+    // 第 18 次分析的實際結論摘要（太長）：在分號處截斷，保留完整子句
+    expect(firstSentence('首頁搜尋功能上，我方路徑完整、客服／諮詢支援較強，優先可補上搜尋公告、即時搜尋建議與口碑露出；但雄獅與 KKday 擷取資料不足，且未完成部分走查與 UX 評估。', 60)).toBe('首頁搜尋功能上，我方路徑完整、客服／諮詢支援較強，優先可補上搜尋公告、即時搜尋建議與口碑露出。');
+    expect(firstSentence('沒有句號'.repeat(30), 20)).toHaveLength(20);
+    const project = { settings: {} };
+    const results = { master: { project: { summary: '我方搜尋領先。其他說明。' } }, market: { project: { summary: '旺季在春季與年底。' } }, positioning: { project: { summary: '我方主打團體旅遊。' } }, function: { project: { kind: 'flowplan', summary: '整合三站流程。' } } };
+    const threats = [{ name: '小威脅', level: 'low', score: 2 }, { name: '競品促銷', level: 'high', score: 16 }];
+    expect(tabConclusions({ project, results, threats }).map((x) => [x.tab, x.text])).toEqual([
+      ['分析結果', '我方搜尋領先。'], ['市場數據', '旺季在春季與年底。'], ['品牌定位', '我方主打團體旅遊。'], ['威脅預警', '優先處理**「競品促銷」**（高風險 16）；共 2 個威脅。'], ['功能流程', '整合三站流程。'],
+    ]);
+    expect(tabConclusions({ project, results: {}, threats: [] }).map((x) => x.text)).toEqual(['最近一次威脅分析沒有偵測到需要注意的威脅。']);
+    expect(tabConclusions({ project, results: {}, threats: null })).toEqual([]);
+    expect(tabConclusions({ project: { settings: { mode: 'shots' } }, results, threats: null }).map((x) => x.key)).toEqual(['results', 'function']);
+    const md = toMarkdown(buildReportBlocks({ project: { name: 'P', settings: {}, sites: [] }, results: { ...results, report: { createdAt: 0 } }, threats, digest: { v: 3, findings: [{ kind: '差異', text: 'x', basis: 'fact', sources: [] }] } }));
+    expect(md).toContain('## 各分頁結論\n\n- **分析結果**：我方搜尋領先。\n- **市場數據**：旺季在春季與年底。');
+  });
+});

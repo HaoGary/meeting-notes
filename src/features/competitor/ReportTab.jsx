@@ -9,7 +9,7 @@ import ContentCopyOutlined from '@mui/icons-material/ContentCopyOutlined';
 import FileDownloadOutlined from '@mui/icons-material/FileDownloadOutlined';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
 import { AppDialog, useToast } from '../../components/common/ui';
-import { chapterLabel, hostOf, isMarketMode, reportChapters } from './constants';
+import { chapterLabel, hostOf, isMarketMode, reportChapters, tabConclusions } from './constants';
 import { Section } from './OverviewTab';
 import ResultsTab from './ResultsTab';
 import { PositioningReport } from './PositioningSection';
@@ -56,7 +56,7 @@ const PRINT_CSS = {
 
 const fmt = (t) => new Date(t).toLocaleString('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 
-export default function ReportTab({ api, project: p, results: current, pages, threats: latestThreats = null, onGoThreats }) {
+export default function ReportTab({ api, project: p, results: current, pages, threats: latestThreats = null, onGoThreats, onGo }) {
   const toast = useToast();
   const [history, setHistory] = useState(null);
   const [view, setView] = useState(null); // 檢視過去某次分析的報告（null＝目前）
@@ -110,7 +110,7 @@ export default function ReportTab({ api, project: p, results: current, pages, th
         <Button variant="outlined" startIcon={<PrintOutlined />} onClick={() => window.print()}>列印</Button>
       </Stack>
       {digest ? (
-        <ReportDigest digest={digest} project={p} ev={ev} createdAt={r?.createdAt} onGoThreats={view ? null : onGoThreats} />
+        <ReportDigest digest={digest} project={p} ev={ev} createdAt={r?.createdAt} onGoThreats={view ? null : onGoThreats} tabs={tabConclusions({ project: p, results, threats })} onGo={view ? null : onGo} />
       ) : (
       <Box component="article" id="ca-report" aria-label={`${p.name} 分析報告`}
         sx={{ bgcolor: 'background.paper', border: 1, borderColor: 'divider', borderRadius: { xs: 0, sm: 1 }, borderLeftWidth: { xs: 0, sm: 1 }, borderRightWidth: { xs: 0, sm: 1 }, mx: { xs: -1.5, sm: 'auto' }, width: { xs: 'auto', sm: '100%' }, maxWidth: 1080, boxSizing: 'border-box',

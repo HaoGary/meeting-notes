@@ -294,3 +294,34 @@ export function quotaFailure(p) {
   return { key: `${p.id}:${at}`, at, items: [...new Set(failed.map((r) => QUOTA_LABEL[r.agent] || r.agent))] };
 }
 
+
+// 報告頁「各分頁結論」：每個分頁一句結論，沿用各分頁已產生的結論（不另外呼叫 AI）
+// threats：最新一期威脅（null＝沒有執行過威脅分析）
+// 背景敘述（分析範圍、頁數）不是結論：略過，取下一句
+const BACKGROUND = /^(本次|這次|此次)?(比較|分析|擷取)\s*\d+\s*個(網站|比較對象)|^(共|成功)?擷取\s*\d+\s*頁|^本(次|報告)(分析|比較)(了|涵蓋)/;
+export const firstSentence = (t, max = 90) => {
+  const s = String(t || '').replace(/\s+/g, ' ').trim();
+  const parts = s.match(/[^。！？]+[。！？]?/g) || [];
+  const one = (parts.find((x) => !BACKGROUND.test(x.trim())) || parts[0] || s).trim();
+  if (one.length <= max) return one;
+  // 太長：在分號處截斷（保留完整子句）；沒有分號才在逗號或字數處截斷
+  const semi = one.lastIndexOf('；', max);
+  if (semi > max * 0.4) return `${one.slice(0, semi)}。`;
+  const comma = one.lastIndexOf('，', max - 1);
+  return `${one.slice(0, comma > max * 0.5 ? comma : max - 1)}…`;
+};
+const LEVEL_TXT = { high: '高', medium: '中', low: '低' };
+export function tabConclusions({ project, results = {}, threats = null }) {
+  const shots = project?.settings?.mode === 'shots';
+  const c = usable(results.compare?.project); const m = usable(results.master?.project);
+  const mk = !shots && usable(results.market?.project); const pos = !shots && usable(results.positioning?.project);
+  const plan = results.function?.project?.kind === 'flowplan' ? results.function.project : null;
+  const top = threats?.length ? [...threats].sort((a, b) => (b.score || 0) - (a.score || 0))[0] : null;
+  return [
+    (m?.summary || c?.summary) && { key: 'results', tab: '分析結果', text: firstSentence(m?.summary || c?.summary) },
+    mk?.summary && { key: 'market', tab: '市場數據', text: firstSentence(mk.summary) },
+    pos?.summary && { key: 'positioning', tab: '品牌定位', text: firstSentence(pos.summary) },
+    threats && { key: 'threats', tab: '威脅預警', text: top ? `優先處理**「${top.name}」**（${LEVEL_TXT[top.level] || ''}風險 ${top.score ?? ''}）；共 ${threats.length} 個威脅。` : '最近一次威脅分析沒有偵測到需要注意的威脅。' },
+    plan?.summary && { key: 'function', tab: '功能流程', text: firstSentence(plan.summary) },
+  ].filter(Boolean);
+}

@@ -4,7 +4,7 @@
 // - 內容全部取自已存的分析結果，不另外呼叫 AI；章節編號與畫面相同
 import { buildActionPlan } from './actionPlan';
 import { SWOT_CELLS, buildSwot } from './swot';
-import { chapterLabel, isMarketMode, reportChapters } from './constants';
+import { chapterLabel, isMarketMode, reportChapters, tabConclusions } from './constants';
 import { coreFindings } from './ReportDigest';
 import { coreMatrix } from './coreMatrix';
 import { featureSplit, groupThemes } from './opportunity';
@@ -24,7 +24,7 @@ const joinPts = (arr) => ((arr || []).length ? arr.map((t, i) => `${i + 1}. ${tx
 
 /** 依報告頁的章節產生區塊 */
 export function buildReportBlocks({ project: p, results, threats = null, digest = null }) {
-  if (digest) return buildDigestBlocks({ project: p, results, digest });
+  if (digest) return buildDigestBlocks({ project: p, results, digest, threats });
   const B = [];
   const h = (level, text) => B.push({ t: `h${level}`, text });
   const para = (text) => text && B.push({ t: 'p', text });
@@ -230,12 +230,14 @@ const srcText = (list = [], sites = []) => {
     : s.type === 'news' || s.type === 'link' ? (s.domain || '新聞') : s.type === 'threat' ? '威脅預警' : '')).filter(Boolean);
   return parts.length ? `〔${parts.join('・')}〕` : '';
 };
-function buildDigestBlocks({ project: p, results, digest: d }) {
+function buildDigestBlocks({ project: p, results, digest: d, threats = null }) {
   const sites = p.sites || [];
   const list = coreFindings(d);
   const B = [{ t: 'h1', text: p.name }, { t: 'p', text: `${fmtTime(results.report?.createdAt) || '—'}・${sites.map(siteName).join('、')}` }, { t: 'h2', text: '核心結論' }];
   if (list.length) B.push({ t: 'ol', items: list.map((x) => `【${x.kind}】${x.text}${x.basis === 'inference' ? '（推論）' : ''}${srcText(x.sources, sites)}`) });
   else B.push({ t: 'p', text: '這次的分析資料沒有足夠依據形成核心結論，請到各分頁查看分析內容。' });
+  const tabs = tabConclusions({ project: p, results, threats });
+  if (tabs.length) { B.push({ t: 'h2', text: '各分頁結論' }); B.push({ t: 'ul', items: tabs.map((x) => `**${x.tab}**：${x.text}`) }); }
   if (d.limitations?.length) B.push({ t: 'p', text: `資料限制：${d.limitations.join('；')}` });
   return B;
 }

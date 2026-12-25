@@ -822,7 +822,7 @@ test('報告頁：只列 3–5 項核心結論（差異、影響、風險、機�
   const errors = trackErrors(page);
   await login(page, 'competitor-cp_demo~report');
   const d = page.getByTestId('ca-digest');
-  await expect(d.getByRole('heading', { level: 2 })).toHaveText(['核心結論']);
+  await expect(d.getByRole('heading', { level: 2 })).toHaveText(['核心結論', '各分頁結論']);
   await expect(page.getByTestId('ca-digest-props')).toContainText('示範旅行社 A（我方）、示範旅行社 B、示範旅行社 C');
   const items = page.getByTestId('ca-digest-findings').getByRole('listitem');
   await expect(items).toHaveCount(3);
@@ -830,6 +830,10 @@ test('報告頁：只列 3–5 項核心結論（差異、影響、風險、機�
   await expect(items.nth(1).locator('b')).toHaveText(['行動版首屏沒有搜尋', '14 個欄位']); // 關鍵詞與數字粗體
   await expect(items.nth(2)).toContainText('財政部・旺季月份');
   for (const t of ['關鍵洞察', '我方機會', '潛在風險', '行動建議', '分析說明']) await expect(d.getByText(t, { exact: true })).toHaveCount(0);
+  // 各分頁結論：每個分頁一句，點分頁名稱前往
+  const tabs = page.getByTestId('ca-digest-tabs');
+  await expect(tabs.locator('dt')).toHaveText(['分析結果', '市場數據', '品牌定位', '威脅預警', '功能流程']);
+  await expect(tabs.locator('dd').nth(2)).toHaveText('示範旅行社 A 以團體行程與專人服務為主，示範旅行社 B 偏向線上自助預訂，示範旅行社 C 以旅遊內容與評價建立信任。');
   await expect(page.getByText(/附錄/)).toHaveCount(0);
   await expect(page.getByTestId('ca-swot')).toHaveCount(0);
   await expect(page.getByTestId('ca-report-market')).toHaveCount(0);
@@ -844,9 +848,14 @@ test('報告頁：只列 3–5 項核心結論（差異、影響、風險、機�
   await page.getByTestId('ca-export-md').click();
   const md = await (await import('node:fs/promises')).readFile(await (await dl).path(), 'utf8');
   for (const t of ['## 核心結論', '1. 【風險】**競品陸續推出線上付款**（高風險）', '2. 【差異】轉換卡在兩關：**行動版首屏沒有搜尋**', '資料限制：C 的無障礙項目資料不足，未評分']) expect(md).toContain(t);
-  expect(md.match(/^## /gm)).toHaveLength(1);
+  expect(md.match(/^## /gm)).toHaveLength(2);
+  expect(md).toContain('## 各分頁結論');
   await items.first().getByRole('button', { name: '威脅預警' }).click();
   await expect(page.getByRole('tab', { name: '威脅預警', selected: true })).toBeVisible();
+  // 從各分頁結論前往品牌定位：開啟市場數據的品牌定位分頁
+  await page.getByRole('tab', { name: '報告', exact: true }).click();
+  await tabs.getByRole('button', { name: '品牌定位' }).click();
+  await expect(page.getByTestId('ca-positioning')).toBeVisible();
   errors.assertNone();
 });
 

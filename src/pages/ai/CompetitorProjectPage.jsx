@@ -125,6 +125,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
   const busy = p && isBusy(p.status);
   // 威脅（最新一期）：分析結果的一行結論與整合行動清單使用；讀不到（例如資料庫尚未更新）就當作沒有威脅
   const [threatBrief, setThreatBrief] = useState(null);
+  const marketSub = useRef(null); // 前往市場數據時要開啟的分頁（報告頁「各分頁結論」）
   const threatKey = p && !isShotsProject(p) && ['results', 'report', 'market', 'threats'].includes(tabKey) ? `${p.id}-${p.status}-${p.runNo}` : null; // 分析結果（一行結論、整合行動清單）、報告、市場數據（建議已併入）、威脅預警（對應行動）
   useEffect(() => {
     if (!threatKey) return undefined;
@@ -228,7 +229,8 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
         onRun: () => run(() => api.competitor.startMarketInsight(p.id), '已開始產生市場洞察'),
         onGoResults: () => onTab('results'),
       };
-      return <MarketTab api={api} project={p} onGoOverview={() => onTab('overview')} insight={agents.market?.project} positioning={agents.positioning?.project} pages={pages} insightCtl={insightCtl} actions={agents.optimize?.project && !agents.optimize.project.insufficient ? agents.optimize.project.items || [] : undefined} />;
+      const sub = marketSub.current; marketSub.current = null; // 從報告頁前往品牌定位：只影響這次開啟
+      return <MarketTab api={api} project={p} initialTab={sub || undefined} onGoOverview={() => onTab('overview')} insight={agents.market?.project} positioning={agents.positioning?.project} pages={pages} insightCtl={insightCtl} actions={agents.optimize?.project && !agents.optimize.project.insufficient ? agents.optimize.project.items || [] : undefined} />;
     }
     if (tab === 'threats') {
       const threatCtl = {
@@ -261,7 +263,9 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
       }
       return <ResultsTab {...props} links={links} threats={threatsLinked} />;
     }
-    return <ReportTab api={api} project={p} pages={pages} results={{ ...agents, digest: agents.report, report: results.report }} threats={threatsLinked} onGoThreats={() => onTab('threats')} />;
+    // 各分頁結論：點分頁名稱前往；品牌定位在市場數據的「品牌定位」分頁
+    const goTab = (k) => { if (k === 'positioning') { marketSub.current = 'positioning'; onTab('market'); } else onTab(k); };
+    return <ReportTab api={api} project={p} pages={pages} results={{ ...agents, digest: agents.report, report: results.report }} threats={threatsLinked} onGoThreats={() => onTab('threats')} onGo={goTab} />;
   };
 
   function openKey(site) { setKeySite(site); setKeyText(''); setKeyErr(''); setDialog('keys'); }
