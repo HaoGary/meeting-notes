@@ -740,23 +740,11 @@ export function buildCompetitorSeed(now = Date.now()) {
   const P = (sid, path) => ({ type: 'page', pageId: pg(sid, path), siteId: sid, device: null });
   const MT = (label, text) => ({ type: 'metric', label: `旅行及相關服務業・${label}`, text, source: '財政部電子發票開放資料' });
   results.push(R('report', null, {
-    v: 2, // Worker 0.43.0：核心結論、關鍵洞察、我方機會、潛在風險、行動建議
-    conclusion: '我方內容與品牌不輸競品，但從找行程到付款的轉換流程落後；競品正在補上付款，旺季前補齊行動版搜尋與線上付款效益最大。',
-    insights: [
-      { title: '轉換流程兩個關卡', point: '行動版首屏沒有搜尋入口，預約表單 14 個欄位一次填寫，B、C 首屏即可搜尋', soWhat: '手機訪客在找行程與預約兩個關卡流失，內容優勢無法轉成詢問', basis: 'fact', urgency: null, refs: ['C2', 'C3'], sources: [P('cs_a', '/'), P('cs_b', '/'), P('cs_a', '/booking')] },
-      { title: '競品先補上付款', point: 'B 預約後可直接線上付款，C 也把付款改為完整提供', soWhat: '想立即成交的顧客會選擇可直接付款的網站，我方預約仍需等待聯絡', basis: 'inference', urgency: 'high', refs: ['G1', 'T1'], sources: [P('cs_b', '/booking'), { type: 'threat', name: '競品陸續推出線上付款', level: 'high', score: 25 }] },
-    ],
-    opportunities: [
-      { title: '旺季前導購', detail: '消費集中在春季與年底，旺季前上線主題行程入口，可放大行程內容完整的優勢', basis: 'hypothesis', refs: ['P1', 'D1'], sources: [MT('旺季月份', '3 月、12 月')] },
-      { title: '延續行程卡片優勢', detail: '行程卡片已有天數、價格、出發日，搜尋結果沿用同一格式即可縮短比較時間', basis: 'fact', refs: ['C1'], sources: [P('cs_a', '/products')] },
-    ],
-    risks: [
-      { title: '線上客服差距', detail: 'C 新增線上客服入口，詢問行程的顧客可能偏好即時回覆；目前只在最新一次分析觀察到', basis: 'hypothesis', urgency: 'medium', refs: ['T2'], sources: [{ type: 'threat', name: '競品加入線上客服入口', level: 'medium', score: 9 }] },
-    ],
-    actions: [
-      { title: '行動版首屏加入行程搜尋', why: '手機訪客找不到搜尋入口', metric: '首屏搜尋使用率', priority: 'P0', raised: false, urgency: null, cost: '低', offTopic: false, actionIds: ['o1'], refs: ['O1'], sources: [P('cs_a', '/')] },
-      { title: '加入預約後線上付款', why: '想立即成交的顧客流向競品', metric: '線上成交訂單數', priority: 'P0', raised: true, urgency: 'high', cost: '高', offTopic: false, actionIds: ['o3'], refs: ['O3', 'T1'], sources: [P('cs_b', '/booking'), { type: 'threat', name: '競品陸續推出線上付款', level: 'high', score: 25 }] },
-      { title: '預約表單分步驟並即時驗證', why: '表單填寫中斷', metric: '表單完成率', priority: 'P1', raised: false, urgency: null, cost: '中', offTopic: false, actionIds: ['o2'], refs: ['O2'], sources: [P('cs_a', '/booking')] },
+    v: 3, // Worker 0.45.0：3–5 項核心結論（差異、影響、風險、機會），每項 1–2 句，關鍵詞與數字粗體
+    findings: [
+      { kind: '風險', text: '**競品陸續推出線上付款**（高風險），想立即成交的顧客會流向可直接付款的網站。', basis: 'inference', urgency: 'high', refs: ['G1', 'T1'], sources: [P('cs_b', '/booking'), { type: 'threat', name: '競品陸續推出線上付款', level: 'high', score: 25 }] },
+      { kind: '差異', text: '轉換卡在兩關：**行動版首屏沒有搜尋**、預約表單 **14 個欄位**一次填寫，內容優勢無法轉成詢問。', basis: 'fact', urgency: null, refs: ['C2', 'C3'], sources: [P('cs_a', '/'), P('cs_a', '/booking')] },
+      { kind: '機會', text: '旺季在 **3 月、12 月**，旺季前上線主題行程入口，可放大**行程資訊完整**的優勢。', basis: 'inference', urgency: null, refs: ['D1', 'C1'], sources: [MT('旺季月份', '3 月、12 月'), P('cs_a', '/products')] },
     ],
     limitations: ['C 的無障礙項目資料不足，未評分'], target: { siteId: 'cs_a', name: sites[0].name }, generatedAt: new Date(runAt + 12 * 60e3).toISOString(),
   }));

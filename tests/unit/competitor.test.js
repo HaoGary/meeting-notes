@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_SETTINGS, MAX_KEY_PAGES, MAX_MANUAL_MB, MAX_MANUAL_SHOTS,
-  appendixChapters, chapterLabel, coverageNote, hasFeatureChapter, quotaFailure, isMarketMode, normalizeUrl, parseKeyPages, reportChapters, validateManualFiles, validateSettings,
+  chapterLabel, coverageNote, hasFeatureChapter, quotaFailure, isMarketMode, normalizeUrl, parseKeyPages, reportChapters, validateManualFiles, validateSettings,
 } from '../../src/features/competitor/constants.js';
 import { buildReportBlocks, toHtml, toMarkdown } from '../../src/features/competitor/reportMarkdown.js';
 import { buildSwot } from '../../src/features/competitor/swot.js';
@@ -295,10 +295,9 @@ describe('buildReportBlocks（綜合報告）', () => {
     recommendations: [{ title: '加入搜尋', solves: '找不到', priority: 'P0', raised: true, cost: '低', sources: [] }],
     conclusion: { situation: '落後', nextSteps: ['做 A', '做 B'] }, limitations: ['乙資料不足'] };
   const md = toMarkdown(buildReportBlocks({ project, results: { report: { createdAt: 0 } }, digest }));
-  it('Notion 頁面結構（標題、屬性、提示框、清單、表格）、事實與推論標示、依據、優先順序，不含附錄', () => {
-    for (const t of ['# P', '網站：甲站（我方）、乙站', '## 核心摘要', '> **局勢**', '- 【事實】甲首屏缺搜尋〔甲站截圖〕', '- 【推論】旺季影響大〔財政部・旺季月份〕', '- 【事實】高齡人口增加〔內政部・65 歲以上人口（全國）〕', '### 洞察', '- **影響**　i〔news.example〕', '| 優 | 劣1 |', '| 劣2 |',
-      '| 威脅 | 促銷〔威脅預警〕 | 高 |', '| P0 | 加入搜尋 | 找不到（因高風險威脅提前） | 低 |', '## 綜合結論', '### 下一步', '1. 做 A', '資料限制：乙資料不足']) expect(md).toContain(t);
-    expect(md).not.toContain('附錄'); expect(md).not.toContain('## 1.');
+  it('舊版（v1）報告：只列有依據的核心發現（待驗證不列），與畫面一致；沒有其他章節', () => {
+    for (const t of ['# P', '甲站（我方）、乙站', '## 核心結論', '1. 【影響】甲首屏缺搜尋〔甲站截圖〕', '2. 【影響】旺季影響大（推論）〔財政部・旺季月份〕', '資料限制：乙資料不足']) expect(md).toContain(t);
+    for (const t of ['## 關鍵洞察', '## 競爭優劣勢', '## 綜合結論', '附錄']) expect(md).not.toContain(t);
   });
 });
 
@@ -449,28 +448,25 @@ describe('分析結果（決策優先）：優先行動與數量標籤', () => {
   });
 });
 
-describe('報告附錄（分析明細）', () => {
+describe('報告頁：核心結論（3–5 項）', () => {
   const project = { name: 'P', settings: {}, sites: [{ id: 'a', name: '甲站', isOwn: true }, { id: 'b', name: '乙站', isOwn: false }] };
-  const f = (text, basis = 'fact') => ({ text, basis, evidence: [] });
-  const positioning = { summary: '甲主打團體旅遊。', axes: { x: { key: 'style', label: '旅遊型態', low: '團體旅遊', high: '自由行' }, y: { key: 'service', label: '服務方式', low: '專人服務', high: '數位自助' } },
-    sites: [{ siteId: 'a', name: '甲站', isOwn: true, position: { x: -2, y: -1 }, fields: { audience: f('跟團旅客'), price: { ...f('中高價位'), declared: true }, value: f('專人協助', 'inference') }, prices: { sufficient: true, median: 39900, count: 48 } },
-      { siteId: 'b', name: '乙站', isOwn: false, position: { x: 1, y: 2, weak: true }, fields: { audience: f('自由行旅客'), price: { text: null, basis: 'insufficient' } }, prices: { sufficient: false } }],
-    opportunities: [{ kind: 'gap', text: '乙主打自助預訂' }], guide: { fit: ['團體行程'], avoid: ['票券零售'] } };
-  const compare = { summary: 's', highlights: [], perSite: { a: { strengths: [{ text: '篩選完整', evidence: [] }], weaknesses: [] } }, matrix: [], keyFeatures: null };
-  const optimize = { target: { siteId: 'a' }, items: [{ id: 'o1', priority: 'P1', area: '功能', title: '標示必填欄位', current: '必填未標示', solution: '加上星號', task: 'convert', impact: '中', cost: '低', evidence: [] }] };
-  const results = { report: { createdAt: 0 }, compare: { project: compare }, optimize: { project: optimize }, positioning: { project: positioning } };
-  const digest = { v: 2, conclusion: '先補搜尋', insights: [], opportunities: [], risks: [], actions: [], limitations: [] };
-  it('附錄章節：依資料決定，編號為附錄 A、B…；沒有內容的 SWOT 不列', () => {
-    expect(appendixChapters({ project, results, swot: true }).map((x) => x.label)).toEqual(['附錄 A. 競品差異與改善建議（完整清單）', '附錄 B. SWOT', '附錄 C. 品牌與產品定位']);
-    expect(appendixChapters({ project, results: { report: {} }, swot: false })).toEqual([]);
-    expect(reportChapters({ project, results }).map((x) => x.key)).toEqual(['summary', 'diff', 'positioning']);
+  it('v3：直接使用；最多 5 項；粗體沿用；推論標示；依據換成來源名稱', async () => {
+    const { coreFindings, usableDigest } = await import('../../src/features/competitor/ReportDigest.jsx');
+    const f = (i) => ({ kind: '差異', text: `**重點${i}**：說明`, basis: i === 1 ? 'inference' : 'fact', sources: [{ type: 'page', pageId: 'p1', siteId: 'b' }] });
+    const d = { v: 3, findings: [1, 2, 3, 4, 5, 6].map(f), limitations: ['乙資料不足'] };
+    expect(coreFindings(d)).toHaveLength(5);
+    expect(usableDigest({ v: 3, findings: [] })).toBe(true); // v3 沒有結論時顯示說明，不改回完整報告
+    const md = toMarkdown(buildReportBlocks({ project, results: { report: { createdAt: 0 } }, digest: d }));
+    for (const t of ['## 核心結論', '1. 【差異】**重點1**：說明（推論）〔乙站截圖〕', '5. 【差異】**重點5**：說明〔乙站截圖〕', '資料限制：乙資料不足']) expect(md).toContain(t);
+    expect(md).not.toContain('重點6');
   });
-  it('綜合報告匯出到 Notion 時接上附錄：完整改善建議、SWOT、品牌定位（推論、我方設定、資料不足、依據較少標示）', () => {
-    const md = toMarkdown(buildReportBlocks({ project, results, digest }));
-    for (const t of ['## 核心結論', '## 附錄 A. 競品差異與改善建議（完整清單）', 'P1｜標示必填欄位', '## 附錄 B. SWOT', '篩選完整', '## 附錄 C. 品牌與產品定位', '### 定位矩陣（旅遊型態 × 服務方式）',
-      '- 甲站（我方）：旅遊型態偏團體旅遊、服務方式偏專人服務', '- 乙站：旅遊型態偏自由行、服務方式偏數位自助（依據較少，僅供參考）', '- **競品主打**：乙主打自助預訂', '- **不符定位**：避免票券零售',
-      '| 價格定位 | 中高價位（我方設定） | 資料不足 |', '| 核心價值 | 專人協助（推論） | 資料不足 |', '| 起價中位數 | NT$39,900（48 筆） | — |']) expect(md).toContain(t);
-    expect(md.match(/^# P$/gm)).toHaveLength(1); // 附錄不重複封面
-    expect(md).not.toContain('整體分析摘要');
+  it('v2 舊報告：高風險、洞察、其他風險、機會依序取前 5 項，待驗證不列；沒有可用結論時改用完整報告版面', async () => {
+    const { coreFindings, usableDigest } = await import('../../src/features/competitor/ReportDigest.jsx');
+    const d = { v: 2, conclusion: 'c', actions: [{ title: '行動' }],
+      insights: [{ title: '甲', point: '甲說明', basis: 'fact' }, { title: '乙', point: '乙說明', basis: 'hypothesis' }],
+      risks: [{ title: '高', detail: '高說明', basis: 'inference', urgency: 'high' }, { title: '中', detail: '中說明', basis: 'fact', urgency: 'medium' }],
+      opportunities: [{ title: '機', detail: '機說明', basis: 'inference' }] };
+    expect(coreFindings(d).map((x) => [x.kind, x.text])).toEqual([['風險', '**高**：高說明'], ['差異', '**甲**：甲說明'], ['風險', '**中**：中說明'], ['機會', '**機**：機說明']]);
+    expect(usableDigest({ v: 2, insights: [{ title: 'x', point: 'y', basis: 'hypothesis' }], risks: [], opportunities: [] })).toBe(false);
   });
 });

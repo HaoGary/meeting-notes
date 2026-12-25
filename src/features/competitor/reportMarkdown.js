@@ -3,8 +3,9 @@
 // - 下載：.md 檔，可用 Notion「匯入 → Markdown」
 // - 內容全部取自已存的分析結果，不另外呼叫 AI；章節編號與畫面相同
 import { buildActionPlan } from './actionPlan';
-import { SWOT_CELLS, buildSwot, hasSwotItems } from './swot';
-import { appendixChapters, chapterLabel, isMarketMode, reportChapters } from './constants';
+import { SWOT_CELLS, buildSwot } from './swot';
+import { chapterLabel, isMarketMode, reportChapters } from './constants';
+import { coreFindings } from './ReportDigest';
 import { coreMatrix } from './coreMatrix';
 import { featureSplit, groupThemes } from './opportunity';
 
@@ -22,9 +23,8 @@ const txt = (x) => (typeof x === 'string' ? x : x?.text || '');
 const joinPts = (arr) => ((arr || []).length ? arr.map((t, i) => `${i + 1}. ${txt(t)}`).join('；') : '—');
 
 /** 依報告頁的章節產生區塊 */
-// appendix：綜合報告之後的附錄（分析明細）：不含封面與整體摘要，章節改為「附錄 A.」編號，SWOT 獨立一章
-export function buildReportBlocks({ project: p, results, threats = null, digest = null, appendix = false }) {
-  if (digest) return [...buildDigestBlocks({ project: p, results, threats, digest }), ...buildReportBlocks({ project: p, results, threats, appendix: true })];
+export function buildReportBlocks({ project: p, results, threats = null, digest = null }) {
+  if (digest) return buildDigestBlocks({ project: p, results, digest });
   const B = [];
   const h = (level, text) => B.push({ t: `h${level}`, text });
   const para = (text) => text && B.push({ t: 'p', text });
@@ -37,8 +37,7 @@ export function buildReportBlocks({ project: p, results, threats = null, digest 
   const sites = [...p.sites].sort((a, b) => Number(!!b.isOwn) - Number(!!a.isOwn));
   const shots = p.settings?.mode === 'shots';
   const market = isMarketMode(p);
-  const swotData = market ? null : buildSwot({ project: p, results, threats });
-  const chapters = appendix ? appendixChapters({ project: p, results, swot: hasSwotItems(swotData) }) : reportChapters({ project: p, results });
+  const chapters = reportChapters({ project: p, results });
   const chap = (key) => chapterLabel(chapters, key);
   // 整合行動清單（與畫面相同）：市場洞察的功能建議、威脅對應到改善建議
   const mkp = ok(results.market?.project);
@@ -48,29 +47,24 @@ export function buildReportBlocks({ project: p, results, threats = null, digest 
     ...x.refs.threats.map((t) => `威脅：${t.name}（${LV[t.level]} ${t.score}）`), ...(x.raisedFrom ? [`原為 ${x.raisedFrom}，因高風險威脅調升`] : [])].join('；');
   const core = coreMatrix(c);
 
-  if (appendix && !chapters.length) return B;
-  // 封面（附錄不重複）
-  if (!appendix) {
+  // 封面
   h(1, p.name);
   para(`產出時間 ${fmtTime(results.report?.createdAt)}・${p.sites.length} 個${shots ? '比較對象（截圖分析）' : '網站'}`);
   if (shots && p.settings?.brief) para(`**分析需求：**${p.settings.brief}`);
   para(sites.map((s) => `${siteName(s)}${/^shots:/.test(s.url || '') ? '' : `（${hostOf(s.url)}）`}`).join('、'));
 
-  }
-  // 1. 整體分析摘要（附錄不含：綜合報告已有結論；SWOT 改為獨立一章）
-  if (!appendix) {
-    h(2, chap('summary'));
-    para(m?.summary || c?.summary || '摘要尚未產生');
-    ul((m?.keyPoints || []).slice(0, 3));
-  }
-  const swot = appendix && !hasSwotItems(swotData) ? null : swotData;
+  // 1. 整體分析摘要
+  h(2, chap('summary'));
+  para(m?.summary || c?.summary || '摘要尚未產生');
+  ul((m?.keyPoints || []).slice(0, 3));
+  const swot = market ? null : buildSwot({ project: p, results, threats });
   if (swot) {
-    if (appendix) h(2, chap('swot')); else h(3, 'SWOT');
+    h(3, 'SWOT');
     table(['', '重點'], SWOT_CELLS.map(([k, label]) => { const x = swot[k]; return [`${k} ${label}`, x.items.length ? x.items.map((y, i) => `${i + 1}. ${y.text}${y.sub ? `（${y.sub}）` : ''}`).join('；') + (x.more ? `；另有 ${x.more} 項` : '') : x.empty]; }));
   }
 
   // 2. 競品差異與改善機會：功能差異 →（截圖分析才有）體驗面向 → 依主題整合的改善建議（內容與畫面相同）
-  if (chap('diff')) h(2, chap('diff'));
+  h(2, chap('diff'));
   const fsplit = featureSplit(core, sites);
   const themes = groupThemes(actionPlan);
   if (!c && !o) para(`資料不足：${results.compare?.project?.reason || '沒有進行競品比較'}`);
@@ -229,9 +223,7 @@ export function downloadMarkdown(blocks, name) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-// 綜合報告（報告 Agent）：與畫面相同的 Notion 頁面結構（標題、屬性、提示框、H2／H3、清單、表格），不含附錄
-const TYPE_TXT = { fact: '事實', inference: '推論', hypothesis: '待驗證' };
-const URG_TXT = { high: '高', medium: '中', low: '低' };
+// 核心結論（報告 Agent）：與畫面相同——標題、時間與網站、3–5 項核心結論（**粗體**沿用）、資料限制
 const srcText = (list = [], sites = []) => {
   const name = (id) => sites.find((s) => s.id === id)?.name || '';
   const parts = list.map((s) => (s.type === 'page' ? `${name(s.siteId) || '頁面'}截圖` : s.type === 'metric' ? `${/內政部/.test(s.source || '') ? '內政部' : '財政部'}・${String(s.label || '').split('・').pop()}`
@@ -239,54 +231,11 @@ const srcText = (list = [], sites = []) => {
   return parts.length ? `〔${parts.join('・')}〕` : '';
 };
 function buildDigestBlocks({ project: p, results, digest: d }) {
-  const B = [];
   const sites = p.sites || [];
-  const s = (x) => srcText(x.sources, sites);
-  B.push({ t: 'h1', text: p.name });
-  B.push({ t: 'p', text: `產出時間：${fmtTime(results.report?.createdAt) || '—'}` });
-  B.push({ t: 'p', text: `網站：${sites.map(siteName).join('、')}` });
-  if (p.description) B.push({ t: 'p', text: `分析說明：${p.description}` });
-  if (d.v === 2) return [...B, ...digestV2Blocks(d, s)];
-  B.push({ t: 'h2', text: '核心摘要' });
-  if (d.headline) B.push({ t: 'note', text: `**${d.headline}**` });
-  if (d.findings.length) B.push({ t: 'ul', items: d.findings.map((x) => `【${TYPE_TXT[x.type]}】${x.text}${s(x)}`) });
-  if (d.insights.length) {
-    B.push({ t: 'h2', text: '關鍵洞察' });
-    for (const x of d.insights) { B.push({ t: 'h3', text: x.title }); B.push({ t: 'ul', items: [`**發現**　${x.finding}`, `**原因**　${x.why}`, `**影響**　${x.impact}${s(x)}`] }); }
-  }
-  if (d.strengths.length || d.weaknesses.length) {
-    B.push({ t: 'h2', text: '競爭優劣勢' });
-    const n = Math.max(d.strengths.length, d.weaknesses.length);
-    B.push({ t: 'table', head: ['優勢', '劣勢'], rows: Array.from({ length: n }, (_, i) => [d.strengths[i] ? `${d.strengths[i].text}${s(d.strengths[i])}` : '', d.weaknesses[i] ? `${d.weaknesses[i].text}${s(d.weaknesses[i])}` : '']) });
-  }
-  if (d.market.length) {
-    B.push({ t: 'h2', text: '市場機會與潛在威脅' });
-    B.push({ t: 'table', head: ['類型', '內容', '急迫性'], rows: d.market.map((x) => [x.kind === 'threat' ? '威脅' : '機會', `${x.text}${s(x)}`, URG_TXT[x.urgency] || '—']) });
-  }
-  if (d.recommendations.length) {
-    B.push({ t: 'h2', text: '改善與策略建議' });
-    B.push({ t: 'table', head: ['優先', '建議', '解決什麼', '成本'], rows: d.recommendations.map((x) => [x.priority, x.title, `${x.solves}${x.raised ? '（因高風險威脅提前）' : ''}${x.offTopic ? '（主題以外）' : ''}${s(x)}`, x.cost || '—']) });
-  }
-  B.push({ t: 'h2', text: '綜合結論' });
-  if (d.conclusion?.situation) B.push({ t: 'p', text: d.conclusion.situation });
-  if (d.conclusion?.nextSteps?.length) { B.push({ t: 'h3', text: '下一步' }); B.push({ t: 'ol', items: d.conclusion.nextSteps }); }
-  if (d.limitations?.length) B.push({ t: 'p', text: `資料限制：${d.limitations.join('；')}` });
-  return B;
-}
-
-// 綜合報告 v2（Worker 0.43.0 起）：核心結論、關鍵洞察、我方機會、潛在風險、行動建議；「**重點名稱**：內容」
-function digestV2Blocks(d, s) {
-  const B = [];
-  const line = (x, body) => `【${TYPE_TXT[x.basis] || '推論'}】**${x.title}**：${body}${s(x)}`;
-  B.push({ t: 'h2', text: '核心結論' });
-  if (d.conclusion) B.push({ t: 'note', text: d.conclusion });
-  if (d.insights?.length) { B.push({ t: 'h2', text: '關鍵洞察' }); B.push({ t: 'ul', items: d.insights.map((x) => `${line(x, x.point)}${x.soWhat ? `　為何重要：${x.soWhat}` : ''}`) }); }
-  if (d.opportunities?.length) { B.push({ t: 'h2', text: '我方機會' }); B.push({ t: 'ul', items: d.opportunities.map((x) => line(x, x.detail)) }); }
-  if (d.risks?.length) { B.push({ t: 'h2', text: '潛在風險' }); B.push({ t: 'ul', items: d.risks.map((x) => `${['high', 'medium'].includes(x.urgency) ? `〔${URG_TXT[x.urgency]}風險〕` : ''}${line(x, x.detail)}`) }); }
-  if (d.actions?.length) {
-    B.push({ t: 'h2', text: '行動建議' });
-    B.push({ t: 'ol', items: d.actions.map((x) => `${x.priority} **${x.title}**：${x.why}${s(x)}${[x.metric && `成效指標：${x.metric}`, x.cost && `成本${x.cost}`, x.raised && '因高風險威脅提前', x.offTopic && '主題以外'].filter(Boolean).map((t) => `・${t}`).join('')}`) });
-  }
+  const list = coreFindings(d);
+  const B = [{ t: 'h1', text: p.name }, { t: 'p', text: `${fmtTime(results.report?.createdAt) || '—'}・${sites.map(siteName).join('、')}` }, { t: 'h2', text: '核心結論' }];
+  if (list.length) B.push({ t: 'ol', items: list.map((x) => `【${x.kind}】${x.text}${x.basis === 'inference' ? '（推論）' : ''}${srcText(x.sources, sites)}`) });
+  else B.push({ t: 'p', text: '這次的分析資料沒有足夠依據形成核心結論，請到各分頁查看分析內容。' });
   if (d.limitations?.length) B.push({ t: 'p', text: `資料限制：${d.limitations.join('；')}` });
   return B;
 }

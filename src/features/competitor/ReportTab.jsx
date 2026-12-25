@@ -9,11 +9,10 @@ import ContentCopyOutlined from '@mui/icons-material/ContentCopyOutlined';
 import FileDownloadOutlined from '@mui/icons-material/FileDownloadOutlined';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
 import { AppDialog, useToast } from '../../components/common/ui';
-import { appendixChapters, chapterLabel, hostOf, isMarketMode, reportChapters } from './constants';
+import { chapterLabel, hostOf, isMarketMode, reportChapters } from './constants';
 import { Section } from './OverviewTab';
-import ResultsTab, { SwotBlock } from './ResultsTab';
+import ResultsTab from './ResultsTab';
 import { PositioningReport } from './PositioningSection';
-import { buildSwot, hasSwotItems } from './swot';
 import { FlowPlanView, isFlowplan } from './FlowPlan';
 import MarketInsight from './MarketInsight';
 import { DOC_TABLE_SX, DOC_TYPE, DocContext } from './doc';
@@ -92,21 +91,6 @@ export default function ReportTab({ api, project: p, results: current, pages, th
   // 綜合報告（報告 Agent）：有結果時以二次分析的報告為主，原本的分析明細移到附錄；舊的分析沿用原版面
   const digest = usableDigest(results.digest?.project) ? results.digest.project : null;
   const ev = useEvidence(pages, p.sites);
-  // 附錄（分析明細）：綜合報告之後列出各章完整內容（完整改善建議、功能差異、SWOT、品牌定位、功能流程、市場數據）
-  const swot = !isMarketMode(p) ? buildSwot({ project: p, results, threats }) : null;
-  const apx = appendixChapters({ project: p, results, swot: hasSwotItems(swot) });
-  const apxLabel = (k) => chapterLabel(apx, k);
-  const appendix = digest && apx.length > 0 ? (
-    <DocContext.Provider value={{ level: 2 }}>
-      <Box data-testid="ca-report-appendix" sx={{ ...DOC_TABLE_SX }}>
-        {apxLabel('diff') && <ResultsTab project={p} results={results} pages={pages} report threats={threats} sections={['diff']} labels={{ diff: apxLabel('diff') }} />}
-        {apxLabel('swot') && <Section title={apxLabel('swot')}><Box sx={{ p: 2 }}><SwotBlock swot={swot} heading={false} /></Box></Section>}
-        {apxLabel('positioning') && <PositioningReport data={results.positioning.project} title={apxLabel('positioning')} market={isMarketMode(p)} />}
-        {apxLabel('flowplan') && isFlowplan(results.function?.project) && <Box data-testid="ca-report-flowplan"><Section title={apxLabel('flowplan')}><FlowPlanView project={p} plan={results.function.project} pages={pages} /></Section></Box>}
-        {apxLabel('market') && <Box data-testid="ca-report-market"><MarketInsight insight={results.market.project} codes={results.market.project.industryCodes} title={apxLabel('market')} report actions={results.optimize?.project?.items} market={isMarketMode(p)} /></Box>}
-      </Box>
-    </DocContext.Provider>
-  ) : null;
   return (
     <Stack gap={1.5}>
       {/* 列印時只輸出報告內容（版面見 PRINT_CSS） */}
@@ -126,7 +110,7 @@ export default function ReportTab({ api, project: p, results: current, pages, th
         <Button variant="outlined" startIcon={<PrintOutlined />} onClick={() => window.print()}>列印</Button>
       </Stack>
       {digest ? (
-        <ReportDigest digest={digest} project={p} ev={ev} createdAt={r?.createdAt} onGoThreats={view ? null : onGoThreats} appendix={appendix} />
+        <ReportDigest digest={digest} project={p} ev={ev} createdAt={r?.createdAt} onGoThreats={view ? null : onGoThreats} />
       ) : (
       <Box component="article" id="ca-report" aria-label={`${p.name} 分析報告`}
         sx={{ bgcolor: 'background.paper', border: 1, borderColor: 'divider', borderRadius: { xs: 0, sm: 1 }, borderLeftWidth: { xs: 0, sm: 1 }, borderRightWidth: { xs: 0, sm: 1 }, mx: { xs: -1.5, sm: 'auto' }, width: { xs: 'auto', sm: '100%' }, maxWidth: 1080, boxSizing: 'border-box',
