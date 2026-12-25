@@ -58,8 +58,13 @@ export function coverageOf(site, tasks = DEFAULT_SETTINGS.tasks) {
     return { key: k, label: t.label, need: t.need, count: n, ok: n > 0 };
   });
 }
+// 有頁面：爬蟲擷取的頁面，或手動上傳／瀏覽器擷取的頁面（categories 含所有完成的頁面）
+export const hasSitePages = (site) => (site?.pagesDone || 0) > 0 || Object.values(site?.categories || {}).some((n) => n > 0);
+export const manualPagesOf = (site, pages) => (pages || []).filter((x) => x.siteId === site?.id && x.source === 'manual').length;
+// 爬蟲失敗或取消、但已用手動／瀏覽器擷取補上頁面 → 顯示「已補資料」（分析仍會使用這些頁面）
+export const displaySiteStatus = (status, manual) => (manual > 0 && ['failed', 'cancelled'].includes(status) ? 'supplemented' : status);
 export const missingCoverage = (project) => (project?.sites || [])
-  .filter((s) => (s.pagesDone || 0) > 0)
+  .filter(hasSitePages)
   .map((s) => ({ site: s, missing: coverageOf(s, project.settings?.tasks).filter((c) => !c.ok) }))
   .filter((x) => x.missing.length);
 
@@ -103,6 +108,7 @@ export const SITE_STATUS = {
   partial: { label: '部分失敗', color: TONE.caution.fg },
   failed: { label: '無法擷取', color: TONE.negative.fg },
   cancelled: { label: '已取消', color: TONE.neutral.fg },
+  supplemented: { label: '已補資料', color: TONE.info.fg },
 };
 
 export const PAGE_CATEGORIES = {

@@ -12,9 +12,22 @@ export function extractPage(doc, win) {
   var clean = function (t) { return String(t || '').replace(/\s+/g, ' ').trim(); };
   var uniq = function (list, n, len) { var out = []; for (var i = 0; i < list.length && out.length < n; i++) { var t = clean(list[i]); if (t && t.length <= len && out.indexOf(t) < 0) out.push(t); } return out; };
   var vis = function (el) { var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  // 主要內容排在前面：頁首、選單、頁尾、側欄的文字移到最後（避免 8000 字的額度都用在選單上；仍保留不刪除）
+  var CHROME = 'header, nav, footer, aside, [role=navigation], [role=banner], [role=contentinfo]';
+  var read = function (root) {
+    if (!root) return '';
+    var body = clean(root.innerText || ''); var tail = []; var els = root.querySelectorAll(CHROME);
+    for (var j = 0; j < els.length; j++) {
+      var up = els[j].parentElement && els[j].parentElement.closest(CHROME);
+      if (up && up !== root && root.contains(up)) continue; // 只處理最外層，內層已包含在外層文字中
+      var t = clean(els[j].innerText || ''); var k = t ? body.indexOf(t) : -1;
+      if (k >= 0) { body = body.slice(0, k) + ' ' + body.slice(k + t.length); tail.push(t); }
+    }
+    return clean(body + ' ' + tail.join(' '));
+  };
   var main = doc.querySelector('main') || doc.body;
-  var text = clean((main && main.innerText) || '');
-  if (text.length < 200 && doc.body) text = clean(doc.body.innerText || '');
+  var text = read(main);
+  if (text.length < 200 && doc.body && main !== doc.body) text = read(doc.body);
   var headings = []; var hs = doc.querySelectorAll('h1, h2, h3');
   for (var i = 0; i < hs.length && headings.length < 30; i++) { var ht = clean(hs[i].innerText); if (ht && ht.length <= 120 && vis(hs[i])) headings.push({ level: Number(hs[i].tagName.slice(1)), text: ht }); }
   var nav = [].map.call(doc.querySelectorAll('nav a, header a'), function (a) { return a.innerText; });

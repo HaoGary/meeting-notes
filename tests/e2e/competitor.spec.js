@@ -152,6 +152,24 @@ test('建立專案：驗證、模擬擷取、失敗網站、AI 尚未啟用', as
   await page.getByRole('tab', { name: '網站截圖' }).click();
   await expect(page.getByText('alpha-travel.example').first()).toBeVisible();
   await shot(page, 'd-sites');
+  // 被擋的網站改用手動上傳補上頁面 → 總覽顯示「已補資料」（不用紅色）、手動頁數，覆蓋率也會列出這個網站
+  await page.getByRole('tab', { name: 'blocked-tour.example' }).click();
+  await page.getByRole('button', { name: '手動上傳', exact: true }).first().click();
+  const bm = page.getByRole('dialog');
+  await bm.getByLabel('頁面類型').click();
+  await page.getByRole('option', { name: '搜尋' }).click();
+  const png1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  await bm.getByTestId('manual-file').setInputFiles({ name: 'search.png', mimeType: 'image/png', buffer: png1 });
+  await bm.getByRole('checkbox', { name: /截圖不含個人資料/ }).check();
+  await bm.getByRole('button', { name: '上傳' }).click();
+  await expect(page.getByText('已上傳 1 張截圖到「blocked-tour.example」')).toBeVisible();
+  await page.getByRole('tab', { name: '總覽' }).click();
+  const card = page.getByTestId(/^site-card-/).filter({ hasText: 'blocked-tour.example' });
+  await expect(card).toContainText('已補資料');
+  await expect(card).not.toContainText('無法擷取');
+  await expect(card).toContainText('手動');
+  await expect(page.getByTestId(/^coverage-/).filter({ hasText: 'blocked-tour.example' })).toContainText('找到商品或內容（手動 1 張）');
+  await shot(page, 'd-supplemented');
   // 重新擷取失敗頁面 → 仍被擋（不嘗試繞過）
   await page.getByRole('button', { name: '更多操作' }).click();
   await page.getByRole('menuitem', { name: /重新擷取失敗頁面/ }).click();

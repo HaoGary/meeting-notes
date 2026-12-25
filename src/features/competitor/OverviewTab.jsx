@@ -6,7 +6,7 @@ import CheckCircleRounded from '@mui/icons-material/CheckCircleRounded';
 import CancelRounded from '@mui/icons-material/CancelRounded';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
 import { useDevice } from '../../hooks/useDevice';
-import { AGENTS, AGENT_STATUS, FOCUS, TASK, coverageOf, fmtUsd, shortPath } from './constants';
+import { AGENTS, AGENT_STATUS, FOCUS, TASK, coverageOf, displaySiteStatus, fmtUsd, hasSitePages, manualPagesOf, shortPath } from './constants';
 import { AgentStatus, Progress, SiteLabel, SiteStatus } from './common';
 import { DOC_TYPE, DocContext, useDoc } from './doc';
 import IndustryField from './IndustryField';
@@ -115,37 +115,41 @@ export default function OverviewTab({ project: p, config, hasReport, pages, onAd
       <Section title="網站擷取" {...fold('sites')}>
         {/* 手機：網站之間以分隔線區隔（不再各自加外框） */}
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', lg: `repeat(${Math.min(p.sites.length, 3)}, 1fr)` }, gap: { xs: 0, sm: 1.5 }, p: 1.5 }}>
-          {p.sites.map((s) => (
-            <Paper key={s.id} variant="outlined" sx={isMobile
+          {p.sites.map((s) => {
+            // 爬蟲失敗但已補上手動／瀏覽器擷取的頁面：狀態改為「已補資料」、不用紅框，錯誤原因改為灰色小字
+            const manual = manualPagesOf(s, pages); const status = displaySiteStatus(s.status, manual); const failed = status === 'failed';
+            return (
+            <Paper key={s.id} data-testid={`site-card-${s.id}`} variant="outlined" sx={isMobile
               ? { p: 0, py: 1.5, border: 0, borderRadius: 0, borderBottom: 1, borderColor: 'divider', '&:first-of-type': { pt: 0 }, '&:last-of-type': { borderBottom: 0, pb: 0 } }
-              : { p: 1.75, borderRadius: 1.5, borderColor: s.status === 'failed' ? '#fecaca' : 'divider' }}>
-              <Stack direction="row" alignItems="flex-start" gap={1}><Box flex={1} minWidth={0}><SiteLabel site={s} /></Box><SiteStatus status={s.status} /></Stack>
+              : { p: 1.75, borderRadius: 1.5, borderColor: failed ? '#fecaca' : 'divider' }}>
+              <Stack direction="row" alignItems="flex-start" gap={1}><Box flex={1} minWidth={0}><SiteLabel site={s} /></Box><SiteStatus status={status} /></Stack>
               <Box mt={{ xs: 0.75, sm: 1.5 }}>
                 {s.status === 'crawling' || s.status === 'queued' ? <Progress done={s.pagesDone} found={s.pagesFound} failed={s.pagesFailed} />
                   : isMobile ? (
                     // 手機：頁數改為一行文字，減少高度
                     <Typography fontSize={12.5} color="text.secondary" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                      已擷取 <b>{s.pagesDone}</b>・失敗 <Box component="b" sx={{ color: s.pagesFailed ? 'warning.dark' : 'inherit' }}>{s.pagesFailed}</Box>・發現 {s.pagesFound}
+                      已擷取 <b>{s.pagesDone}</b>{manual > 0 && <>・手動 <b>{manual}</b></>}・失敗 <Box component="b" sx={{ color: s.pagesFailed ? 'warning.dark' : 'inherit' }}>{s.pagesFailed}</Box>・發現 {s.pagesFound}
                     </Typography>
                   ) : (
                     <Stack direction="row" gap={2}>
-                      {[['已擷取', s.pagesDone, 'text.primary'], ['失敗', s.pagesFailed, s.pagesFailed ? 'warning.dark' : 'text.disabled'], ['發現', s.pagesFound, 'text.secondary']].map(([k, n, c]) => (
+                      {[['已擷取', s.pagesDone, 'text.primary'], ...(manual > 0 ? [['手動', manual, 'text.primary']] : []), ['失敗', s.pagesFailed, s.pagesFailed ? 'warning.dark' : 'text.disabled'], ['發現', s.pagesFound, 'text.secondary']].map(([k, n, c]) => (
                         <Box key={k}><Typography fontSize={22} fontWeight={700} color={c} lineHeight={1.2}>{n}</Typography><Typography fontSize={12.5} color="text.disabled">{k}</Typography></Box>
                       ))}
                     </Stack>
                   )}
               </Box>
-              {s.error && <Typography fontSize={12.5} color="error.main" mt={1}>{s.error}</Typography>}
+              {s.error && <Typography fontSize={12.5} color={failed ? 'error.main' : 'text.secondary'} mt={1}>{s.error}</Typography>}
             </Paper>
-          ))}
+            );
+          })}
         </Box>
       </Section>
 
       {/* 覆蓋率檢查：依分析任務確認各網站是否擷取到需要的頁面類型；缺少時可補上關鍵頁面（只擷取這幾頁） */}
-      {p.sites.some((s) => (s.pagesDone || 0) > 0 && !['queued', 'crawling'].includes(s.status)) && (
+      {p.sites.some((s) => hasSitePages(s) && !['queued', 'crawling'].includes(s.status)) && (
         <Section title="頁面覆蓋率" {...fold('coverage')}>
           <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, px: { xs: 1.5, sm: 0 } }}>
-            {p.sites.filter((s) => (s.pagesDone || 0) > 0 && !['queued', 'crawling'].includes(s.status)).map((s) => {
+            {p.sites.filter((s) => hasSitePages(s) && !['queued', 'crawling'].includes(s.status)).map((s) => {
               const cov = coverageOf(s, p.settings.tasks);
               const missing = cov.filter((c) => !c.ok);
               // 手動上傳的張數（依任務需要的頁面類型）
