@@ -52,9 +52,12 @@ function Matrix({ data, tones }) {
           const right = cx + 14 + textW <= W - 4 || cx - 14 - textW < 0;
           return (
             <g key={s.siteId} data-testid="ca-pos-point">
-              <title>{`${s.name}：${x.label}${s.position.x > 0 ? `偏${x.high}` : s.position.x < 0 ? `偏${x.low}` : '居中'}、${y.label}${s.position.y > 0 ? `偏${y.high}` : s.position.y < 0 ? `偏${y.low}` : '居中'}`}</title>
+              <title>{`${s.position.weak ? '（依據較少）' : ''}${s.name}：${x.label}${s.position.x > 0 ? `偏${x.high}` : s.position.x < 0 ? `偏${x.low}` : '居中'}、${y.label}${s.position.y > 0 ? `偏${y.high}` : s.position.y < 0 ? `偏${y.low}` : '居中'}`}</title>
               {s.isOwn && <circle cx={cx} cy={cy} r="17" fill={t.fg} fillOpacity="0.12" />}
-              <circle cx={cx} cy={cy} r={s.isOwn ? 8 : 7} fill={t.fg} stroke="#fff" strokeWidth="2" />
+              {/* 依據較少：空心點（不只靠顏色，形狀也不同） */}
+              {s.position.weak
+                ? <circle cx={cx} cy={cy} r={s.isOwn ? 7 : 6} fill="#fff" stroke={t.fg} strokeWidth="2" strokeDasharray="3 2" data-testid="ca-pos-weak" />
+                : <circle cx={cx} cy={cy} r={s.isOwn ? 8 : 7} fill={t.fg} stroke="#fff" strokeWidth="2" />}
               <text x={right ? cx + 14 : cx - 14} y={cy + 4.5} fontSize="13" fontWeight="700" fill={t.fg} textAnchor={right ? 'start' : 'end'}>{s.name}</text>
             </g>
           );
@@ -71,6 +74,7 @@ function FieldValue({ f }) {
       <Typography fontSize={13.5} color="text.primary" lineHeight={1.6}>{f.text}</Typography>
       {f.basis === 'inference' && <Tag tone="ai" label="推論" title="AI 依資料歸納，不是網站或評論直接寫明" />}
       {f.promo && <Tag tone="caution" label="業者宣傳" title="只依廣告或品牌自己的宣傳內容" />}
+      {f.declared && <Tag tone="brand" label="我方設定" title="依專案設定中填寫的產品定位或目標客群" />}
     </Stack>
   );
 }
@@ -153,6 +157,7 @@ export default function PositioningSection({ data, pages, sites, market = false 
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 1.25fr) minmax(0, 1fr)' }, gap: { xs: 1.5, md: 3 }, mt: 1.5, alignItems: 'start' }}>
           <Box minWidth={0}>
             <Matrix data={data} tones={tones} />
+            {data.sites?.some((s) => s.position?.weak) && <Typography fontSize={12.5} color="text.secondary" mt={0.75} data-testid="ca-pos-weak-note">空心點：依據較少（{data.sites.filter((s) => s.position?.weak).map((s) => s.name).join('、')}），位置僅供參考</Typography>}
             {notPlaced.length > 0 && <Typography fontSize={12.5} color="text.secondary" mt={0.75} data-testid="ca-pos-unplaced">未放入矩陣：{notPlaced.map((s) => `${s.name}（${s.reason || '定位依據不足'}）`).join('、')}</Typography>}
           </Box>
           <Stack gap={1.5} minWidth={0}>

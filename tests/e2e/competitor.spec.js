@@ -1034,6 +1034,8 @@ test('市場數據 › 品牌定位：定位矩陣、差異化機會、比較卡
   await expect(pos.getByRole('img', { name: '定位矩陣：橫軸旅遊型態（團體旅遊到自由行），縱軸服務方式（專人服務到數位自助）' })).toBeVisible();
   await expect(pos.getByTestId('ca-pos-point')).toHaveCount(2); // 沒有依據的網站不放入矩陣
   await expect(pos.getByTestId('ca-pos-unplaced')).toHaveText('未放入矩陣：示範旅行社 C（定位依據不足）');
+  await expect(pos.getByTestId('ca-pos-weak')).toHaveCount(1); // 依據較少：空心點＋說明
+  await expect(pos.getByTestId('ca-pos-weak-note')).toHaveText('空心點：依據較少（示範旅行社 B），位置僅供參考');
   await expect(pos.getByTestId('ca-pos-opps')).toContainText('競品主打示範旅行社 B 主打線上自助預訂');
   await expect(pos.getByTestId('ca-pos-guide')).toContainText('不跟進　票券與單品販售、純自由行商品');
   // 比較卡片：我方排第一、推論標示、資料不足不硬填；市場數據的期間選單與資料來源不出現在定位分頁
@@ -1041,6 +1043,7 @@ test('市場數據 › 品牌定位：定位矩陣、差異化機會、比較卡
   await expect(cards).toHaveCount(3);
   await expect(cards.first()).toContainText('我方');
   await expect(cards.first()).toContainText('核心價值行程安排周到、專人協助推論');
+  await expect(cards.first()).toContainText('價格定位中高價位團體行程我方設定');
   await expect(cards.nth(2)).toContainText('主力產品資料不足');
   await expect(m.getByLabel('發票期間')).toHaveCount(0);
   await expect(m.getByRole('button', { name: '資料來源與限制' })).toHaveCount(0);

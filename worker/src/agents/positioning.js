@@ -4,7 +4,7 @@
 // - 每個欄位標示 已知事實／AI 推論／資料不足，依據必須是輸入中的編號；沒有有效依據的一律降為資料不足
 // - 定位矩陣：維度由程式依產業提供候選，AI 只能選；位置只有 5 級（-2～+2），沒有依據的網站不放入矩陣
 import { z } from 'zod';
-import { briefText, cleanText } from './common.js';
+import { cleanText } from './common.js';
 import { estimateTextTokens } from './context.js';
 
 export const FIELDS = [
@@ -104,6 +104,7 @@ const INSTRUCTIONS = `你是品牌策略分析師，整理各網站的品牌與�
 - 只依廣告或品牌宣傳的 K 編號時，basis 不可填 fact。
 - 文字中不可寫數字、金額、百分比或排名；不要寫編號；直接寫網站名稱。
 - 定位矩陣：選最能區分這些網站的 2 個維度；位置要有依據，沒有依據填 null（不要放在中間充數）。
+- 差異化機會寫市場區隔、客群、產品線或品牌訴求的差異，不要寫頁面功能或介面改善（那是改善建議的工作）；guide 也一樣寫定位方向，不寫頁面功能。
 - 差異化機會與 guide 要依據我方定位與競品的實際差異；沒有我方網站（市場研究）時不可出現「我方」，guide 填空陣列。
 - 一律使用繁體中文。`;
 
@@ -157,6 +158,7 @@ export function buildSources({ project, sites, research = {}, voc = null, pages 
 }
 
 const NUMBER = /\d[\d,]{2,}|\d+\s*(%|％|萬|億|元|倍|成)/;
+const independentDomains = (refs, codes) => new Set(refs.map((r) => codes.get(r)?.evidence?.[0]).filter((e) => e?.type === 'voc' && !['ad', 'brand'].includes(e.sourceType)).map((e) => String(e.domain || e.url).replace(/^(www|m)\./, ''))).size;
 const promoOnly = (refs, codes) => refs.length > 0 && refs.every((r) => { const ev = codes.get(r)?.evidence?.[0]; return ev?.type === 'voc' && ['ad', 'brand'].includes(ev.sourceType); });
 
 export function buildPositioningSpec({ project, sites, research, voc, pages, pagesById, industryCodes = [], model, maxOutputTokens = 4000 }) {
@@ -168,7 +170,7 @@ export function buildPositioningSpec({ project, sites, research, voc, pages, pag
   const covered = sites.filter((s) => [...src.codes.values()].some((c) => c.siteId === s.id && c.kind !== 'U'));
   if (sites.length < 2 || covered.length < 2) return { ...base, insufficient: '有定位資料（網站架構、起價或口碑）的網站少於 2 個', prices: src.prices };
   const text = [
-    `專案：${project.name}`, briefText(project),
+    `專案：${project.name}`,
     `網站：${sites.map((s) => `${keyOf[s.id]}＝${s.name}${s.is_own ? '（我方）' : ''}`).join('、')}`,
     `候選定位維度（key｜名稱｜低端 → 高端）：\n${axes.map((a) => `${a.key}｜${a.label}｜${a.low} → ${a.high}`).join('\n')}`,
     `資料（編號｜網站｜類型｜內容）：\n${src.lines.join('\n')}`,
@@ -177,7 +179,14 @@ export function buildPositioningSpec({ project, sites, research, voc, pages, pag
   const idOf = Object.fromEntries(Object.entries(keyOf).map(([id, k]) => [k, id]));
   const validFor = (siteId, refs) => [...new Set((refs || []).map((r) => String(r).trim().toUpperCase()))].filter((r) => src.codes.get(r)?.siteId === siteId);
   const validAny = (refs) => [...new Set((refs || []).map((r) => String(r).trim().toUpperCase()))].filter((r) => src.codes.has(r));
-  const evidenceOf = (refs) => refs.flatMap((r) => src.codes.get(r).evidence.map((e) => ({ ...e, code: r })));
+  // 依據去重：不同編號可能引用同一頁或同一篇來源，畫面只顯示一次
+  const evidenceOf = (refs) => {
+    const seen = new Set();
+    return refs.flatMap((r) => src.codes.get(r).evidence.map((e) => ({ ...e, code: r }))).filter((e) => {
+      const k = e.type === 'page' ? `p:${e.pageId}` : e.type === 'voc' ? `v:${e.url}` : `${e.type}:${e.key || e.siteId || ''}`;
+      if (seen.has(k)) return false; seen.add(k); return true;
+    });
+  };
   return {
     ...base, input: [{ role: 'user', content: [{ type: 'input_text', text }] }],
     estInputTokens: estimateTextTokens(INSTRUCTIONS + text) + 200, meta: { sources: src.codes.size, tiles: 0, pages: [] },
@@ -191,7 +200,10 @@ export function buildPositioningSpec({ project, sites, research, voc, pages, pag
         if (kind === 'price' && /高價|平價|低價|便宜|昂貴|中價|偏高|偏低|較高|較低|實惠|划算|高端|奢華|親民/.test(t) && !refs.some((r) => /^(K|U)/.test(r))) { downgraded++; return { text: null, basis: 'insufficient', evidence: [] }; }
         const promo = promoOnly(refs, src.codes);
         if (promo && basis === 'fact') { basis = 'inference'; downgraded++; }
-        return { text: t.slice(0, 40), basis, promo, evidence: evidenceOf(refs) };
+        // 只依網路評價（K）時：至少 2 個不同網站的消費者／評測／媒體來源才算事實（單一文章是個人觀點）
+        if (basis === 'fact' && refs.every((r) => src.codes.get(r).kind === 'K') && independentDomains(refs, src.codes) < 2) { basis = 'inference'; downgraded++; }
+        const declared = refs.every((r) => src.codes.get(r).kind === 'U'); // 只依專案設定（我方自己填寫的定位）
+        return { text: t.slice(0, 40), basis, promo, declared, evidence: evidenceOf(refs) };
       };
       const bySite = new Map((o.sites || []).filter((x) => idOf[x.site]).map((x) => [idOf[x.site], x]));
       const ax = axes.find((a) => a.key === o.axes?.x) || axes[0];
@@ -205,7 +217,11 @@ export function buildPositioningSpec({ project, sites, research, voc, pages, pag
         // 價格維度的位置必須有評價、我方設定或起價依據
         const priceAxis = [ax.key, ay.key].includes('price');
         const priceOk = !priceAxis || refs.some((r) => /^(K|U|PR)/.test(r));
-        const position = placed && priceOk ? { x: Math.max(-2, Math.min(2, p.x)), y: Math.max(-2, Math.min(2, p.y)), evidence: evidenceOf(refs) } : null;
+        // 依據較少：只有 1 個依據、或沒有有力依據（例如只有手動截圖網站的摘要與單一網站的評價）→ 畫面以空心點標示
+        const siteManualOnly = (() => { const sp = pages.filter((pg) => pg.site_id === s.id && pg.status === 'done'); return sp.length > 0 && sp.every((pg) => pg.source === 'manual'); })();
+        // 有力依據：非手動截圖網站的頁面資料、起價統計、專案設定，或至少 2 個不同網站的評價
+        const solid = refs.some((r) => { const c = src.codes.get(r); return (c.kind === 'W' && !siteManualOnly) || c.kind === 'PR' || c.kind === 'U'; }) || independentDomains(refs.filter((r) => src.codes.get(r).kind === 'K'), src.codes) >= 2;
+        const position = placed && priceOk ? { x: Math.max(-2, Math.min(2, p.x)), y: Math.max(-2, Math.min(2, p.y)), weak: refs.length < 2 || !solid, evidence: evidenceOf(refs) } : null;
         const hasData = [...src.codes.values()].some((c) => c.siteId === s.id && c.kind !== 'U');
         const sp = pages.filter((pg) => pg.site_id === s.id && pg.status === 'done');
         const manualOnly = sp.length > 0 && sp.every((pg) => pg.source === 'manual');

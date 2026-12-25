@@ -129,3 +129,34 @@ test('改善建議的輸入：只帶有依據的欄位，並列出不符合定�
   assert.equal(positioningText({ insufficient: true }), null);
   assert.equal(positioningText(null), null);
 });
+
+// 第 18 次分析實測（Worker 0.44.0）：KKday「價格實惠」只依一篇評測文章卻標為事實；同一頁的依據在畫面重複出現；
+// KKday 只有手動截圖，矩陣卻以單薄依據放在最角落；專案說明（搜尋功能）讓差異化機會變成頁面改善建議
+test('實測修正：單一文章不算事實、依據去重、依據較少的位置標示、專案設定標示、不帶專案說明', () => {
+  const spec = buildPositioningSpec({ project: { ...project, description: '重點看首頁搜尋功能' }, sites, research, voc, pages, pagesById, industryCodes: ['79'], model: 'gpt-5.5' });
+  assert.ok(!spec.input[0].content[0].text.includes('重點看首頁搜尋功能'), '定位不帶專案說明，避免偏向頁面功能');
+  assert.match(spec.instructions, /不要寫頁面功能或介面改善/);
+  const src = buildSources({ project, sites, research, voc, pages });
+  const all = (siteId, prefix) => [...src.codes].filter(([k, c]) => c.siteId === siteId && k.startsWith(prefix)).map(([k]) => k);
+  const f = (text, basis, refs) => ({ text, basis, refs });
+  const [kk1, kk2] = all('kk', 'K');
+  const [l1, l2] = all('lion', 'K');
+  const out = spec.postProcess({ summary: 's', axes: { x: 'style', y: 'service' }, opportunities: [], guide: { fit: [], avoid: [] }, dataGaps: [],
+    sites: [
+      { site: 'S1', price: f('中高價位', 'fact', all('own', 'U')), audience: f('跟團旅客', 'fact', all('own', 'W').slice(0, 2)) },
+      { site: 'S2', appeal: f('品牌安心', 'fact', [l1, l2]) },
+      { site: 'S3', price: f('價格實惠', 'fact', [kk2]), value: f('在地體驗', 'fact', [kk1, kk2]) },
+    ],
+    positions: [{ site: 'S1', x: -2, y: -1, refs: all('own', 'W').slice(0, 2) }, { site: 'S2', x: 0, y: 0, refs: [all('lion', 'W')[0]] }, { site: 'S3', x: 2, y: 2, refs: [all('kk', 'W')[0], kk1] }] });
+  const S = Object.fromEntries(out.sites.map((x) => [x.siteId, x]));
+  assert.equal(S.kk.fields.price.basis, 'inference', '只有一個網站的評價：推論');
+  assert.equal(S.kk.fields.value.basis, 'inference', '兩篇都在 ex.com（同一網站）也不算獨立來源');
+  assert.equal(S.lion.fields.appeal.basis, 'inference');
+  assert.equal(S.own.fields.price.declared, true, '只依專案設定');
+  assert.equal(S.own.fields.audience.declared, false);
+  const ids = S.own.fields.audience.evidence.filter((e) => e.type === 'page').map((e) => e.pageId);
+  assert.equal(ids.length, new Set(ids).size, '同一頁只出現一次');
+  assert.equal(S.own.position.weak, false);
+  assert.equal(S.lion.position.weak, true, '只有 1 個依據');
+  assert.equal(S.kk.position.weak, true, '手動截圖網站的摘要＋單一網站的評測：依據較少');
+});
