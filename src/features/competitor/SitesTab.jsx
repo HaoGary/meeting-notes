@@ -82,7 +82,7 @@ export default function SitesTab({ project: p, pages, onManual, onRemoveManual }
                     </Box>
                     <Stack alignItems="flex-end" gap={0.5} flex="none">
                       <Tag label={PAGE_CATEGORIES[x.category] || x.category} />
-                      <Typography fontSize={11.5} color={x.status === 'failed' ? 'error.main' : 'text.disabled'}>{x.status === 'failed' ? `失敗・${x.httpStatus || ''}` : x.status === 'skipped' ? '略過' : x.source === 'manual' ? '手動上傳' : VIA_LABEL[x.via] ? VIA_LABEL[x.via] : x.source === 'key' ? '關鍵頁面' : x.source === 'start' ? '起始頁' : x.source === 'sitemap' ? 'Sitemap' : '連結'}</Typography>
+                      <Typography fontSize={11.5} color={x.status === 'failed' ? 'error.main' : 'text.disabled'}>{x.status === 'failed' ? `失敗・${x.httpStatus || ''}` : x.status === 'skipped' ? '略過' : x.source === 'manual' ? (x.textLength > 0 ? '瀏覽器擷取' : '手動上傳') : VIA_LABEL[x.via] ? VIA_LABEL[x.via] : x.source === 'key' ? '關鍵頁面' : x.source === 'start' ? '起始頁' : x.source === 'sitemap' ? 'Sitemap' : '連結'}</Typography>
                     </Stack>
                   </Box>
                 </Box>

@@ -152,7 +152,8 @@ export async function buildFunctionSpec({ site, pages, devices, store, model, ma
         if (f.value !== 'not_found' && !ev.length) { dropped++; return { name, category, value: 'not_found', detail: `${f.detail}（沒有有效依據，改為未發現）`, evidence: [] }; }
         // 依據含手動上傳的截圖：程式加註「（依手動截圖）」，不依賴模型是否照做
         const manual = ev.some((e) => pagesById.get(e.pageId)?.source === 'manual');
-        let detail = manual && f.value !== 'not_found' && !/依手動截圖/.test(f.detail) ? `${f.detail}（依手動截圖）` : f.detail;
+        const browser = manual && ev.every((e) => pagesById.get(e.pageId)?.source !== 'manual' || pagesById.get(e.pageId)?.meta?.capture === 'browser');
+        let detail = manual && f.value !== 'not_found' && !/依手動截圖|依瀏覽器擷取/.test(f.detail) ? `${f.detail}（${browser ? '依瀏覽器擷取' : '依手動截圖'}）` : f.detail;
         if (!manual && f.value !== 'not_found' && ev.some((e) => imagePages.has(e.pageId)) && !/依頁面截圖/.test(detail)) detail = `${detail}（依頁面截圖）`;
         return { name, category, value: f.value, detail, evidence: f.value === 'not_found' ? [] : ev };
       });

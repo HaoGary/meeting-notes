@@ -18,7 +18,7 @@ export function coverageLimits({ sites, pages, tasks = DEFAULT_TASKS, keyword = 
       const need = NEED[t]; if (!need) continue;
       const hit = done.filter((p) => need.cats.includes(p.category));
       if (!hit.length) missing.push(`${need.label}${need.alt && done.some((p) => need.alt.includes(p.category)) ? '（只有分類列表頁）' : ''}`);
-      else if (hit.every((p) => p.source === 'manual')) manual.push(`${need.label} ${hit.length} 張`);
+      else if (hit.every((p) => p.source === 'manual' && p.meta?.capture !== 'browser')) manual.push(`${need.label} ${hit.length} 張`); // 瀏覽器擷取有頁面文字，不算「只有手動截圖」
     }
     if (missing.length) parts.push(`未擷取到${missing.join('、')}`);
     if (manual.length) parts.push(`只有手動截圖（${manual.join('、')}）`);

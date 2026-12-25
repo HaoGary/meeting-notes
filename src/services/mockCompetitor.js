@@ -337,6 +337,33 @@ export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }
       persist();
       return { added: items.length, total: have + items.length, max: MAX_MANUAL_SHOTS };
     },
+    // 瀏覽器擷取（與正式版 ca_add_browser_page 相同規則）：頁面文字與結構＋選填截圖
+    async addBrowserPage(projectId, siteId, item, file = null) {
+      await guard('ai.competitor_manage'); await delay(200);
+      const s = store(); const site = s.sites.find((x) => x.id === siteId);
+      if (!site) throw new ApiError(404, '找不到這個網站', { code: 'NOT_FOUND' });
+      const p = find(s, site.projectId);
+      if (p.demo) throw new ApiError(409, '示範專案不能新增頁面');
+      tick(s, p);
+      if (['crawling', 'analyzing'].includes(p.status)) throw new ApiError(409, '專案正在執行中，請完成後再新增');
+      const have = s.pages.filter((x) => x.siteId === siteId && x.source === 'manual').length;
+      const shotsMode = p.settings.mode === 'shots'; const max = shotsMode ? MAX_SHOTS_PER_TARGET : MAX_MANUAL_SHOTS;
+      if (have >= max) throw new ApiError(422, `每個${shotsMode ? '比較對象' : '網站'}最多 ${max} 筆手動頁面（已有 ${have} 筆）`, { code: 'VALIDATION' });
+      if (!/^https?:\/\//i.test(item?.url || '')) throw new ApiError(422, '頁面網址需以 http:// 或 https:// 開頭', { code: 'VALIDATION' });
+      if (!shotsMode && originOf(item.url)?.replace(/\/\/www\./, '//') !== site.origin.replace(/\/\/www\./, '//')) throw new ApiError(422, '頁面網址需與網站同網域', { code: 'VALIDATION' });
+      if (!PAGE_CATEGORIES[item.category]) throw new ApiError(422, '請選擇頁面類型', { code: 'VALIDATION' });
+      if (!String(item.text || '').trim()) throw new ApiError(422, '沒有擷取到頁面文字，請等頁面載入完成後再試，或改用手動上傳截圖', { code: 'VALIDATION' });
+      if (file) { const err = validateManualFiles([file], have, max); if (err) throw new ApiError(422, err, { code: 'VALIDATION' }); }
+      const id = uid('pg');
+      let path = '/'; try { const u = new URL(item.url); path = u.pathname + u.search; } catch { /* 保留預設 */ }
+      const device = item.device === 'mobile' ? 'mobile' : 'desktop';
+      s.pages.push({ id, siteId, projectId: p.id, url: `manual://${id}`, path, title: item.title || item.note || '瀏覽器擷取頁面', category: item.category, depth: 1, source: 'manual', status: 'done',
+        httpStatus: null, error: null, textLength: String(item.text).slice(0, 8000).length, links: 0, images: 0, forms: item.meta?.forms || 0, shots: file ? [device] : [], note: item.note || null, forUrl: item.url, capture: 'browser', crawledAt: Date.now() });
+      if (file) { try { if (typeof URL.createObjectURL === 'function') manualBlobs.set(id, URL.createObjectURL(file)); } catch { /* 沒有預覽 */ } }
+      p.updatedAt = Date.now();
+      persist();
+      return { id, total: have + 1 };
+    },
     async removeManualPage(pageId) {
       await guard('ai.competitor_manage'); await delay(120);
       const s = store(); const pg = s.pages.find((x) => x.id === pageId);

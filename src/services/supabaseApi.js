@@ -471,6 +471,22 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
             throw e;
           }
         },
+        // 瀏覽器擷取（書籤小工具）：頁面文字與結構＋選填截圖；截圖先上傳（路徑規則同手動上傳），登記失敗時刪除
+        async addBrowserPage(projectId, siteId, item, file = null) {
+          if (file) { const err = validateManualFiles([file]); if (err) throw new ApiError(422, err); }
+          let path = null;
+          try {
+            if (file) {
+              path = `${projectId}/manual/${siteId}/${crypto.randomUUID()}.${MANUAL_TYPES[file.type]}`;
+              const { error } = await sb.storage.from(ASSETS).upload(path, file, { contentType: file.type, upsert: false });
+              if (error) { path = null; throw new ApiError(400, `截圖上傳失敗：${error.message}`); }
+            }
+            return await rpc('ca_add_browser_page', { p_site: siteId, p_item: { ...item, path } });
+          } catch (e) {
+            if (path) await sb.storage.from(ASSETS).remove([path]).catch(() => {});
+            throw e;
+          }
+        },
         removeManualPage: (pageId) => rpc('ca_remove_manual_page', { p_page: pageId }),
         // noCache：不使用單站分析快取（只在勾選時傳，未更新資料庫時一般分析仍可用）
         startAnalysis: async (id, { noCache = false } = {}) => dispatch(await rpc('ca_start_analysis', noCache ? { p_id: id, p_no_cache: true } : { p_id: id })),

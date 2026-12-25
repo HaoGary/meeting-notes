@@ -160,3 +160,17 @@ test('實測修正：單一文章不算事實、依據去重、依據較少的�
   assert.equal(S.lion.position.weak, true, '只有 1 個依據');
   assert.equal(S.kk.position.weak, true, '手動截圖網站的摘要＋單一網站的評測：依據較少');
 });
+
+test('瀏覽器擷取：手動頁面有文字時不算「只有手動截圖」；AI 輸入註明來源；起價統計用得到', async () => {
+  const { pageBrief } = await import('../src/agents/context.js');
+  const { coverageLimits } = await import('../src/agents/coverage.js');
+  const cap = pg('k2', 'kk', { source: 'manual', category: 'search', text_excerpt: '北海道 一日遊 TWD 1,999 起 TWD 2,499 起 TWD 3,200 起 TWD 4,100 起 TWD 5,600 起', meta: { capture: 'browser', forUrl: 'https://www.kkday.com/zh-tw/product/productlist/北海道', note: '北海道搜尋' }, shots: {} });
+  assert.match(pageBrief(cap), /來源: 使用者在自己的瀏覽器擷取的頁面（有頁面文字與結構，沒有原始碼；原始網址 https:\/\/www\.kkday\.com/);
+  assert.match(pageBrief(cap), /內文摘錄: 北海道 一日遊/);
+  assert.match(pageBrief(pages.find((p) => p.id === 'k1')), /只能依截圖判斷/, '一般手動截圖照舊');
+  const src = buildSources({ project, sites, research, voc: null, pages: [...pages, cap] });
+  assert.ok(!src.lines.some((l) => /KKday（只有手動上傳截圖/.test(l)), '有瀏覽器擷取的頁面：不標示只有手動截圖');
+  assert.ok([...src.codes].some(([k, c]) => c.siteId === 'kk' && k.startsWith('PR')), '瀏覽器擷取的文字可統計起價');
+  const lim = coverageLimits({ sites: [{ id: 'kk', name: 'KKday' }], pages: [cap], tasks: ['find'] });
+  assert.ok(!lim.some((l) => /只有手動截圖/.test(l)), JSON.stringify(lim));
+});

@@ -34,7 +34,8 @@ export function pageBrief(p, { textChars = 1200, headings = 15 } = {}) {
   const m = p.meta || {};
   const lines = [
     `pageId: ${p.id}`,
-    p.source === 'manual' ? `來源: 使用者手動上傳的截圖（沒有原始碼與文字，只能依截圖判斷${m.forUrl ? `；原始網址 ${m.forUrl}` : ''}${m.note ? `；說明：${cut(m.note, 120)}` : ''}）` : `網址: ${p.url}`,
+    p.source === 'manual' && m.capture === 'browser' ? `來源: 使用者在自己的瀏覽器擷取的頁面（有頁面文字與結構，沒有原始碼${m.forUrl ? `；原始網址 ${m.forUrl}` : ''}${m.note ? `；說明：${cut(m.note, 120)}` : ''}）`
+      : p.source === 'manual' ? `來源: 使用者手動上傳的截圖（沒有原始碼與文字，只能依截圖判斷${m.forUrl ? `；原始網址 ${m.forUrl}` : ''}${m.note ? `；說明：${cut(m.note, 120)}` : ''}）` : `網址: ${p.url}`,
     `分類: ${isHome(p) ? 'home（首頁）' : p.category}｜深度: ${p.depth}｜截圖: ${Object.keys(p.shots || {}).join('、') || '無'}`,
     p.title ? `標題: ${cut(p.title, 120)}` : null,
     m.description ? `描述: ${cut(m.description, 200)}` : null,

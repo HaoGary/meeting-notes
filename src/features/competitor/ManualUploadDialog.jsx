@@ -1,16 +1,45 @@
 // 手動上傳截圖：覆蓋率「未擷取」或頁面擷取失敗（被擋、需登入、動態載入）時，由使用者自行補上截圖
 // - 可多張，依選擇順序代表流程步驟；同一批使用相同的頁面類型與裝置
 // - 必須確認截圖不含個人資料；每個網站最多 10 張、單張 10MB、PNG／JPG／WebP
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box, Button, Checkbox, FormControlLabel, IconButton, MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography,
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import AddPhotoAlternateOutlined from '@mui/icons-material/AddPhotoAlternateOutlined';
-import { AppDialog } from '../../components/common/ui';
+import { AppDialog, useToast } from '../../components/common/ui';
+import { buildBookmarklet } from './browserCapture';
 import { MANUAL_TYPES, MAX_MANUAL_MB, MAX_MANUAL_SHOTS, PAGE_CATEGORIES, validateManualFiles } from './constants';
 
-export default function ManualUploadDialog({ open, site, existing = 0, max = MAX_MANUAL_SHOTS, shots = false, defaults = {}, busy, onClose, onSubmit }) {
+// 瀏覽器擷取（書籤小工具）：React 不允許 javascript: 連結寫在 href，改在掛載後設定
+function CaptureBookmarklet({ projectId, site }) {
+  const ref = useRef(null);
+  const toast = useToast();
+  const appUrl = `${location.origin}${location.pathname}`;
+  const code = useMemo(() => (projectId && site ? buildBookmarklet({ appUrl, projectId, siteId: site.id }) : ''), [appUrl, projectId, site]);
+  useEffect(() => { if (ref.current && code) ref.current.setAttribute('href', code); }, [code]);
+  const copy = async () => { try { await navigator.clipboard.writeText(code); toast('已複製書籤程式碼，新增書籤時貼到網址欄'); } catch { toast('無法複製，請直接把按鈕拖到書籤列', 'error'); } };
+  return (
+    <Box sx={{ bgcolor: 'primary.light', borderRadius: 1.5, p: 1.5 }} data-testid="manual-capture">
+      <Typography fontSize={14.5} fontWeight={700}>從瀏覽器擷取（建議）</Typography>
+      <Typography fontSize={13.5} color="text.secondary" lineHeight={1.7} mt={0.25}>
+        會帶入頁面文字、標題與按鈕，AI 分析比只有截圖完整。由你在自己的瀏覽器開啟頁面後送出，系統不會自動擷取，也不繞過網站驗證。
+      </Typography>
+      <Box component="ol" sx={{ m: 0, mt: 0.75, pl: 2.5, '& li': { fontSize: 13.5, lineHeight: 1.8 } }}>
+        <li>把下方按鈕<b>拖到瀏覽器的書籤列</b>（只要做一次）</li>
+        <li>在新分頁開啟 {site?.name || '網站'} 要分析的頁面，往下捲動讓內容載入完成</li>
+        <li>點書籤列上的按鈕，在開啟的視窗確認後送出</li>
+      </Box>
+      <Stack direction="row" gap={1} mt={1} alignItems="center" flexWrap="wrap">
+        <Button ref={ref} component="a" variant="contained" size="small" onClick={(e) => e.preventDefault()} draggable data-testid="manual-capture-link" title="拖到書籤列">擷取到 {site?.name || '網站'}</Button>
+        <Button size="small" onClick={copy}>複製程式碼</Button>
+      </Stack>
+      <Typography fontSize={12.5} color="text.secondary" mt={0.75}>請遵守網站使用條款，只擷取分析需要的頁面。少數網站不允許執行擷取工具，請改用下方的手動上傳截圖。</Typography>
+    </Box>
+  );
+}
+
+export default function ManualUploadDialog({ open, site, projectId = null, existing = 0, max = MAX_MANUAL_SHOTS, shots = false, defaults = {}, busy, onClose, onSubmit }) {
   const [files, setFiles] = useState([]);
   const [category, setCategory] = useState('other');
   const [device, setDevice] = useState('desktop');
@@ -49,6 +78,8 @@ export default function ManualUploadDialog({ open, site, existing = 0, max = MAX
       actions={<><Button color="inherit" onClick={onClose}>取消</Button><Button variant="contained" onClick={submit} disabled={busy}>上傳</Button></>}>
       <Typography fontSize={13.5} color="text.secondary" mb={1.5}>{shots ? '多張時依選擇順序代表步驟；文字太小 AI 可能讀錯，建議寬度至少 1,000px。' : '用於系統擷取不到的頁面（需登入、被阻擋、要點選才出現），上傳後重新 AI 分析即可納入。'}</Typography>
       <Stack gap={2}>
+        {!shots && projectId && <CaptureBookmarklet projectId={projectId} site={site} />}
+        {!shots && projectId && <Typography fontSize={14.5} fontWeight={700} mb={-1}>或手動上傳截圖</Typography>}
         <Stack direction={{ xs: 'column', sm: 'row' }} gap={1.5}>
           <TextField select size="small" label="頁面類型" value={category} onChange={(e) => setCategory(e.target.value)} sx={{ flex: 1 }}>
             {Object.entries(PAGE_CATEGORIES).map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}

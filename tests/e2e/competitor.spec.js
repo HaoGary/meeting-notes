@@ -1069,3 +1069,68 @@ test('市場數據 › 品牌定位：定位矩陣、差異化機會、比較卡
   await expect(cards.first()).toContainText('價格定位中高價位團體行程');
   errors.assertNone();
 });
+
+test('瀏覽器擷取：從手動上傳視窗取得書籤，在競品頁面點書籤後開啟擷取視窗，確認後加入頁面（含頁面文字）', async ({ page, context }) => {
+  test.setTimeout(120_000);
+  const errors = trackErrors(page);
+  await login(page, 'competitor');
+  await page.getByRole('button', { name: '新增專案' }).first().click();
+  const dlg = page.getByRole('dialog');
+  await dlg.getByLabel('專案名稱').fill('瀏覽器擷取測試');
+  await dlg.getByRole('button', { name: '下一步' }).click();
+  await dlg.getByLabel('第 1 個網址', { exact: true }).fill('https://alpha-travel.example');
+  await dlg.getByLabel('第 2 個網址', { exact: true }).fill('https://beta-trip.example');
+  await dlg.getByLabel('第 3 個網址', { exact: true }).fill('https://gamma-tour.example');
+  await dlg.getByRole('checkbox', { name: '我方網站' }).first().check();
+  await dlg.getByRole('button', { name: '下一步' }).click();
+  await dlg.getByRole('combobox', { name: '探索深度' }).click(); // 1 層：擷取不到詳情頁，覆蓋率出現「手動上傳」
+  await page.getByRole('option', { name: '1 層' }).click();
+  await dlg.getByRole('combobox', { name: '頁數上限' }).click();
+  await page.getByRole('option', { name: '10 頁' }).click();
+  await dlg.getByRole('button', { name: '建立專案' }).click();
+  await expect(page.getByText('擷取完成').or(page.getByText('部分失敗', { exact: true })).first()).toBeVisible({ timeout: 40_000 });
+  const gamma = page.getByTestId(/coverage-/).filter({ hasText: 'gamma-tour.example' });
+  await gamma.getByRole('button', { name: '手動上傳', exact: true }).click();
+  const md = page.getByRole('dialog');
+  await expect(md.getByTestId('manual-capture')).toContainText('從瀏覽器擷取（建議）');
+  const href = await md.getByTestId('manual-capture-link').getAttribute('href');
+  expect(href).toMatch(/^javascript:/);
+  await md.getByRole('button', { name: '取消' }).click();
+  // 模擬競品頁面（使用者自己的瀏覽器開啟）：執行書籤 → 開啟後台擷取視窗並送出頁面內容
+  await context.route('https://gamma-tour.example/**', (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html><head><title>北海道五日遊｜Gamma Tour</title><meta name="description" content="北海道行程"></head>
+    <body><header><nav><a href="/">首頁</a><a href="/hokkaido">北海道</a></nav></header><main><h1>北海道五日遊</h1><h2>行程特色</h2><p>${'函館夜景、小樽運河、富良野花田。'.repeat(20)}</p><p>TWD 39,900 起</p><button>立即預訂</button><form><input name="q"></form></main></body></html>` }));
+  const comp = await context.newPage();
+  await comp.goto('https://gamma-tour.example/tours/hokkaido-5d');
+  const popupP = context.waitForEvent('page');
+  await comp.evaluate((code) => { (0, eval)(code); }, decodeURIComponent(href.slice('javascript:'.length)));
+  const popup = await popupP;
+  // 沒有勾「記住我」時，擷取視窗要先登入；登入後回到擷取視窗，書籤會持續送資料（最多 2 分鐘）
+  await popup.fill('#login-identifier', ADMIN.id); await popup.fill('#login-password', ADMIN.password); await popup.click('button[type=submit]');
+  const cap = popup.getByTestId('ca-capture');
+  await expect(cap.getByTestId('ca-capture-summary')).toContainText('北海道五日遊｜Gamma Tour', { timeout: 20_000 });
+  await expect(cap.getByTestId('ca-capture-summary')).toContainText('https://gamma-tour.example/tours/hokkaido-5d');
+  await expect(cap.getByTestId('ca-capture-summary')).toContainText('標題 2 個・按鈕 1 個・有價格');
+  await expect(cap.getByLabel('頁面類型')).toContainText('內容／商品頁'); // 依網址猜測，可修改
+  await cap.getByTestId('ca-capture-submit').click();
+  await expect(cap.getByText('請確認頁面內容不含個人資料')).toBeVisible();
+  await cap.getByRole('checkbox', { name: /不含個人資料/ }).check();
+  await cap.getByTestId('ca-capture-submit').click();
+  await expect(cap.getByText('已加入「gamma-tour.example」')).toBeVisible();
+  // 不同網域的頁面不能加入
+  await comp.goto('https://gamma-tour.example/tours/osaka');
+  const other = await context.newPage();
+  await other.route('https://other-site.example/**', (route) => route.fulfill({ contentType: 'text/html', body: '<title>x</title><main><p>' + '其他網站內容'.repeat(50) + '</p></main>' }));
+  await other.goto('https://other-site.example/');
+  const p2 = context.waitForEvent('page');
+  await other.evaluate((code) => { (0, eval)(code); }, decodeURIComponent(href.slice('javascript:'.length)));
+  const popup2 = await p2;
+  await popup2.fill('#login-identifier', ADMIN.id); await popup2.fill('#login-password', ADMIN.password); await popup2.click('button[type=submit]');
+  await expect(popup2.getByText(/這個頁面不是 gamma-tour.example/)).toBeVisible({ timeout: 20_000 });
+  await expect(popup2.getByTestId('ca-capture-submit')).toBeDisabled();
+  // 回到專案：頁面清單標示「瀏覽器擷取」
+  await page.reload();
+  await page.getByRole('tab', { name: '網站截圖' }).click();
+  await page.getByRole('tab', { name: 'gamma-tour.example' }).click();
+  await expect(page.getByText('瀏覽器擷取', { exact: true }).first()).toBeVisible();
+  errors.assertNone();
+});

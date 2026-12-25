@@ -124,7 +124,7 @@ export function buildSources({ project, sites, research = {}, voc = null, pages 
   for (const s of sites) {
     const d = research[s.id];
     const sp = pages.filter((p) => p.site_id === s.id && p.status === 'done');
-    const manualOnly = sp.length > 0 && sp.every((p) => p.source === 'manual');
+    const manualOnly = sp.length > 0 && sp.every((p) => p.source === 'manual' && !p.text_excerpt);
     const name = manualOnly ? `${s.name}（只有手動上傳截圖，內容有限）` : s.name;
     if (usableResearch(d)) {
       const pg = (ev) => [...new Set((ev || []).map((e) => e.pageId).filter(Boolean))];
@@ -218,13 +218,13 @@ export function buildPositioningSpec({ project, sites, research, voc, pages, pag
         const priceAxis = [ax.key, ay.key].includes('price');
         const priceOk = !priceAxis || refs.some((r) => /^(K|U|PR)/.test(r));
         // 依據較少：只有 1 個依據、或沒有有力依據（例如只有手動截圖網站的摘要與單一網站的評價）→ 畫面以空心點標示
-        const siteManualOnly = (() => { const sp = pages.filter((pg) => pg.site_id === s.id && pg.status === 'done'); return sp.length > 0 && sp.every((pg) => pg.source === 'manual'); })();
+        const siteManualOnly = (() => { const sp = pages.filter((pg) => pg.site_id === s.id && pg.status === 'done'); return sp.length > 0 && sp.every((pg) => pg.source === 'manual' && !pg.text_excerpt); })();
         // 有力依據：非手動截圖網站的頁面資料、起價統計、專案設定，或至少 2 個不同網站的評價
         const solid = refs.some((r) => { const c = src.codes.get(r); return (c.kind === 'W' && !siteManualOnly) || c.kind === 'PR' || c.kind === 'U'; }) || independentDomains(refs.filter((r) => src.codes.get(r).kind === 'K'), src.codes) >= 2;
         const position = placed && priceOk ? { x: Math.max(-2, Math.min(2, p.x)), y: Math.max(-2, Math.min(2, p.y)), weak: refs.length < 2 || !solid, evidence: evidenceOf(refs) } : null;
         const hasData = [...src.codes.values()].some((c) => c.siteId === s.id && c.kind !== 'U');
         const sp = pages.filter((pg) => pg.site_id === s.id && pg.status === 'done');
-        const manualOnly = sp.length > 0 && sp.every((pg) => pg.source === 'manual');
+        const manualOnly = sp.length > 0 && sp.every((pg) => pg.source === 'manual' && !pg.text_excerpt);
         const reason = position ? null : `${manualOnly ? '只有手動截圖，' : ''}${hasData ? '定位依據不足' : '資料不足'}`;
         return { siteId: s.id, name: s.name, isOwn: !!s.is_own, fields, position, reason, prices: src.prices[s.id] || null };
       });
