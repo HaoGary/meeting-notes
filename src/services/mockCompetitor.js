@@ -674,6 +674,35 @@ export function buildCompetitorSeed(now = Date.now()) {
     market: [{ code: '79', name: '旅行及相關服務業', hasData: true, yoyPeriod: 0.048, yoyMonth: 0.021, latestMonth: '2026-10', threshold: { yoyPeriod: -0.1, yoyMonth: -0.15 }, triggered: false }],
     entrants: [{ code: '79', name: '旅行及相關服務業', hasData: true, recent: 412, previous: 398, index: 1.04, threshold: 1.15, minRecent: 30, triggered: false }], errors: [],
     news: { enabled: true, queries: 3, found: 14, used: 0, error: null } } }));
+  // 品牌與產品定位（示範資料：虛構的網站與來源網址）
+  const PE = (sid, path) => ({ type: 'page', pageId: pg(sid, path) });
+  const VE = (url, domain, sourceType, point) => ({ type: 'voc', url, domain, title: point, sourceType, point });
+  const F = (text, basis, evidence = [], extra = {}) => (basis === 'insufficient' ? { text: null, basis, evidence: [] } : { text, basis, evidence, ...extra });
+  results.push(R('positioning', null, {
+    summary: '示範旅行社 A 以團體行程與專人服務為主，示範旅行社 B 偏向線上自助預訂，示範旅行社 C 以旅遊內容與評價建立信任。',
+    axes: { x: { key: 'style', label: '旅遊型態', low: '團體旅遊', high: '自由行' }, y: { key: 'service', label: '服務方式', low: '專人服務', high: '數位自助' } },
+    sites: [
+      { siteId: 'cs_a', name: sites[0].name, isOwn: true, position: { x: -2, y: -1, evidence: [PE('cs_a', '/')] }, reason: null,
+        prices: { count: 48, pages: [pg('cs_a', '/')], sufficient: true, min: 9900, p25: 28900, median: 39900, p75: 59900, max: 168000 },
+        fields: { audience: F('跟團旅客與家庭出遊', 'fact', [PE('cs_a', '/')]), value: F('行程安排周到、專人協助', 'inference', [PE('cs_a', '/booking'), VE('https://blog.example/a', 'blog.example', 'consumer', '領隊服務細心')]),
+          products: F('海外團體旅遊', 'fact', [PE('cs_a', '/')]), price: F('中高價位團體行程', 'fact', [{ type: 'setting', key: 'positioning', text: '中高價位團體旅遊' }]),
+          differentiation: F('專人諮詢與小包團', 'inference', [PE('cs_a', '/booking')]), appeal: F('', 'insufficient') } },
+      { siteId: 'cs_b', name: sites[1].name, isOwn: false, position: { x: 1, y: 2, evidence: [PE('cs_b', '/')] }, reason: null,
+        prices: { count: 36, pages: [pg('cs_b', '/')], sufficient: true, min: 1990, p25: 12900, median: 25900, p75: 42900, max: 129000 },
+        fields: { audience: F('自主規劃行程的旅客', 'fact', [PE('cs_b', '/')]), value: F('線上即時預訂', 'fact', [PE('cs_b', '/booking')]),
+          products: F('行程、票券與團體旅遊', 'fact', [PE('cs_b', '/')]), price: F('旺季價格偏高', 'inference', [VE('https://forum.example/t/2', 'forum.example', 'consumer', '旺季價格偏高')]),
+          differentiation: F('數位化自主預訂', 'inference', [PE('cs_b', '/booking')]), appeal: F('首頁即可搜尋與預訂', 'fact', [PE('cs_b', '/')]) } },
+      { siteId: 'cs_c', name: sites[2].name, isOwn: false, position: null, reason: '定位依據不足', prices: { count: 3, pages: [], sufficient: false },
+        fields: { audience: F('重視評價與旅遊資訊的旅客', 'inference', [PE('cs_c', '/')]), value: F('評價與保障說明完整', 'fact', [PE('cs_c', '/')]),
+          products: F('', 'insufficient'), price: F('', 'insufficient'), differentiation: F('以內容建立信任', 'inference', [PE('cs_c', '/')]), appeal: F('', 'insufficient') } },
+    ],
+    opportunities: [
+      { kind: 'gap', text: '示範旅行社 B 主打線上自助預訂，我方預訂仍以表單與專人聯繫為主', evidence: [PE('cs_b', '/booking'), PE('cs_a', '/booking')] },
+      { kind: 'whitespace', text: '「團體旅遊 × 數位自助」沒有競品，可評估團體行程的線上選位與付款', evidence: [PE('cs_a', '/')] },
+    ],
+    guide: { fit: ['強化團體行程資訊與專人諮詢', '行程頁補上包含項目比較'], avoid: ['票券與單品販售', '純自由行商品'] },
+    sources: { voc: { fetchedAt: '2026-12-18T02:00:00Z', items: 6 }, prices: true }, dataGaps: [], model: 'gpt-5.5',
+  }));
   results.push(R('market', null, {
     demo: true, industries: [{ code: '79', name: '旅行及相關服務業' }], industryCodes: ['79'], period: { from: '2025-11', to: '2026-10', months: 12 },
     warnings: ['旅行及相關服務業：旅行業多數交易以代收轉付收據開立，不使用統一發票，電子發票金額會明顯低估實際市場規模；請看趨勢與淡旺季，不要當成市場規模。'],

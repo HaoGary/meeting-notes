@@ -586,14 +586,15 @@ test('市場洞察：完整分析時已確認產業才執行；只執行市場�
   await runAnalysis({ store, project: store.db.project, runNo: 1, budgetUsd: 2, models, callModel: call, log: () => {} });
   assert.ok(!call.calls.some((c) => c.name === 'market')); assert.equal(asked.length, 0);
   const firstCost = store.db.reports[0].cost_usd;
-  const before = JSON.stringify(store.db.results.filter((r) => !['market', 'report'].includes(r.agent)));
+  const before = JSON.stringify(store.db.results.filter((r) => !['market', 'report', 'positioning'].includes(r.agent)));
   // 確認產業後只執行市場洞察
   store.db.project.industries = { codes: ['56'] };
   call = marketRouter(router());
   const r = await processAnalyzeJob({ id: 'j3', project_id: 'p1', run_no: 1, payload: { budgetUsd: 2, agents: ['market'] } }, { store, models, callModel: call, log: () => {}, touchMs: 10_000 });
   assert.equal(r.status, 'done');
   assert.deepEqual(call.calls.map((c) => c.name), ['market', 'report'], '市場洞察更新後報告一併更新'); assert.deepEqual(asked, [['56']]);
-  assert.equal(JSON.stringify(store.db.results.filter((x) => !['market', 'report'].includes(x.agent))), before, '其他結果不變');
+  assert.equal(JSON.stringify(store.db.results.filter((x) => !['market', 'report', 'positioning'].includes(x.agent))), before, '其他結果不變（定位隨市場洞察一併更新）');
+  assert.ok(store.db.results.some((x) => x.agent === 'positioning'), '定位一併更新');
   const m = store.db.results.find((x) => x.agent === 'market').data;
   assert.equal(m.suggestions[0].metrics[0].text, '+14.8%'); assert.equal(m.model, 'gpt-5.5');
   assert.equal(store.db.reports.length, 1); assert.equal(store.db.reports[0].summary, '總結');
@@ -777,4 +778,63 @@ test('缺點分類：依依據類型由程式判定；判斷方法依事實來�
   assert.equal(c([finding], { keep: true }).defectType, '延續優勢');
   assert.deepEqual([issue, gap, finding, { kind: 'issue', src: 'function:friction:0:0' }].map(methodOf), ['啟發式評估（一致性與標準）', '競品差距', '網站架構', '任務流程']);
   assert.ok(OVERCLAIM.test('已造成轉換率下降')); assert.ok(OVERCLAIM.test('流失 20%')); assert.ok(!OVERCLAIM.test('可能影響諮詢轉換'));
+});
+
+// ── 品牌與產品定位（跨網站）：口碑提前蒐集、定位在改善建議之前、結果提供給改善建議與綜合報告 ──
+test('品牌與產品定位：在比較之後、改善建議之前執行；口碑只蒐集一次（7 天快取不呼叫 Tavily）；改善建議與報告收到定位', async () => {
+  const { buildVocQueries, queriesKey, brandAlias } = await import('../src/voc.js');
+  const store = await mkProjectStore();
+  store.db.project.industries = { codes: ['56'] };
+  store.db.project.settings.positioning = '中高價位團體旅遊';
+  store.marketMetrics = async (codes) => codes.map((c) => mkInd(c, '餐飲業'));
+  const sitesNow = (await store.sitesOf()).filter((s) => s.pages_done > 0 || s.status !== 'pending');
+  const qs = buildVocQueries({ sites: sitesNow.map((x) => ({ ...x, alias: brandAlias(x, store.db.pages) })), industries: [{ code: '56', name: '餐飲業' }] });
+  const item = (code, siteId, sourceType, point) => ({ code, siteId, scope: 'brand', sourceType, sentiment: 'positive', topics: ['價格'], point, quote: '', title: point, url: `https://ex.com/${code}`, domain: 'ex.com' });
+  let lastVocCalls = 0;
+  store.lastVoc = async () => { lastVocCalls++; return { enabled: true, queryKey: queriesKey(qs), fetchedAt: new Date().toISOString(), error: null, items: [item('R1', 'a', 'consumer', '我方團體行程安排周到'), item('R2', 'b', 'expert', '競品B 價格偏高但產品多')], brands: [], themes: [], counts: null }; };
+  const base = router();
+  const withPos = async (args) => {
+    if (args.name === 'research') {
+      const out = await base(args); const site = args.input[0].content[0].text.match(/網站：(\S+)（https:\/\/(\w)\./)[2];
+      out.output = { ...out.output, summary: `${site === 'a' ? '我方以團體旅遊為核心，提供海外團體行程與門市諮詢' : '競品B 提供團體、自由行、機票與訂房等多元旅遊商品'}。`, audience: site === 'a' ? '跟團旅客' : '跟團與自由行旅客', sections: [{ name: '主要商品', description: '行程列表', evidence: [{ pageId: `${site}1` }] }] };
+      return out;
+    }
+    if (args.name !== 'positioning') return marketRouter(base)(args);
+    base.calls.push(args);
+    const text = args.input[0].content[0].text;
+    const code = (site, prefix) => text.match(new RegExp(`(${prefix}\\d+)｜${site}｜`))[1];
+    const f = (t, basis, refs) => ({ text: t, basis, refs });
+    return { output: { summary: '我方主打團體旅遊，競品B 產品線較廣。', axes: { x: 'style', y: 'service' },
+      sites: [{ site: 'S1', audience: f('跟團旅客', 'fact', [code('我方', 'W')]), value: f('行程安排周到', 'inference', [code('我方', 'K')]), products: f('海外團體行程', 'fact', [code('我方', 'W')]), price: f('中高價位', 'fact', [code('我方', 'U')]), appeal: f('', 'insufficient', []), differentiation: f('專人門市諮詢', 'inference', [code('我方', 'W')]) },
+        { site: 'S2', audience: f('跟團與自由行旅客', 'fact', [code('競品B', 'W')]), value: f('多元選擇', 'inference', [code('競品B', 'W')]), products: f('團體、自由行、機票', 'fact', [code('競品B', 'W')]), price: f('價格偏高', 'inference', [code('競品B', 'K')]), appeal: f('', 'insufficient', []), differentiation: f('完整產品線', 'inference', [code('競品B', 'W')]) }],
+      positions: [{ site: 'S1', x: -2, y: -2, refs: [code('我方', 'W')] }, { site: 'S2', x: 0, y: 0, refs: [code('競品B', 'W')] }],
+      opportunities: [{ kind: 'gap', text: '競品B 主打自由行，我方未主打', refs: [code('競品B', 'W')] }], guide: { fit: ['強化團體行程說明'], avoid: ['機票訂房單品'] }, dataGaps: [] }, usage: { input: 3000, cached: 0, output: 800 } };
+  };
+  withPos.calls = base.calls;
+  await runAnalysis({ store, project: store.db.project, runNo: 1, budgetUsd: 2, models, callModel: withPos, log: () => {}, vocKey: 'test-key' });
+  assert.deepEqual(base.calls.map((c) => c.name), ['research', 'research', 'function', 'function', 'compare', 'positioning', 'optimize', 'master', 'flowplan', 'market', 'report']);
+  assert.equal(lastVocCalls, 1, '口碑只讀取／蒐集一次，市場洞察沿用');
+  const pos = store.db.results.find((r) => r.agent === 'positioning').data;
+  assert.equal(pos.sites.find((s) => s.siteId === 'a').fields.price.text, '中高價位');
+  assert.equal(pos.sites.find((s) => s.siteId === 'b').fields.price.basis, 'inference');
+  assert.equal(pos.axes.x.label, '價格帶', '餐飲業沒有旅遊維度：AI 選了不存在的維度時改用候選第一個');
+  const optText = base.calls.find((c) => c.name === 'optimize').input[0].content[0].text;
+  assert.match(optText, /品牌與產品定位（系統整理；建議要符合我方定位）/);
+  assert.match(optText, /不符合我方定位的方向：機票訂房單品/);
+  assert.match(base.calls.find((c) => c.name === 'report').input[0].content[0].text, /品牌與產品定位（系統整理，供判斷建議是否符合我方定位/);
+  assert.match(base.calls.find((c) => c.name === 'market').input[0].content[0].text, /競品B 價格偏高但產品多|消費者口碑|D\d+/, '市場洞察照常執行');
+  assert.equal(store.db.agentRuns.find((r) => r.agent === 'positioning').model, 'gpt-5.5');
+});
+
+test('品牌與產品定位：截圖分析專案不執行；沒有定位資料時不呼叫 AI，改善建議的輸入不變', async () => {
+  const { buildOptimizeSpec } = await import('../src/agents/optimize.js');
+  const F = buildFacts({ sites, results: siteResults, pagesById });
+  const a = buildOptimizeSpec({ project: { name: 'P', settings: { tasks: ['find'] } }, sites, facts: F, compare: null, pagesById, model: 'gpt-5.5' });
+  const b = buildOptimizeSpec({ project: { name: 'P', settings: { tasks: ['find'] } }, sites, facts: F, compare: null, pagesById, model: 'gpt-5.5', positioning: { insufficient: true } });
+  assert.equal(a.input[0].content[0].text, b.input[0].content[0].text, '定位資料不足時改善建議的輸入與原本相同');
+  const store = await mkProjectStore();
+  const call = router();
+  await runAnalysis({ store, project: store.db.project, runNo: 1, budgetUsd: 2, models, callModel: call, log: () => {} });
+  assert.ok(!call.calls.some((c) => c.name === 'positioning'));
+  assert.equal(store.db.results.find((r) => r.agent === 'positioning').data.insufficient, true);
 });

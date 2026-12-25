@@ -4,6 +4,7 @@
 // - 依據由事實編號換算，沒有有效依據的建議會被剔除
 import { z } from 'zod';
 import { briefText, profileText, cleanText, dedupeGaps } from './common.js';
+import { positioningText } from './positioning.js';
 import { estimateTextTokens } from './context.js';
 import { factsText, methodOf, resolveFacts, stripFactIds } from './facts.js';
 import { DEFAULT_TASKS, KEEP_TITLE, TASK_LABEL, addUnverified, titleSupported, basisText, confidenceOf, isHypothetical, isUnverified, rankItems } from './verify.js';
@@ -63,7 +64,7 @@ const RULES = `共通規則（必須遵守）：
 - 有使用者的分析說明時，建議要先回答說明指定的主題（例如說明是「首頁搜尋功能」，就以搜尋入口、關鍵字、篩選、排序、結果呈現等為主），盡量讓多數建議是 direct；主題以外但有依據的重要問題可以保留，relevance 填 other。
 - 一律使用繁體中文。`;
 
-export function buildOptimizeSpec({ project, sites, facts: F, compare, pagesById, model, maxOutputTokens = 10000 }) {
+export function buildOptimizeSpec({ project, sites, facts: F, compare, pagesById, model, positioning = null, maxOutputTokens = 10000 }) {
   const own = F.own;
   const base = { agent: 'optimize', siteId: null, model, maxOutputTokens, schema: OptimizeSchema, evidenceFields: [], pagesById, reasoningEffort: 'low' };
   const ownFacts = own ? F.facts.filter((f) => f.siteId === own.id && ['issue', 'gap', 'finding'].includes(f.kind)) : [];
@@ -81,6 +82,7 @@ export function buildOptimizeSpec({ project, sites, facts: F, compare, pagesById
   const text = [
     `專案：${project.name}`,
     briefText(project), profileText(project),
+    positioningText(positioning) ? `品牌與產品定位（系統整理；建議要符合我方定位）：\n${positioningText(positioning)}` : null,
     `網站：${sites.map((s) => `${s.name}${s.is_own ? '（我方）' : ''}`).join('、')}`,
     compare ? `比較摘要：${compare.summary}` : '比較摘要：未完成',
     compare?.highlights?.length ? `關鍵差異：\n${compare.highlights.map((h) => `- ${h.title}：${h.detail}`).join('\n')}` : null,

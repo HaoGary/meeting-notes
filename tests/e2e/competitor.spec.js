@@ -1015,3 +1015,53 @@ test('整合行動清單：改善建議標示市場與威脅來源、展開看�
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   errors.assertNone();
 });
+
+test('市場數據 › 品牌定位：定位矩陣、差異化機會、比較卡片標示推論與資料不足、展開依據；未確認產業時仍顯示；手機不撐寬（示範資料）', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, 'competitor-cp_demo~market');
+  // 未確認產業：市場數據引導確認，定位分析不需要市場數據仍然顯示
+  await expect(page.getByText('尚未確認產業')).toBeVisible();
+  await expect(page.getByTestId('ca-positioning')).toBeVisible();
+  await page.getByRole('button', { name: '前往確認產業' }).click();
+  await page.getByTestId('ca-industry').getByRole('button', { name: '確認產業' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '確認', exact: true }).click();
+  await page.getByRole('tab', { name: '市場數據', exact: true }).click();
+  const m = page.getByTestId('ca-market');
+  await expect(m.getByRole('tab')).toHaveText(['市場總覽', '品牌定位', '消費需求', '客群分布', '競爭態勢']);
+  await m.getByRole('tab', { name: '品牌定位' }).click();
+  const pos = m.getByTestId('ca-positioning');
+  await expect(pos.getByTestId('ca-pos-summary')).toContainText('示範旅行社 A 以團體行程與專人服務為主');
+  await expect(pos.getByRole('img', { name: '定位矩陣：橫軸旅遊型態（團體旅遊到自由行），縱軸服務方式（專人服務到數位自助）' })).toBeVisible();
+  await expect(pos.getByTestId('ca-pos-point')).toHaveCount(2); // 沒有依據的網站不放入矩陣
+  await expect(pos.getByTestId('ca-pos-unplaced')).toHaveText('未放入矩陣：示範旅行社 C（定位依據不足）');
+  await expect(pos.getByTestId('ca-pos-opps')).toContainText('競品主打示範旅行社 B 主打線上自助預訂');
+  await expect(pos.getByTestId('ca-pos-guide')).toContainText('不跟進　票券與單品販售、純自由行商品');
+  // 比較卡片：我方排第一、推論標示、資料不足不硬填；市場數據的期間選單與資料來源不出現在定位分頁
+  const cards = pos.getByTestId('ca-pos-card');
+  await expect(cards).toHaveCount(3);
+  await expect(cards.first()).toContainText('我方');
+  await expect(cards.first()).toContainText('核心價值行程安排周到、專人協助推論');
+  await expect(cards.nth(2)).toContainText('主力產品資料不足');
+  await expect(m.getByLabel('發票期間')).toHaveCount(0);
+  await expect(m.getByRole('button', { name: '資料來源與限制' })).toHaveCount(0);
+  // 依據與來源：起價統計（程式）、頁面依據、口碑來源類型、專案設定
+  await cards.first().getByRole('button', { name: '依據與來源' }).click();
+  const src = cards.first().getByTestId('ca-pos-sources');
+  await expect(src.getByTestId('ca-pos-price')).toContainText('中位數 NT$39,900・中間一半 NT$28,900～NT$59,900');
+  await expect(src).toContainText('blog.example（消費者）領隊服務細心');
+  await expect(src).toContainText('價格定位的依據專案設定');
+  await src.getByRole('button', { name: /查看依據截圖/ }).first().click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  // 其他分頁照常
+  await m.getByRole('tab', { name: '市場總覽' }).click();
+  await expect(m.getByTestId('ca-market-kpis')).toBeVisible();
+  await m.getByRole('tab', { name: '品牌定位' }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(pos.getByTestId('ca-pos-card').first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await expect(cards.first()).not.toContainText('價格定位'); // 手機只顯示前 3 列
+  await cards.first().getByRole('button', { name: '依據與來源' }).click();
+  await expect(cards.first()).toContainText('價格定位中高價位團體行程');
+  errors.assertNone();
+});

@@ -116,6 +116,7 @@ export const AGENTS = [
   { key: 'function', label: 'Function Analysis Agent', desc: '功能清單、操作流程、表單與互動', scope: 'site', focus: 'function' },
   { key: 'rwd', label: 'RWD Agent', desc: 'Desktop／Mobile 響應式差異', scope: 'site', focus: 'rwd' },
   { key: 'compare', label: 'Competitor Comparison Agent', desc: '跨網站比較：關鍵差異、各站優弱勢、重要功能', scope: 'project' },
+  { key: 'positioning', label: 'Positioning Agent', desc: '品牌與產品定位：客群、核心價值、價格與定位矩陣', scope: 'project' },
   { key: 'optimize', label: 'Optimization Agent', desc: '改善建議與優先級', scope: 'project' },
   // 流程規劃：Worker 記在 agent = function、site_id = null（資料表的 agent 欄位有固定清單）
   { key: 'flowplan', label: 'Flow Planning Agent', desc: '跨競品功能整合與建議流程', scope: 'project', focus: 'function', runAgent: 'function' },
@@ -277,7 +278,7 @@ export function coverageNote(sites = []) {
 
 // AI 額度不足：Worker 把 OpenAI 429 quota／billing 錯誤寫成固定訊息（worker/src/agents/runtime.js）
 export const QUOTA_RE = /額度不足|用量上限/;
-const QUOTA_LABEL = { master: '結論摘要', research: '網站架構分析', function: '功能分析', rwd: '響應式分析', compare: '競品比較', optimize: '改善建議', market: 'AI 市場洞察', threat: '威脅分析', news: '新聞搜尋', voc: '市場口碑' };
+const QUOTA_LABEL = { master: '結論摘要', research: '網站架構分析', function: '功能分析', rwd: '響應式分析', compare: '競品比較', positioning: '品牌與產品定位', optimize: '改善建議', market: 'AI 市場洞察', threat: '威脅分析', news: '新聞搜尋', voc: '市場口碑' };
 // 每個 Agent（＋網站）只看最近一次執行；最近一次因額度不足失敗才提示（之後重跑成功就不再提示）
 export function quotaFailure(p) {
   const latest = new Map();

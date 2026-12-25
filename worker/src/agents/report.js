@@ -4,6 +4,7 @@
 // - 程式負責：來源驗證（fact／inference／hypothesis 依來源降級）、數字檢查、跨段落去重、重要性排序、補上未引用的高風險威脅、行動優先順序與急迫性
 import { z } from 'zod';
 import { briefText, profileText, cleanText } from './common.js';
+import { positioningText } from './positioning.js';
 import { aiHidden, monthWithTrend } from './market.js';
 import { estimateTextTokens } from './context.js';
 
@@ -176,6 +177,7 @@ export function buildReportSpec({ project, sites, results, threats = [], events 
   const text = [
     `專案：${project.name}`,
     briefText(project), profileText(project),
+    positioningText(ok(results.positioning)) ? `品牌與產品定位（系統整理，供判斷建議是否符合我方定位；不是來源清單，不可引用）：\n${positioningText(ok(results.positioning))}` : null,
     `網站：${sites.map((s) => `${s.name}${s.is_own ? '（我方）' : ''}`).join('、')}`,
     `資料限制：${limitations.length ? limitations.slice(0, 6).join('；') : '無'}`,
     `來源清單：\n${lines.join('\n')}`,

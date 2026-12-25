@@ -228,7 +228,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
         onRun: () => run(() => api.competitor.startMarketInsight(p.id), '已開始產生市場洞察'),
         onGoResults: () => onTab('results'),
       };
-      return <MarketTab api={api} project={p} onGoOverview={() => onTab('overview')} insight={agents.market?.project} insightCtl={insightCtl} actions={agents.optimize?.project && !agents.optimize.project.insufficient ? agents.optimize.project.items || [] : undefined} />;
+      return <MarketTab api={api} project={p} onGoOverview={() => onTab('overview')} insight={agents.market?.project} positioning={agents.positioning?.project} pages={pages} insightCtl={insightCtl} actions={agents.optimize?.project && !agents.optimize.project.insufficient ? agents.optimize.project.items || [] : undefined} />;
     }
     if (tab === 'threats') {
       const threatCtl = {

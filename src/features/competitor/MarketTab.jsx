@@ -18,6 +18,7 @@ import { SourceChip } from './IndustryField';
 import { DOC_TABLE_SX } from './doc';
 import MarketInsight, { MetricChip, sameCodes } from './MarketInsight';
 import { VocBrands, VocNeeds } from './VocSection';
+import PositioningSection from './PositioningSection';
 import PopulationSection, { AGE_PRESETS, presetFromAudience } from './PopulationSection';
 import { isMarketMode } from './constants';
 import { cachedMarket } from './marketCache';
@@ -49,7 +50,7 @@ export function brandBrief(voc) {
   if (!b.length) return null;
   return `品牌口碑：${b.map((x) => `${x.name} 消費者來源 ${x.consumer}${x.sufficient ? `（負面 ${x.negative}）` : '・樣本不足'}`).join('、')}`;
 }
-export const MARKET_TABS = [['overview', '市場總覽'], ['needs', '消費需求'], ['people', '客群分布'], ['competition', '競爭態勢']];
+export const MARKET_TABS = [['overview', '市場總覽'], ['positioning', '品牌定位'], ['needs', '消費需求'], ['people', '客群分布'], ['competition', '競爭態勢']];
 // AI 市場洞察卡片的一句結論（程式依數據產生，不經 AI）：發票趨勢、新進業者、消費者最常提到的負面主題
 export function marketBrief(o, entrants, voc) {
   const parts = [];
@@ -468,7 +469,7 @@ function Sources({ list, latest, demo }) {
   );
 }
 
-export default function MarketTab({ api, project, onGoOverview, insight, insightCtl, actions }) {
+export default function MarketTab({ api, project, onGoOverview, insight, insightCtl, actions, positioning, pages }) {
   const { isMobile } = useDevice();
   const [ind, setInd] = useState(undefined); // undefined = 載入中；null = 讀取失敗
   const [pick, setPick] = useState('all'); // 'all' = 所選產業合計，或單一產業代碼
@@ -515,12 +516,15 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
   if (ind === null) return <Alert severity="error">產業資料讀取失敗，請重新整理。</Alert>;
   if (!confirmed.length) {
     const s = ind.recognized?.suggested || [];
-    return (
+    const empty = (
       <Empty icon={InsightsOutlined} title="尚未確認產業">
         市場數據依確認的產業顯示。{s.length ? <>系統建議：{s.map((x) => x.name).join('、')}（{s[0].source === 'registry' ? '稅籍登記' : 'AI 推薦'}）。</> : ''}
         {onGoOverview && <Box mt={1.5}><Button variant="outlined" onClick={onGoOverview}>前往確認產業</Button></Box>}
       </Empty>
     );
+    // 品牌與產品定位不需要市場數據（依網站內容與專案設定），未確認產業時仍顯示
+    if (!positioning || positioning.insufficient) return empty;
+    return <Stack gap={1.5}>{empty}<PositioningSection data={positioning} pages={pages} sites={project.sites} market={isMarketMode(project)} /></Stack>;
   }
   const o = data?.overview;
   const shownPeriod = o?.period ? `${ymLabel(o.period.from)}–${ymLabel(o.period.to)}` : '';
@@ -566,9 +570,9 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
   return (
     <Stack gap={1.5} data-testid="ca-market">
       {head}
-      {err && <Alert severity="error">{err}</Alert>}
-      {!data && !err && <CircularProgress size={24} />}
-      {data && !o.hasData && <Alert severity="info">這段期間沒有資料。</Alert>}
+      {tab !== 'positioning' && err && <Alert severity="error">{err}</Alert>}
+      {tab !== 'positioning' && !data && !err && <CircularProgress size={24} />}
+      {tab !== 'positioning' && data && !o.hasData && <Alert severity="info">這段期間沒有資料。</Alert>}
       {data && o.hasData && tab === 'overview' && (<>
         {/* AI 市場洞察：一句結論（程式依數據產生）、市場機會（AI）、競爭壓力（稅籍登記） */}
         <Card data-testid="ca-market-brief">
@@ -660,6 +664,7 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
           </Card>
         )}
       </>)}
+      {tab === 'positioning' && <PositioningSection data={positioning} pages={pages} sites={project.sites} market={isMarketMode(project)} />}
       {data && o.hasData && tab === 'needs' && (
         <Section title="消費需求與痛點分析"><Box sx={{ p: { xs: 1.5, sm: 2 } }}>{voc ? <VocNeeds voc={voc} sites={project.sites || []} /> : <Typography fontSize={13.5} color="text.secondary">產生市場洞察後顯示市場口碑。</Typography>}</Box></Section>
       )}
@@ -677,7 +682,7 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
         )}
         {!entrants && !voc?.brands?.length && <Typography fontSize={13.5} color="text.secondary">沒有競爭資料。</Typography>}
       </>)}
-      {data && o.hasData && (
+      {data && o.hasData && tab !== 'positioning' && (
         <Section title={<Stack direction="row" alignItems="center" gap={0.75} component="span"><InfoOutlined sx={{ fontSize: 18, color: 'text.secondary' }} /><span>資料來源與限制</span></Stack>} open={showSources} onToggle={() => setShowSources((v) => !v)}>
           <Stack gap={2} sx={{ p: { xs: 1.5, sm: 2 } }}>
             {warn.map((c) => <Alert key={c} severity="warning" sx={{ fontSize: 13.5 }}>{UNDERCOUNT[c]}</Alert>)}

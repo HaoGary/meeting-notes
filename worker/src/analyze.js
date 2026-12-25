@@ -9,6 +9,7 @@ import { createRuntime } from './agents/runtime.js';
 import { loadPricing, maxCostOf } from './agents/pricing.js';
 import { buildUiuxSpec, normalizeUiux } from './agents/uiux.js';
 import { buildResearchSpec } from './agents/research.js';
+import { buildPositioningSpec } from './agents/positioning.js';
 import { buildFunctionSpec, FUNCTION_METHOD } from './agents/function.js';
 import { buildRwdSpec } from './agents/rwd.js';
 import { buildFacts, usable } from './agents/facts.js';
@@ -33,10 +34,10 @@ export const SITE_AGENTS = {
   rwd: { build: buildRwdSpec, model: 'fast', focus: 'rwd' },
 };
 export const PROJECT_AGENTS = ['compare', 'optimize', 'master'];
-const LABEL = { research: '網站架構', uiux: 'UI/UX', function: '功能', rwd: '響應式', compare: '競品比較', optimize: '優化建議', master: '結論摘要', flowplan: '流程規劃', market: '市場洞察', report: '綜合報告' };
+const LABEL = { research: '網站架構', uiux: 'UI/UX', function: '功能', rwd: '響應式', compare: '競品比較', positioning: '品牌與產品定位', optimize: '優化建議', master: '結論摘要', flowplan: '流程規劃', market: '市場洞察', report: '綜合報告' };
 
 // 跨網站分析的保守預估（輸入 tokens、輸出上限），用來保留預算
-const PROJECT_EST = { compare: { input: 16000, maxOutput: 5000 }, optimize: { input: 14000, maxOutput: 10000 }, master: { input: 4000, maxOutput: 3000 }, flowplan: { input: 40000, maxOutput: 16000 }, market: { input: 14000, maxOutput: 6000 }, report: { input: 12000, maxOutput: 5000 } };
+const PROJECT_EST = { compare: { input: 16000, maxOutput: 5000 }, positioning: { input: 9000, maxOutput: 4000 }, optimize: { input: 14000, maxOutput: 10000 }, master: { input: 4000, maxOutput: 3000 }, flowplan: { input: 40000, maxOutput: 16000 }, market: { input: 14000, maxOutput: 6000 }, report: { input: 12000, maxOutput: 5000 } };
 export function projectReserve(pricing, models, agents = PROJECT_AGENTS) {
   return agents.reduce((n, a) => n + maxCostOf(pricing, models.strong, PROJECT_EST[a]), 0);
 }
@@ -62,6 +63,8 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
   // 綜合報告：完整分析的最後一步（截圖分析不執行）；也可單獨執行（ca_start_report → agents: ['report']）
   if (!agents && project.settings?.mode !== 'shots') want.add('report');
   if (agents?.includes('market') && project.settings?.mode !== 'shots') want.add('report'); // 市場洞察更新後，報告一併更新
+  // 品牌與產品定位：完整分析時執行；市場洞察單獨更新時一併更新（口碑可能已更新）
+  if ((!agents || agents.includes('market')) && project.settings?.mode !== 'shots') want.add('positioning');
   // 市場洞察：完整分析時，已確認產業才執行；也可單獨執行（ca_start_market_insight → agents: ['market']）
   const industryCodes = project.industries?.codes || [];
   if (!agents && industryCodes.length && store.marketMetrics && project.settings?.mode !== 'shots') want.add('market');
@@ -87,7 +90,7 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
   // 1. 單站分析（保留跨網站分析的預算）
   // 流程規劃（跨競品整合的建議流程）：分析重點含「功能流程」時執行；結果記在 function／project
   const planOn = enabled.includes('function') && (agents == null || want.has('flowplan')); // 測試模式可用 CA_TEST_AGENTS=flowplan 單獨執行
-  const reserve = Math.min(projectReserve(pricing, models, [...PROJECT_AGENTS.filter((a) => want.has(a)), ...(planOn ? ['flowplan'] : []), ...(want.has('market') ? ['market'] : []), ...(want.has('report') ? ['report'] : [])]), budgetUsd * 0.5);
+  const reserve = Math.min(projectReserve(pricing, models, [...PROJECT_AGENTS.filter((a) => want.has(a)), ...(planOn ? ['flowplan'] : []), ...(want.has('positioning') ? ['positioning'] : []), ...(want.has('market') ? ['market'] : []), ...(want.has('report') ? ['report'] : [])]), budgetUsd * 0.5);
   const capUsd = budgetUsd - reserve;
   for (const key of Object.keys(SITE_AGENTS).filter((k) => enabled.includes(k))) {
     const def = SITE_AGENTS[key];
@@ -149,7 +152,33 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
     try { const all = await store.industryCandidates(); industry = project.industries.codes.map((c) => all.find((x) => x.code === c)?.name || c).join('、'); } catch { industry = null; }
   }
   const compare = await runProject('compare', buildCompareSpec({ project, sites, facts, pagesById, model: models.strong, statuses, industry }));
-  const optimize = await runProject('optimize', buildOptimizeSpec({ project, sites, facts, compare, pagesById, model: models.strong }));
+  // 市場指標與市場口碑：在定位之前讀取／蒐集（定位與市場洞察共用，Tavily 次數不變）
+  // 口碑只在原本會執行市場洞察（已確認產業且有市場指標）時蒐集；7 天內沿用上次的搜尋結果
+  let industries = []; let metrics = []; let marketReadFailed = false; let voc = null;
+  if (want.has('market')) {
+    try { industries = industryCodes.length && store.marketMetrics ? await store.marketMetrics(industryCodes) : []; }
+    catch (e) { log('[market] 市場指標讀取失敗', e.message); marketReadFailed = true; }
+    if (!marketReadFailed && (industries.length || !industryCodes.length)) {
+      const base = buildMarketMetrics(industries);
+      // 人口（戶政司）：尚未同步或讀取失敗時略過，不影響市場洞察
+      let pop = null;
+      if (store.marketPopulation) { try { pop = await store.marketPopulation(); } catch (e) { log('[market] 人口資料讀取失敗', e.message); } }
+      metrics = [...base, ...(base.length ? buildPopulationMetrics(pop, base.length) : [])];
+      // 市場口碑（Tavily）：沒有設定 API Key 或失敗時略過，不影響市場洞察
+      if (metrics.length) {
+        try {
+          const cache = store.lastVoc ? await store.lastVoc(project.id).catch(() => null) : null;
+          voc = await collectVoc({ sites: sites.map((x) => ({ ...x, alias: brandAlias(x, pages) })), industries: industries.map((i) => ({ code: i.code, name: i.name })), apiKey: vocKey, rt, model: models.fast, log, cache });
+          if (!voc.enabled) voc = null;
+          else if (voc.error && !voc.themes.length) limitations.push(`市場口碑未完成（${voc.error}）`);
+        } catch (e) { log('[voc] 失敗', e.message); voc = null; }
+      }
+    }
+  }
+  // 品牌與產品定位：網站架構分析＋市場口碑＋專案設定＋頁面起價（程式統計）；結果提供給改善建議與綜合報告
+  const research = Object.fromEntries(Object.entries(results.research || {}).filter(([k, d]) => k !== 'project' && usable(d)));
+  const positioning = await runProject('positioning', buildPositioningSpec({ project, sites, research, voc, pages, pagesById, industryCodes, model: models.strong }));
+  const optimize = await runProject('optimize', buildOptimizeSpec({ project, sites, facts, compare, pagesById, model: models.strong, positioning }));
   // 產業辨識（市場數據）：統一編號 → 稅籍登記行業；查不到時由 Master 從有消費資料的產業推薦。失敗不影響分析
   let registry = []; let candidates = [];
   if (want.has('master') && store.industryCandidates) {
@@ -186,26 +215,9 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
   // 市場洞察：市場指標由程式從資料庫計算（D 編號），競品觀察沿用事實清單；失敗不影響其他分析結果
   let marketDone = null;
   if (want.has('market')) {
-    let industries = [];
-    try { industries = industryCodes.length && store.marketMetrics ? await store.marketMetrics(industryCodes) : []; }
-    catch (e) { log('[market] 市場指標讀取失敗', e.message); limitations.push(`${LABEL.market}未完成（市場數據讀取失敗）`); }
-    if (industries.length || !industryCodes.length) {
-      const base = buildMarketMetrics(industries);
-      // 人口（戶政司）：尚未同步或讀取失敗時略過，不影響市場洞察
-      let pop = null;
-      if (store.marketPopulation) { try { pop = await store.marketPopulation(); } catch (e) { log('[market] 人口資料讀取失敗', e.message); } }
-      const metrics = [...base, ...(base.length ? buildPopulationMetrics(pop, base.length) : [])];
+    if (marketReadFailed) limitations.push(`${LABEL.market}未完成（市場數據讀取失敗）`);
+    else if (industries.length || !industryCodes.length) {
       // 既有改善建議（optimize）：市場訊號先對應到既有項目，避免重複產生建議
-      // 市場口碑（Tavily）：沒有設定 API Key 或失敗時略過，不影響市場洞察；7 天內沿用上次的搜尋結果
-      let voc = null;
-      if (metrics.length) {
-        try {
-          const cache = store.lastVoc ? await store.lastVoc(project.id).catch(() => null) : null;
-          voc = await collectVoc({ sites: sites.map((x) => ({ ...x, alias: brandAlias(x, pages) })), industries: industries.map((i) => ({ code: i.code, name: i.name })), apiKey: vocKey, rt, model: models.fast, log, cache });
-          if (!voc.enabled) voc = null;
-          else if (voc.error && !voc.themes.length) limitations.push(`市場口碑未完成（${voc.error}）`);
-        } catch (e) { log('[voc] 失敗', e.message); voc = null; }
-      }
       const spec = buildMarketSpec({ project, sites, facts, industries, metrics, pagesById, model: models.strong, actions: optimize?.items || [], voc });
       marketDone = await runProject('market', spec);
     }
@@ -221,7 +233,7 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
         events = await store.threat.eventsByIds(project.id, [...new Set(threats.flatMap((t) => t.eventIds || []))]);
       }
     } catch (e) { log('[report] 威脅讀取失敗', e.message); }
-    const proj = Object.fromEntries(['compare', 'optimize', 'market'].map((k) => [k, results[k]?.project || null]));
+    const proj = Object.fromEntries(['compare', 'optimize', 'market', 'positioning'].map((k) => [k, results[k]?.project || null]));
     const spec = buildReportSpec({ project, sites, results: proj, threats, events, gaps: facts.facts.filter((f) => f.kind === 'gap'), limitations: [...new Set(limitations)], pagesById, model: models.strong });
     reportDone = await runProject('report', spec);
   }
