@@ -367,7 +367,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
         <Typography fontSize={13.5} lineHeight={1.7}>網站內容沒變時，沿用上次的架構與功能分析，不重複計費。</Typography>
         <FormControlLabel sx={{ mt: 1 }} control={<Checkbox checked={noCache} onChange={(e) => setNoCache(e.target.checked)} />} label={<Typography fontSize={13.5}>不使用快取，全部重新分析</Typography>} />
       </AppDialog>
-      <ManualUploadDialog open={!!manual} site={manual?.site} projectId={p.id} defaults={manual?.defaults} existing={manual ? manualCount(manual.site.id) : 0} shots={shotsMode} max={shotsMode ? MAX_SHOTS_PER_TARGET : MAX_MANUAL_SHOTS} busy={acting} onClose={() => setManual(null)} onSubmit={saveManual} />
+      <ManualUploadDialog open={!!manual} site={manual?.site} defaults={manual?.defaults} existing={manual ? manualCount(manual.site.id) : 0} shots={shotsMode} max={shotsMode ? MAX_SHOTS_PER_TARGET : MAX_MANUAL_SHOTS} busy={acting} onClose={() => setManual(null)} onSubmit={saveManual} />
       <ConfirmDialog open={!!delPage} title="刪除手動截圖" confirmText="刪除" onClose={() => setDelPage(null)} onConfirm={removeManual}>
         <Typography fontSize={13.5} lineHeight={1.7}>刪除「{delPage?.title || delPage?.path}」與截圖檔案，無法復原。已產生的分析結果不受影響。</Typography>
       </ConfirmDialog>

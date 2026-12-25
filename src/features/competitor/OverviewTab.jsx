@@ -116,7 +116,7 @@ export default function OverviewTab({ project: p, config, hasReport, pages, onAd
         {/* 手機：網站之間以分隔線區隔（不再各自加外框） */}
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', lg: `repeat(${Math.min(p.sites.length, 3)}, 1fr)` }, gap: { xs: 0, sm: 1.5 }, p: 1.5 }}>
           {p.sites.map((s) => {
-            // 爬蟲失敗但已補上手動／瀏覽器擷取的頁面：狀態改為「已補資料」、不用紅框，錯誤原因改為灰色小字
+            // 爬蟲失敗但已補上手動上傳的頁面：狀態改為「已補資料」、不用紅框，錯誤原因改為灰色小字
             const manual = manualPagesOf(s, pages); const status = displaySiteStatus(s.status, manual); const failed = status === 'failed';
             return (
             <Paper key={s.id} data-testid={`site-card-${s.id}`} variant="outlined" sx={isMobile
