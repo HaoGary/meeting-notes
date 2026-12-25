@@ -1,5 +1,6 @@
 // 像素圖修復：圖片讀取、像素取得、PNG 輸出（主執行緒，Canvas API）。
 import { upscaleNearest } from './truePixel.js';
+import PngExportWorker from './pngExport.worker.js?worker&inline';
 
 export const ACCEPT = ['image/png', 'image/jpeg', 'image/webp'];
 const ACCEPT_EXT = /\.(png|jpe?g|webp)$/i;
@@ -75,9 +76,48 @@ export function toPngBlob(data, width, height) {
 /** 放大倍數的上限（輸出長邊不超過 MAX_OUTPUT_SIDE） */
 export const maxScaleFor = (nx, ny) => Math.max(1, Math.min(64, Math.floor(MAX_OUTPUT_SIDE / Math.max(nx, ny))));
 
-/** 最近鄰放大後的 PNG */
+/** 最近鄰放大後的 PNG（主執行緒版本，背景輸出不支援時使用） */
 export function scaledPng(small, k) {
   if (k <= 1) return toPngBlob(small.data, small.nx, small.ny);
   const big = upscaleNearest(small.data, small.nx, small.ny, k);
   return toPngBlob(big.data, big.width, big.height);
+}
+
+// 背景輸出：放大與 PNG 編碼在 Web Worker 執行；瀏覽器不支援 OffscreenCanvas 時改在主執行緒產生
+// signal 中止時：停止進行中的輸出（終止 Worker），其他仍在等待的輸出改送新的 Worker
+let exporter = null; let exportSeq = 0; const exportWaits = new Map();
+const failAll = (code, message) => { for (const w of exportWaits.values()) w.reject(Object.assign(new Error(message), { code })); exportWaits.clear(); };
+function exportWorker() {
+  if (!exporter) {
+    exporter = new PngExportWorker();
+    exporter.onmessage = (e) => { const w = exportWaits.get(e.data.id); exportWaits.delete(e.data.id); if (!w) return; if (e.data.blob) w.resolve(e.data.blob); else w.reject(Object.assign(new Error(e.data.error), { code: e.data.code })); };
+    exporter.onerror = (e) => { e.preventDefault?.(); exporter?.terminate(); exporter = null; failAll('NO_OFFSCREEN', '背景輸出失敗'); };
+  }
+  return exporter;
+}
+function send(id, w) { const data = w.small.data.slice().buffer; exportWorker().postMessage({ id, data, nx: w.small.nx, ny: w.small.ny, k: w.k }, [data]); }
+export async function exportPng(small, k, signal) {
+  try {
+    const id = ++exportSeq;
+    return await new Promise((resolve, reject) => {
+      const w = { resolve, reject, small, k };
+      exportWaits.set(id, w);
+      send(id, w);
+      signal?.addEventListener('abort', () => {
+        if (!exportWaits.has(id)) return;
+        exportWaits.delete(id);
+        reject(Object.assign(new Error('已取消輸出'), { code: 'CANCELLED' }));
+        exporter?.terminate(); exporter = null;
+        for (const [rid, rw] of exportWaits) send(rid, rw);
+      }, { once: true });
+    });
+  } catch (e) {
+    if (e.code === 'NO_OFFSCREEN') return scaledPng(small, k);
+    throw e;
+  }
+}
+/** 離開頁面時關閉背景輸出 Worker */
+export function disposeExporter() {
+  exporter?.terminate(); exporter = null;
+  failAll('CANCELLED', '已取消輸出');
 }

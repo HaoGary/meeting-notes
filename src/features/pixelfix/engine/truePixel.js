@@ -7,6 +7,7 @@
 //   1. 透明背景：格內不透明像素過半才輸出不透明；取色只用不透明像素，透明區不混入邊緣（避免黑邊）；輸出只有全透明或全不透明
 //   2. 偵測的格內標準差改以積分影像與總和計算，數學上與原版相同，速度快約 10 倍
 //   3. 為了與原版輸出一致，取樣與色彩轉換模擬 numpy 的 float32 運算
+//   4. 延伸偵測（只在原版判定失敗時執行，原版能偵測的圖結果不變）：原生 1 px 像素圖、非整數倍縮放的網格
 //
 // MIT License — Copyright (c) 2026 The True Pixel Authors。授權全文見 ../THIRD_PARTY_LICENSES.txt。
 
@@ -59,10 +60,49 @@ function phaseFromProjection(proj, s) {
   return (best + 1) % s;
 }
 
-/** 已知區塊大小，求網格偏移 */
+/** 非整數區塊：邊界位置對 p 取餘數的加權圓周平均，回傳 (−p/2, p/2] 的實數偏移 */
+function fracPhase(proj, p) {
+  let c = 0; let sn = 0;
+  for (let i = 0; i < proj.length; i++) { const a = (2 * Math.PI * (i + 1)) / p; c += proj[i] * Math.cos(a); sn += proj[i] * Math.sin(a); }
+  return Math.round(((Math.atan2(sn, c) * p) / (2 * Math.PI)) * 100) / 100;
+}
+const isInt = (s) => Math.abs(s - Math.round(s)) < 1e-9;
+
+/** 已知區塊大小，求網格偏移（非整數區塊回傳實數偏移） */
 export function phaseFor(rgba, w, h, s) {
   const { gx, gy } = projections(rgba, w, h);
+  if (!isInt(s)) return { offsetX: fracPhase(gx, s), offsetY: fracPhase(gy, s) };
   return { offsetX: phaseFromProjection(gx, s), offsetY: phaseFromProjection(gy, s) };
+}
+
+/** 格子邊界：第 k 條 = round(偏移 + k × 區塊)，整數區塊時就是 偏移 + k × 區塊（與原版相同） */
+export function gridEdges(size, s, o) {
+  const edges = [];
+  for (let k = 0; ; k++) {
+    const e = Math.max(0, Math.round(o + k * s));
+    if (k && e <= edges[edges.length - 1]) continue;
+    if (e >= size && k) { edges.push(e); break; }
+    edges.push(e);
+    if (e >= size) break;
+  }
+  return Int32Array.from(edges);
+}
+
+// 原生 1 px 像素圖：顏色少（≤ 256）、幾乎沒有半透明，而且有不少「左右鄰居都不同色」的單獨像素
+// （整數倍放大的圖每個像素至少有一個同色鄰居，模糊或照片顏色多，都不符合）
+function looksNative(rgba, w, h) {
+  if (w < 8 || h < 8) return false;
+  const seen = new Set(); let semi = 0; let isolated = 0; let counted = 0;
+  const key = (i) => ((rgba[i] << 24) | (rgba[i + 1] << 16) | (rgba[i + 2] << 8) | rgba[i + 3]) >>> 0;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4; const a = rgba[i + 3];
+      if (a && a !== 255) semi++;
+      if (seen.size <= 256) seen.add(key(i));
+      if (x > 0 && x < w - 1) { counted++; const k = key(i); if (k !== key(i - 4) && k !== key(i + 4)) isolated++; }
+    }
+  }
+  return seen.size <= 256 && semi <= w * h * 0.01 && isolated >= counted * 0.02;
 }
 
 const median = (arr) => {
@@ -147,8 +187,59 @@ export function detectBlockSize(rgba, w, h, opts = {}) {
   const byProm = (list) => list.map((r, i) => [r, i]).sort((a, b) => b[0].prominence - a[0].prominence || a[1] - b[1]).map((x) => x[0]);
   const best = byProm(pool)[0];
   const top = byProm(records).slice(0, 6).map(({ s, ox, oy, ratio, prominence, purity }) => ({ s, ox, oy, ratio, prominence, purity }));
-  if (!best) return { blockSize: 0, offsetX: 0, offsetY: 0, confidence: 0, purity: 0, detected: false, top: [] };
-  return { blockSize: best.s, offsetX: best.ox, offsetY: best.oy, confidence: best.prominence, purity: best.purity, detected: best.prominence >= minProminence, top };
+  const base = best
+    ? { blockSize: best.s, offsetX: best.ox, offsetY: best.oy, confidence: best.prominence, purity: best.purity, detected: best.prominence >= minProminence, top }
+    : { blockSize: 0, offsetX: 0, offsetY: 0, confidence: 0, purity: 0, detected: false, top: [] };
+  if (base.detected) return { ...base, kind: 'grid' };
+  if (opts.extended === false) return { ...base, kind: 'none' };
+  // ── 延伸偵測：原版判定失敗才執行 ──
+  if (looksNative(rgba, w, h)) return { ...base, blockSize: 1, offsetX: 0, offsetY: 0, detected: true, kind: 'native' };
+  const frac = fractionalSearch({ w, h, gx, gy, box, rowSq, leftSq, rightSq, M, gstd, records, minS: first, maxS, purityLimit, minRatio, minProminence });
+  if (frac) return { ...base, blockSize: frac.p, offsetX: frac.ox, offsetY: frac.oy, confidence: frac.prominence, purity: frac.purity, detected: true, kind: 'fractional' };
+  return { ...base, kind: 'none' };
+}
+
+// 非整數倍縮放（例如 7.5 倍）：格寬在 7、8 之間交替。以 0.05 px 為間隔搜尋區塊大小，偏移取邊界位置的圓周平均；
+// 比值計算與原版相同（格內標準差以像素加權），突出度與鄰近「整數」候選的中位數相比，且必須明顯優於最接近的整數區塊。
+function fractionalSearch({ w, h, gx, gy, box, rowSq, leftSq, rightSq, M, gstd, records, minS, maxS, purityLimit, minRatio, minProminence }) {
+  const top = Math.min(maxS, Math.floor(Math.min(w, h) / 4));
+  let best = null;
+  for (let p100 = Math.max(250, minS * 100 - 95); p100 <= top * 100; p100 += 5) {
+    const p = p100 / 100;
+    if (Math.abs(p - Math.round(p)) < 0.1) continue;
+    const ox = fracPhase(gx, p); const oy = fracPhase(gy, p);
+    const ex = gridEdges(w, p, ox); const ey = gridEdges(h, p, oy);
+    // 只用完整落在圖內的格子（與原版相同）
+    const xs = []; for (let i = 0; i + 1 < ex.length && ex[i + 1] <= w; i++) if (ex[i] < ex[i + 1]) xs.push(i);
+    const ys = []; for (let j = 0; j + 1 < ey.length && ey[j + 1] <= h; j++) if (ey[j] < ey[j + 1]) ys.push(j);
+    const nx = xs.length; const ny = ys.length;
+    if (nx < 4 || ny < 4) continue;
+    const x0 = ex[xs[0]]; const x1 = ex[xs[nx - 1] + 1]; const y0 = ey[ys[0]]; const y1 = ey[ys[ny - 1] + 1];
+    if (x0 > M || w - x1 > M) continue;
+    const means = new Float64Array(nx * ny); let wm2 = 0; let area = 0;
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const a0 = ex[xs[i]]; const a1 = ex[xs[i] + 1]; const b0 = ey[ys[j]]; const b1 = ey[ys[j] + 1];
+      const a = (a1 - a0) * (b1 - b0); const m = box(a0, b0, a1, b1) / a;
+      means[j * nx + i] = m; wm2 += a * m * m; area += a;
+    }
+    let rectSq = 0;
+    for (let y = y0; y < y1; y++) rectSq += rowSq[y] - leftSq[y * (M + 1) + x0] - rightSq[y * (M + 1) + (w - x1)];
+    const intra = Math.sqrt(Math.max(0, rectSq / area - wm2 / area));
+    let dh = 0; let dv = 0;
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx - 1; i++) dh += Math.abs(means[j * nx + i + 1] - means[j * nx + i]);
+    for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx; i++) dv += Math.abs(means[(j + 1) * nx + i] - means[j * nx + i]);
+    const ratio = ((dh / (ny * (nx - 1)) + dv / ((ny - 1) * nx)) / 2) / (intra + 1e-3);
+    const purity = intra / gstd;
+    if (purity > purityLimit || ratio < minRatio) continue;
+    const span = Math.max(2, Math.floor(p / 3));
+    const nb = records.filter((q) => Math.abs(q.s - p) <= span).map((q) => q.ratio);
+    const near = records.filter((q) => Math.abs(q.s - p) < 1).map((q) => q.ratio);
+    if (!nb.length) continue;
+    const prominence = ratio / (median(nb) + 1e-6);
+    if (prominence < minProminence || ratio < 1.15 * Math.max(0, ...near)) continue;
+    if (!best || ratio > best.ratio) best = { p, ox, oy, ratio, prominence, purity };
+  }
+  return best;
 }
 
 // ── 取色 ───────────────────────────────────────────────
@@ -169,45 +260,52 @@ function medianFromHist(hist, n) {
 export function snap(rgba, w, h, { s, ox = 0, oy = 0, reduce = 'mode', merge = 0, palette = 0 }) {
   if (!(s >= 1)) throw new Error('區塊大小必須大於或等於 1');
   if (!REDUCE_MODES.includes(reduce)) throw new Error(`未知的取樣方式：${reduce}`);
-  const ny = Math.ceil((h - oy) / s); const nx = Math.ceil((w - ox) / s);
-  if (ny < 1 || nx < 1) throw new Error('區塊大小大於圖片尺寸');
+  // 格子邊界：整數區塊為 偏移 + k × 區塊（與原版相同），非整數區塊四捨五入；超出圖片的部分以邊緣像素補齊
+  const ex = gridEdges(w, s, ox); const ey = gridEdges(h, s, oy);
+  const nx = ex.length - 1; const ny = ey.length - 1;
+  if (ny < 1 || nx < 1 || ex[0] >= w || ey[0] >= h) throw new Error('區塊大小大於圖片尺寸');
   let hasAlpha = false;
   for (let i = 3; i < rgba.length; i += 4) if (rgba[i] !== 255) { hasAlpha = true; break; }
 
   const cells = nx * ny;
   const unit = new Float64Array(cells * 3); // 每格顏色（0–1，float32 數值）
   const opaque = new Uint8Array(cells).fill(1);
-  const n = s * s;
-  const lo = Math.floor(s / 4); const hi = s - lo;
-  const xs = new Int32Array(s); const ys = new Int32Array(s);
+  const maxSide = Math.max(...Array.from({ length: nx }, (_, i) => ex[i + 1] - ex[i]), ...Array.from({ length: ny }, (_, j) => ey[j + 1] - ey[j]));
+  const xs = new Int32Array(maxSide); const ys = new Int32Array(maxSide);
   const hist = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)];
   const modeCount = new Uint32Array(32768); const modeTouched = [];
-  const idx = new Int32Array(n);
+  const idx = new Int32Array(maxSide * maxSide);
 
   for (let j = 0; j < ny; j++) {
-    for (let k = 0; k < s; k++) ys[k] = Math.min(oy + j * s + k, h - 1);
+    const ch = ey[j + 1] - ey[j];
+    for (let k = 0; k < ch; k++) ys[k] = Math.min(ey[j] + k, h - 1);
+    const loY = Math.floor(ch / 4); const hiY = ch - loY;
     for (let i = 0; i < nx; i++) {
-      for (let k = 0; k < s; k++) xs[k] = Math.min(ox + i * s + k, w - 1);
+      const cw = ex[i + 1] - ex[i];
+      for (let k = 0; k < cw; k++) xs[k] = Math.min(ex[i] + k, w - 1);
+      const loX = Math.floor(cw / 4); const hiX = cw - loX;
+      const n = cw * ch;
       // 格內像素（不足一格以邊緣像素補齊）；有透明時只留不透明像素
       let m = 0; let opq = 0;
-      for (let yy = 0; yy < s; yy++) for (let xx = 0; xx < s; xx++) {
+      for (let yy = 0; yy < ch; yy++) for (let xx = 0; xx < cw; xx++) {
         const p = (ys[yy] * w + xs[xx]) * 4;
         if (!hasAlpha || rgba[p + 3] >= OPAQUE) { idx[m++] = p; opq++; }
       }
       const c = j * nx + i;
       if (hasAlpha && opq * 2 < n) { opaque[c] = 0; continue; }
       let list = idx; let len = m;
-      if (reduce === 'center' && hi > lo) {
+      const centerOk = hiX > loX && hiY > loY;
+      if (reduce === 'center' && centerOk) {
         // 只取中央一半見方
         const core = [];
-        for (let yy = lo; yy < hi; yy++) for (let xx = lo; xx < hi; xx++) {
+        for (let yy = loY; yy < hiY; yy++) for (let xx = loX; xx < hiX; xx++) {
           const p = (ys[yy] * w + xs[xx]) * 4;
           if (!hasAlpha || rgba[p + 3] >= OPAQUE) core.push(p);
         }
         if (core.length) { list = core; len = core.length; }
       }
       const o = c * 3;
-      if (reduce === 'mean' || (reduce === 'center' && hi <= lo)) {
+      if (reduce === 'mean' || (reduce === 'center' && !centerOk)) {
         // numpy 沿這個軸逐一以 float32 累加，再除以個數
         let r = 0; let g = 0; let b = 0;
         for (let q = 0; q < len; q++) { const p = list[q]; r = f32(r + UNIT[rgba[p]]); g = f32(g + UNIT[rgba[p + 1]]); b = f32(b + UNIT[rgba[p + 2]]); }
@@ -268,16 +366,31 @@ export function mergeSimilar(rgb, threshold) {
   const colors = [...counts.keys()].sort((a, b) => a - b);
   const order = colors.map((k, i) => [i, counts.get(k)]).sort((a, b) => b[1] - a[1] || a[0] - b[0]).map((x) => x[0]);
   const mapping = new Int32Array(colors.length);
-  const kept = []; const keptRgb = [];
+  // 保留色依 (threshold + 1) 的立方格分桶：色差 ≤ threshold 的保留色一定在相鄰的 27 格內。
+  // 只在這些格子找最近者（同距離取先保留者），結果與原版逐一比較所有保留色相同，但不必每次掃過全部保留色。
+  const B = threshold + 1; const K = Math.ceil(256 / B);
+  const buckets = new Map(); let keptCount = 0;
   for (const id of order) {
     const k = colors[id]; const r = k >> 16; const g = (k >> 8) & 255; const b = k & 255;
-    let bestJ = -1; let bestD = Infinity;
-    for (let j = 0; j < keptRgb.length; j += 3) {
-      const d = Math.max(Math.abs(keptRgb[j] - r), Math.abs(keptRgb[j + 1] - g), Math.abs(keptRgb[j + 2] - b));
-      if (d < bestD) { bestD = d; bestJ = j / 3; }
+    const br = Math.floor(r / B); const bg = Math.floor(g / B); const bb = Math.floor(b / B);
+    let bestJ = -1; let bestD = Infinity; let bestId = -1;
+    for (let x = Math.max(0, br - 1); x <= Math.min(K - 1, br + 1); x++) {
+      for (let y = Math.max(0, bg - 1); y <= Math.min(K - 1, bg + 1); y++) {
+        for (let z = Math.max(0, bb - 1); z <= Math.min(K - 1, bb + 1); z++) {
+          const list = buckets.get((x * K + y) * K + z);
+          if (!list) continue;
+          for (let q = 0; q < list.length; q += 5) {
+            const d = Math.max(Math.abs(list[q + 2] - r), Math.abs(list[q + 3] - g), Math.abs(list[q + 4] - b));
+            if (d < bestD || (d === bestD && list[q] < bestJ)) { bestD = d; bestJ = list[q]; bestId = list[q + 1]; }
+          }
+        }
+      }
     }
-    if (bestJ >= 0 && bestD <= threshold) { mapping[id] = kept[bestJ]; continue; }
-    mapping[id] = id; kept.push(id); keptRgb.push(r, g, b);
+    if (bestJ >= 0 && bestD <= threshold) { mapping[id] = bestId; continue; }
+    mapping[id] = id;
+    const key = (br * K + bg) * K + bb;
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push(keptCount++, id, r, g, b);
   }
   const index = new Map(colors.map((k, i) => [k, i]));
   const out = new Uint8Array(rgb.length);

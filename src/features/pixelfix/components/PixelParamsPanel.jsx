@@ -35,11 +35,11 @@ const Label = ({ id, children, hint }) => (
 );
 
 // 數字輸入：按 Enter 或離開欄位才套用（避免每打一個字就重算）
-function NumberField({ label, value, min, max, onCommit, disabled, placeholder }) {
+function NumberField({ label, value, min, max, onCommit, disabled, placeholder, decimals = 0 }) {
   const [v, setV] = useState(value ?? '');
   useEffect(() => setV(value ?? ''), [value]);
   const commit = () => {
-    const n = Math.round(Number(v));
+    const f = 10 ** decimals; const n = Math.round(Number(v) * f) / f;
     if (v === '' || !Number.isFinite(n)) { setV(value ?? ''); return; }
     const c = Math.min(max, Math.max(min, n));
     setV(c);
@@ -48,7 +48,7 @@ function NumberField({ label, value, min, max, onCommit, disabled, placeholder }
   return (
     <TextField size="small" type="number" label={label} value={v} disabled={disabled} placeholder={placeholder}
       onChange={(e) => setV(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && commit()}
-      slotProps={{ htmlInput: { min, max, step: 1, inputMode: 'numeric' } }} sx={{ '& input': { fontSize: 13.5 } }} fullWidth />
+      slotProps={{ htmlInput: { min, max, step: decimals ? 1 / 10 ** decimals : 1, inputMode: decimals ? 'decimal' : 'numeric' } }} sx={{ '& input': { fontSize: 13.5 } }} fullWidth />
   );
 }
 
@@ -71,7 +71,8 @@ export default function PixelParamsPanel({ params, onChange, image, result, maxS
         </ToggleButtonGroup>
         {manual && (
           <Box mt={1.5}>
-            <NumberField label="區塊大小（px）" value={params.blockSize} min={1} max={Math.min(512, minSide)} onCommit={(v) => set({ blockSize: v })} />
+            <NumberField label="區塊大小（px）" value={params.blockSize} min={1} max={Math.min(512, minSide)} decimals={2} onCommit={(v) => set({ blockSize: v })} />
+            <Typography fontSize={12} color="text.disabled" mt={0.75}>可輸入小數（例如 7.5），用於非整數倍縮放的圖。</Typography>
           </Box>
         )}
       </Section>

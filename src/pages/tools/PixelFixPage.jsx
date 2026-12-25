@@ -12,13 +12,15 @@ import PageHeader from '../../components/common/PageHeader';
 import { useToast } from '../../components/common/ui';
 import PixelCompareViewer from '../../features/pixelfix/components/PixelCompareViewer';
 import PixelParamsPanel, { PALETTES, SCALES } from '../../features/pixelfix/components/PixelParamsPanel';
-import { ACCEPT, MAX_FILE_MB, MAX_SIDE, loadImageFile, maxScaleFor, releaseImage, scaledPng, toPngBlob } from '../../features/pixelfix/engine/image';
+import { ACCEPT, MAX_FILE_MB, MAX_SIDE, disposeExporter, exportPng, loadImageFile, maxScaleFor, releaseImage, toPngBlob } from '../../features/pixelfix/engine/image';
 import { PixelFixClient, STAGES, paramsKey } from '../../features/pixelfix/engine/PixelFixClient';
 
 const fmtBytes = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(2)} MB` : `${Math.max(0.1, b / 1024).toFixed(1)} KB`);
+const fmtNum = (v) => (Number.isInteger(v) ? String(v) : String(Math.round(v * 100) / 100));
 const fmtMs = (ms) => (ms >= 1000 ? `${(ms / 1000).toFixed(2)} 秒` : `${Math.round(ms)} ms`);
 const PARAMS_KEY = 'mn-pixelfix-params';
 const MIN_PROMINENCE = 1.6;
+const MIN_SUGGEST = 1; // 可信度低於 1：完全沒有網格證據（例如純色圖），不建議區塊大小
 const DEFAULT_PARAMS = { blockSize: 0, offsetX: -1, offsetY: -1, reduce: 'mode', merge: 3, palette: 0, scale: 1, minS: 4, maxS: 128 };
 
 // 讀回上次的參數（只保留與圖片無關的設定，且型別、範圍要正確）
@@ -75,11 +77,14 @@ export default function PixelFixPage() {
   const [showGrid, setShowGrid] = useState(false);
   const [smallUrl, setSmallUrl] = useState(null);
   const [outBytes, setOutBytes] = useState(null);
+  const [stale, setStale] = useState(false); // 取消後畫面仍是上一次的結果
+  const outRef = useRef(null); // 目前倍數的輸出 PNG：{ small, scale, blob }，下載直接使用
+  const openSeq = useRef(0); // 連續選圖時只採用最後一張
   const fileInput = useRef(null);
   const imageRef = useRef(null); imageRef.current = image;
   const paramsRef = useRef(params); paramsRef.current = params;
 
-  useEffect(() => () => client.dispose(), [client]);
+  useEffect(() => () => { client.dispose(); disposeExporter(); }, [client]);
   // 換圖或離開頁面時釋放舊圖片與快取
   useEffect(() => () => { releaseImage(image); client.forget(image); }, [image, client]);
   useEffect(() => {
@@ -98,7 +103,7 @@ export default function PixelFixPage() {
     setError(null); setCancelled(false);
     const current = () => img === imageRef.current;
     const hit = client.cached(img, p);
-    if (hit) { if (client.pending) client.cancel(); setJob(null); setResult({ ...hit, cached: true }); return; }
+    if (hit) { if (client.pending) client.cancel(); setJob(null); setStale(false); setResult({ ...hit, cached: true }); return; }
     const key = `${img.key}|${paramsKey(p)}`;
     runningRef.current = key;
     setJob({ stage: 'load', pct: 0, started: performance.now() });
@@ -107,6 +112,7 @@ export default function PixelFixPage() {
       const r = await client.run(img, p, { onProgress: (stage, pct) => setJob((j) => j && { ...j, stage, pct }) });
       if (!current()) return;
       setResult(r);
+      setStale(false);
       setJob(null);
     } catch (e) {
       if (e.code === 'CANCELLED' || !current()) return;
@@ -117,20 +123,24 @@ export default function PixelFixPage() {
     }
   }, [client]);
 
-  const cancel = () => { if (client.cancel()) { runningRef.current = null; setJob(null); setCancelled(true); } };
+  const cancel = () => { if (client.cancel()) { runningRef.current = null; setJob(null); setCancelled(true); setStale(!!result); } };
 
   const openFile = async (file) => {
+    const seq = ++openSeq.current;
     if (job) client.cancel();
     setJob(null);
     try {
       const img = await loadImageFile(file);
+      // 解碼期間又選了別張圖：這張作廢並釋放（大圖解碼較慢，不能蓋掉後選的圖）
+      if (seq !== openSeq.current) { releaseImage(img); return; }
       imageRef.current = img;
-      setImage(img); setResult(null); setError(null); setCancelled(false);
+      setImage(img); setResult(null); setError(null); setCancelled(false); setStale(false);
       // 換圖時區塊大小與偏移回到自動偵測（每張圖不同）
       const p = { ...paramsRef.current, blockSize: 0, offsetX: -1, offsetY: -1 };
       setParams(p);
       run(img, p);
     } catch (e) {
+      if (seq !== openSeq.current) return;
       if (imageRef.current) toast(e.message, 'error'); else setError(e.message);
     }
   };
@@ -171,19 +181,25 @@ export default function PixelFixPage() {
     toPngBlob(small.data, small.nx, small.ny).then((b) => { if (!live) return; url = URL.createObjectURL(b); setSmallUrl(url); });
     return () => { live = false; if (url) URL.revokeObjectURL(url); };
   }, [small]);
-  // 輸出檔案大小（依目前的放大倍數）
+  // 輸出 PNG 在背景產生（依目前的放大倍數），檔案大小與下載共用同一份
   useEffect(() => {
-    setOutBytes(null);
+    setOutBytes(null); outRef.current = null;
     if (!small) return undefined;
-    let live = true;
-    const t = setTimeout(() => scaledPng(small, scale).then((b) => live && setOutBytes(b.size)).catch(() => {}), 150);
-    return () => { live = false; clearTimeout(t); };
+    const ctrl = new AbortController();
+    const t = setTimeout(() => exportPng(small, scale, ctrl.signal).then((blob) => {
+      if (ctrl.signal.aborted) return;
+      outRef.current = { small, scale, blob };
+      setOutBytes(blob.size);
+    }).catch(() => {}), 150);
+    // 倍數或結果改變：還沒開始的取消排程，進行中的停止
+    return () => { clearTimeout(t); ctrl.abort(); };
   }, [small, scale]);
 
   const download = async () => {
     if (!small) return;
     try {
-      const blob = await scaledPng(small, scale);
+      const hit = outRef.current;
+      const blob = hit && hit.small === small && hit.scale === scale ? hit.blob : await exportPng(small, scale);
       const url = URL.createObjectURL(blob);
       const a = Object.assign(document.createElement('a'), { href: url, download: `${image.name}-pixel.png` });
       document.body.appendChild(a); a.click(); a.remove();
@@ -209,10 +225,12 @@ export default function PixelFixPage() {
       onPointerDown={(e) => e.stopPropagation()}>
       {busy ? <><CircularProgress size={28} /><Typography fontSize={13}>處理中…</Typography></>
         : failed ? (
-          <Alert severity="warning" data-testid="pixelfix-detect-failed" sx={{ maxWidth: 420, textAlign: 'left' }}
-            action={detect.blockSize > 0 && <Button size="small" color="inherit" sx={{ whiteSpace: 'nowrap' }} onClick={() => setParams((p) => ({ ...p, blockSize: Math.min(detect.blockSize, image.width, image.height), offsetX: -1, offsetY: -1 }))}>改用 {detect.blockSize} px</Button>}>
-            找不到可靠的像素網格（可信度 {detect.confidence.toFixed(2)}，需達 {MIN_PROMINENCE.toFixed(1)}），為避免產生錯誤的結果，這次沒有轉換。
-            {detect.blockSize > 0 && ` 最可能的區塊大小是 ${detect.blockSize} px，可開啟「顯示網格」檢查，`}請在右側改為手動設定區塊大小。
+          <Alert severity="warning" data-testid="pixelfix-detect-failed" sx={{ maxWidth: 440, textAlign: 'left' }}
+            action={detect.blockSize > 0 && detect.confidence >= MIN_SUGGEST && <Button size="small" color="inherit" sx={{ whiteSpace: 'nowrap' }} onClick={() => setParams((p) => ({ ...p, blockSize: Math.min(detect.blockSize, image.width, image.height), offsetX: -1, offsetY: -1 }))}>改用 {detect.blockSize} px</Button>}>
+            {detect.blockSize > 0 && detect.confidence >= MIN_SUGGEST
+              ? <>找不到可靠的像素網格（可信度 {detect.confidence.toFixed(2)}，需達 {MIN_PROMINENCE.toFixed(1)}），為避免產生錯誤的結果，這次沒有轉換。最可能的區塊大小是 {detect.blockSize} px，可開啟「顯示網格」檢查，或在右側改為手動設定區塊大小。</>
+              : <>圖片中沒有可辨識的網格（可信度 {detect.confidence.toFixed(2)}），可能是純色、照片或非像素風格的圖片，或圖片太小。若確定是像素圖，請在右側改為手動設定區塊大小。</>}
+            <Box component="span" sx={{ display: 'block', mt: 0.5, color: 'text.secondary' }}>如果圖片本身已是每格 1 px 的像素圖，不需要轉換。</Box>
           </Alert>
         ) : cancelled ? (
           <Stack alignItems="center" gap={1}>
@@ -282,11 +300,19 @@ export default function PixelFixPage() {
                 <Alert severity="error" sx={{ py: 0, width: '100%' }} action={<Button size="small" color="inherit" onClick={() => run(image, params)}>重試</Button>}>{error}</Alert>
               ) : result ? (
                 <Stack sx={{ width: '100%', fontSize: 12.5, color: 'text.secondary' }} gap={0.25}>
+                  {stale && (
+                    <Stack direction="row" alignItems="center" gap={1} data-testid="pixelfix-stale" sx={{ color: 'warning.dark' }}>
+                      <Typography fontSize={12.5} color="inherit">已取消處理，畫面為上一次的結果（目前的參數尚未套用）</Typography>
+                      <Button size="small" onClick={() => run(image, params)} sx={{ py: 0, minWidth: 0, px: 1 }}>重新處理</Button>
+                    </Stack>
+                  )}
                   {result.used && (
                     <Typography fontSize={12.5} color="text.secondary" data-testid="pixelfix-detect">
-                      {result.used.auto
-                        ? <>自動偵測：區塊 <b>{result.used.s} px</b> · 偏移 ({result.used.ox}, {result.used.oy}) · 可信度 {detect.confidence.toFixed(2)}</>
-                        : <>手動：區塊 <b>{result.used.s} px</b> · 偏移 ({result.used.ox}, {result.used.oy})</>}
+                      {result.used.kind === 'native'
+                        ? <>原生像素圖：每格 <b>1 px</b>，不重新取樣（可直接限制色盤或放大輸出）</>
+                        : result.used.auto
+                          ? <>自動偵測：區塊 <b>{fmtNum(result.used.s)} px</b>{result.used.kind === 'fractional' && '（非整數倍縮放）'} · 偏移 ({fmtNum(result.used.ox)}, {fmtNum(result.used.oy)}) · 可信度 {detect.confidence.toFixed(2)}</>
+                          : <>手動：區塊 <b>{fmtNum(result.used.s)} px</b> · 偏移 ({fmtNum(result.used.ox)}, {fmtNum(result.used.oy)})</>}
                       {' · '}
                       <Tooltip title={result.cached ? '參數與先前相同，直接使用已產生的結果' : `偵測 ${fmtMs(result.timings.detect || 0)}・取色 ${fmtMs(result.timings.snap || 0)}`}>
                         <span>處理時間 {fmtMs(result.timings.total)}{result.cached && '（快取）'}</span>

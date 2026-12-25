@@ -152,3 +152,97 @@ describe('輸出', () => {
     expect(Array.from(rgbOf(rgbaOf(new Uint8Array([1, 2, 3]))))).toEqual([1, 2, 3]);
   });
 });
+
+describe('健檢修正：色彩合併效能（結果需與原版逐一比較的寫法相同）', () => {
+  // 原版 merge_similar 的直接寫法（穩定排序）：每個顏色與所有保留色逐一比較
+  const reference = (rgb, t) => {
+    const n = rgb.length / 3; const counts = new Map();
+    for (let i = 0; i < n; i++) { const k = (rgb[i * 3] << 16) | (rgb[i * 3 + 1] << 8) | rgb[i * 3 + 2]; counts.set(k, (counts.get(k) || 0) + 1); }
+    const colors = [...counts.keys()].sort((a, b) => a - b);
+    const order = colors.map((k, i) => [i, counts.get(k)]).sort((a, b) => b[1] - a[1] || a[0] - b[0]).map((x) => x[0]);
+    const map = new Map(); const kept = [];
+    for (const id of order) {
+      const k = colors[id]; let best = -1; let bd = Infinity;
+      kept.forEach((q, j) => { const d = Math.max(Math.abs((q >> 16) - (k >> 16)), Math.abs(((q >> 8) & 255) - ((k >> 8) & 255)), Math.abs((q & 255) - (k & 255))); if (d < bd) { bd = d; best = j; } });
+      if (best >= 0 && bd <= t) map.set(k, kept[best]); else { map.set(k, k); kept.push(k); }
+    }
+    const out = new Uint8Array(rgb.length);
+    for (let i = 0; i < n; i++) { const m = map.get((rgb[i * 3] << 16) | (rgb[i * 3 + 1] << 8) | rgb[i * 3 + 2]); out[i * 3] = m >> 16; out[i * 3 + 1] = (m >> 8) & 255; out[i * 3 + 2] = m & 255; }
+    return out;
+  };
+  // mulberry32：顏色幾乎都不重複（模擬雜訊多的 AI 圖）
+  const random = (n, seed, spread = 256) => {
+    let s = seed >>> 0; const a = new Uint8Array(n * 3);
+    const next = () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    for (let i = 0; i < a.length; i++) a[i] = Math.floor(next() * spread);
+    return a;
+  };
+  for (const [n, t, spread] of [[3000, 3, 256], [3000, 8, 40], [5000, 32, 256], [4000, 0, 256], [2000, 255, 256]]) {
+    it(`${n} 色、門檻 ${t}：與逐一比較的結果相同`, () => {
+      const a = random(n, n + t, spread);
+      expect(Array.from(mergeSimilar(a, t))).toEqual(Array.from(reference(a, t)));
+    });
+  }
+  it('131072 個隨機色、門檻 3 在 3 秒內完成（大圖、小區塊時的格子數）', () => {
+    const a = random(131072, 7);
+    const t0 = performance.now(); mergeSimilar(a, 3);
+    expect(performance.now() - t0).toBeLessThan(3000);
+  }, 120_000);
+});
+
+describe('延伸偵測（原版不支援）：非整數倍網格、原生 1 px 像素圖', () => {
+  const diffCells = (a, b) => { let n = 0; let max = 0; for (let i = 0; i < b.length; i += 4) { const d = Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])); if (d) n++; if (d > max) max = d; } return { n, max }; };
+  it('原版偵測得到的圖不受影響（延伸偵測只在原版失敗時才執行）', () => {
+    expect(expected.extDetected.synth_clean_x8).toBe(true);
+    const img = loadPng('synth_clean_x8.png');
+    const d = detectBlockSize(img.data, img.width, img.height);
+    expect([d.kind, d.blockSize, d.offsetX, d.offsetY, d.detected]).toEqual(['grid', 8, 0, 0, true]);
+  });
+  it('7.5 倍最近鄰縮放：偵測為非整數網格，還原後與原始小圖完全相同', () => {
+    expect(expected.extDetected.synth_frac_7_5).toBe(false); // 原版判定失敗
+    const img = loadPng('synth_frac_7_5.png'); const src = loadPng('synth_frac_7_5_src.png');
+    const d = detectBlockSize(img.data, img.width, img.height);
+    expect(d.kind).toBe('fractional');
+    expect(d.detected).toBe(true);
+    expect(Math.abs(d.blockSize - 7.5)).toBeLessThan(0.05);
+    const r = snap(img.data, img.width, img.height, { s: d.blockSize, ox: d.offsetX, oy: d.offsetY, reduce: 'mode' });
+    expect([r.nx, r.ny]).toEqual([src.width, src.height]);
+    expect(diffCells(r.data, src.data).n).toBe(0);
+  });
+  it('約 6.4 倍縮放＋模糊＋雜訊：偵測為非整數網格，95% 以上的格子顏色正確', () => {
+    expect(expected.extDetected.synth_frac_6_4_noisy).toBe(false);
+    const img = loadPng('synth_frac_6_4_noisy.png'); const src = loadPng('synth_frac_6_4_noisy_src.png');
+    const d = detectBlockSize(img.data, img.width, img.height);
+    expect(d.kind).toBe('fractional');
+    expect(Math.abs(d.blockSize - 6.4)).toBeLessThan(0.1);
+    const r = snap(img.data, img.width, img.height, { s: d.blockSize, ox: d.offsetX, oy: d.offsetY, reduce: 'mode', merge: 3 });
+    expect([r.nx, r.ny]).toEqual([src.width, src.height]);
+    let ok = 0; for (let i = 0; i < src.data.length; i += 4) if (Math.max(Math.abs(r.data[i] - src.data[i]), Math.abs(r.data[i + 1] - src.data[i + 1]), Math.abs(r.data[i + 2] - src.data[i + 2])) <= 10) ok++;
+    expect(ok / (src.data.length / 4)).toBeGreaterThanOrEqual(0.95);
+  });
+  it('原生 1 px 像素圖：辨識為原生像素圖（區塊 1 px），處理後與原圖相同', () => {
+    expect(expected.extDetected.synth_native_1x).toBe(false);
+    const img = loadPng('synth_native_1x.png');
+    const d = detectBlockSize(img.data, img.width, img.height);
+    expect([d.kind, d.blockSize, d.offsetX, d.offsetY, d.detected]).toEqual(['native', 1, 0, 0, true]);
+    const r = snap(img.data, img.width, img.height, { s: 1, reduce: 'mode' });
+    expect(diffCells(r.data, img.data).n).toBe(0);
+  });
+  for (const f of ['synth_noise.png', 'solid.png', 'photo_nogrid.png', 'synth_alpha_s8.png']) {
+    it(`${f}：沒有網格的圖不會被延伸偵測誤判`, () => {
+      const img = loadPng(f);
+      const d = detectBlockSize(img.data, img.width, img.height);
+      expect(d.detected).toBe(false);
+      expect(d.kind).toBe('none');
+    });
+  }
+  it('非整數區塊大小：格子邊界取四捨五入，邊緣以邊緣像素補齊', () => {
+    // 10 px 寬、區塊 2.5：邊界 0, 3(2.5→3), 5, 8(7.5→8), 10 → 4 格，寬度 3/2/3/2
+    const d = new Uint8ClampedArray(10 * 1 * 4);
+    const cols = [[10, 0, 0], [10, 0, 0], [10, 0, 0], [20, 0, 0], [20, 0, 0], [30, 0, 0], [30, 0, 0], [30, 0, 0], [40, 0, 0], [40, 0, 0]];
+    cols.forEach((c, i) => d.set([...c, 255], i * 4));
+    const r = snap(d, 10, 1, { s: 2.5, ox: 0, oy: 0, reduce: 'mode' });
+    expect([r.nx, r.ny]).toEqual([4, 1]);
+    expect([r.data[0], r.data[4], r.data[8], r.data[12]]).toEqual([10, 20, 30, 40]);
+  });
+});

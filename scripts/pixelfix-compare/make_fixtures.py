@@ -91,5 +91,22 @@ alpha = Image.fromarray(sprite[..., 3]).filter(ImageFilter.GaussianBlur(1.0))
 rgb_dark = (sprite[..., :3].astype(np.float32) * (np.asarray(alpha, np.float32)[..., None] / 255.0)).astype(np.uint8)
 Image.fromarray(np.dstack([rgb_dark, np.asarray(alpha)]), 'RGBA').save(out / 'synth_alpha_s8.png')
 
-(out / 'python-expected.json').write_text(json.dumps({'source': 'revoltl/ruivo-true-pixel core.py', 'cases': cases, 'palette': pal_cases, 'merge': merge_cases}))
+# 健檢延伸（原版不支援，只供前端測試）：非整數倍縮放、原生 1 px 像素圖、乾淨的整數倍放大
+ext = {}
+def save_pair(name, small, big):
+    Image.fromarray(small).save(out / f'{name}_src.png'); Image.fromarray(big).save(out / f'{name}.png')
+    ext[name] = core.detect_block_size(big.astype(np.float32) / 255.0)['detected']
+pal = rng.integers(0, 256, (16, 3)).astype(np.uint8)
+a = pal[rng.integers(0, 16, (30, 40))]
+save_pair('synth_frac_7_5', a, np.asarray(Image.fromarray(a).resize((300, 225), Image.NEAREST)))
+b = pal[rng.integers(0, 16, (36, 48))]
+nb = np.asarray(Image.fromarray(b).resize((307, 230), Image.NEAREST).filter(ImageFilter.GaussianBlur(0.6))) if False else np.asarray(Image.fromarray(np.asarray(Image.fromarray(b).resize((307, 230), Image.NEAREST))).filter(ImageFilter.GaussianBlur(0.6)))
+nb = np.clip(nb.astype(np.float32) + rng.normal(0, 3, nb.shape), 0, 255).astype(np.uint8)
+save_pair('synth_frac_6_4_noisy', b, nb)
+c = pal[rng.integers(0, 16, (40, 48))]
+save_pair('synth_clean_x8', c, c.repeat(8, 0).repeat(8, 1))
+d = pal[rng.integers(0, 16, (64, 64))]
+Image.fromarray(d).save(out / 'synth_native_1x.png'); ext['synth_native_1x'] = core.detect_block_size(d.astype(np.float32) / 255.0)['detected']
+
+(out / 'python-expected.json').write_text(json.dumps({'source': 'revoltl/ruivo-true-pixel core.py', 'cases': cases, 'palette': pal_cases, 'merge': merge_cases, 'extDetected': ext}))
 print(json.dumps([{'image': c['image'], **c['detect'], 'snaps': len(c['snaps'])} for c in cases], ensure_ascii=False))

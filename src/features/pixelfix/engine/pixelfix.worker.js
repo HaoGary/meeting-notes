@@ -51,7 +51,7 @@ self.onmessage = (e) => {
     timings.snap = performance.now() - t1;
     timings.total = performance.now() - t0;
     post({
-      type: 'done', id, detect, used: { s, ox, oy, auto: !params.blockSize },
+      type: 'done', id, detect, used: { s, ox, oy, auto: !params.blockSize, kind: params.blockSize ? 'manual' : detect.kind },
       small: { data: r.data.buffer, nx: r.nx, ny: r.ny, hasAlpha: r.hasAlpha }, colors: countColors(r.data), timings,
     }, [r.data.buffer]);
   } catch (err) {
