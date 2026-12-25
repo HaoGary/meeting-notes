@@ -93,7 +93,7 @@ function DigestV2Body({ d, src }) {
   </>);
 }
 
-export default function ReportDigest({ digest: d, project: p, ev, createdAt, onGoThreats }) {
+export default function ReportDigest({ digest: d, project: p, ev, createdAt, onGoThreats, appendix = null }) {
   const { isMobile } = useDevice();
   const sites = p.sites || [];
   const src = (x) => <Sources list={x.sources} ev={ev} sites={sites} onGoThreats={onGoThreats} />;
@@ -219,6 +219,12 @@ export default function ReportDigest({ digest: d, project: p, ev, createdAt, onG
         </>)}
         </>)}
         {d.limitations?.length > 0 && <Typography sx={{ fontSize: 14, color: N.muted, mt: 2 }}>資料限制：{d.limitations.join('；')}</Typography>}
+        {/* 附錄：分析明細（綜合報告只摘要重點；各章完整內容放這裡） */}
+        {appendix && (<>
+          <Box component="hr" sx={{ border: 0, borderTop: `1px solid ${N.line}`, mt: 5, mb: 0 }} />
+          <Typography sx={{ fontSize: 14, color: N.muted, mt: 2 }}>以下為分析明細，綜合報告的依據可在此查看完整內容。</Typography>
+          {appendix}
+        </>)}
       </Box>
       {ev?.dialog}
     </Box>

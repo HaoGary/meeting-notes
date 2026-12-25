@@ -3,8 +3,8 @@
 // - 下載：.md 檔，可用 Notion「匯入 → Markdown」
 // - 內容全部取自已存的分析結果，不另外呼叫 AI；章節編號與畫面相同
 import { buildActionPlan } from './actionPlan';
-import { SWOT_CELLS, buildSwot } from './swot';
-import { chapterLabel, isMarketMode, reportChapters } from './constants';
+import { SWOT_CELLS, buildSwot, hasSwotItems } from './swot';
+import { appendixChapters, chapterLabel, isMarketMode, reportChapters } from './constants';
 import { coreMatrix } from './coreMatrix';
 import { featureSplit, groupThemes } from './opportunity';
 
@@ -22,8 +22,9 @@ const txt = (x) => (typeof x === 'string' ? x : x?.text || '');
 const joinPts = (arr) => ((arr || []).length ? arr.map((t, i) => `${i + 1}. ${txt(t)}`).join('；') : '—');
 
 /** 依報告頁的章節產生區塊 */
-export function buildReportBlocks({ project: p, results, threats = null, digest = null }) {
-  if (digest) return buildDigestBlocks({ project: p, results, threats, digest });
+// appendix：綜合報告之後的附錄（分析明細）：不含封面與整體摘要，章節改為「附錄 A.」編號，SWOT 獨立一章
+export function buildReportBlocks({ project: p, results, threats = null, digest = null, appendix = false }) {
+  if (digest) return [...buildDigestBlocks({ project: p, results, threats, digest }), ...buildReportBlocks({ project: p, results, threats, appendix: true })];
   const B = [];
   const h = (level, text) => B.push({ t: `h${level}`, text });
   const para = (text) => text && B.push({ t: 'p', text });
@@ -36,7 +37,8 @@ export function buildReportBlocks({ project: p, results, threats = null, digest 
   const sites = [...p.sites].sort((a, b) => Number(!!b.isOwn) - Number(!!a.isOwn));
   const shots = p.settings?.mode === 'shots';
   const market = isMarketMode(p);
-  const chapters = reportChapters({ project: p, results });
+  const swotData = market ? null : buildSwot({ project: p, results, threats });
+  const chapters = appendix ? appendixChapters({ project: p, results, swot: hasSwotItems(swotData) }) : reportChapters({ project: p, results });
   const chap = (key) => chapterLabel(chapters, key);
   // 整合行動清單（與畫面相同）：市場洞察的功能建議、威脅對應到改善建議
   const mkp = ok(results.market?.project);
@@ -46,24 +48,29 @@ export function buildReportBlocks({ project: p, results, threats = null, digest 
     ...x.refs.threats.map((t) => `威脅：${t.name}（${LV[t.level]} ${t.score}）`), ...(x.raisedFrom ? [`原為 ${x.raisedFrom}，因高風險威脅調升`] : [])].join('；');
   const core = coreMatrix(c);
 
-  // 封面
+  if (appendix && !chapters.length) return B;
+  // 封面（附錄不重複）
+  if (!appendix) {
   h(1, p.name);
   para(`產出時間 ${fmtTime(results.report?.createdAt)}・${p.sites.length} 個${shots ? '比較對象（截圖分析）' : '網站'}`);
   if (shots && p.settings?.brief) para(`**分析需求：**${p.settings.brief}`);
   para(sites.map((s) => `${siteName(s)}${/^shots:/.test(s.url || '') ? '' : `（${hostOf(s.url)}）`}`).join('、'));
 
-  // 1. 整體分析摘要
-  h(2, chap('summary'));
-  para(m?.summary || c?.summary || '摘要尚未產生');
-  ul((m?.keyPoints || []).slice(0, 3));
-  const swot = market ? null : buildSwot({ project: p, results, threats });
+  }
+  // 1. 整體分析摘要（附錄不含：綜合報告已有結論；SWOT 改為獨立一章）
+  if (!appendix) {
+    h(2, chap('summary'));
+    para(m?.summary || c?.summary || '摘要尚未產生');
+    ul((m?.keyPoints || []).slice(0, 3));
+  }
+  const swot = appendix && !hasSwotItems(swotData) ? null : swotData;
   if (swot) {
-    h(3, 'SWOT');
+    if (appendix) h(2, chap('swot')); else h(3, 'SWOT');
     table(['', '重點'], SWOT_CELLS.map(([k, label]) => { const x = swot[k]; return [`${k} ${label}`, x.items.length ? x.items.map((y, i) => `${i + 1}. ${y.text}${y.sub ? `（${y.sub}）` : ''}`).join('；') + (x.more ? `；另有 ${x.more} 項` : '') : x.empty]; }));
   }
 
   // 2. 競品差異與改善機會：功能差異 →（截圖分析才有）體驗面向 → 依主題整合的改善建議（內容與畫面相同）
-  h(2, chap('diff'));
+  if (chap('diff')) h(2, chap('diff'));
   const fsplit = featureSplit(core, sites);
   const themes = groupThemes(actionPlan);
   if (!c && !o) para(`資料不足：${results.compare?.project?.reason || '沒有進行競品比較'}`);
@@ -132,6 +139,10 @@ export function buildReportBlocks({ project: p, results, threats = null, digest 
     }
   }
 
+  // 品牌與產品定位（每個欄位標示推論、資料不足；起價為程式統計）
+  const pos = !shots && ok(results.positioning?.project) ? results.positioning.project : null;
+  if (pos && chap('positioning')) positioningBlocks(pos, { h, para, ul, table, note, market });
+
   // 6. 市場數據與產品機會
   const mk = !shots && ok(results.market?.project) ? results.market.project : null;
   if (mk) {
@@ -146,7 +157,31 @@ export function buildReportBlocks({ project: p, results, threats = null, digest 
   }
   note('分析依據為擷取當下的公開頁面與截圖；評分與建議屬 AI 判讀，建議搭配實際數據一起評估。');
   return B;
+
+  function positioningBlocks(d, o) {
+    const sitesP = [...(d.sites || [])].sort((a, b) => (b.isOwn ? 1 : 0) - (a.isOwn ? 1 : 0));
+    o.h(2, chap('positioning'));
+    o.para(d.summary);
+    const dir = (v, ax) => (v > 0 ? `偏${ax.high}` : v < 0 ? `偏${ax.low}` : '居中');
+    if (d.axes) {
+      o.h(3, `定位矩陣（${d.axes.x.label} × ${d.axes.y.label}）`);
+      o.ul(sitesP.map((x) => (x.position ? `${siteName(x)}：${d.axes.x.label}${dir(x.position.x, d.axes.x)}、${d.axes.y.label}${dir(x.position.y, d.axes.y)}${x.position.weak ? '（依據較少，僅供參考）' : ''}` : `${siteName(x)}：未放入矩陣（${x.reason || '定位依據不足'}）`)));
+    }
+    if (d.opportunities?.length) { o.h(3, '差異化機會'); o.ul(d.opportunities.map((x) => `**${POS_KIND[x.kind] || '機會'}**：${x.text}`)); }
+    if (!o.market && (d.guide?.fit?.length || d.guide?.avoid?.length)) {
+      o.h(3, '定位原則');
+      o.ul([d.guide.fit?.length && `**建議強化**：${d.guide.fit.join('、')}`, d.guide.avoid?.length && `**不符定位**：避免${d.guide.avoid.join('、')}`].filter(Boolean));
+    }
+    o.table(['項目', ...sitesP.map(siteName)], [
+      ...POS_FIELDS.map(([k, l]) => [l, ...sitesP.map((x) => fieldText(x.fields?.[k]))]),
+      ...(sitesP.some((x) => x.prices?.sufficient) ? [['起價中位數', ...sitesP.map((x) => (x.prices?.sufficient ? `NT$${Number(x.prices.median).toLocaleString('zh-TW')}（${x.prices.count} 筆）` : '—'))]] : []),
+    ]);
+    o.note('「推論」為 AI 依資料歸納；起價為擷取頁面的程式統計，各站頁面不同，不宜直接比價。');
+  }
 }
+const POS_FIELDS = [['audience', '目標客群'], ['value', '核心價值'], ['products', '主力產品'], ['price', '價格定位'], ['differentiation', '差異化方向'], ['appeal', '品牌訴求']];
+const POS_KIND = { whitespace: '空白區隔', mismatch: '定位落差', gap: '競品主打' };
+export const fieldText = (f) => (!f || f.basis === 'insufficient' || !f.text ? '資料不足' : `${f.text}${f.basis === 'inference' ? '（推論）' : ''}${f.declared ? '（我方設定）' : ''}${f.promo ? '（業者宣傳）' : ''}`);
 
 // ── 轉換：Markdown ──
 const mdCell = (v) => String(v ?? '').replace(/\r?\n+/g, ' ').replace(/\|/g, '\\|').trim() || ' ';

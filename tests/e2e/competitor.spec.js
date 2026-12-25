@@ -278,7 +278,7 @@ test('報告列印：網站分組、表格不超出頁寬', async ({ page }) => 
   // 文件式排版：H1／H2／H3 標題層級；報告內不使用卡片外框（沒有巢狀卡片）
   const rep = page.locator('#ca-report');
   await expect(rep.locator('h1')).toHaveText('示範：旅遊網站比較');
-  await expect(rep.locator('h2')).toHaveText(['1. 整體分析摘要', '2. 競品差異與改善機會', '3. 建議功能與流程', '4. 市場數據與產品機會']);
+  await expect(rep.locator('h2')).toHaveText(['1. 整體分析摘要', '2. 競品差異與改善機會', '3. 建議功能與流程', '4. 品牌與產品定位', '5. 市場數據與產品機會']);
   await expect(rep.locator('h3')).toHaveText(['規劃摘要', '建議功能', '建議流程']);
   await expect(rep.locator('.MuiPaper-outlined')).toHaveCount(0);
   // 體驗面向不再顯示（Worker 0.43.2）
@@ -792,7 +792,7 @@ test('市場數據：未確認產業時引導確認；確認後顯示概況、�
   await expect(m.getByText(/^2023\/11–2026\/10・電子發票口徑/)).toBeVisible();
   // 報告：市場數據與產品機會章節
   await page.getByRole('tab', { name: '報告', exact: true }).click();
-  await expect(page.getByTestId('ca-report-market')).toContainText('4. 市場數據與產品機會');
+  await expect(page.getByTestId('ca-report-market')).toContainText('5. 市場數據與產品機會');
   await expect(page.getByTestId('ca-report-market')).not.toContainText('補上線上付款'); // 功能建議已整合到行動清單，市場章節不再列出
   errors.assertNone();
 });
@@ -818,11 +818,12 @@ test('報告匯出到 Notion：複製（HTML＋Markdown）與下載 .md，章節
   expect(clip.text).toContain('## 1. 整體分析摘要');
 });
 
-test('綜合報告：5 段總結（核心結論、關鍵洞察、我方機會、潛在風險、行動建議）；「重點名稱：內容」、事實／推論／待驗證；依據可追溯；不含附錄；匯出一致', async ({ page }) => {
+test('綜合報告：5 段總結（核心結論、關鍵洞察、我方機會、潛在風險、行動建議）；「重點名稱：內容」、事實／推論／待驗證；依據可追溯；附錄列出分析明細；匯出一致', async ({ page }) => {
   const errors = trackErrors(page);
   await login(page, 'competitor-cp_demo~report');
   const d = page.getByTestId('ca-digest');
-  await expect(d.getByRole('heading', { level: 2 })).toHaveText(['核心結論', '關鍵洞察', '我方機會', '潛在風險', '行動建議']);
+  const APX = ['附錄 A. 競品差異與改善建議（完整清單）', '附錄 B. SWOT', '附錄 C. 品牌與產品定位', '附錄 D. 建議功能與流程', '附錄 E. 市場數據與產品機會'];
+  await expect(d.getByRole('heading', { level: 2 })).toHaveText(['核心結論', '關鍵洞察', '我方機會', '潛在風險', '行動建議', ...APX]);
   for (const t of ['核心摘要', '競爭優劣勢', '市場機會與潛在威脅', '綜合結論', '下一步']) await expect(d.getByRole('heading', { name: t, exact: true })).toHaveCount(0);
   await expect(page.getByTestId('ca-digest-props')).toContainText('網站示範旅行社 A（我方）示範旅行社 B示範旅行社 C');
   await expect(page.getByTestId('ca-digest-headline')).toContainText('轉換流程落後');
@@ -842,18 +843,24 @@ test('綜合報告：5 段總結（核心結論、關鍵洞察、我方機會、
   await expect(recs.getByRole('listitem')).toHaveCount(3);
   await expect(recs.getByRole('listitem').nth(1)).toContainText('P0加入預約後線上付款：想立即成交的顧客流向競品');
   await expect(recs.getByRole('listitem').nth(1)).toContainText('成效指標：線上成交訂單數・成本高・因高風險威脅提前');
-  // 舊版的章節不在正文：SWOT、其他來源建議、AI 市場洞察
-  await expect(page.getByTestId('ca-swot')).toHaveCount(0);
+  // 附錄（分析明細）：綜合報告只摘要重點，完整改善建議、SWOT、品牌定位、功能流程、市場數據放在附錄
+  const apx = page.getByTestId('ca-report-appendix');
+  await expect(apx.getByTestId('ca-swot')).toHaveCount(1);
+  await expect(apx.getByTestId('ca-diff')).toContainText('改善建議');
+  await expect(apx.getByTestId('ca-report-positioning')).toContainText('中高價位團體行程（我方設定）');
+  await expect(apx.getByTestId('ca-report-positioning')).toContainText('空心點：依據較少（示範旅行社 B）');
+  await expect(apx.getByTestId('ca-report-positioning').getByRole('table', { name: '各網站品牌與產品定位' }).getByRole('row')).toHaveCount(1 + 6 + 1);
+  await expect(apx.getByTestId('ca-report-flowplan')).toBeVisible();
+  await expect(apx.getByTestId('ca-report-market')).toBeVisible();
   await expect(page.getByTestId('ca-other-sources')).toHaveCount(0);
-  await expect(page.getByTestId('ca-report-market')).toHaveCount(0);
-  await expect(page.getByText(/附錄/)).toHaveCount(0); // 不含附錄
   // 匯出：與畫面相同的章節
   await page.getByTestId('ca-export-notion').click();
   const dl = page.waitForEvent('download');
   await page.getByTestId('ca-export-md').click();
   const md = await (await import('node:fs/promises')).readFile(await (await dl).path(), 'utf8');
   for (const t of ['## 核心結論', '## 關鍵洞察', '【事實】**轉換流程兩個關卡**：行動版首屏沒有搜尋入口', '## 我方機會', '## 潛在風險', '## 行動建議', 'P0 **加入預約後線上付款**：想立即成交的顧客流向競品']) expect(md).toContain(t);
-  expect(md).not.toContain('附錄');
+  for (const t of APX) expect(md).toContain(`## ${t}`);
+  expect(md.match(/^# /gm)).toHaveLength(1); // 附錄不重複封面
   // 威脅預警的依據可前往威脅頁
   await ins.nth(1).getByRole('button', { name: '威脅預警' }).click();
   await expect(page.getByRole('tab', { name: '威脅預警', selected: true })).toBeVisible();

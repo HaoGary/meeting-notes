@@ -35,7 +35,7 @@ const orderSites = (sites) => [...sites].sort((a, b) => Number(!!b.isOwn) - Numb
 // ── SWOT（畫面與報告共用）──
 // 2×2（手機 1 欄）淡灰卡片，高度依內容（同一列兩格等高，不跟功能差異拉齊）、標題中英並列、「·」項目清單；內容取自比較、市場數據、威脅預警，不另外產生
 // links：O／T 可前往原頁（只在畫面顯示，報告不含）
-function SwotBlock({ swot, links = [], sx, heading = true }) {
+export function SwotBlock({ swot, links = [], sx, heading = true }) {
   const go = Object.fromEntries(links.map((l) => [l.key, l]));
   return (
     <Stack gap={1.5} sx={{ minWidth: 0, ...sx }} data-testid="ca-swot">

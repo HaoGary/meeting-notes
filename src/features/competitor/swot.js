@@ -32,3 +32,6 @@ export const SWOT_CELLS = [
   ['O', '機會', 'Opportunities'],
   ['T', '威脅', 'Threats'],
 ];
+
+// SWOT 至少有一格有內容（附錄才列 SWOT 章節）
+export const hasSwotItems = (swot) => !!swot && SWOT_CELLS.some(([k]) => swot[k]?.items?.length > 0);

@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_SETTINGS, MAX_KEY_PAGES, MAX_MANUAL_MB, MAX_MANUAL_SHOTS,
-  chapterLabel, coverageNote, hasFeatureChapter, quotaFailure, isMarketMode, normalizeUrl, parseKeyPages, reportChapters, validateManualFiles, validateSettings,
+  appendixChapters, chapterLabel, coverageNote, hasFeatureChapter, quotaFailure, isMarketMode, normalizeUrl, parseKeyPages, reportChapters, validateManualFiles, validateSettings,
 } from '../../src/features/competitor/constants.js';
 import { buildReportBlocks, toHtml, toMarkdown } from '../../src/features/competitor/reportMarkdown.js';
 import { buildSwot } from '../../src/features/competitor/swot.js';
@@ -446,5 +446,31 @@ describe('分析結果（決策優先）：優先行動與數量標籤', () => {
       .toEqual([['功能差異 0 項', 'neutral']]); // 有矩陣、各站相同：0 項是有意義的結果
     expect(conclusionCounts({ matrixCount: 0, diff: 0, themes, hasOptimize: true, market: true, threats: null, opportunities: 0 }))
       .toEqual([['參考做法 1 類', 'neutral']]);
+  });
+});
+
+describe('報告附錄（分析明細）', () => {
+  const project = { name: 'P', settings: {}, sites: [{ id: 'a', name: '甲站', isOwn: true }, { id: 'b', name: '乙站', isOwn: false }] };
+  const f = (text, basis = 'fact') => ({ text, basis, evidence: [] });
+  const positioning = { summary: '甲主打團體旅遊。', axes: { x: { key: 'style', label: '旅遊型態', low: '團體旅遊', high: '自由行' }, y: { key: 'service', label: '服務方式', low: '專人服務', high: '數位自助' } },
+    sites: [{ siteId: 'a', name: '甲站', isOwn: true, position: { x: -2, y: -1 }, fields: { audience: f('跟團旅客'), price: { ...f('中高價位'), declared: true }, value: f('專人協助', 'inference') }, prices: { sufficient: true, median: 39900, count: 48 } },
+      { siteId: 'b', name: '乙站', isOwn: false, position: { x: 1, y: 2, weak: true }, fields: { audience: f('自由行旅客'), price: { text: null, basis: 'insufficient' } }, prices: { sufficient: false } }],
+    opportunities: [{ kind: 'gap', text: '乙主打自助預訂' }], guide: { fit: ['團體行程'], avoid: ['票券零售'] } };
+  const compare = { summary: 's', highlights: [], perSite: { a: { strengths: [{ text: '篩選完整', evidence: [] }], weaknesses: [] } }, matrix: [], keyFeatures: null };
+  const optimize = { target: { siteId: 'a' }, items: [{ id: 'o1', priority: 'P1', area: '功能', title: '標示必填欄位', current: '必填未標示', solution: '加上星號', task: 'convert', impact: '中', cost: '低', evidence: [] }] };
+  const results = { report: { createdAt: 0 }, compare: { project: compare }, optimize: { project: optimize }, positioning: { project: positioning } };
+  const digest = { v: 2, conclusion: '先補搜尋', insights: [], opportunities: [], risks: [], actions: [], limitations: [] };
+  it('附錄章節：依資料決定，編號為附錄 A、B…；沒有內容的 SWOT 不列', () => {
+    expect(appendixChapters({ project, results, swot: true }).map((x) => x.label)).toEqual(['附錄 A. 競品差異與改善建議（完整清單）', '附錄 B. SWOT', '附錄 C. 品牌與產品定位']);
+    expect(appendixChapters({ project, results: { report: {} }, swot: false })).toEqual([]);
+    expect(reportChapters({ project, results }).map((x) => x.key)).toEqual(['summary', 'diff', 'positioning']);
+  });
+  it('綜合報告匯出到 Notion 時接上附錄：完整改善建議、SWOT、品牌定位（推論、我方設定、資料不足、依據較少標示）', () => {
+    const md = toMarkdown(buildReportBlocks({ project, results, digest }));
+    for (const t of ['## 核心結論', '## 附錄 A. 競品差異與改善建議（完整清單）', 'P1｜標示必填欄位', '## 附錄 B. SWOT', '篩選完整', '## 附錄 C. 品牌與產品定位', '### 定位矩陣（旅遊型態 × 服務方式）',
+      '- 甲站（我方）：旅遊型態偏團體旅遊、服務方式偏專人服務', '- 乙站：旅遊型態偏自由行、服務方式偏數位自助（依據較少，僅供參考）', '- **競品主打**：乙主打自助預訂', '- **不符定位**：避免票券零售',
+      '| 價格定位 | 中高價位（我方設定） | 資料不足 |', '| 核心價值 | 專人協助（推論） | 資料不足 |', '| 起價中位數 | NT$39,900（48 筆） | — |']) expect(md).toContain(t);
+    expect(md.match(/^# P$/gm)).toHaveLength(1); // 附錄不重複封面
+    expect(md).not.toContain('整體分析摘要');
   });
 });

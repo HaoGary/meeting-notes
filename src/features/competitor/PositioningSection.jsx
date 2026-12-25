@@ -2,10 +2,12 @@
 // 資料來自 Worker 的 Positioning Agent（ca_results agent = 'positioning'）；每個欄位標示 已知事實／AI 推論／資料不足
 // 起價數字由程式從擷取頁面統計，畫面只格式化；沒有依據的網站不放入矩陣，並說明原因
 import { Fragment, useState } from 'react';
-import { Box, Button, Link, Stack, Typography } from '@mui/material';
+import { Box, Button, Link, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
 import ExpandMore from '@mui/icons-material/ExpandMore';
 import { useDevice } from '../../hooks/useDevice';
 import { useEvidence } from './ResultTabs';
+import { Section } from './OverviewTab';
+import { fieldText } from './reportMarkdown';
 import { Card, Tag, TONE, useChartWidth } from './ui';
 
 export const FIELD_LABELS = [['audience', '目標客群'], ['value', '核心價值'], ['products', '主力產品'], ['price', '價格定位'], ['differentiation', '差異化方向'], ['appeal', '品牌訴求']];
@@ -187,5 +189,46 @@ export default function PositioningSection({ data, pages, sites, market = false 
         資料來源：網站頁面{data.sources?.voc ? `、網路評論（${String(data.sources.voc.fetchedAt).slice(0, 10).replace(/-/g, '/')}）` : ''}{own ? '、專案設定' : ''}。「推論」為 AI 依資料歸納。
       </Typography>
     </Stack>
+  );
+}
+
+// 報告版（報告頁、列印）：靜態呈現，不需展開。矩陣＋差異化機會＋定位原則＋各網站比較表；推論與資料不足照樣標示
+export function PositioningReport({ data, title, market = false }) {
+  const tones = siteTone(data.sites || []);
+  const ordered = [...(data.sites || [])].sort((a, b) => (b.isOwn ? 1 : 0) - (a.isOwn ? 1 : 0));
+  const notPlaced = ordered.filter((s) => !s.position);
+  const weak = ordered.filter((s) => s.position?.weak);
+  return (
+    <Section title={title}>
+      <Box sx={{ p: 2 }} data-testid="ca-report-positioning">
+        {data.summary && <Typography fontSize={14.5} lineHeight={1.7}>{data.summary}</Typography>}
+        <Box sx={{ maxWidth: 560, mt: 1.5, breakInside: 'avoid' }}><Matrix data={data} tones={tones} /></Box>
+        {weak.length > 0 && <Typography fontSize={12.5} color="text.secondary" mt={0.5}>空心點：依據較少（{weak.map((s) => s.name).join('、')}），位置僅供參考</Typography>}
+        {notPlaced.length > 0 && <Typography fontSize={12.5} color="text.secondary" mt={0.5}>未放入矩陣：{notPlaced.map((s) => `${s.name}（${s.reason || '定位依據不足'}）`).join('、')}</Typography>}
+        {data.opportunities?.length > 0 && (<>
+          <Typography fontSize={15} fontWeight={700} mt={2} mb={0.5}>差異化機會</Typography>
+          <Box component="ul" sx={{ m: 0, pl: 2.5 }}>{data.opportunities.map((o, i) => <li key={i}><Typography fontSize={14} lineHeight={1.7}><b>{KIND[o.kind] || '機會'}：</b>{o.text}</Typography></li>)}</Box>
+        </>)}
+        {!market && (data.guide?.fit?.length > 0 || data.guide?.avoid?.length > 0) && (<>
+          <Typography fontSize={15} fontWeight={700} mt={2} mb={0.5}>定位原則</Typography>
+          {data.guide.fit?.length > 0 && <Typography fontSize={14} lineHeight={1.7}><b>建議強化：</b>{data.guide.fit.join('、')}</Typography>}
+          {data.guide.avoid?.length > 0 && <Typography fontSize={14} lineHeight={1.7}><b>不符定位：</b>避免{data.guide.avoid.join('、')}</Typography>}
+        </>)}
+        <TableContainer sx={{ mt: 2 }}>
+          <Table size="small" aria-label="各網站品牌與產品定位">
+            <TableHead><TableRow><TableCell sx={{ width: 110 }}>項目</TableCell>{ordered.map((s) => <TableCell key={s.siteId}>{s.name}{s.isOwn && !s.name.includes('我方') ? '（我方）' : ''}</TableCell>)}</TableRow></TableHead>
+            <TableBody>
+              {FIELD_LABELS.map(([k, l]) => (
+                <TableRow key={k}><TableCell>{l}</TableCell>{ordered.map((s) => <TableCell key={s.siteId} sx={{ color: fieldText(s.fields?.[k]) === '資料不足' ? 'text.disabled' : 'inherit' }}>{fieldText(s.fields?.[k])}</TableCell>)}</TableRow>
+              ))}
+              {ordered.some((s) => s.prices?.sufficient) && (
+                <TableRow><TableCell>起價中位數</TableCell>{ordered.map((s) => <TableCell key={s.siteId} sx={{ fontVariantNumeric: 'tabular-nums' }}>{s.prices?.sufficient ? `${fmtNT(s.prices.median)}（${s.prices.count} 筆）` : '—'}</TableCell>)}</TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </TableContainer>
+        <Typography fontSize={12.5} color="text.secondary" mt={1}>資料來源：網站頁面{data.sources?.voc ? `、網路評論（${String(data.sources.voc.fetchedAt).slice(0, 10).replace(/-/g, '/')}）` : ''}{ordered.some((s) => s.isOwn) ? '、專案設定' : ''}。「推論」為 AI 依資料歸納；起價為擷取頁面的程式統計，各站頁面不同，不宜直接比價。</Typography>
+      </Box>
+    </Section>
   );
 }

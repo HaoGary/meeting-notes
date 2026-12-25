@@ -263,9 +263,23 @@ export function reportChapters({ project, results = {} }) {
     // 競品比較、功能差異、優先改善建議整合為一章（功能矩陣、依主題合併的改善建議、各網站詳細分析；截圖分析另有體驗面向）
     { key: 'diff', title: isMarketMode(project) ? '競品差異與值得參考的做法' : '競品差異與改善機會' },
     results.function?.project?.kind === 'flowplan' && { key: 'flowplan', title: '建議功能與流程' },
+    !shots && usable(results.positioning?.project) && { key: 'positioning', title: '品牌與產品定位' },
     !shots && usable(results.market?.project) && { key: 'market', title: '市場數據與產品機會' },
   ].filter(Boolean);
   return list.map((x, i) => ({ ...x, no: i + 1, label: `${i + 1}. ${x.title}` }));
+}
+// 綜合報告的附錄（分析明細）：綜合報告只摘要重點，原本各章的完整內容放在附錄，畫面、列印、匯出到 Notion 共用
+// swot：呼叫端以 buildSwot 判斷是否有 SWOT（沒有我方網站或市場研究模式時沒有）
+export function appendixChapters({ project, results = {}, swot = false }) {
+  const shots = project?.settings?.mode === 'shots';
+  const list = [
+    (usable(results.compare?.project) || usable(results.optimize?.project)) && { key: 'diff', title: isMarketMode(project) ? '競品差異與值得參考的做法' : '競品差異與改善建議（完整清單）' },
+    swot && { key: 'swot', title: 'SWOT' },
+    !shots && usable(results.positioning?.project) && { key: 'positioning', title: '品牌與產品定位' },
+    results.function?.project?.kind === 'flowplan' && { key: 'flowplan', title: '建議功能與流程' },
+    !shots && usable(results.market?.project) && { key: 'market', title: '市場數據與產品機會' },
+  ].filter(Boolean);
+  return list.map((x, i) => ({ ...x, no: i + 1, label: `附錄 ${String.fromCharCode(65 + i)}. ${x.title}` }));
 }
 export const chapterLabel = (chapters, key) => chapters.find((x) => x.key === key)?.label || null;
 
