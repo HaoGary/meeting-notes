@@ -20,6 +20,7 @@ import LogoutOutlined from '@mui/icons-material/LogoutOutlined';
 import ManageAccountsOutlined from '@mui/icons-material/ManageAccountsOutlined';
 import PeopleAltOutlined from '@mui/icons-material/PeopleAltOutlined';
 import PolylineOutlined from '@mui/icons-material/PolylineOutlined';
+import GridOnOutlined from '@mui/icons-material/GridOnOutlined';
 import TransformOutlined from '@mui/icons-material/TransformOutlined';
 import CloudSyncOutlined from '@mui/icons-material/CloudSyncOutlined';
 import TravelExploreOutlined from '@mui/icons-material/TravelExploreOutlined';
@@ -38,6 +39,7 @@ export const NAV = [
   ] },
   { section: '文件工具', items: [
     { key: 'vectorize', label: '圖片向量化', icon: PolylineOutlined },
+    { key: 'pixel-fix', label: '像素圖修復', icon: GridOnOutlined },
     { key: 'convert', label: '多媒體轉檔', icon: TransformOutlined },
     { key: 'notion-sync', label: 'Notion 文件同步', icon: CloudSyncOutlined, perm: 'tools.notion_sync', hidden: !features.notionSync },
   ] },

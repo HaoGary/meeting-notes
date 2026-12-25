@@ -22,7 +22,7 @@ export function parseHash() {
     if (h.startsWith(prefix)) return { page, [key]: h.slice(prefix.length) };
   }
   if (h === 'verify-email') { let email = null; try { email = sessionStorage.getItem(PENDING_EMAIL); } catch {} return { page: 'verify-email', email }; }
-  if (['login', 'register', 'forgot-password', 'permissions', 'accounts', 'account', 'meetings', 'vectorize', 'convert', 'notion-sync', 'costs', 'forms', 'attributes', 'data', 'competitor'].includes(h)) return { page: h };
+  if (['login', 'register', 'forgot-password', 'permissions', 'accounts', 'account', 'meetings', 'vectorize', 'pixel-fix', 'convert', 'notion-sync', 'costs', 'forms', 'attributes', 'data', 'competitor'].includes(h)) return { page: h };
   return HOME;
 }
 export const toHash = (r) => ({ 'competitor-project': `competitor-${r.id}${r.tab ? `~${r.tab}` : ''}`, 'data-list': `data-${r.formId}`, 'data-record': `data-${r.formId}-${r.id}`, 'form-design': `form-design-${r.id}`, meeting: `meeting-${r.id}`, share: `share-${r.token}`, reset: `reset-${r.token}`, confirm: `confirm-${r.token}` }[r.page] || r.page);

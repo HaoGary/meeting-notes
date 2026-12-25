@@ -78,16 +78,18 @@ export default function RolesTab({ api, onChanged }) {
             <TableRow>
               <TableCell sx={{ bgcolor: '#f9fafb !important', width: { xs: 140, sm: 200 }, minWidth: { xs: 140, sm: 180 }, fontSize: { xs: 13, sm: 12 }, color: 'text.secondary', fontWeight: 600 }}>權限項目</TableCell>
               {roles.map((r) => (
-                <TableCell key={r.id} align="center" sx={{ bgcolor: '#f9fafb', width: { xs: 112, sm: 200 }, minWidth: { xs: 112, sm: 120 }, verticalAlign: 'top', py: 1.25, px: '8px !important' }}>
-                  <Stack alignItems="center" gap={0.25}>
-                    <Stack direction="row" alignItems="center" gap={0.5}>
-                      <Typography fontWeight={650} fontSize={{ xs: 13, sm: 14 }}>{r.name}</Typography>
-                      {!r.locked && !['manager', 'member', 'viewer'].includes(r.id) && (
-                        <Tooltip title="刪除角色"><IconButton size="small" onClick={() => setDelRole(r)} sx={{ p: 0.25 }}><DeleteOutline sx={{ fontSize: 15 }} /></IconButton></Tooltip>
-                      )}
-                    </Stack>
-                    <Typography fontSize={{ xs: 11.5, sm: 12 }} color="text.disabled">{r.userCount} 位使用者</Typography>
-                  </Stack>
+                <TableCell key={r.id} align="center" sx={{ position: 'relative', bgcolor: '#f9fafb', width: { xs: 112, sm: 200 }, minWidth: { xs: 112, sm: 120 }, maxWidth: { xs: 140, sm: 200 }, verticalAlign: 'top', py: 1.25, px: '30px !important' }}>
+                  {/* 角色名稱置中、單行（過長以 … 省略，滑過看全名）；刪除鈕固定在右上角，不擠壓名稱 */}
+                  <Typography fontWeight={650} fontSize={{ xs: 13, sm: 14 }} lineHeight={1.5} noWrap title={r.name}>{r.name}</Typography>
+                  <Typography fontSize={{ xs: 11.5, sm: 12 }} lineHeight={1.5} color="text.disabled" noWrap>{r.userCount} 位使用者</Typography>
+                  {!r.locked && !['manager', 'member', 'viewer'].includes(r.id) && (
+                    <Tooltip title="刪除角色">
+                      <IconButton size="small" aria-label={`刪除角色「${r.name}」`} onClick={() => setDelRole(r)}
+                        sx={{ position: 'absolute', top: 6, right: 4, p: 0.5, color: 'text.disabled', '&:hover': { color: 'error.main', bgcolor: 'transparent' } }}>
+                        <DeleteOutline sx={{ fontSize: 16 }} />
+                      </IconButton>
+                    </Tooltip>
+                  )}
                 </TableCell>
               ))}
             </TableRow>

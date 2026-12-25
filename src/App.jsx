@@ -26,6 +26,7 @@ const AccountsPage = lazy(loadAccounts);
 const PermissionsPage = lazy(loadPermissions);
 const AccountSettingsPage = lazy(loadAccountSettings);
 const VectorizePage = lazy(() => import('./pages/tools/VectorizePage'));
+const PixelFixPage = lazy(() => import('./pages/tools/PixelFixPage'));
 const ConvertPage = lazy(() => import('./pages/tools/ConvertPage'));
 const NotionSyncPage = lazy(() => import('./pages/tools/NotionSyncPage'));
 const CostsPage = lazy(() => import('./pages/admin/CostsPage'));
@@ -347,6 +348,7 @@ export default function App() {
         ? <AccountsPage key={currentUser.id + reloadKey} api={api} currentUser={currentUser} canSetRole={can('system.permissions')} />
         : noAccess('帳號管理'))}
       {route.page === 'vectorize' && <VectorizePage api={api} canUseAi={can('tools.vectorize_ai')} />}
+      {route.page === 'pixel-fix' && <PixelFixPage />}
       {route.page === 'convert' && <ConvertPage />}
       {route.page === 'notion-sync' && (features.notionSync && can('tools.notion_sync')
         ? <NotionSyncPage key={currentUser.id + reloadKey} api={api} />
