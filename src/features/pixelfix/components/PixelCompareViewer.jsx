@@ -107,7 +107,7 @@ export default function PixelCompareViewer({ originalUrl, resultUrl, width, heig
             </Box>
             {showGrid && grid && gridPx < 3 && (
               <Typography sx={{ position: 'absolute', left: 10, bottom: 10, px: 1, py: 0.25, borderRadius: 1, fontSize: 12, bgcolor: 'rgba(255,255,255,.92)', color: 'text.secondary', pointerEvents: 'none' }}>
-                放大後才顯示網格線
+                放大以顯示網格
               </Typography>
             )}
           </Box>

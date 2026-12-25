@@ -138,7 +138,7 @@ test('處理中可以取消，取消後可重新處理', async ({ page, browserN
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   await page.getByTestId('pixelfix-file').setInputFiles({ name: 'big.png', mimeType: 'image/png', buffer });
   await page.getByRole('button', { name: '取消' }).click({ timeout: 20_000 });
-  await expect(page.getByText('已取消處理')).toBeVisible();
+  await expect(page.getByText('已取消')).toBeVisible();
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
   await page.getByRole('button', { name: '重新處理' }).click();
   await expect(page.getByTestId('pixelfix-detect')).toContainText('區塊 16 px', { timeout: 60_000 });
@@ -210,7 +210,7 @@ test.describe('健檢修正', () => {
     const warn = page.getByTestId('pixelfix-detect-failed');
     await expect(warn).toBeVisible({ timeout: 30_000 });
     await expect(warn.getByRole('button', { name: /^改用/ })).toHaveCount(0);
-    await expect(warn).toContainText('沒有可辨識的網格');
+    await expect(warn).toContainText('沒有像素網格');
   });
 
   test('原生 1 px 像素圖：辨識為原生像素圖，不重新取樣，可直接放大下載', async ({ page }) => {
@@ -233,7 +233,7 @@ test.describe('健檢修正', () => {
     await page.getByTestId('pixelfix-file').setInputFiles(fixture('synth_frac_7_5.png'));
     const det = page.getByTestId('pixelfix-detect');
     await expect(det).toContainText('區塊 7.5 px', { timeout: 30_000 });
-    await expect(det).toContainText('非整數倍縮放');
+    await expect(det).toContainText('非整數倍');
     await expect(page.getByTestId('pixelfix-stats')).toContainText('40×30');
     const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '下載 PNG' }).click()]);
     const out = decode(await dl.path()); const src = decode(fixture('synth_frac_7_5_src.png'));
@@ -248,7 +248,7 @@ test.describe('健檢修正', () => {
     await page.getByRole('radio', { name: '手動' }).click();
     const size = page.getByRole('spinbutton', { name: '區塊大小（px）' });
     await size.fill('6.4'); await size.press('Enter');
-    await expect(page.getByTestId('pixelfix-detect')).toContainText('手動：區塊 6.4 px');
+    await expect(page.getByTestId('pixelfix-detect')).toContainText('手動 · 區塊 6.4 px');
     await expect(page.getByTestId('pixelfix-stats')).toContainText('48×36');
   });
 

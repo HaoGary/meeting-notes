@@ -228,13 +228,12 @@ export default function PixelFixPage() {
           <Alert severity="warning" data-testid="pixelfix-detect-failed" sx={{ maxWidth: 440, textAlign: 'left' }}
             action={detect.blockSize > 0 && detect.confidence >= MIN_SUGGEST && <Button size="small" color="inherit" sx={{ whiteSpace: 'nowrap' }} onClick={() => setParams((p) => ({ ...p, blockSize: Math.min(detect.blockSize, image.width, image.height), offsetX: -1, offsetY: -1 }))}>改用 {detect.blockSize} px</Button>}>
             {detect.blockSize > 0 && detect.confidence >= MIN_SUGGEST
-              ? <>找不到可靠的像素網格（可信度 {detect.confidence.toFixed(2)}，需達 {MIN_PROMINENCE.toFixed(1)}），為避免產生錯誤的結果，這次沒有轉換。最可能的區塊大小是 {detect.blockSize} px，可開啟「顯示網格」檢查，或在右側改為手動設定區塊大小。</>
-              : <>圖片中沒有可辨識的網格（可信度 {detect.confidence.toFixed(2)}），可能是純色、照片或非像素風格的圖片，或圖片太小。若確定是像素圖，請在右側改為手動設定區塊大小。</>}
-            <Box component="span" sx={{ display: 'block', mt: 0.5, color: 'text.secondary' }}>如果圖片本身已是每格 1 px 的像素圖，不需要轉換。</Box>
+              ? <>未偵測到可靠的網格（可信度 {detect.confidence.toFixed(2)}／{MIN_PROMINENCE.toFixed(1)}），未轉換。可試用 {fmtNum(detect.blockSize)} px，或在右側手動設定。</>
+              : <>圖片中沒有像素網格（可信度 {detect.confidence.toFixed(2)}），未轉換。若是像素圖，請在右側手動設定。</>}
           </Alert>
         ) : cancelled ? (
           <Stack alignItems="center" gap={1}>
-            <Typography fontSize={13}>已取消處理</Typography>
+            <Typography fontSize={13}>已取消</Typography>
             <Button size="small" variant="outlined" onClick={() => run(image, params)}>重新處理</Button>
           </Stack>
         ) : null}
@@ -302,20 +301,20 @@ export default function PixelFixPage() {
                 <Stack sx={{ width: '100%', fontSize: 12.5, color: 'text.secondary' }} gap={0.25}>
                   {stale && (
                     <Stack direction="row" alignItems="center" gap={1} data-testid="pixelfix-stale" sx={{ color: 'warning.dark' }}>
-                      <Typography fontSize={12.5} color="inherit">已取消處理，畫面為上一次的結果（目前的參數尚未套用）</Typography>
+                      <Typography fontSize={12.5} color="inherit">已取消，目前顯示上次的結果</Typography>
                       <Button size="small" onClick={() => run(image, params)} sx={{ py: 0, minWidth: 0, px: 1 }}>重新處理</Button>
                     </Stack>
                   )}
                   {result.used && (
                     <Typography fontSize={12.5} color="text.secondary" data-testid="pixelfix-detect">
                       {result.used.kind === 'native'
-                        ? <>原生像素圖：每格 <b>1 px</b>，不重新取樣（可直接限制色盤或放大輸出）</>
+                        ? <>原生像素圖 · 每格 <b>1 px</b>，不需重新取樣</>
                         : result.used.auto
-                          ? <>自動偵測：區塊 <b>{fmtNum(result.used.s)} px</b>{result.used.kind === 'fractional' && '（非整數倍縮放）'} · 偏移 ({fmtNum(result.used.ox)}, {fmtNum(result.used.oy)}) · 可信度 {detect.confidence.toFixed(2)}</>
-                          : <>手動：區塊 <b>{fmtNum(result.used.s)} px</b> · 偏移 ({fmtNum(result.used.ox)}, {fmtNum(result.used.oy)})</>}
+                          ? <>自動偵測 · 區塊 <b>{fmtNum(result.used.s)} px</b>{result.used.kind === 'fractional' && '（非整數倍）'} · 偏移 ({fmtNum(result.used.ox)}, {fmtNum(result.used.oy)}) · 可信度 {detect.confidence.toFixed(2)}</>
+                          : <>手動 · 區塊 <b>{fmtNum(result.used.s)} px</b> · 偏移 ({fmtNum(result.used.ox)}, {fmtNum(result.used.oy)})</>}
                       {' · '}
-                      <Tooltip title={result.cached ? '參數與先前相同，直接使用已產生的結果' : `偵測 ${fmtMs(result.timings.detect || 0)}・取色 ${fmtMs(result.timings.snap || 0)}`}>
-                        <span>處理時間 {fmtMs(result.timings.total)}{result.cached && '（快取）'}</span>
+                      <Tooltip title={result.cached ? '沿用先前的結果' : `偵測 ${fmtMs(result.timings.detect || 0)}・取色 ${fmtMs(result.timings.snap || 0)}`}>
+                        <span>耗時 {fmtMs(result.timings.total)}{result.cached && '（快取）'}</span>
                       </Tooltip>
                     </Typography>
                   )}
@@ -323,8 +322,8 @@ export default function PixelFixPage() {
                     <span>原圖 <b>{image.width}×{image.height}</b> · {result.originalColors?.toLocaleString() ?? '—'} 色 · {fmtBytes(image.size)}</span>
                     {small && <>
                       <span aria-hidden>→</span>
-                      <span>結果 <b>{small.nx}×{small.ny}</b>{scale > 1 && <>（{scale}× = <b>{small.nx * scale}×{small.ny * scale}</b>）</>} · {result.colors.toLocaleString()} 色 · {outBytes == null ? '計算中' : fmtBytes(outBytes)}</span>
-                      {small.hasAlpha && <span>· 含透明背景</span>}
+                      <span>結果 <b>{small.nx}×{small.ny}</b>{scale > 1 && <>（{scale}× · <b>{small.nx * scale}×{small.ny * scale}</b>）</>} · {result.colors.toLocaleString()} 色 · {outBytes == null ? '計算中' : fmtBytes(outBytes)}</span>
+                      {small.hasAlpha && <span>· 透明背景</span>}
                     </>}
                   </Stack>
                 </Stack>
