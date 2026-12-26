@@ -175,7 +175,7 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
       }
     }
   }
-  // 品牌與產品定位：網站架構分析＋市場口碑＋專案設定＋頁面起價（程式統計）；結果提供給改善建議與綜合報告
+  // 品牌與產品定位：網站架構分析＋市場口碑＋專案設定＋頁面價格與促銷（程式統計）；結果提供給改善建議與綜合報告
   const research = Object.fromEntries(Object.entries(results.research || {}).filter(([k, d]) => k !== 'project' && usable(d)));
   const positioning = await runProject('positioning', buildPositioningSpec({ project, sites, research, voc, pages, pagesById, industryCodes, model: models.strong }));
   const optimize = await runProject('optimize', buildOptimizeSpec({ project, sites, facts, compare, pagesById, model: models.strong, positioning }));

@@ -1,5 +1,5 @@
 // 品牌與產品定位：價格統計（程式）、輸入編號、依據檢查與降級
-// 測試資料取自「旅遊官網搜尋功能」第 18 次分析的實際擷取內容（網站摘要、客群、起價、口碑觀點）
+// 測試資料取自「旅遊官網搜尋功能」第 18 次分析的實際擷取內容（網站摘要、客群、價格、口碑觀點）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pricesIn, priceStats, buildSources, buildPositioningSpec, positioningText, axesFor, AXES } from '../src/agents/positioning.js';
@@ -32,14 +32,30 @@ const voc = { fetchedAt: '2026-12-24T00:00:00Z', items: [
 ] };
 const project = { name: '旅遊官網搜尋功能', settings: { positioning: '中高價位團體旅遊', audience: '平均40歲以上' } };
 
-test('起價擷取：只採用帶「起」或幣別的金額；同頁相同金額只算一次；排除折價券金額', () => {
-  assert.deepEqual(pricesIn('TWD 43,900 起 TWD43,900起 優惠 $3,000').sort(), [43900]);
+test('金額擷取：同頁相同金額只算一次；條件金額（滿額、折抵）不算；折價券這類離群值由統計排除', () => {
+  assert.deepEqual(pricesIn('TWD 43,900 起 TWD43,900起 優惠 $3,000').sort((a, b) => a - b), [3000, 43900]);
   assert.deepEqual(pricesIn('$37,900 元起 $29,900 元起').sort((a, b) => a - b), [29900, 37900]);
-  assert.deepEqual(pricesIn('TWD 1,999起 NT$ 12,000 699 元起 $3000 剩 3 席 200 元起'), [1999, 12000, 699]);
+  assert.deepEqual(pricesIn('TWD 1,999起 NT$ 12,000 699 元起 滿$3000 剩 3 席 200 元起'), [1999, 12000, 699, 200]);
   assert.deepEqual(pricesIn(null), []);
 });
 
-test('起價統計：少於 5 筆不統計；中位數與四分位數由程式計算', () => {
+test('促銷編號：程式統計促銷類型（PM），只屬於該網站；文字中的編號會被移除', () => {
+  const promo = pg('l3', 'lion', { text_excerpt: '沖繩買一送一 賞櫻早鳥折3千 春節折$500 早鳥優惠' });
+  const src = buildSources({ project, sites, research, voc, pages: [...pages, promo] });
+  const pm = [...src.codes].filter(([k]) => k.startsWith('PM'));
+  assert.equal(pm.length, 1); assert.equal(pm[0][1].siteId, 'lion');
+  assert.deepEqual(pm[0][1].evidence, [{ type: 'page', pageId: 'l3' }]);
+  assert.ok(src.lines.some((l) => /^PM1｜雄獅｜促銷類型｜.*買送 1 頁/.test(l)), src.lines.join('\n'));
+  assert.ok(!src.lines.some((l) => /^PM\d+｜喜鴻/.test(l)), '喜鴻頁面沒有促銷字樣');
+  const spec = buildPositioningSpec({ project, sites, research, voc, pages: [...pages, promo], pagesById, industryCodes: ['79'], model: 'gpt-5.5' });
+  const out = spec.postProcess({ summary: 's', sites: [], positions: [], opportunities: [], guide: { fit: [], avoid: [] }, dataGaps: [] });
+  const lion = out.sites.find((x) => x.siteId === 'lion');
+  assert.deepEqual(lion.promos.counts, { bogo: 1, early: 1, discount: 1 }, '畫面用的促銷統計由程式帶入');
+  assert.equal(lion.promos.examples.bogo.text, '沖繩買一送一');
+  assert.equal(out.sites.find((x) => x.siteId === 'own').promos, null);
+});
+
+test('價格統計：少於 5 筆不統計；中位數與四分位數由程式計算', () => {
   const own = priceStats(pages.filter((p) => p.site_id === 'own'));
   assert.equal(own.sufficient, true); assert.equal(own.count, 6); assert.deepEqual(own.pages, ['o1', 'o2']);
   assert.equal(own.min, 29900); assert.equal(own.max, 185800); assert.equal(own.median, 66350);
@@ -53,8 +69,8 @@ test('輸入編號：每個編號屬於一個網站；口碑只用談該品牌�
   const owner = (siteId) => [...src.codes].filter(([, c]) => c.siteId === siteId).map(([k]) => k);
   assert.ok(owner('own').some((k) => k.startsWith('U')), '我方設定');
   assert.ok(!owner('lion').some((k) => k.startsWith('U')));
-  assert.ok(owner('lion').some((k) => k.startsWith('PR')), '雄獅起價統計');
-  assert.ok(!owner('kk').some((k) => k.startsWith('PR')), 'KKday 沒有起價');
+  assert.ok(owner('lion').some((k) => k.startsWith('PR')), '雄獅價格統計');
+  assert.ok(!owner('kk').some((k) => k.startsWith('PR')), 'KKday 沒有價格');
   assert.equal([...src.codes.values()].filter((c) => c.kind === 'K').length, 5, '產業層級的口碑不納入');
   assert.ok(src.lines.some((l) => /KKday（只有手動上傳截圖，內容有限）｜網站摘要/.test(l)));
   assert.ok(src.lines.some((l) => /廣告｜ex\.com｜喜鴻走經濟實惠路線/.test(l)), '口碑附來源類型');
@@ -97,7 +113,7 @@ test('依據檢查：引用別站或不存在的編號、寫數字、只依廣�
   assert.equal(S.own.fields.value.basis, 'inference', '只依廣告不可當事實'); assert.equal(S.own.fields.value.promo, true);
   assert.equal(S.own.fields.price.text, '中高價位', '我方設定可支持價位'); assert.equal(S.own.fields.price.evidence[0].type, 'setting');
   assert.equal(S.own.fields.appeal.basis, 'insufficient', '引用別站的編號'); assert.equal(S.own.fields.appeal.text, null);
-  assert.equal(S.lion.fields.price.basis, 'insufficient', '只有起價統計不可寫價格偏高');
+  assert.equal(S.lion.fields.price.basis, 'insufficient', '只有價格統計不可寫價格偏高');
   assert.equal(S.lion.fields.appeal.basis, 'insufficient', '文字有數字');
   assert.equal(S.lion.fields.differentiation.basis, 'insufficient', '不存在的編號');
   assert.equal(S.kk.fields.value.basis, 'inference');
@@ -108,8 +124,8 @@ test('依據檢查：引用別站或不存在的編號、寫數字、只依廣�
   assert.equal(out.opportunities.length, 1, '沒有依據、有數字的機會剔除'); assert.equal(out.opportunities[0].kind, 'mismatch');
   assert.deepEqual(out.guide, { fit: ['強化小包團與專人服務'], avoid: ['機票訂房等單品販售'] });
   assert.ok(out._downgraded >= 4);
-  assert.equal(S.own.prices.median, 66350, '起價統計由程式帶入');
-  // 價格維度：位置沒有評價、設定或起價依據時不放入
+  assert.equal(S.own.prices.median, 66350, '價格統計由程式帶入');
+  // 價格維度：位置沒有評價、設定或價格依據時不放入
   const p2 = spec.postProcess({ summary: 's', sites: [], axes: { x: 'price', y: 'style' }, positions: [{ site: 'S1', x: 1, y: -2, refs: [W('own', 1)] }, { site: 'S2', x: 1, y: -1, refs: [code('lion', 'PR')] }], opportunities: [], guide: { fit: [], avoid: [] }, dataGaps: [] });
   assert.equal(p2.sites.find((s) => s.siteId === 'own').position, null);
   assert.ok(p2.sites.find((s) => s.siteId === 'lion').position);
@@ -161,7 +177,7 @@ test('實測修正：單一文章不算事實、依據去重、依據較少的�
   assert.equal(S.kk.position.weak, true, '手動截圖網站的摘要＋單一網站的評測：依據較少');
 });
 
-test('瀏覽器擷取：手動頁面有文字時不算「只有手動截圖」；AI 輸入註明來源；起價統計用得到', async () => {
+test('瀏覽器擷取：手動頁面有文字時不算「只有手動截圖」；AI 輸入註明來源；價格統計用得到', async () => {
   const { pageBrief } = await import('../src/agents/context.js');
   const { coverageLimits } = await import('../src/agents/coverage.js');
   const cap = pg('k2', 'kk', { source: 'manual', category: 'search', text_excerpt: '北海道 一日遊 TWD 1,999 起 TWD 2,499 起 TWD 3,200 起 TWD 4,100 起 TWD 5,600 起', meta: { capture: 'browser', forUrl: 'https://www.kkday.com/zh-tw/product/productlist/北海道', note: '北海道搜尋' }, shots: {} });
@@ -170,7 +186,7 @@ test('瀏覽器擷取：手動頁面有文字時不算「只有手動截圖」�
   assert.match(pageBrief(pages.find((p) => p.id === 'k1')), /只能依截圖判斷/, '一般手動截圖照舊');
   const src = buildSources({ project, sites, research, voc: null, pages: [...pages, cap] });
   assert.ok(!src.lines.some((l) => /KKday（只有手動上傳截圖/.test(l)), '有瀏覽器擷取的頁面：不標示只有手動截圖');
-  assert.ok([...src.codes].some(([k, c]) => c.siteId === 'kk' && k.startsWith('PR')), '瀏覽器擷取的文字可統計起價');
+  assert.ok([...src.codes].some(([k, c]) => c.siteId === 'kk' && k.startsWith('PR')), '瀏覽器擷取的文字可統計價格');
   const lim = coverageLimits({ sites: [{ id: 'kk', name: 'KKday' }], pages: [cap], tasks: ['find'] });
   assert.ok(!lim.some((l) => /只有手動截圖/.test(l)), JSON.stringify(lim));
 });

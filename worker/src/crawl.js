@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { CONVERT_URL, TASK_CATS, bareHost, keyOf, classify, crawlable, depthOf, diversify, inScope, isStoreCandidate, looksEmpty, normalizeUrl, parseExclude, parseRobots, parseSitemap, pageBaseOf, pathOf, patternOf, scopePrefixOf, shouldScope, urlPriority } from './discover.js';
 import { interactPage } from './interact.js';
 import { extractInPage, looksLikeChallenge } from './extract.js';
+import { offersFromJsonLd } from './agents/prices.js';
 
 export const USER_AGENT_TOKEN = 'BesttourCompetitorBot';
 const UA = (mobile) => mobile
@@ -325,7 +326,7 @@ export async function crawlSite(job, { store, browser, guard, log = console.log,
           }
           const meta = { description: data.description, lang: data.lang, headings: data.headings, nav: data.nav, forms: data.forms.length, formsDetail: data.forms, ctas: data.ctas,
             links: data.links.length, internalLinks: sameLinks.length, images: data.images, imagesNoAlt: data.imagesNoAlt, textLength: data.text.length, media: data.media,
-            viewportMeta: data.viewportMeta, scrollHeight: data.scrollHeight, perf: perf || undefined, walk, finalUrl: finalUrl !== item.url ? finalUrl : undefined, via: item.via || undefined, shotError: shotError ? '截圖上傳失敗' : undefined };
+            viewportMeta: data.viewportMeta, scrollHeight: data.scrollHeight, perf: perf || undefined, offers: (() => { const o = offersFromJsonLd(data.jsonLd || []); return o.length ? o : undefined; })(), walk, finalUrl: finalUrl !== item.url ? finalUrl : undefined, via: item.via || undefined, shotError: shotError ? '截圖上傳失敗' : undefined };
           await store.upsertPage({
             ...row, status: 'done', http_status: status, error: null, title: data.title || null,
             category: classify(item.url, data.features, { startPath }),

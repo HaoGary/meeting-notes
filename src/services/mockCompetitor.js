@@ -683,7 +683,7 @@ export function buildCompetitorSeed(now = Date.now()) {
     axes: { x: { key: 'style', label: '旅遊型態', low: '團體旅遊', high: '自由行' }, y: { key: 'service', label: '服務方式', low: '專人服務', high: '數位自助' } },
     sites: [
       { siteId: 'cs_a', name: sites[0].name, isOwn: true, position: { x: -2, y: -1, evidence: [PE('cs_a', '/')] }, reason: null,
-        prices: { count: 48, pages: [pg('cs_a', '/')], sufficient: true, min: 9900, p25: 28900, median: 39900, p75: 59900, max: 168000 },
+        prices: { count: 48, pages: [pg('cs_a', '/')], sufficient: true, min: 9900, p25: 28900, median: 39900, p75: 59900, max: 168000 }, promos: { counts: { early: 4, second: 2 }, examples: { early: { text: '賞櫻早鳥折3千', pageId: pg('cs_a', '/') }, second: { text: '第二人折扣', pageId: pg('cs_a', '/') } } },
         fields: { audience: F('跟團旅客與家庭出遊', 'fact', [PE('cs_a', '/')]), value: F('行程安排周到、專人協助', 'inference', [PE('cs_a', '/booking'), VE('https://blog.example/a', 'blog.example', 'consumer', '領隊服務細心')]),
           products: F('海外團體旅遊', 'fact', [PE('cs_a', '/')]), price: F('中高價位團體行程', 'fact', [{ type: 'setting', key: 'positioning', text: '中高價位團體旅遊' }], { declared: true }),
           differentiation: F('專人諮詢與小包團', 'inference', [PE('cs_a', '/booking')]), appeal: F('', 'insufficient') } },

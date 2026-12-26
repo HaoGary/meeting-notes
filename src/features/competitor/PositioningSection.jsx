@@ -1,6 +1,6 @@
 // 品牌與產品定位（市場數據 › 品牌定位）：定位矩陣、差異化機會、各網站比較卡片
 // 資料來自 Worker 的 Positioning Agent（ca_results agent = 'positioning'）；每個欄位標示 已知事實／AI 推論／資料不足
-// 起價數字由程式從擷取頁面統計，畫面只格式化；沒有依據的網站不放入矩陣，並說明原因
+// 價格數字由程式從擷取頁面統計，畫面只格式化；沒有依據的網站不放入矩陣，並說明原因
 import { Fragment, useState } from 'react';
 import { Box, Button, Link, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
 import ExpandMore from '@mui/icons-material/ExpandMore';
@@ -10,6 +10,8 @@ import { Section } from './OverviewTab';
 import { fieldText } from './reportMarkdown';
 import { Card, Tag, TONE, useChartWidth } from './ui';
 
+// 促銷類型（與 Worker prices.js 的 PROMO_TYPES 相同）
+export const PROMO_LABEL = { second: '第二件優惠', bogo: '買送', coupon: '優惠券／折扣碼', early: '早鳥', limited: '限時／限定', discount: '折扣金額' };
 export const FIELD_LABELS = [['audience', '目標客群'], ['value', '核心價值'], ['products', '主力產品'], ['price', '價格定位'], ['differentiation', '差異化方向'], ['appeal', '品牌訴求']];
 const MAIN_FIELDS = 5; // 卡片直接顯示前 5 列；品牌訴求收在「依據與來源」
 const MOBILE_FIELDS = 3;
@@ -91,15 +93,22 @@ function Sources({ site, pages, sites }) {
       )}
       {site.prices?.sufficient && (
         <Box data-testid="ca-pos-price">
-          <Typography fontSize={12.5} color="text.secondary">擷取頁面中的起價（程式統計，{site.prices.count} 筆）</Typography>
+          <Typography fontSize={12.5} color="text.secondary">擷取頁面中的價格（程式統計，{site.prices.count} 筆）</Typography>
           <Typography fontSize={13.5} sx={{ fontVariantNumeric: 'tabular-nums' }}>中位數 {fmtNT(site.prices.median)}・中間一半 {fmtNT(site.prices.p25)}～{fmtNT(site.prices.p75)}</Typography>
           <Typography fontSize={12.5} color="text.secondary">各網站擷取到的頁面與地區不同，僅供參考，不宜直接比價。</Typography>
+        </Box>
+      )}
+      {site.promos?.counts && Object.keys(site.promos.counts).length > 0 && (
+        <Box data-testid="ca-pos-promo">
+          <Typography fontSize={12.5} color="text.secondary">頁面中的促銷（程式統計）</Typography>
+          <Typography fontSize={13.5}>{Object.entries(site.promos.counts).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${PROMO_LABEL[k] || k} ${n} 頁`).join('・')}</Typography>
+          {Object.keys(site.promos.examples || {}).length > 0 && <Typography fontSize={12.5} color="text.secondary">例：{Object.values(site.promos.examples).slice(0, 2).map((e) => `「${e.text}」`).join('、')}</Typography>}
         </Box>
       )}
       {all.map(([label, f]) => {
         const pg = f.evidence.filter((e) => e.type === 'page');
         const links = f.evidence.filter((e) => e.type === 'voc');
-        const other = [...new Set(f.evidence.filter((e) => ['setting', 'research', 'price'].includes(e.type)).map((e) => (e.type === 'setting' ? '專案設定' : e.type === 'price' ? '起價統計' : '網站架構分析')))];
+        const other = [...new Set(f.evidence.filter((e) => ['setting', 'research', 'price'].includes(e.type)).map((e) => (e.type === 'setting' ? '專案設定' : e.type === 'price' ? '價格統計' : '網站架構分析')))];
         return (
           <Box key={label}>
             <Typography fontSize={12.5} color="text.secondary" mb={0.25}>{label}的依據</Typography>
@@ -222,7 +231,7 @@ export function PositioningReport({ data, title, market = false }) {
                 <TableRow key={k}><TableCell>{l}</TableCell>{ordered.map((s) => <TableCell key={s.siteId} sx={{ color: fieldText(s.fields?.[k]) === '資料不足' ? 'text.disabled' : 'inherit' }}>{fieldText(s.fields?.[k])}</TableCell>)}</TableRow>
               ))}
               {ordered.some((s) => s.prices?.sufficient) && (
-                <TableRow><TableCell>起價中位數</TableCell>{ordered.map((s) => <TableCell key={s.siteId} sx={{ fontVariantNumeric: 'tabular-nums' }}>{s.prices?.sufficient ? `${fmtNT(s.prices.median)}（${s.prices.count} 筆）` : '—'}</TableCell>)}</TableRow>
+                <TableRow><TableCell>價格中位數</TableCell>{ordered.map((s) => <TableCell key={s.siteId} sx={{ fontVariantNumeric: 'tabular-nums' }}>{s.prices?.sufficient ? `${fmtNT(s.prices.median)}（${s.prices.count} 筆）` : '—'}</TableCell>)}</TableRow>
               )}
             </TableBody>
           </Table>

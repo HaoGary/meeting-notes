@@ -95,7 +95,11 @@ export function extractInPage({ maxText = 8000 } = {}) {
     cards: sample('[class*=card i], article', 3),
   };
 
+  // schema.org 結構化資料（JSON-LD）：只帶原文，價格由 Worker 以程式解析；最多 20 段、每段 50KB
+  const jsonLd = [...document.querySelectorAll('script[type="application/ld+json"]')].map((x) => x.textContent || '').filter((x) => x.trim() && x.length <= 50_000).slice(0, 20);
+
   return {
+    jsonLd,
     title: clean(document.title).slice(0, 200),
     description: clean(document.querySelector('meta[name=description]')?.content).slice(0, 300),
     lang: document.documentElement.lang || null,

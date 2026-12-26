@@ -1070,6 +1070,9 @@ test('市場數據 › 品牌定位：定位矩陣、差異化機會、比較卡
   await cards.first().getByRole('button', { name: '依據與來源' }).click();
   const src = cards.first().getByTestId('ca-pos-sources');
   await expect(src.getByTestId('ca-pos-price')).toContainText('中位數 NT$39,900・中間一半 NT$28,900～NT$59,900');
+  await expect(src.getByTestId('ca-pos-promo')).toContainText('早鳥 4 頁・第二件優惠 2 頁');
+  await expect(src.getByTestId('ca-pos-promo')).toContainText('「賞櫻早鳥折3千」');
+  if (SHOT) await src.screenshot({ path: `${SHOT}/pos-promo.png` });
   await expect(src).toContainText('blog.example（消費者）領隊服務細心');
   await expect(src).toContainText('價格定位的依據專案設定');
   await src.getByRole('button', { name: /查看依據截圖/ }).first().click();

@@ -133,7 +133,7 @@ export function buildReportBlocks({ project: p, results, threats = null, digest 
     }
   }
 
-  // 品牌與產品定位（每個欄位標示推論、資料不足；起價為程式統計）
+  // 品牌與產品定位（每個欄位標示推論、資料不足；價格為程式統計）
   const pos = !shots && ok(results.positioning?.project) ? results.positioning.project : null;
   if (pos && chap('positioning')) positioningBlocks(pos, { h, para, ul, table, note, market });
 
@@ -168,9 +168,9 @@ export function buildReportBlocks({ project: p, results, threats = null, digest 
     }
     o.table(['項目', ...sitesP.map(siteName)], [
       ...POS_FIELDS.map(([k, l]) => [l, ...sitesP.map((x) => fieldText(x.fields?.[k]))]),
-      ...(sitesP.some((x) => x.prices?.sufficient) ? [['起價中位數', ...sitesP.map((x) => (x.prices?.sufficient ? `NT$${Number(x.prices.median).toLocaleString('zh-TW')}（${x.prices.count} 筆）` : '—'))]] : []),
+      ...(sitesP.some((x) => x.prices?.sufficient) ? [['價格中位數', ...sitesP.map((x) => (x.prices?.sufficient ? `NT$${Number(x.prices.median).toLocaleString('zh-TW')}（${x.prices.count} 筆）` : '—'))]] : []),
     ]);
-    o.note('「推論」為 AI 依資料歸納；起價為擷取頁面的程式統計，各站頁面不同，不宜直接比價。');
+    o.note('「推論」為 AI 依資料歸納；價格為擷取頁面的程式統計，各站頁面不同，不宜直接比價。');
   }
 }
 const POS_FIELDS = [['audience', '目標客群'], ['value', '核心價值'], ['products', '主力產品'], ['price', '價格定位'], ['differentiation', '差異化方向'], ['appeal', '品牌訴求']];
