@@ -63,3 +63,16 @@ test('頁面擷取：讀取 JSON-LD 原文（結構化價格由 Worker 解析，
     assert.deepEqual(offersFromJsonLd(d.jsonLd), [{ name: '招牌高山青', low: 40, high: 40, currency: 'TWD' }]);
   } finally { await browser.close(); }
 });
+
+test('頁面擷取：點餐頁每個商品一段 JSON-LD（實測 nidin 單店 50 項）時全部讀取，不只前 20 段', async () => {
+  const { chromium } = await import('playwright');
+  const { extractInPage } = await import('../src/extract.js');
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    const scripts = Array.from({ length: 60 }, (_, i) => `<script type="application/ld+json">{"@type":"Product","name":"品項${i}","offers":{"@type":"AggregateOffer","lowPrice":${40 + i},"highPrice":${40 + i}}}</script>`).join('');
+    await page.setContent(`${scripts}<main><p>${'菜單'.repeat(60)}</p></main>`);
+    const d = await page.evaluate(extractInPage, {});
+    assert.equal(offersFromJsonLd(d.jsonLd).length, 60);
+  } finally { await browser.close(); }
+});

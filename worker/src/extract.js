@@ -95,8 +95,13 @@ export function extractInPage({ maxText = 8000 } = {}) {
     cards: sample('[class*=card i], article', 3),
   };
 
-  // schema.org 結構化資料（JSON-LD）：只帶原文，價格由 Worker 以程式解析；最多 20 段、每段 50KB
-  const jsonLd = [...document.querySelectorAll('script[type="application/ld+json"]')].map((x) => x.textContent || '').filter((x) => x.trim() && x.length <= 50_000).slice(0, 20);
+  // schema.org 結構化資料（JSON-LD）：只帶原文，價格由 Worker 以程式解析；點餐頁常是每個商品一段，最多 200 段、每段 50KB、合計 600KB
+  const jsonLd = []; let ldSize = 0;
+  for (const x of document.querySelectorAll('script[type="application/ld+json"]')) {
+    const t = x.textContent || '';
+    if (!t.trim() || t.length > 50_000 || ldSize + t.length > 600_000 || jsonLd.length >= 200) continue;
+    jsonLd.push(t); ldSize += t.length;
+  }
 
   return {
     jsonLd,

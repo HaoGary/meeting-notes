@@ -31,8 +31,8 @@ export function priceCandidates(text) {
   return [...out.values()];
 }
 
-/** schema.org Product／Offer（JSON-LD 字串陣列）→ [{ name, low, high, currency }]，最多 60 筆 */
-export function offersFromJsonLd(scripts = [], max = 60) {
+/** schema.org Product／Offer（JSON-LD 字串陣列）→ [{ name, low, high, currency }]，最多 150 筆 */
+export function offersFromJsonLd(scripts = [], max = 150) {
   const out = []; const seen = new Set();
   const priceOf = (o) => {
     const xs = (Array.isArray(o) ? o : [o]).filter(Boolean);
