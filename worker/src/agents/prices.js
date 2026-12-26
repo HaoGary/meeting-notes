@@ -68,7 +68,8 @@ export function priceStats(sitePages) {
   }
   let kept = rows;
   if (rows.length) { const m = quantile(rows.map((r) => r.value), 0.5); kept = rows.filter((r) => (r.from || r.structured || r.value >= m * OUTLIER[0]) && r.value <= m * OUTLIER[1]); }
-  const pages = [...new Set(kept.map((r) => r.pageId))];
+  const virtual = new Set(sitePages.filter((x) => x.virtual).map((x) => x.id)); // 外部來源的虛擬頁面不當成依據頁面
+  const pages = [...new Set(kept.map((r) => r.pageId))].filter((id) => !virtual.has(id));
   const xs = kept.map((r) => r.value);
   const base = { count: xs.length, pages, promo: kept.filter((r) => r.promo).length, structured: kept.filter((r) => r.structured).length };
   if (xs.length < MIN_PRICES) return { ...base, sufficient: false };

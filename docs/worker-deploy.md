@@ -77,6 +77,19 @@ gcloud run jobs update ca-worker --region=$REGION --update-secrets=TAVILY_API_KE
 
 不設定時威脅預警照常運作，「已檢查項目」的新聞顯示「未啟用」。
 
+### 價格來源（Serper，可選）
+
+到 [serper.dev](https://serper.dev/) 註冊並複製 API Key（新帳號 2,500 次免費搜尋；每次分析最多 12 次，只搜尋官網價格不足的品牌，7 天內同一組關鍵字不重搜，每月上限預設 500 次）。在 Cloud Shell 執行，**貼上金鑰後按 Enter**（畫面不會顯示，也不會留在指令紀錄）：
+
+```bash
+read -rs SP_KEY && printf '%s' "$SP_KEY" | gcloud secrets create ca-serper-key --data-file=- && unset SP_KEY
+gcloud secrets add-iam-policy-binding ca-serper-key \
+  --member="serviceAccount:ca-worker@$PROJECT_ID.iam.gserviceaccount.com" --role="roles/secretmanager.secretAccessor"
+gcloud run jobs update ca-worker --region=$REGION --update-secrets=SERPER_API_KEY=ca-serper-key:latest
+```
+
+選填環境變數：`CA_SERPER_MONTHLY_MAX`（每月搜尋上限，預設 500）、`CA_PRICE_DOMAINS`（官方線上點餐平台網域，逗號分隔，預設 `nidin.shop`；外送平台不採用）。不設定金鑰時只統計官網價格，其他功能照常。
+
 ## 5. 建立 Cloud Run Job
 
 ```bash

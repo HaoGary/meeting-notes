@@ -49,6 +49,11 @@ export function createSupabaseStore({ url, key }) {
       const rows = ok(await sb.from('ca_results').select('run_no, data').eq('project_id', projectId).eq('agent', agent).is('site_id', null).gt('run_no', 0).lte('run_no', runNo).order('run_no', { ascending: false }).limit(1), 'last project result') || [];
       return rows[0] || null;
     },
+    // Serper 每月上限：所有專案本月的價格搜尋次數（含同一次分析重跑前已用的次數）
+    async serperUsedSince(since) {
+      const rows = ok(await sb.from('ca_results').select('searches:data->serper->searches, carried:data->serper->carried').eq('agent', 'pricing').is('site_id', null).gte('created_at', since), 'serper usage') || [];
+      return rows.reduce((n, r) => n + (Number(r.searches) || 0) + (Number(r.carried) || 0), 0);
+    },
     // 市場口碑快取：最近一次市場洞察的 voc
     async lastVoc(projectId) {
       const rows = ok(await sb.from('ca_results').select('data').eq('project_id', projectId).eq('agent', 'market').is('site_id', null).gt('run_no', 0).order('run_no', { ascending: false }).limit(3), 'last voc') || [];

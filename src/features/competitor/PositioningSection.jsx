@@ -236,7 +236,7 @@ export function PositioningReport({ data, title, market = false }) {
             </TableBody>
           </Table>
         </TableContainer>
-        <Typography fontSize={12.5} color="text.secondary" mt={1}>資料來源：網站頁面{data.sources?.voc ? `、網路評論（${String(data.sources.voc.fetchedAt).slice(0, 10).replace(/-/g, '/')}）` : ''}{ordered.some((s) => s.isOwn) ? '、專案設定' : ''}。「推論」為 AI 依資料歸納；起價為擷取頁面的程式統計，各站頁面不同，不宜直接比價。</Typography>
+        <Typography fontSize={12.5} color="text.secondary" mt={1}>資料來源：網站頁面{data.sources?.voc ? `、網路評論（${String(data.sources.voc.fetchedAt).slice(0, 10).replace(/-/g, '/')}）` : ''}{ordered.some((s) => s.isOwn) ? '、專案設定' : ''}。「推論」為 AI 依資料歸納；價格為擷取頁面的程式統計，各站頁面不同，不宜直接比價。</Typography>
       </Box>
     </Section>
   );

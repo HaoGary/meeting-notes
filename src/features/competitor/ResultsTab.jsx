@@ -3,6 +3,7 @@
 // 報告：1. 摘要、重點、SWOT → 2. 功能差異、改善建議（全部展開）
 // - 功能狀態只分有／無（coreMatrix 轉換，部分算有）；看不到、無法確認的內容不列為缺點（「未驗證」不呈現）
 // - 依據、評分理由、完整欄位收在「詳細依據」或報告中，不會刪除
+import { PriceCompare } from './PricingBlocks';
 import { useMemo, useState } from 'react';
 import {
   Alert, Box, Button, Stack, Typography,
@@ -446,6 +447,8 @@ export default function ResultsTab({ project, results, pages, report = false, li
         <DiffOpportunitySection results={results} sites={sites} c={c} o={o} themes={themes} f={f} thumb={ev.thumb} report={report} market={market} shots={isShotsProject(project)}
           title={labels.diff || plain(chapterLabel(chapters, 'diff'))} swot={report ? null : swot} swotLinks={links} openTheme={openTheme} setOpenTheme={setOpenTheme} openItem={openItem} setOpenItem={setOpenItem} />
       )}
+      {/* 同規格比價（價格來源，程式比對）：至少 2 個品牌有相同規格商品才顯示 */}
+      {!report && on('diff') && <PriceCompare pricing={results.pricing?.project} sites={project.sites} />}
       {!c && !o && !m && <Alert severity="info" sx={{ fontSize: 13.5 }}>沒有跨網站比較。</Alert>}
       {ev.dialog}
     </Stack>

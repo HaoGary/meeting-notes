@@ -19,6 +19,7 @@ import { DOC_TABLE_SX } from './doc';
 import MarketInsight, { MetricChip, sameCodes } from './MarketInsight';
 import { VocBrands, VocNeeds } from './VocSection';
 import PositioningSection from './PositioningSection';
+import { PriceRangeChart } from './PricingBlocks';
 import PopulationSection, { AGE_PRESETS, presetFromAudience } from './PopulationSection';
 import { isMarketMode } from './constants';
 import { cachedMarket } from './marketCache';
@@ -469,7 +470,7 @@ function Sources({ list, latest, demo }) {
   );
 }
 
-export default function MarketTab({ api, project, onGoOverview, insight, insightCtl, actions, positioning, pages, initialTab = 'overview' }) {
+export default function MarketTab({ api, project, onGoOverview, insight, insightCtl, actions, positioning, pricing = null, pages, initialTab = 'overview' }) {
   const { isMobile } = useDevice();
   const [ind, setInd] = useState(undefined); // undefined = 載入中；null = 讀取失敗
   const [pick, setPick] = useState('all'); // 'all' = 所選產業合計，或單一產業代碼
@@ -524,7 +525,7 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
     );
     // 品牌與產品定位不需要市場數據（依網站內容與專案設定），未確認產業時仍顯示
     if (!positioning || positioning.insufficient) return empty;
-    return <Stack gap={1.5}>{empty}<PositioningSection data={positioning} pages={pages} sites={project.sites} market={isMarketMode(project)} /></Stack>;
+    return <Stack gap={1.5}>{empty}<PositioningSection data={positioning} pages={pages} sites={project.sites} market={isMarketMode(project)} /><PriceRangeChart pricing={pricing} sites={project.sites} /></Stack>;
   }
   const o = data?.overview;
   const shownPeriod = o?.period ? `${ymLabel(o.period.from)}–${ymLabel(o.period.to)}` : '';
@@ -665,6 +666,7 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
         )}
       </>)}
       {tab === 'positioning' && <PositioningSection data={positioning} pages={pages} sites={project.sites} market={isMarketMode(project)} />}
+      {tab === 'positioning' && <PriceRangeChart pricing={pricing} sites={project.sites} />}
       {data && o.hasData && tab === 'needs' && (
         <Section title="消費需求與痛點分析"><Box sx={{ p: { xs: 1.5, sm: 2 } }}>{voc ? <VocNeeds voc={voc} sites={project.sites || []} /> : <Typography fontSize={13.5} color="text.secondary">產生市場洞察後顯示市場口碑。</Typography>}</Box></Section>
       )}

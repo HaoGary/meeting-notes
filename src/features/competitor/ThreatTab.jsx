@@ -2,6 +2,7 @@
 // 事件由 Worker 程式偵測（歷次功能檢核比對、電子發票年增率），AI 只歸納威脅與撰寫說明；可能性、影響、可信度與等級由程式依規則計算。
 // 呈現：白話摘要＋各等級數量 → 風險排行（可展開的事件卡片：競品動態、我方影響、建議行動、查證狀態；證據收合）→ 其他偵測事件（收合）→ 進階分析（風險矩陣、評分明細、五力、各期趨勢、評分方式；收合）
 // 展開、收合只在畫面上，不重新呼叫 API 或 AI；關聯由程式比對（threatLinks.js）
+import { PriceChanges } from './PricingBlocks';
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, Link, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material';
 import { useDevice } from '../../hooks/useDevice';
@@ -385,7 +386,7 @@ function HistoryBars({ history }) {
   );
 }
 
-export default function ThreatTab({ api, project: p, ctl = {} }) {
+export default function ThreatTab({ api, project: p, ctl = {}, pricing = null }) {
   const [data, setData] = useState(null);
   const [history, setHistory] = useState([]);
   const [err, setErr] = useState(null);
@@ -478,6 +479,9 @@ export default function ThreatTab({ api, project: p, ctl = {} }) {
           )}
         </>)}
       </Card>
+
+      {/* 價格異動（價格來源，與上次分析比較）：有異動才顯示 */}
+      <PriceChanges pricing={pricing} sites={p.sites} />
 
       {run && !!other.length && (
         <Section title={`其他偵測事件（${other.length}）`} open={showOther} onToggle={() => setShowOther((v) => !v)}>

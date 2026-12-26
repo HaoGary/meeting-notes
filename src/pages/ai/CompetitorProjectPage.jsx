@@ -230,7 +230,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
         onGoResults: () => onTab('results'),
       };
       const sub = marketSub.current; marketSub.current = null; // 從報告頁前往品牌定位：只影響這次開啟
-      return <MarketTab api={api} project={p} initialTab={sub || undefined} onGoOverview={() => onTab('overview')} insight={agents.market?.project} positioning={agents.positioning?.project} pages={pages} insightCtl={insightCtl} actions={agents.optimize?.project && !agents.optimize.project.insufficient ? agents.optimize.project.items || [] : undefined} />;
+      return <MarketTab api={api} project={p} initialTab={sub || undefined} onGoOverview={() => onTab('overview')} insight={agents.market?.project} positioning={agents.positioning?.project} pricing={agents.pricing?.project} pages={pages} insightCtl={insightCtl} actions={agents.optimize?.project && !agents.optimize.project.insufficient ? agents.optimize.project.items || [] : undefined} />;
     }
     if (tab === 'threats') {
       const threatCtl = {
@@ -244,7 +244,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
         voc: agents.market?.project?.voc || null, // 關聯：相關口碑主題（既有市場洞察結果，不另外呼叫）
         actions: agents.optimize?.project && !agents.optimize.project.insufficient ? agents.optimize.project.items || [] : null,
       };
-      return <ThreatTab api={api.competitor} project={p} ctl={threatCtl} />;
+      return <ThreatTab api={api.competitor} project={p} ctl={threatCtl} pricing={agents.pricing?.project} />;
     }
     if (!results) return loadErr.results ? loadFailed('results') : <CircularProgress size={24} />;
     if (!hasResult) return resultEmpty();

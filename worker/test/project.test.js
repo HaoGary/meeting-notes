@@ -585,14 +585,14 @@ test('市場洞察：完整分析時已確認產業才執行；只執行市場�
   await runAnalysis({ store, project: store.db.project, runNo: 1, budgetUsd: 2, models, callModel: call, log: () => {} });
   assert.ok(!call.calls.some((c) => c.name === 'market')); assert.equal(asked.length, 0);
   const firstCost = store.db.reports[0].cost_usd;
-  const before = JSON.stringify(store.db.results.filter((r) => !['market', 'report', 'positioning'].includes(r.agent)));
+  const before = JSON.stringify(store.db.results.filter((r) => !['market', 'report', 'positioning', 'pricing'].includes(r.agent)));
   // 確認產業後只執行市場洞察
   store.db.project.industries = { codes: ['56'] };
   call = marketRouter(router());
   const r = await processAnalyzeJob({ id: 'j3', project_id: 'p1', run_no: 1, payload: { budgetUsd: 2, agents: ['market'] } }, { store, models, callModel: call, log: () => {}, touchMs: 10_000 });
   assert.equal(r.status, 'done');
   assert.deepEqual(call.calls.map((c) => c.name), ['market', 'report'], '市場洞察更新後報告一併更新'); assert.deepEqual(asked, [['56']]);
-  assert.equal(JSON.stringify(store.db.results.filter((x) => !['market', 'report', 'positioning'].includes(x.agent))), before, '其他結果不變（定位隨市場洞察一併更新）');
+  assert.equal(JSON.stringify(store.db.results.filter((x) => !['market', 'report', 'positioning', 'pricing'].includes(x.agent))), before, '其他結果不變（定位隨市場洞察一併更新）');
   assert.ok(store.db.results.some((x) => x.agent === 'positioning'), '定位一併更新');
   const m = store.db.results.find((x) => x.agent === 'market').data;
   assert.equal(m.suggestions[0].metrics[0].text, '+14.8%'); assert.equal(m.model, 'gpt-5.5');
@@ -836,4 +836,30 @@ test('品牌與產品定位：截圖分析專案不執行；沒有定位資料�
   await runAnalysis({ store, project: store.db.project, runNo: 1, budgetUsd: 2, models, callModel: call, log: () => {} });
   assert.ok(!call.calls.some((c) => c.name === 'positioning'));
   assert.equal(store.db.results.find((r) => r.agent === 'positioning').data.insufficient, true);
+});
+
+// ── 價格來源（Serper）：完整分析時在品牌定位前執行；搜尋次數計入每月用量；已驗證的價格提供給品牌定位 ──
+test('價格來源：官網價格不足的網站才搜尋，來源頁驗證後的價格存入分析結果並提供給品牌定位；沒有瀏覽器時不搜尋', async () => {
+  const { monthStart } = await import('../src/analyze.js');
+  assert.equal(monthStart(new Date('2026-12-01T03:00:00+08:00')), '2026-11-30T16:00:00.000Z', '台灣時間每月 1 日起算');
+  const store = await mkProjectStore();
+  const used = []; store.serperUsedSince = async (since) => { used.push(since); return 0; };
+  const sitesNow = (await store.sitesOf());
+  const b = sitesNow.find((s) => s.id === 'b');
+  const calls = [];
+  const serperFetch = async (url, init) => { const q = JSON.parse(init.body).q; calls.push(q); return { ok: true, json: async () => ({ organic: q.includes(b.name) ? [{ link: `${b.origin}/menu`, title: `${b.name} 價目表` }] : [] }) }; };
+  const verifyPage = async (url) => ({ ok: true, finalUrl: url, title: `${b.name} 價目表`, text: b.name, jsonLd: [JSON.stringify({ '@type': 'Product', name: '經典行程', offers: { price: 32900 } }), ...[25900, 41900, 28800, 36600].map((p, i) => JSON.stringify({ '@type': 'Product', name: `行程${i}`, offers: { price: p } }))] });
+  await runAnalysis({ store, project: store.db.project, runNo: 1, budgetUsd: 2, models, callModel: router(), log: () => {}, serperKey: 'k', verifyPage, serperFetch });
+  const pr = store.db.results.find((r) => r.agent === 'pricing');
+  assert.ok(pr, '價格結果存入分析結果');
+  assert.ok(calls.length > 0 && calls.every((q) => /價目表|線上點餐/.test(q)), calls.join());
+  assert.equal(pr.data.serper.searches, calls.length);
+  assert.equal(pr.data.sites.b.items.length, 5);
+  assert.equal(pr.data.sites.b.stats.sufficient, true);
+  assert.equal(used.length, 1, '搜尋前檢查本月用量');
+  // 沒有瀏覽器可驗證來源頁：不搜尋（只統計官網價格）
+  const store2 = await mkProjectStore(); const calls2 = [];
+  await runAnalysis({ store: store2, project: store2.db.project, runNo: 1, budgetUsd: 2, models, callModel: router(), log: () => {}, serperKey: 'k', serperFetch: async (u, i) => { calls2.push(i); return { ok: true, json: async () => ({}) }; } });
+  assert.equal(calls2.length, 0);
+  assert.equal(store2.db.results.find((r) => r.agent === 'pricing').data.serper.enabled, false);
 });

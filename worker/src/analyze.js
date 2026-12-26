@@ -23,6 +23,9 @@ import { buildMarketSpec, buildMarketMetrics, buildPopulationMetrics } from './a
 import { buildReportSpec } from './agents/report.js';
 import { coverageLimits } from './agents/coverage.js';
 import { brandAlias, collectVoc } from './voc.js';
+import { collectPricing, pricingPages } from './price/collect.js';
+import { serperSearch } from './price/serper.js';
+import { createVerifier } from './price/verify.js';
 import { runThreatAnalysis } from './threat/index.js';
 import { CACHE_AGENTS, CACHE_DAYS, fingerprintOf, originKey, pagePathsOf, remapPages } from './cache.js';
 
@@ -53,7 +56,10 @@ async function pool(items, size, fn) {
  * opts.agents：要執行的 Agent（預設依分析重點全部執行）；opts.reuse：沿用同 run_no 已有的結果（中斷重跑、測試模式）
  * opts.writeReport：是否寫入 ca_reports；opts.countPrevSpent：沿用結果時是否把之前的費用計入預算（測試模式不計）
  */
-export async function runAnalysis({ store, project, runNo, budgetUsd, models, callModel, log = console.log, isCancelled, agents, reuse = true, writeReport = true, countPrevSpent = true, concurrency = 3, allowRetired = false, industryLines, useCache = false, vocKey = process.env.TAVILY_API_KEY }) {
+// 本月第一天（台灣時間）：Serper 每月搜尋上限的起算點
+export const monthStart = (now = new Date()) => { const t = new Date(now.getTime() + 8 * 3600e3); return new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), 1) - 8 * 3600e3).toISOString(); };
+
+export async function runAnalysis({ store, project, runNo, budgetUsd, models, callModel, log = console.log, isCancelled, agents, reuse = true, writeReport = true, countPrevSpent = true, concurrency = 3, allowRetired = false, industryLines, useCache = false, vocKey = process.env.TAVILY_API_KEY, serperKey = process.env.SERPER_API_KEY, verifyPage = null, serperFetch }) {
   const pricing = loadPricing();
   const focus = project.settings?.focus || ['function', 'rwd']; // 舊專案設定中的 'design'、'uiux' 不再執行
   const devices = project.settings?.devices || ['desktop'];
@@ -175,9 +181,26 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
       }
     }
   }
+  // 價格（程式＋Serper，不經 AI）：官網價格不足的品牌才搜尋，價格由來源頁驗證；結果提供給品牌定位、分析結果與威脅預警
+  let priceData = null;
+  if (want.has('positioning')) {
+    try {
+      const prevRow = store.lastProjectResult ? await store.lastProjectResult(project.id, 'pricing', runNo).catch(() => null) : null;
+      const sameRun = prevRow?.run_no === runNo ? prevRow.data : null; // 同一次分析重跑：保留已用的搜尋次數（費用計算）
+      const previous = sameRun ? (store.lastProjectResult ? (await store.lastProjectResult(project.id, 'pricing', runNo - 1).catch(() => null))?.data : null) : prevRow?.data || null;
+      const key = verifyPage ? serperKey : ''; // 沒有瀏覽器可驗證來源頁時不搜尋
+      const monthUsed = key && store.serperUsedSince ? await store.serperUsedSince(monthStart()).catch(() => 0) : 0;
+      priceData = await collectPricing({ project, sites, pages, apiKey: key, search: (q) => serperSearch(q, { apiKey: key, ...(serperFetch ? { fetchImpl: serperFetch } : {}) }), verify: verifyPage, previous: previous || sameRun, monthUsed, log });
+      priceData.serper.carried = (sameRun?.serper?.searches || 0) + (sameRun?.serper?.carried || 0);
+      if (runNo > 0) await store.saveResult({ project_id: project.id, run_no: runNo, agent: 'pricing', site_id: null, data: priceData });
+      (results.pricing ||= {}).project = priceData;
+      limitations.push(...priceData.limitations);
+      log(`[pricing] 搜尋 ${priceData.serper.searches} 次${priceData.serper.cached ? '（沿用快取）' : ''}｜已驗證 ${Object.values(priceData.sites).reduce((n, x) => n + x.items.length, 0)} 筆｜比較 ${priceData.groups.length} 組｜調價 ${priceData.changes.length} 筆`);
+    } catch (e) { log('[pricing] 失敗', e.message); priceData = null; }
+  }
   // 品牌與產品定位：網站架構分析＋市場口碑＋專案設定＋頁面價格與促銷（程式統計）；結果提供給改善建議與綜合報告
   const research = Object.fromEntries(Object.entries(results.research || {}).filter(([k, d]) => k !== 'project' && usable(d)));
-  const positioning = await runProject('positioning', buildPositioningSpec({ project, sites, research, voc, pages, pagesById, industryCodes, model: models.strong }));
+  const positioning = await runProject('positioning', buildPositioningSpec({ project, sites, research, voc, pages: [...pages, ...pricingPages(priceData)], pagesById, industryCodes, model: models.strong }));
   const optimize = await runProject('optimize', buildOptimizeSpec({ project, sites, facts, compare, pagesById, model: models.strong, positioning }));
   // 產業辨識（市場數據）：統一編號 → 稅籍登記行業；查不到時由 Master 從有消費資料的產業推薦。失敗不影響分析
   let registry = []; let candidates = [];
@@ -241,7 +264,7 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
 
   // 3. 報告
   const st = rt.state();
-  const anyDone = Object.values(results).some((m) => Object.values(m).some(usable));
+  const anyDone = Object.entries(results).some(([k, m]) => k !== 'pricing' && Object.values(m).some(usable)); // 價格是程式統計，不算 AI 分析完成
   const cancelled = st.stopped === '分析已取消';
   const summary = master?.summary || compare?.summary || null;
   const reportRow = {
@@ -308,7 +331,8 @@ async function runShots({ store, project, runNo, models, rt, results, report, al
 }
 
 // 正式分析任務（ca_jobs.kind = 'analyze'）
-export async function processAnalyzeJob(job, { store, models, callModel, log = console.log, touchMs = 60_000, concurrency, threatOpts = {} }) {
+export async function processAnalyzeJob(job, { store, models, callModel, log = console.log, touchMs = 60_000, concurrency, threatOpts = {}, browser = null, guard = null }) {
+  const verifyPage = browser && guard ? createVerifier({ browser, guard }) : null; // 價格來源頁驗證
   const project = await store.getProject(job.project_id);
   const runNo = job.run_no;
   const budgetUsd = Number(job.payload?.budgetUsd ?? project.settings?.budgetUsd) || 2;
@@ -338,7 +362,7 @@ export async function processAnalyzeJob(job, { store, models, callModel, log = c
     // payload.noCache：「不使用快取，全部重新分析」
     const useCache = !job.payload?.noCache;
     if (!useCache) log('[analyze] 不使用快取');
-    const out = await runAnalysis({ store, project, runNo, budgetUsd, models, callModel, log, concurrency, agents, useCache, isCancelled: async () => { await touch(); return cancelled; } });
+    const out = await runAnalysis({ store, project, runNo, budgetUsd, models, callModel, log, concurrency, agents, useCache, verifyPage, isCancelled: async () => { await touch(); return cancelled; } });
     log(`[analyze] 完成：US$${out.spent.toFixed(4)}｜${out.results.length} 個 Agent 執行｜限制 ${out.limitations.length} 項`);
     if (out.cancelled || cancelled) return { status: 'cancelled' };
     if (agents?.length === 1 && agents[0] === 'report' && !out.report) return { status: 'failed', error: out.results.find((r) => r.agent === 'report')?.note || out.stopped || '綜合報告沒有產生結果' };

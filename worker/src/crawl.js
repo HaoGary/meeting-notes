@@ -7,7 +7,7 @@ import { extractInPage, looksLikeChallenge } from './extract.js';
 import { offersFromJsonLd } from './agents/prices.js';
 
 export const USER_AGENT_TOKEN = 'BesttourCompetitorBot';
-const UA = (mobile) => mobile
+export const UA = (mobile) => mobile
   ? `Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1 ${USER_AGENT_TOKEN}/1.0`
   : `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 ${USER_AGENT_TOKEN}/1.0`;
 const VIEWPORT = { desktop: { width: 1440, height: 900 }, mobile: { width: 390, height: 844 } };
@@ -28,7 +28,7 @@ async function liveHostOf(url, guard) {
   } catch { return null; } finally { clearTimeout(t); }
 }
 
-async function fetchText(url, guard, { timeout = 10_000, maxBytes = 5_000_000 } = {}) {
+export async function fetchText(url, guard, { timeout = 10_000, maxBytes = 5_000_000 } = {}) {
   if (!(await guard.allowedUrl(url))) return null;
   const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), timeout);
   try {

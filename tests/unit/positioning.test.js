@@ -17,3 +17,18 @@ describe('品牌與產品定位', () => {
   });
   it('金額格式', () => { expect(fmtNT(39900)).toBe('NT$39,900'); expect(fmtNT(null)).toBe('—'); });
 });
+
+// 價格來源：價格區間至少 2 個品牌有資料才顯示；來源說明計算已驗證與待確認
+import { rangeRows, sourceSummary } from '../../src/features/competitor/PricingBlocks.jsx';
+describe('價格來源（畫面）', () => {
+  const sites = [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }];
+  const st = { sufficient: true, min: 1, p25: 2, median: 3, p75: 4, max: 5 };
+  it('至少 2 個品牌有足夠價格才畫區間圖', () => {
+    expect(rangeRows({ sites: { a: { stats: st }, b: { stats: { sufficient: false } } } }, sites)).toEqual([]);
+    expect(rangeRows({ sites: { a: { stats: st }, b: { stats: st } } }, sites).map((r) => r.site.id)).toEqual(['a', 'b']);
+    expect(rangeRows(null, sites)).toEqual([]);
+  });
+  it('來源說明：已驗證筆數與待確認來源數', () => {
+    expect(sourceSummary({ sites: { a: { items: [{}, {}], sources: [{ status: 'verified' }, { status: 'unverified' }, { status: 'no_price' }] } } })).toEqual({ verified: 2, pending: 1 });
+  });
+});

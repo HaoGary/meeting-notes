@@ -703,6 +703,21 @@ export function buildCompetitorSeed(now = Date.now()) {
     guide: { fit: ['強化團體行程資訊與專人諮詢', '行程頁補上包含項目比較'], avoid: ['票券與單品販售', '純自由行商品'] },
     sources: { voc: { fetchedAt: '2026-12-18T02:00:00Z', items: 6 }, prices: true }, dataGaps: [], model: 'gpt-5.5',
   }));
+  // 價格來源（示範資料：虛構的網址）：官網價格統計＋官方線上預訂頁驗證後的商品價格、同規格比價、與上次相比的調價
+  const PI = (siteId, product, price, url) => ({ siteId, product, spec: '5日', channel: 'official', price, originalPrice: null, promoPrice: null, unit: '人', conditions: null, currency: 'TWD', sourceUrl: url, sourceType: 'serper', status: 'verified', capturedAt: '2026-12-18T02:00:00Z' });
+  const ST = (count, min, p25, median, p75, max) => ({ count, pages: [], promo: 0, structured: 0, sufficient: true, min, p25, median, p75, max });
+  results.push(R('pricing', null, {
+    v: 1, fetchedAt: '2026-12-18T02:00:00Z', serper: { enabled: true, searches: 2, cached: false, queries: 2, shopping: false }, limitations: [], searchCache: null,
+    sites: {
+      cs_a: { official: { count: 48, structured: 0 }, searched: false, sources: [], items: [], stats: ST(48, 9900, 28900, 39900, 59900, 168000) },
+      cs_b: { official: { count: 36, structured: 0 }, searched: false, sources: [], items: [], stats: ST(36, 1990, 12900, 25900, 42900, 129000) },
+      cs_c: { official: { count: 3, structured: 0 }, searched: true, items: [PI('cs_c', '北海道破冰船', 45900, 'https://tour-c.example/p/hokkaido'), PI('cs_c', '九州賞櫻', 36900, 'https://tour-c.example/p/kyushu'), ...[28900, 32900, 51900].map((v, i) => PI('cs_c', `精選行程${i + 1}`, v, 'https://tour-c.example/p/list'))],
+        sources: [{ url: 'https://tour-c.example/p/list', title: '行程列表', channel: 'official', status: 'verified', items: 5 }, { url: 'https://booking.example/tour-c', title: '線上預訂', channel: 'official_order', status: 'unverified', error: '網站啟用防機器人驗證，未讀取（不嘗試繞過）', items: 0 }],
+        stats: ST(5, 28900, 32900, 36900, 45900, 51900) },
+    },
+    groups: [{ product: '北海道破冰船', spec: '5日', channel: 'official', prices: [{ siteId: 'cs_b', price: 39900, sourceUrl: 'https://tour-b.example/p/1', conditions: null }, { siteId: 'cs_a', price: 42900, sourceUrl: 'https://tour-a.example/p/1', conditions: null }, { siteId: 'cs_c', price: 45900, sourceUrl: 'https://tour-c.example/p/hokkaido', conditions: null }] }],
+    changes: [{ siteId: 'cs_b', product: '北海道破冰船', spec: '5日', from: 45900, to: 39900, pct: -13.1, sourceUrl: 'https://tour-b.example/p/1' }],
+  }));
   results.push(R('market', null, {
     demo: true, industries: [{ code: '79', name: '旅行及相關服務業' }], industryCodes: ['79'], period: { from: '2025-11', to: '2026-10', months: 12 },
     warnings: ['旅行及相關服務業：旅行業多數交易以代收轉付收據開立，不使用統一發票，電子發票金額會明顯低估實際市場規模；請看趨勢與淡旺季，不要當成市場規模。'],

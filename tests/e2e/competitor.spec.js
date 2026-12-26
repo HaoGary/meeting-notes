@@ -1090,3 +1090,33 @@ test('市場數據 › 品牌定位：定位矩陣、差異化機會、比較卡
   await expect(cards.first()).toContainText('價格定位中高價位團體行程');
   errors.assertNone();
 });
+
+test('價格來源：品牌定位顯示價格區間圖與來源說明；分析結果顯示同規格比價；威脅預警顯示價格異動；手機不撐寬（示範資料）', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, 'competitor-cp_demo~market');
+  // 未確認產業時市場數據只顯示品牌定位，價格區間一併顯示
+  const range = page.getByTestId('ca-price-range');
+  await expect(range).toContainText('各品牌價格區間');
+  await expect(range.getByTestId('ca-price-row')).toHaveCount(3);
+  await expect(range).toContainText('採對數刻度');
+  await expect(range.getByTestId('ca-price-sources')).toContainText('已驗證來源 5 筆；1 個來源待確認（無法讀取，未採用）');
+  await expect(range.locator('title').first()).toContainText('中位數 NT$39,900');
+  if (SHOT) await range.screenshot({ path: `${SHOT}/price-range.png` });
+  await page.getByRole('tab', { name: '分析結果', exact: true }).click();
+  const cmp = page.getByTestId('ca-price-compare');
+  await expect(cmp.getByTestId('ca-price-group')).toHaveCount(1);
+  await expect(cmp).toContainText('北海道破冰船');
+  await expect(cmp).toContainText('5日');
+  await expect(cmp.getByRole('img')).toHaveAttribute('aria-label', /示範旅行社 B NT\$39,900、示範旅行社 A（我方） NT\$42,900、示範旅行社 C NT\$45,900/);
+  if (SHOT) await cmp.screenshot({ path: `${SHOT}/price-compare.png` });
+  await page.getByRole('tab', { name: '威脅預警', exact: true }).click();
+  const ch = page.getByTestId('ca-price-changes');
+  await expect(ch).toContainText('降價');
+  await expect(ch).toContainText('示範旅行社 B 北海道破冰船（5日）：NT$45,900 → NT$39,900（-13.1%）');
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto('./#competitor-cp_demo~market');
+  await expect(page.getByTestId('ca-price-range')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(376);
+  if (SHOT) await page.getByTestId('ca-price-range').screenshot({ path: `${SHOT}/price-range-m.png` });
+  errors.assertNone();
+});
