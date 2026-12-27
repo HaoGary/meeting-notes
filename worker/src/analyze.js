@@ -27,7 +27,7 @@ import { collectPricing, pricingPages } from './price/collect.js';
 import { serperSearch } from './price/serper.js';
 import { createVerifier } from './price/verify.js';
 import { runThreatAnalysis } from './threat/index.js';
-import { CACHE_AGENTS, CACHE_DAYS, fingerprintOf, originKey, pagePathsOf, remapPages } from './cache.js';
+import { CACHE_AGENTS, CACHE_DAYS, fingerprintOf, imageKeyOf, originKey, pagePathsOf, remapPages } from './cache.js';
 
 export const SITE_AGENTS = {
   research: { build: buildResearchSpec, normalize: null, model: 'fast' },
@@ -103,10 +103,10 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
     const todo = sites.filter((s) => want.has(key) ? !(reuse && agents == null && has(key, s.id)) : false);
     const done = await pool(todo, concurrency, async (site) => {
       const spec = await def.build({ site, pages, devices, store, model: models[def.model] });
-      // 單站分析快取：內容未變就沿用（只用於正式分析；手動截圖網站不快取）
-      const cacheOn = useCache && store.siteCache && CACHE_AGENTS.includes(key) && !spec.insufficient && !pages.some((p) => p.site_id === site.id && p.source === 'manual');
+      // 單站分析快取：內容未變就沿用（只用於正式分析）；手動截圖與已更換的截圖列入比對
+      const cacheOn = useCache && store.siteCache && CACHE_AGENTS.includes(key) && !spec.insufficient;
       const origin = cacheOn ? originKey(site) : null;
-      const fp = origin ? fingerprintOf(spec, pagesById) : null;
+      const fp = origin ? fingerprintOf(spec, pagesById, imageKeyOf(pages.filter((p) => p.site_id === site.id))) : null;
       if (fp) {
         const hit = await reuseCached({ store, project, runNo, key, site, spec, origin, fp, pages, pagesById, log }).catch((e) => { log(`[cache] 讀取失敗 ${site.name} ${key}：${e.message}`); return null; });
         if (hit) { (results[key] ||= {})[site.id] = hit.data; return { site, r: hit.r, meta: spec.meta }; }
@@ -138,6 +138,17 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
   // 2. 跨網站分析
   const siteResults = Object.fromEntries(Object.keys(SITE_AGENTS).map((k) => [k, Object.fromEntries(Object.entries(results[k] || {}).filter(([, d]) => usable(d)))]));
   const facts = buildFacts({ sites, results: siteResults, pagesById });
+  // 流程規劃（只依單站功能分析）：單站分析完成後就開始，與後續跨網站分析同時執行，節省約 1 分鐘；同一次分析已完成時沿用
+  const planTask = planOn && !(reuse && agents == null && has('function')) ? (async () => {
+    try {
+      const fnResults = Object.fromEntries(Object.entries(results.function || {}).filter(([k, d]) => k !== 'project' && usable(d)));
+      const spec = await buildFlowplanSpec({ project, sites, pages, fnResults, store, model: models.strong });
+      spec.reuse = runNo > 0;
+      const market = !sites.some((x) => x.is_own);
+      const r = await rt.runAgent(market ? { ...spec, postProcess: (o) => marketClean('flowplan', spec.postProcess(o)) } : spec);
+      return { spec, r };
+    } catch (e) { log('[flowplan] 失敗', e.message); return { error: String(e?.message || e).slice(0, 120) }; }
+  })() : null;
   let rerun = false; // 前一步重新執行後，後面的跨網站 Agent 也要重跑（避免沿用舊的比較結果）
   const runProject = async (agent, spec) => {
     if (!want.has(agent) || (reuse && agents == null && has(agent) && !rerun)) return results[agent]?.project || null;
@@ -211,7 +222,8 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
     } catch (e) { log('[industry] 產業辨識失敗', e.message); }
   }
   const needAi = candidates.length > 0 && !suggestIndustries({ sites, registry, candidates }).length;
-  const masterSpec = buildMasterSpec({ project, sites, pages, compare, optimize, limitations: [...new Set(limitations)], pagesById, model: models.strong, industryCandidates: needAi ? candidates : [] });
+  const masterSpec = buildMasterSpec({ project, sites, pages, compare, optimize, limitations: [...new Set(limitations)], pagesById, model: models.fast, // 結論摘要只整理比較與建議：用低成本模型
+    industryCandidates: needAi ? candidates : [] });
   const master = await runProject('master', masterSpec);
   // Master 資料不足而略過時，仍保留稅籍登記的辨識結果（寫在 master 的「資料不足」結果中）
   const masterRow = master || (masterSpec.insufficient && want.has('master') ? { insufficient: true, reason: masterSpec.insufficient } : null);
@@ -223,16 +235,15 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
     await store.saveResult({ project_id: project.id, run_no: runNo, agent: 'master', site_id: null, data });
   }
 
-  // 流程規劃：同一次分析已完成時沿用，不重複付費
-  if (planOn && !(reuse && agents == null && has('function'))) { // 只依單站功能分析，不受比較等步驟重跑影響
-    const fnResults = Object.fromEntries(Object.entries(results.function || {}).filter(([k, d]) => k !== 'project' && usable(d)));
-    const spec = await buildFlowplanSpec({ project, sites, pages, fnResults, store, model: models.strong });
-    spec.reuse = runNo > 0;
-    const market = !sites.some((x) => x.is_own);
-    const r = await rt.runAgent(market ? { ...spec, postProcess: (o) => marketClean('flowplan', spec.postProcess(o)) } : spec);
-    record('flowplan', null, r, spec.meta);
-    if (r.data) (results.function ||= {}).project = r.data;
-    else limitations.push(`${LABEL.flowplan}${spec.insufficient ? `資料不足（${spec.insufficient}）` : `未完成（${r.note || r.error || r.status}）`}`);
+  // 流程規劃：與比較、定位、改善建議同時執行（只依單站功能分析），在市場洞察與綜合報告之前收齊
+  if (planTask) {
+    const { spec, r, error } = await planTask;
+    if (error) limitations.push(`${LABEL.flowplan}未完成（${error}）`);
+    else {
+      record('flowplan', null, r, spec.meta);
+      if (r.data) (results.function ||= {}).project = r.data;
+      else limitations.push(`${LABEL.flowplan}${spec.insufficient ? `資料不足（${spec.insufficient}）` : `未完成（${r.note || r.error || r.status}）`}`);
+    }
   }
 
   // 市場洞察：市場指標由程式從資料庫計算（D 編號），競品觀察沿用事實清單；失敗不影響其他分析結果

@@ -1190,6 +1190,7 @@ test('截圖管理：手動上傳可填價格、編輯（改價格、更換截�
   const plist = page.getByTestId('manual-price-list');
   await expect(plist).toContainText('12 / 18 / 24 / 36 色套組：NT$525～1,679');
   await expect(plist).toContainText('12 色套組（20g）：NT$1,337');
+  if (SHOT) { await page.getByText('已更新截圖').first().waitFor({ state: 'hidden', timeout: 10_000 }).catch(() => {}); await page.locator('main').screenshot({ path: `${SHOT}/price-list.png` }); }
   // 刪除手動截圖
   await page.getByRole('button', { name: '刪除', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: '刪除' }).click();

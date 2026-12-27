@@ -10,12 +10,17 @@ import { filterByEvidence } from './evidence.js';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
-// 跨網站 Agent 快取：送給 AI 的文字、指令、輸出格式、模型與 Worker 版本都相同時，沿用上一次的結果，不再呼叫 AI
-// 截圖不列入比對（與單站快取相同）；Worker 版本不同（程式更新後）一律重新分析
+// 跨網站 Agent 快取：送給 AI 的文字、指令、輸出格式、模型、後處理程式與 Agent 快取版本都相同時，沿用上一次的結果，不再呼叫 AI
+// - 截圖不列入比對（與單站快取相同）
+// - 不再用 Worker 版本（每次部署都讓所有快取失效）；後處理程式以原始碼列入比對，其他輔助程式有改動時調高該 Agent 的版本
+export const PROJECT_CACHE_VERSION = { default: 1 };
 export function projectFingerprint(spec) {
   const texts = (spec.input || []).flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((c) => c.type === 'input_text').map((c) => c.text);
   let schema = ''; try { schema = JSON.stringify(z.toJSONSchema(spec.schema)); } catch { schema = ''; }
-  return createHash('sha256').update(JSON.stringify([process.env.CA_WORKER_VERSION || '', spec.agent, spec.model, spec.instructions, schema, texts])).digest('hex');
+  const name = spec.callName || spec.agent;
+  const version = PROJECT_CACHE_VERSION[name] ?? PROJECT_CACHE_VERSION.default;
+  const post = typeof spec.postProcess === 'function' ? spec.postProcess.toString() : '';
+  return createHash('sha256').update(JSON.stringify([version, spec.agent, name, spec.model, spec.instructions, schema, texts, post])).digest('hex');
 }
 
 export class BudgetExceeded extends Error {}

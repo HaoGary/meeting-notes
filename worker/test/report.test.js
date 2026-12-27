@@ -235,5 +235,9 @@ test('跨網站 Agent 快取：輸入相同時沿用上次的結果（費用 0�
   assert.match(store.db.agentRuns.at(-1).note, /沿用第 1 次分析的結果/);
   await createRuntime({ store, projectId: 'p1', runNo: 3, budgetUsd: 2, pricing, callModel }).runAgent(spec('changed'));
   assert.equal(calls, 2, '輸入不同：重新分析');
-  const fp = projectFingerprint(spec('same')); process.env.CA_WORKER_VERSION = 'new'; assert.notEqual(projectFingerprint(spec('same')), fp, '版本不同：比對碼不同'); delete process.env.CA_WORKER_VERSION;
+  // 部署新版 Worker（版本號不同）不再讓快取失效；Agent 的快取版本或後處理程式改變才失效
+  const { PROJECT_CACHE_VERSION } = await import('../src/agents/runtime.js');
+  const fp = projectFingerprint(spec('same')); process.env.CA_WORKER_VERSION = 'new'; assert.equal(projectFingerprint(spec('same')), fp, 'Worker 版本不同：比對碼相同'); delete process.env.CA_WORKER_VERSION;
+  PROJECT_CACHE_VERSION.compare = 99; assert.notEqual(projectFingerprint(spec('same')), fp, 'Agent 快取版本不同：比對碼不同'); delete PROJECT_CACHE_VERSION.compare;
+  assert.notEqual(projectFingerprint({ ...spec('same'), postProcess: (o) => ({ ...o, b: 1 }) }), projectFingerprint({ ...spec('same'), postProcess: (o) => o }), '後處理程式不同：比對碼不同');
 });

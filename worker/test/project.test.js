@@ -234,7 +234,7 @@ test('完整分析：依分析重點執行、跨網站分析、寫入報告、�
   const out = await runAnalysis({ store, project: store.db.project, runNo: 1, budgetUsd: 2, models, callModel: call, log: () => {} });
   // 舊專案設定含 uiux：UI/UX 分析已停用，不執行
   assert.deepEqual(call.calls.map((c) => c.name), ['research', 'research', 'function', 'function', 'compare', 'optimize', 'master', 'flowplan', 'report']);
-  assert.deepEqual(call.calls.filter((c) => ['compare', 'optimize', 'master'].includes(c.name)).map((c) => c.model), ['gpt-5.5', 'gpt-5.5', 'gpt-5.5']);
+  assert.deepEqual(call.calls.filter((c) => ['compare', 'optimize', 'master'].includes(c.name)).map((c) => c.model), ['gpt-5.5', 'gpt-5.5', 'gpt-5-mini'], '結論摘要用低成本模型');
   const R = (agent, site = null) => store.db.results.find((r) => r.agent === agent && (r.site_id || null) === site)?.data;
   assert.equal(R('design', 'a'), undefined, '不在分析重點的 Agent 不執行');
   assert.equal(R('uiux', 'a'), undefined, '已停用的 UI/UX 不執行');
@@ -862,4 +862,27 @@ test('價格來源：官網價格不足的網站才搜尋，來源頁驗證後�
   await runAnalysis({ store: store2, project: store2.db.project, runNo: 1, budgetUsd: 2, models, callModel: router(), log: () => {}, serperKey: 'k', serperFetch: async (u, i) => { calls2.push(i); return { ok: true, json: async () => ({}) }; } });
   assert.equal(calls2.length, 0);
   assert.equal(store2.db.results.find((r) => r.agent === 'pricing').data.serper.enabled, false);
+});
+
+test('單站分析快取：有手動截圖的網站也快取；手動截圖的說明、價格、檔案或已更換的截圖改變時才重新分析', async () => {
+  const cache = memCache();
+  const s = await cacheStore({ pid: 'm1', base: 51, cache });
+  const manual = { id: uid(59), site_id: 'm1-b', url: `manual://${uid(59)}`, path: '/（手動上傳）', title: '行程詳情', depth: 1, category: 'detail', status: 'done', source: 'manual', shots: { desktop: 'd' }, meta: { manual: true, note: '行程詳情', prices: [{ product: '北海道五日遊', price: 45900 }] }, text_excerpt: null };
+  s.db.pages.push(manual);
+  const run = async (runNo) => { const c = cacheModel(); await processAnalyzeJob({ id: `j${runNo}`, project_id: 'm1', run_no: runNo, payload: { budgetUsd: 2 } }, { store: s, models, callModel: c, log: () => {}, touchMs: 10_000 }); return c.calls.filter((x) => ['research', 'function'].includes(x.name)).length; };
+  assert.equal(await run(1), 4);
+  assert.equal(await run(2), 0, '內容未變：兩個網站都沿用（含有手動截圖的競品B）');
+  manual.meta = { ...manual.meta, prices: [{ product: '北海道五日遊', price: 42900 }] };
+  assert.equal(await run(3), 2, '手動價格改變：只重跑競品B 的兩個 Agent');
+  manual.shots = { desktop: 'd2' };
+  assert.equal(await run(4), 2, '更換手動截圖：重跑競品B');
+  const home = s.db.pages.find((p) => p.site_id === 'm1-a' && p.path === '/');
+  home.shots = { desktop: 'd3' }; home.meta = { replacedShots: { desktop: { at: 'x' } } };
+  assert.equal(await run(5), 2, '我方首頁更換截圖：重跑我方');
+  // 手動頁面路徑相同（/（手動上傳））時，沿用結果的依據仍指向正確的手動頁面
+  const { pagePathsOf, remapPages } = await import('../src/cache.js');
+  const m2 = { ...manual, id: uid(60), url: `manual://${uid(60)}` };
+  const byId = new Map([[manual.id, manual], [m2.id, m2]]);
+  const paths = pagePathsOf({ ev: [{ pageId: m2.id }] }, byId);
+  assert.deepEqual(remapPages({ ev: [{ pageId: m2.id }] }, paths, [manual, m2]).data, { ev: [{ pageId: m2.id }] });
 });

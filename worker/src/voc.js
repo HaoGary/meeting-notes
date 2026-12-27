@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { estimateTextTokens } from './agents/context.js';
 import { domainOf, tavilyExtract, tavilySearch } from './threat/news.js';
 
-export const VOC = { batch: 40, maxResults: 10, maxBrands: 4, maxIndustries: 2, timeRange: 'year', snippet: 200, extractMax: 10, minContent: 100, cacheDays: 7, multiSources: 3, multiDomains: 2, minSample: 10 };
+export const VOC = { batch: 20, maxResults: 10, maxBrands: 4, maxIndustries: 2, timeRange: 'year', snippet: 200, extractMax: 10, minContent: 100, cacheDays: 7, multiSources: 3, multiDomains: 2, minSample: 10 };
 export const FORUMS = ['ptt.cc', 'dcard.tw', 'mobile01.com'];
 export const TOPICS = ['價格', '產品與體驗', '人員服務', '操作流程', '客服與售後', '信任與保障', '交期', '資訊透明', '其他'];
 // 主題定義（給 AI；不限產業）
@@ -139,7 +139,8 @@ export async function collectVoc({ sites, industries, apiKey, rt, model, search 
   const base = { enabled: !!apiKey, cached: false, queries: qs.map(({ kind, label, query }) => ({ kind, label, query })), queryKey: key, searches: 0, found: 0, extracted: 0, items: [], brands: [], themes: [], counts: null, error: null };
   if (!apiKey || !qs.length) return base;
   // 上次失敗或部分失敗（有 error）時不沿用，重新蒐集
-  if (!refresh && cache?.queryKey === key && !cache.error && cache.fetchedAt && now - new Date(cache.fetchedAt) < VOC.cacheDays * 864e5 && Array.isArray(cache.items)) {
+  // 部分批次失敗但有分類結果也沿用（每次重搜重分類的成本遠高於少數幾筆未分類）；完全失敗（沒有結果）才重新蒐集
+  if (!refresh && cache?.queryKey === key && (!cache.error || cache.items?.length > 0) && cache.fetchedAt && now - new Date(cache.fetchedAt) < VOC.cacheDays * 864e5 && Array.isArray(cache.items)) {
     log('[voc] 沿用 7 天內的搜尋結果'); return { ...cache, cached: true };
   }
   const ownHosts = new Set(sites.map((s) => domainOf(s.origin || s.url)).filter(Boolean));
@@ -171,12 +172,16 @@ export async function collectVoc({ sites, industries, apiKey, rt, model, search 
   const adCount = rows.filter(isAd).length;
   const items = rows.filter((x) => !isAd(x)).map((x, i) => ({ code: `R${i + 1}`, ...x })).filter((x) => `${x.r.title}${x.text}`.trim().length >= 20);
   if (!items.length) return { ...base, fetchedAt: now.toISOString() };
-  // 分批分類（每批 40 筆）：一次送太多筆會讓輸出超過上限、格式不完整；某一批失敗只略過該批
+  // 分批分類（每批 20 筆）：一次送太多筆會讓輸出超過上限、格式不完整；某一批失敗時拆成兩半重試一次，仍失敗才略過
   const classified = []; let failed = 0; let lastErr = null;
-  for (let i = 0; i < items.length; i += VOC.batch) {
-    const r = await rt.runAgent(buildVocSpec({ items: items.slice(i, i + VOC.batch), sites, model, industries }));
-    if (r.status === 'done' && r.data) classified.push(...r.data.items); else { failed++; lastErr = r.note || r.error || '口碑分類失敗'; }
-  }
+  const classify = async (batch, split = true) => {
+    const r = await rt.runAgent(buildVocSpec({ items: batch, sites, model, industries }));
+    if (r.status === 'done' && r.data) { classified.push(...r.data.items); return; }
+    lastErr = r.note || r.error || '口碑分類失敗';
+    if (split && batch.length > 1 && !/額度|Key 無效|預算/.test(lastErr)) { const h = Math.ceil(batch.length / 2); await classify(batch.slice(0, h), false); await classify(batch.slice(h), false); return; }
+    failed++;
+  };
+  for (let i = 0; i < items.length; i += VOC.batch) await classify(items.slice(i, i + VOC.batch));
   if (!classified.length && failed) return { ...base, fetchedAt: now.toISOString(), error: lastErr };
   const agg = aggregateVoc(classified, sites, adCount);
   if (failed) base.error = `${failed} 批分類失敗，已略過`;

@@ -66,8 +66,8 @@ test('市場口碑：去重、品牌網域標為宣傳、補內文、摘錄必�
   assert.equal(c.cached, true); assert.equal(searched.length, 0); assert.equal(r2.calls.length, 0);
   const d = await collectVoc({ sites, industries: [], apiKey: 'k', rt: rt(), model: 'm', search, extract, now: new Date('2026-12-28T00:00:00Z'), cache: v });
   assert.equal(d.cached, false, '超過 7 天重新蒐集');
-  const e = await collectVoc({ sites, industries: [], apiKey: 'k', rt: rt(), model: 'm', search, extract, now: new Date('2026-12-21T00:00:00Z'), cache: { ...v, error: '模型輸出不符合格式' } });
-  assert.equal(e.cached, false, '上次失敗不沿用');
+  const e = await collectVoc({ sites, industries: [], apiKey: 'k', rt: rt(), model: 'm', search, extract, now: new Date('2026-12-21T00:00:00Z'), cache: { ...v, error: '模型輸出不符合格式', items: [] } });
+  assert.equal(e.cached, false, '上次完全失敗（沒有分類結果）不沿用');
   // 沒有 API Key：不搜尋
   assert.equal((await collectVoc({ sites, industries: [], apiKey: '', rt: rt(), model: 'm', search })).enabled, false);
 });
@@ -92,18 +92,33 @@ test('口碑結論：引用的主題必須存在、不可有數字、只引用�
   assert.ok(aggregateVoc([], sites).themes.length === 0);
 });
 
-test('市場口碑：分批分類（每批 40 筆），某一批失敗只略過該批', async () => {
+test('市場口碑：分批分類（每批 20 筆）；某一批失敗時拆成兩半重試，仍失敗才略過該批', async () => {
   const many = Array.from({ length: 60 }, (_, i) => ({ title: `我方鞋店 心得 ${i}`, url: `https://f.example/${i}`, content: `第 ${i} 篇：我方鞋店客服回覆很慢，等很久。` }));
   const search = async (q) => (q.includes('評價') && q.includes('我方') ? many : []);
+  const ok = (spec) => { const codes = spec.input[0].content[0].text.match(/^R\d+/gm); return { status: 'done', data: spec.postProcess({ items: codes.map((id) => ({ id, relevant: true, brand: 'S1', sourceType: 'consumer', sentiment: 'negative', topics: ['客服與售後'], point: '客服慢', quote: '' })) }) }; };
+  const sizes = [];
   let n = 0;
-  const rt2 = { runAgent: async (spec) => { n++; if (n === 2) return { status: 'failed', note: '模型輸出不符合格式' };
-    const codes = spec.input[0].content[0].text.match(/^R\d+/gm);
-    return { status: 'done', data: spec.postProcess({ items: codes.map((id) => ({ id, relevant: true, brand: 'S1', sourceType: 'consumer', sentiment: 'negative', topics: ['客服與售後'], point: '客服慢', quote: '' })) }) }; } };
+  const rt2 = { runAgent: async (spec) => { n++; sizes.push(spec.input[0].content[0].text.match(/^R\d+/gm).length); return n === 2 ? { status: 'failed', note: '模型輸出不符合格式' } : ok(spec); } };
   const v = await collectVoc({ sites, industries: [], apiKey: 'k', rt: rt2, model: 'm', search, extract: async () => [], now: new Date() });
-  assert.equal(n, 2, '60 筆分 2 批');
-  assert.equal(v.items.length, 40, '第 2 批失敗只略過該批');
-  assert.equal(v.error, '1 批分類失敗，已略過');
-  assert.equal(v.themes[0].sources, 40);
+  assert.deepEqual(sizes, [20, 20, 10, 10, 20], '第 2 批失敗：拆成 10＋10 重試');
+  assert.equal(v.items.length, 60); assert.equal(v.error, null);
+  // 拆半後仍失敗：只略過失敗的那一半
+  let m = 0;
+  const rt3 = { runAgent: async (spec) => { m++; return m === 2 || m === 3 ? { status: 'failed', note: '模型輸出不符合格式' } : ok(spec); } };
+  const v3 = await collectVoc({ sites, industries: [], apiKey: 'k', rt: rt3, model: 'm', search, extract: async () => [], now: new Date() });
+  assert.equal(v3.items.length, 50); assert.equal(v3.error, '1 批分類失敗，已略過');
+  assert.equal(v3.themes[0].sources, 50);
+});
+
+test('市場口碑快取：部分批次失敗但有分類結果時也沿用（7 天內不重搜、不重新分類）；完全失敗不沿用', async () => {
+  const qs = buildVocQueries({ sites });
+  const { queriesKey } = await import('../src/voc.js');
+  const cache = { enabled: true, queryKey: queriesKey(qs), fetchedAt: new Date().toISOString(), error: '1 批分類失敗，已略過', items: [{ code: 'R1' }], themes: [], brands: [] };
+  let searched = 0;
+  const v = await collectVoc({ sites, industries: [], apiKey: 'k', rt: {}, model: 'm', search: async () => { searched++; return []; }, extract: async () => [], now: new Date(), cache });
+  assert.equal(v.cached, true); assert.equal(searched, 0);
+  const v2 = await collectVoc({ sites, industries: [], apiKey: 'k', rt: {}, model: 'm', search: async () => { searched++; return []; }, extract: async () => [], now: new Date(), cache: { ...cache, items: [], error: 'Tavily 額度不足' } });
+  assert.equal(v2.cached, false); assert.ok(searched > 0, '完全失敗：重新搜尋');
 });
 
 test('市場口碑：媒體與評測另計業界觀點；只有業界觀點的主題不可寫成痛點；品牌別名取自首頁標題', async () => {
