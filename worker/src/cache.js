@@ -1,6 +1,6 @@
 // 單站分析快取（RAG 第 1 階段）：同一網站內容未變時沿用單站分析結果，不重複呼叫 AI
 // - 只快取網站架構（research）與功能（function）；響應式只看截圖、截圖分析專案不快取
-// - 有手動截圖的網站也快取：比對碼加入手動截圖（檔案、說明、價格）與已更換截圖的檔案，任一改變就重新分析
+// - 有手動截圖的網站也快取：比對碼加入手動截圖與已更換截圖的檔案，任一改變就重新分析（說明等文字本來就在比對範圍內）
 // - 比對碼 = 送給 AI 的文字內容（pageId 換成網址路徑，跨專案可比對）＋指令＋輸出格式＋模型＋版本
 //   截圖不列入（每次擷取的像素都不同）；內容、指令、輸出格式或模型任一有變就不會命中
 // - 沿用時，結果引用的 pageId 依網址路徑換成新專案的頁面；新專案沒有的頁面移除該引用
@@ -21,11 +21,12 @@ export function originKey(site) {
 // 頁面的對應鍵：一般頁面用網址路徑（跨專案可比對）；手動頁面路徑都相同（/（手動上傳）），改用各自的 manual:// 網址
 export const pageKeyOf = (p) => (p?.source === 'manual' && p.url ? p.url : p?.path);
 
-// 截圖的比對資料（截圖像素不列入，但使用者提供的截圖要列入）：手動頁面的檔案、類型、說明、網址、價格；系統頁面已更換的截圖檔案
+// 截圖的比對資料（截圖像素不列入，但使用者提供的截圖要列入）：手動頁面的截圖檔案；系統頁面已更換的截圖檔案
+// - 說明、網址、類型已在送給 AI 的文字裡；手動價格只用於價格分析，不影響網站架構與功能分析，不列入
 export function imageKeyOf(sitePages = []) {
   const rows = [];
   for (const p of sitePages) {
-    if (p.source === 'manual' && p.status === 'done') rows.push(['m', p.url || p.id, p.category, p.shots || {}, p.meta?.note || null, p.meta?.forUrl || null, p.meta?.prices || null]);
+    if (p.source === 'manual' && p.status === 'done') rows.push(['m', p.url || p.id, p.shots || {}]);
     else if (p.meta?.replacedShots) rows.push(['r', p.path, Object.keys(p.meta.replacedShots).sort().map((d) => [d, p.shots?.[d] || null])]);
   }
   return rows.length ? JSON.stringify(rows.sort((a, b) => String(a[1]).localeCompare(String(b[1])))) : '';

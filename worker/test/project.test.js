@@ -864,7 +864,7 @@ test('價格來源：官網價格不足的網站才搜尋，來源頁驗證後�
   assert.equal(store2.db.results.find((r) => r.agent === 'pricing').data.serper.enabled, false);
 });
 
-test('單站分析快取：有手動截圖的網站也快取；手動截圖的說明、價格、檔案或已更換的截圖改變時才重新分析', async () => {
+test('單站分析快取：有手動截圖的網站也快取；手動截圖的說明、檔案或已更換的截圖改變時才重新分析（手動價格不影響）', async () => {
   const cache = memCache();
   const s = await cacheStore({ pid: 'm1', base: 51, cache });
   const manual = { id: uid(59), site_id: 'm1-b', url: `manual://${uid(59)}`, path: '/（手動上傳）', title: '行程詳情', depth: 1, category: 'detail', status: 'done', source: 'manual', shots: { desktop: 'd' }, meta: { manual: true, note: '行程詳情', prices: [{ product: '北海道五日遊', price: 45900 }] }, text_excerpt: null };
@@ -873,12 +873,14 @@ test('單站分析快取：有手動截圖的網站也快取；手動截圖的�
   assert.equal(await run(1), 4);
   assert.equal(await run(2), 0, '內容未變：兩個網站都沿用（含有手動截圖的競品B）');
   manual.meta = { ...manual.meta, prices: [{ product: '北海道五日遊', price: 42900 }] };
-  assert.equal(await run(3), 2, '手動價格改變：只重跑競品B 的兩個 Agent');
+  assert.equal(await run(3), 0, '手動價格只影響價格分析：網站架構與功能分析照樣沿用（實測 KKday 貼上價格後不必重跑）');
+  manual.meta = { ...manual.meta, note: '行程詳情（含價格）' };
+  assert.equal(await run(4), 2, '手動截圖說明改變（AI 會讀到）：只重跑競品B 的兩個 Agent');
   manual.shots = { desktop: 'd2' };
-  assert.equal(await run(4), 2, '更換手動截圖：重跑競品B');
+  assert.equal(await run(5), 2, '更換手動截圖：重跑競品B');
   const home = s.db.pages.find((p) => p.site_id === 'm1-a' && p.path === '/');
   home.shots = { desktop: 'd3' }; home.meta = { replacedShots: { desktop: { at: 'x' } } };
-  assert.equal(await run(5), 2, '我方首頁更換截圖：重跑我方');
+  assert.equal(await run(6), 2, '我方首頁更換截圖：重跑我方');
   // 手動頁面路徑相同（/（手動上傳））時，沿用結果的依據仍指向正確的手動頁面
   const { pagePathsOf, remapPages } = await import('../src/cache.js');
   const m2 = { ...manual, id: uid(60), url: `manual://${uid(60)}` };
