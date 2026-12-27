@@ -213,3 +213,38 @@ test('手動輸入價格：來自手動上傳頁面，標示「手動輸入」�
   const next = await collectPricing({ project: { id: 'p', settings: {} }, sites: [kk, lion], pages: [mp('m1', 'kk', [{ product: '旭山動物園一日遊', spec: '1日', price: 1366 }])], apiKey: '', search: s, verify: async () => ({ ok: false }), now: new Date('2026-12-28T00:00:00Z'), previous: out });
   assert.deepEqual(next.changes.map((c) => [c.product, c.from, c.to, c.manual]), [['旭山動物園一日遊', 1566, 1366, true]]);
 });
+
+test('來源頁驗證：店家公告彈窗鎖住捲動、分類捲到才載入（實測 TeaTop nidin 點餐頁少抓「找鮮奶」8 筆）→ 只按彈窗內的關閉鈕後捲到頁尾；不點連結、不送表單', { timeout: 60_000 }, async () => {
+  const http = await import('node:http');
+  const { chromium } = await import('playwright');
+  const { createVerifier } = await import('../src/price/verify.js');
+  const hits = [];
+  const lazy = (name, items) => `<section data-cat="${name}" style="min-height:900px"><h3>${name}</h3><div class="items"></div></section><script>
+    new IntersectionObserver((es, o) => es.forEach((e) => { if (e.isIntersecting) { e.target.querySelector('.items').innerHTML = ${JSON.stringify(items.map(([n, p]) => `<div>${n}</div><div>${p}</div>`).join(''))}; o.unobserve(e.target); } })).observe(document.querySelector('[data-cat="${name}"]'));</script>`;
+  const page = (dialog) => `<html><head><title>TEATOP第一味-中壢中美店-菜單</title></head><body style="${dialog ? 'position:fixed;top:0;left:0;right:0;overflow:hidden' : ''}"><main>
+    <h3>找好茶</h3><div>招牌高山青</div><div>40</div><div>炭焙鐵觀音</div><div>40</div><div style="height:1200px"></div>
+    ${lazy('找鮮奶', [['黑糖珍珠鮮奶', 85], ['紅茶鮮奶茶', 70]])}${lazy('找特調', [['雙Q鮮奶茶', 80]])}</main>
+    ${dialog ? `<div role="dialog" id="d" style="position:fixed;inset:0;background:#fff8"><div>公告：自備杯不適用外送</div><a href="/leave">關閉</a><form action="/submit" method="post"><button type="submit">確定</button></form><button onclick="document.getElementById('d').remove();document.body.style.cssText=''">關閉視窗</button></div>` : ''}</body></html>`;
+  const server = http.createServer((req, res) => {
+    hits.push(`${req.method} ${req.url}`);
+    const send = (code, body, type = 'text/html; charset=utf-8') => { res.writeHead(code, { 'Content-Type': type }); res.end(body); };
+    if (req.url === '/robots.txt') return send(200, 'User-agent: *\nAllow: /\n', 'text/plain');
+    if (req.url === '/menu-dialog') return send(200, page(true));
+    if (req.url === '/menu') return send(200, page(false));
+    return send(200, '<html><title>other</title><body>other</body></html>');
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const browser = await chromium.launch();
+  try {
+    const verify = createVerifier({ browser, guard: { allowedUrl: async () => true, attach: async () => {} } });
+    for (const path of ['/menu-dialog', '/menu']) {
+      const r = await verify(`${base}${path}`);
+      assert.equal(r.ok, true, path);
+      assert.match(r.text, /黑糖珍珠鮮奶/, `${path}：捲到才載入的分類也讀到`);
+      assert.match(r.text, /雙Q鮮奶茶/, `${path}：最後一個分類也讀到`);
+      assert.equal(r.finalUrl, `${base}${path}`, '沒有離開頁面');
+    }
+    assert.ok(!hits.some((h) => /\/leave|\/submit/.test(h)), `不點連結、不送表單：${hits.join(', ')}`);
+  } finally { await browser.close(); server.close(); }
+});
