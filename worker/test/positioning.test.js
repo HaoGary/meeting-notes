@@ -233,3 +233,13 @@ test('舊結果沒有 pricesInput：以當時畫面的價格統計（即當時�
   const r = first.refresh(old, { cached: true });
   assert.equal(r.pricesInput.own.median, old.sites.find((x) => x.siteId === 'own').prices.median);
 });
+
+test('筆數放寬到 30%（點餐頁品項數每次不同）：手搖飲實測清心福全 73→66→75 筆、價格水準不變 → 小幅變動；筆數變動超過 30% 或中位數超過 10% → 重新分析', async () => {
+  const { priceNear } = await import('../src/agents/positioning.js');
+  const s = (count, median, p25, p75) => ({ sufficient: true, count, median, p25, p75 });
+  assert.equal(priceNear(s(66, 65, 60, 74), s(73, 70, 55, 75)), true, '第 24→25 次');
+  assert.equal(priceNear(s(75, 65, 60, 75), s(66, 65, 60, 74)), true, '第 25→26 次（筆數 +14%）');
+  assert.equal(priceNear(s(73, 70, 55, 75), s(85, 65, 60, 75)), true, '第 23→24 次（筆數 −14%）');
+  assert.equal(priceNear(s(40, 65, 60, 75), s(66, 65, 60, 74)), false, '筆數 −39%（例如來源頁換了）');
+  assert.equal(priceNear(s(66, 75, 60, 75), s(66, 65, 60, 74)), false, '中位數 +15%');
+});

@@ -96,11 +96,14 @@ const usableResearch = (d) => !!d && !d.insufficient && (String(d.summary || '')
  * 輸入資料（程式整理）：W／PR／PM／K／U 編號，每個編號屬於一個網站
  * research: { siteId: data }；voc: collectVoc 的結果（可為 null）
  */
-/** 價格統計差距都在 10% 內（筆數、中位數、四分位數）→ 視為沒有實質變化 */
+/** 價格水準（中位數、四分位數）差距在 10% 內、筆數差距在 30% 內 → 視為沒有實質變化
+ *  筆數放寬：點餐頁每次上架的品項數不同（手搖飲實測清心福全同一頁 73、66、75 筆），價格水準卻不變 */
 export const PRICE_STABLE = 0.1;
-export function priceNear(a, b, tol = PRICE_STABLE) {
+export const PRICE_COUNT_STABLE = 0.3;
+export function priceNear(a, b, tol = PRICE_STABLE, countTol = PRICE_COUNT_STABLE) {
   if (!a?.sufficient || !b?.sufficient) return false;
-  return ['count', 'median', 'p25', 'p75'].every((k) => Number.isFinite(a[k]) && Number.isFinite(b[k]) && Math.abs(a[k] - b[k]) <= tol * Math.max(Math.abs(b[k]), 1));
+  const near = (k, t) => Number.isFinite(a[k]) && Number.isFinite(b[k]) && Math.abs(a[k] - b[k]) <= t * Math.max(Math.abs(b[k]), 1);
+  return near('count', countTol) && ['median', 'p25', 'p75'].every((k) => near(k, tol));
 }
 
 export function buildSources({ project, sites, research = {}, voc = null, pages = [], prevPrices = null }) {
