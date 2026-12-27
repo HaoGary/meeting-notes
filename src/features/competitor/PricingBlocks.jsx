@@ -19,9 +19,16 @@ export function rangeRows(pricing, sites) {
 /** 價格來源說明：官網頁面、已驗證、待確認 */
 export function sourceSummary(pricing) {
   const all = Object.values(pricing?.sites || {});
-  const verified = all.reduce((n, x) => n + (x.items || []).length, 0);
+  const verified = all.reduce((n, x) => n + (x.items || []).filter((i) => i.status !== 'manual').length, 0);
+  const manual = all.reduce((n, x) => n + (x.items || []).filter((i) => i.status === 'manual').length, 0);
   const pending = all.reduce((n, x) => n + (x.sources || []).filter((s) => s.status === 'unverified').length, 0);
-  return { verified, pending };
+  return { verified, manual, pending };
+}
+
+/** 沒有足夠價格的品牌（截圖比較對象除外）與原因 */
+export function missingSites(pricing, sites) {
+  return (sites || []).filter((s) => pricing?.sites?.[s.id] && !pricing.sites[s.id].stats?.sufficient)
+    .map((s) => { const x = pricing.sites[s.id]; return { name: s.name, reason: x.skipped ? '官網擋自動讀取' : (x.sources || []).some((y) => y.status === 'unverified') ? '來源頁無法讀取' : '' }; });
 }
 
 export function PriceRangeChart({ pricing, sites }) {
@@ -40,7 +47,8 @@ export function PriceRangeChart({ pricing, sites }) {
   const f = (v) => (log ? Math.log10(Math.max(v, 1)) : v);
   const X = (v) => side + labelW + ((f(v) - f(lo)) / Math.max(1e-9, f(hi) - f(lo))) * iw;
   const ticks = compact ? [lo, hi] : log ? [lo, Math.sqrt(lo * hi), hi] : [lo, (lo + hi) / 2, hi];
-  const { verified, pending } = sourceSummary(pricing);
+  const { verified, manual, pending } = sourceSummary(pricing);
+  const missing = missingSites(pricing, sites);
   return (
     <Card data-testid="ca-price-range">
       <Typography fontSize={15} fontWeight={700}>各品牌價格區間</Typography>
@@ -65,7 +73,7 @@ export function PriceRangeChart({ pricing, sites }) {
         </svg>
       </Box>
       <Typography fontSize={12.5} color="text.secondary" mt={0.75} data-testid="ca-price-sources">
-        價格來源：官網頁面{verified ? `、官方線上點餐等已驗證來源 ${verified} 筆` : ''}{pending ? `；${pending} 個來源待確認（無法讀取，未採用）` : ''}。各品牌擷取到的商品不同，區間僅供參考。
+        價格來源：官網頁面{verified ? `、官方線上點餐等已驗證來源 ${verified} 筆` : ''}{manual ? `、手動輸入 ${manual} 筆` : ''}{pending ? `；${pending} 個來源待確認（無法讀取，未採用）` : ''}。{missing.length ? `未取得：${missing.map((m) => `${m.name}${m.reason ? `（${m.reason}）` : ''}`).join('、')}。` : ''}各品牌擷取到的商品不同，區間僅供參考。
       </Typography>
     </Card>
   );
@@ -75,7 +83,7 @@ function GroupBars({ g, sites, tones }) {
   const [ref, w] = useChartWidth(420);
   const max = Math.max(...g.prices.map((p) => p.price));
   const labelW = Math.min(120, Math.max(...g.prices.map((p) => textW(nameOf(sites, p.siteId)))) + 10);
-  const W = Math.min(w, 560); const valueW = Math.max(...g.prices.map((p) => textW(fmtNT(p.price)))) + 12; const iw = Math.max(60, W - labelW - valueW); const rowH = 26;
+  const W = Math.min(w, 560); const valueW = Math.max(...g.prices.map((p) => textW(`${fmtNT(p.price)}${p.manual ? '（手動）' : ''}`))) + 12; const iw = Math.max(60, W - labelW - valueW); const rowH = 26;
   return (
     <Box ref={ref} sx={{ width: '100%' }}>
       <svg width={W} height={g.prices.length * rowH} role="img" aria-label={`${g.product}${g.spec ? `（${g.spec}）` : ''}價格：${g.prices.map((p) => `${nameOf(sites, p.siteId)} ${fmtNT(p.price)}`).join('、')}`} style={{ display: 'block' }}>
@@ -86,7 +94,7 @@ function GroupBars({ g, sites, tones }) {
               <title>{`${nameOf(sites, p.siteId)}：${fmtNT(p.price)}${p.conditions ? `（${p.conditions}）` : ''}`}</title>
               <text x={0} y={y + 17} fontSize="12.5" fill="#111827">{nameOf(sites, p.siteId)}</text>
               <rect x={labelW} y={y + 6} width={bw} height={14} rx="4" fill={c} fillOpacity="0.85" />
-              <text x={labelW + bw + 6} y={y + 17} fontSize="12.5" fill="#374151" style={{ fontVariantNumeric: 'tabular-nums' }}>{fmtNT(p.price)}</text>
+              <text x={labelW + bw + 6} y={y + 17} fontSize="12.5" fill="#374151" style={{ fontVariantNumeric: 'tabular-nums' }}>{fmtNT(p.price)}{p.manual ? '（手動）' : ''}</text>
             </g>
           );
         })}
@@ -102,7 +110,7 @@ export function PriceCompare({ pricing, sites }) {
   return (
     <Card data-testid="ca-price-compare">
       <Typography fontSize={15} fontWeight={700}>同規格商品比價</Typography>
-      <Typography fontSize={12.5} color="text.secondary" mt={0.25}>只比較名稱、規格與通路相同的商品；價格來自已讀取驗證的官方頁面</Typography>
+      <Typography fontSize={12.5} color="text.secondary" mt={0.25}>只比較名稱、規格與通路相同的商品；價格來自已驗證的官方頁面或手動輸入</Typography>
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: `repeat(${Math.min(groups.length, 3)}, minmax(0, 1fr))` }, gap: 2, mt: 1.25 }}>
         {groups.map((g, i) => (
           <Box key={i} minWidth={0} data-testid="ca-price-group">
@@ -130,6 +138,7 @@ export function PriceChanges({ pricing, sites }) {
         {changes.slice(0, 6).map((c, i) => (
           <Stack key={i} direction="row" gap={1} alignItems="baseline" flexWrap="wrap">
             <Tag tone={c.pct < 0 ? 'negative' : 'neutral'} label={c.pct < 0 ? '降價' : '漲價'} />
+            {c.manual && <Tag tone="caution" label="手動輸入" />}
             <Typography fontSize={13.5}><b>{nameOf(sites, c.siteId)}</b> {c.product}{c.spec ? `（${c.spec}）` : ''}：{fmtNT(c.from)} → {fmtNT(c.to)}（{c.pct > 0 ? '+' : ''}{c.pct}%）</Typography>
             {c.sourceUrl && <Link href={c.sourceUrl} target="_blank" rel="noopener noreferrer" fontSize={12.5}>來源</Link>}
           </Stack>

@@ -164,3 +164,52 @@ test('品牌定位：只有手動截圖的網站加上外部價格後，仍標�
   const pr = [...src.codes].find(([k, c]) => k.startsWith('PR') && c.siteId === 'kk');
   assert.ok(pr, '外部價格可統計'); assert.deepEqual(pr[1].evidence, [{ type: 'price', siteId: 'kk' }], '虛擬頁面不當成依據頁面');
 });
+
+test('來源篩選：訂單、會員、登入、購物車這類不會有價格的網址不採用（實測 KKday 搜到「我的訂單」頁）', () => {
+  const kk = { id: 'kk', name: 'KKday', url: 'https://www.kkday.com/zh-tw' };
+  const picked = pickSources([
+    { link: 'https://www.kkday.com/zh-tw/order/orderlist?srsltid=x', title: '我的訂單' },
+    { link: 'https://www.kkday.com/zh-tw/member/login', title: '登入' },
+    { link: 'https://www.kkday.com/zh-tw/cart', title: '購物車' },
+    { link: 'https://www.kkday.com/zh-tw/product/561661', title: '北海道富良野一日遊' },
+  ], kk);
+  assert.deepEqual(picked.map((p) => p.url), ['https://www.kkday.com/zh-tw/product/561661']);
+});
+
+test('不浪費搜尋：官網擷取被防機器人驗證擋下、或上次來源頁被擋的網站不搜尋（搜到也讀不到），並說明原因', async () => {
+  const kk = { id: 'kk', name: 'KKday', url: 'https://www.kkday.com/zh-tw', status: 'failed', error: '網站啟用防機器人驗證，已停止擷取（不嘗試繞過）' };
+  const s = fakeSearch({});
+  const out = await collectPricing({ project: { id: 'p', settings: {} }, sites: [kk, sites[0]], pages: [], apiKey: 'k', search: s, verify: async () => ({ ok: false }), now: new Date('2026-12-27T00:00:00Z') });
+  assert.deepEqual([...new Set(s.calls.map((q) => q.siteId))], ['tt']);
+  assert.equal(out.sites.kk.searched, false); assert.match(out.sites.kk.skipped, /防機器人驗證/);
+  // 上次搜到的官網來源頁都被擋（爬蟲本身沒被擋）：這次不再搜尋
+  const prev = { sites: { tt: { sources: [{ url: 'https://www.teatop.com.tw/menu', channel: 'official', status: 'unverified', error: '網站啟用防機器人驗證，未讀取（不嘗試繞過）' }] } } };
+  const s2 = fakeSearch({});
+  const out2 = await collectPricing({ project: { id: 'p', settings: {} }, sites: [sites[0]], pages: [], apiKey: 'k', search: s2, verify: async () => ({ ok: false }), now: new Date('2026-12-27T00:00:00Z'), previous: prev });
+  assert.equal(s2.calls.length, 0); assert.match(out2.sites.tt.skipped, /上次/);
+});
+
+test('手動輸入價格：來自手動上傳頁面，標示「手動輸入」並附截圖頁；計入價格區間、比價與調價，足夠時不搜尋', async () => {
+  const kk = { id: 'kk', name: 'KKday', url: 'https://www.kkday.com/zh-tw', status: 'failed', error: '網站啟用防機器人驗證，已停止擷取（不嘗試繞過）' };
+  const lion = { id: 'lion', name: '雄獅', url: 'https://www.liontravel.com/' };
+  const mp = (id, site, prices) => ({ id, site_id: site, status: 'done', source: 'manual', text_excerpt: null, meta: { manual: true, forUrl: 'https://www.kkday.com/zh-tw/product/561661', prices } });
+  const pages = [
+    mp('m1', 'kk', [{ product: '北海道富良野・美瑛一日遊', spec: '1日', price: 1560, originalPrice: 1800 }, { product: '旭山動物園一日遊', spec: '1日', price: 1566 }, { product: '小樽運河一日遊', price: 1493 }]),
+    mp('m2', 'kk', [{ product: '登別地獄谷一日遊', price: 2070 }, { product: '洞爺湖一日遊', price: 1990 }]),
+    mp('m3', 'lion', [{ product: '北海道富良野・美瑛一日遊', spec: '1日', price: 1999 }]),
+  ];
+  const s = fakeSearch({});
+  const out = await collectPricing({ project: { id: 'p', settings: {} }, sites: [kk, lion], pages, apiKey: 'k', search: s, verify: async () => ({ ok: false }), now: new Date('2026-12-27T00:00:00Z') });
+  const items = out.sites.kk.items;
+  assert.equal(items.length, 5);
+  assert.deepEqual(items[0], { siteId: 'kk', product: '北海道富良野・美瑛一日遊', spec: '1日', channel: 'manual', price: 1560, originalPrice: 1800, promoPrice: null, unit: null, conditions: null, currency: 'TWD', sourceUrl: 'https://www.kkday.com/zh-tw/product/561661', sourceType: 'manual', status: 'manual', pageId: 'm1', capturedAt: '2026-12-27T00:00:00.000Z' });
+  assert.equal(out.sites.kk.stats.sufficient, true, '手動價格計入價格區間');
+  assert.equal(out.sites.kk.manual, 5);
+  assert.deepEqual(out.groups.map((g) => [g.product, g.prices.map((p) => [p.siteId, p.price, p.manual])]), [['北海道富良野・美瑛一日遊', [['kk', 1560, true], ['lion', 1999, true]]]]);
+  assert.ok(!s.calls.some((q) => q.siteId === 'kk'), 'KKday 有 5 筆手動價格，不搜尋');
+  const vp = pricingPages(out);
+  assert.equal(vp.find((p) => p.site_id === 'kk').meta.offers.length, 5, '手動價格提供給品牌定位');
+  // 調價：手動價格與上次相比同樣適用
+  const next = await collectPricing({ project: { id: 'p', settings: {} }, sites: [kk, lion], pages: [mp('m1', 'kk', [{ product: '旭山動物園一日遊', spec: '1日', price: 1366 }])], apiKey: '', search: s, verify: async () => ({ ok: false }), now: new Date('2026-12-28T00:00:00Z'), previous: out });
+  assert.deepEqual(next.changes.map((c) => [c.product, c.from, c.to, c.manual]), [['旭山動物園一日遊', 1566, 1366, true]]);
+});

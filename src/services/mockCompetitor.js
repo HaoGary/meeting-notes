@@ -3,10 +3,11 @@
 // - AI 分析在預覽模式一律「尚未啟用」（沒有 Worker 與 OpenAI Key），不會產生分析結果
 // - 唯一有分析結果的是「示範專案」（demo: true），使用虛構網域，畫面會標示「示範資料」
 // 規則（驗證、狀態轉換、權限）與正式版 RPC 相同，見 docs/ai-competitor-analysis.md
-import { AGENTS, DEFAULT_SETTINGS, MAX_KEY_PAGES, MAX_MANUAL_SHOTS, MAX_SHOTS_PER_TARGET, validateShots, PAGE_CATEGORIES, originOf, parseKeyPages, validateManualFiles, validateProject, validateSettings } from '../features/competitor/constants';
+import { AGENTS, DEFAULT_SETTINGS, MAX_KEY_PAGES, MAX_MANUAL_SHOTS, MAX_SHOTS_PER_TARGET, validateShots, PAGE_CATEGORIES, originOf, parseKeyPages, validateManualFiles, validatePrices, validateProject, validateSettings } from '../features/competitor/constants';
 
 // 手動上傳的截圖（預覽模式）：只保留在這次瀏覽（object URL），重新整理後只剩線框示意
 const manualBlobs = new Map();
+const replacedBlobs = new Map(); // 更換截圖（系統擷取頁面）：id → { device: url }
 
 const uid = (p = 'ca') => `${p}${Math.random().toString(36).slice(2, 10)}`;
 const PAGE_MS = 650;     // 模擬：每頁擷取時間
@@ -330,7 +331,7 @@ export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }
         const id = uid('pg');
         let path = '/（手動上傳）'; try { if (it.forUrl) { const u = new URL(it.forUrl); path = u.pathname + u.search; } } catch { /* 保留預設 */ }
         s.pages.push({ id, siteId, projectId: p.id, url: `manual://${id}`, path, title: `${it.note || '手動上傳截圖'}${it.step ? `（步驟 ${it.step}）` : ''}`, category: it.category, depth: 1, source: 'manual', status: 'done',
-          httpStatus: null, error: null, textLength: 0, links: 0, images: 0, forms: 0, shots: [it.device || 'desktop'], note: it.note || null, forUrl: it.forUrl || null, crawledAt: Date.now() });
+          httpStatus: null, error: null, textLength: 0, links: 0, images: 0, forms: 0, shots: [it.device || 'desktop'], note: it.note || null, forUrl: it.forUrl || null, prices: validatePrices(it.prices || []).prices, crawledAt: Date.now() });
         try { if (typeof URL.createObjectURL === 'function') manualBlobs.set(id, URL.createObjectURL(it.file)); } catch { /* 沒有預覽 */ }
       }
       p.updatedAt = Date.now();
@@ -345,6 +346,58 @@ export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }
       const p = find(s, pg.projectId); tick(s, p);
       if (['crawling', 'analyzing'].includes(p.status)) throw new ApiError(409, '專案正在執行中');
       s.pages = s.pages.filter((x) => x.id !== pageId); manualBlobs.delete(pageId);
+      persist();
+      return { ok: true };
+    },
+    // 編輯手動頁面（與正式版 ca_update_manual_page 相同規則）
+    async updateManualPage(projectId, siteId, pageId, patch = {}, file = null) {
+      await guard('ai.competitor_manage'); await delay(150);
+      const s = store(); const pg = s.pages.find((x) => x.id === pageId);
+      if (!pg) throw new ApiError(404, '找不到這個頁面', { code: 'NOT_FOUND' });
+      if (pg.source !== 'manual') throw new ApiError(422, '只能編輯手動上傳的截圖', { code: 'VALIDATION' });
+      const p = find(s, pg.projectId); tick(s, p);
+      if (p.demo) throw new ApiError(409, '示範專案不能編輯');
+      if (['crawling', 'analyzing'].includes(p.status)) throw new ApiError(409, '專案正在執行中，請完成後再編輯');
+      if (file) { const err = validateManualFiles([file], 0, 1); if (err) throw new ApiError(422, err, { code: 'VALIDATION' }); }
+      const pr = validatePrices(patch.prices || []); if (pr.error) throw new ApiError(422, pr.error, { code: 'VALIDATION' });
+      if (patch.category && !PAGE_CATEGORIES[patch.category]) throw new ApiError(422, '請選擇頁面類型', { code: 'VALIDATION' });
+      const site = s.sites.find((x) => x.id === pg.siteId);
+      if (patch.forUrl && p.settings.mode !== 'shots' && originOf(patch.forUrl)?.replace(/\/\/www\./, '//') !== site.origin.replace(/\/\/www\./, '//')) throw new ApiError(422, '原始網址需與網站同網域', { code: 'VALIDATION' });
+      let path = '/（手動上傳）'; try { if (patch.forUrl) { const u = new URL(patch.forUrl); path = u.pathname + u.search; } } catch { /* 保留預設 */ }
+      Object.assign(pg, { category: patch.category || pg.category, shots: [patch.device || pg.shots[0] || 'desktop'], note: patch.note || null, forUrl: patch.forUrl || null, path, title: patch.note || '手動上傳截圖', prices: pr.prices });
+      if (file) { try { if (typeof URL.createObjectURL === 'function') manualBlobs.set(pageId, URL.createObjectURL(file)); } catch { /* 沒有預覽 */ } }
+      p.updatedAt = Date.now(); persist();
+      return { ok: true };
+    },
+    // 更換系統擷取頁面的截圖
+    async replacePageShot(projectId, siteId, pageId, device, file) {
+      await guard('ai.competitor_manage'); await delay(150);
+      const s = store(); const pg = s.pages.find((x) => x.id === pageId);
+      if (!pg) throw new ApiError(404, '找不到這個頁面', { code: 'NOT_FOUND' });
+      if (pg.source === 'manual') throw new ApiError(422, '手動上傳的截圖請用編輯更換', { code: 'VALIDATION' });
+      if (pg.status !== 'done') throw new ApiError(422, '擷取失敗的頁面請用手動上傳', { code: 'VALIDATION' });
+      const p = find(s, pg.projectId); tick(s, p);
+      if (p.demo) throw new ApiError(409, '示範專案不能更換截圖');
+      if (['crawling', 'analyzing'].includes(p.status)) throw new ApiError(409, '專案正在執行中，請完成後再更換');
+      const err = validateManualFiles([file], 0, 1); if (err) throw new ApiError(422, err, { code: 'VALIDATION' });
+      pg.replaced = [...new Set([...(pg.replaced || []), device])];
+      if (!pg.shots.includes(device)) pg.shots = [...pg.shots, device];
+      try { if (typeof URL.createObjectURL === 'function') replacedBlobs.set(pageId, { ...(replacedBlobs.get(pageId) || {}), [device]: URL.createObjectURL(file) }); } catch { /* 沒有預覽 */ }
+      p.updatedAt = Date.now(); persist();
+      return { ok: true };
+    },
+    // 刪除系統擷取的頁面
+    async removePage(pageId) {
+      await guard('ai.competitor_manage'); await delay(120);
+      const s = store(); const pg = s.pages.find((x) => x.id === pageId);
+      if (!pg) throw new ApiError(404, '找不到這個頁面', { code: 'NOT_FOUND' });
+      if (pg.source === 'manual') throw new ApiError(422, '手動上傳的截圖請用刪除截圖', { code: 'VALIDATION' });
+      const p = find(s, pg.projectId); tick(s, p);
+      if (p.demo) throw new ApiError(409, '示範專案不能刪除頁面');
+      if (['crawling', 'analyzing'].includes(p.status)) throw new ApiError(409, '專案正在執行中');
+      s.pages = s.pages.filter((x) => x.id !== pageId); replacedBlobs.delete(pageId);
+      const site = s.sites.find((x) => x.id === pg.siteId);
+      if (site) { const rest = s.pages.filter((x) => x.siteId === site.id && x.source !== 'manual'); site.pagesDone = rest.filter((x) => x.status === 'done').length; site.pagesFailed = rest.filter((x) => x.status === 'failed').length; }
       persist();
       return { ok: true };
     },
@@ -366,7 +419,7 @@ export function createCompetitorApi({ getDb, persist, me, can, delay, ApiError }
       const s = store(); const p = find(s, id); tick(s, p);
       const ids = new Set(sitesOf(s, id).filter((x) => !siteId || x.id === siteId).map((x) => x.id));
       return structuredClone(s.pages.filter((x) => ids.has(x.siteId)).sort((a, b) => (a.depth - b.depth) || a.path.localeCompare(b.path)))
-        .map((x) => (manualBlobs.has(x.id) ? { ...x, shotUrls: { [x.shots[0]]: manualBlobs.get(x.id) } } : x));
+        .map((x) => (manualBlobs.has(x.id) ? { ...x, shotUrls: { [x.shots[0]]: manualBlobs.get(x.id) } } : replacedBlobs.has(x.id) ? { ...x, shotUrls: { ...(x.shotUrls || {}), ...replacedBlobs.get(x.id) } } : x));
     },
     async startMarketInsight(id) {
       await guard('ai.competitor_manage'); await delay(150);

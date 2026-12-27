@@ -19,7 +19,7 @@ describe('品牌與產品定位', () => {
 });
 
 // 價格來源：價格區間至少 2 個品牌有資料才顯示；來源說明計算已驗證與待確認
-import { rangeRows, sourceSummary } from '../../src/features/competitor/PricingBlocks.jsx';
+import { rangeRows, sourceSummary, missingSites } from '../../src/features/competitor/PricingBlocks.jsx';
 describe('價格來源（畫面）', () => {
   const sites = [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }];
   const st = { sufficient: true, min: 1, p25: 2, median: 3, p75: 4, max: 5 };
@@ -29,6 +29,11 @@ describe('價格來源（畫面）', () => {
     expect(rangeRows(null, sites)).toEqual([]);
   });
   it('來源說明：已驗證筆數與待確認來源數', () => {
-    expect(sourceSummary({ sites: { a: { items: [{}, {}], sources: [{ status: 'verified' }, { status: 'unverified' }, { status: 'no_price' }] } } })).toEqual({ verified: 2, pending: 1 });
+    expect(sourceSummary({ sites: { b: { items: [{ status: 'manual' }] } } }).manual).toBe(1);
+    expect(sourceSummary({ sites: { a: { items: [{}, {}], sources: [{ status: 'verified' }, { status: 'unverified' }, { status: 'no_price' }] } } })).toEqual({ verified: 2, manual: 0, pending: 1 });
+  });
+  it('未取得價格的品牌與原因', () => {
+    const p = { sites: { a: { stats: { sufficient: true } }, b: { stats: { sufficient: false }, skipped: '官網擷取被防機器人驗證擋下' }, c: { stats: { sufficient: false }, sources: [{ status: 'unverified' }] } } };
+    expect(missingSites(p, [...sites, { id: 'c', name: 'C' }])).toEqual([{ name: 'B', reason: '官網擋自動讀取' }, { name: 'C', reason: '來源頁無法讀取' }]);
   });
 });

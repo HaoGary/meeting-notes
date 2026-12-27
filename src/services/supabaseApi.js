@@ -423,6 +423,14 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
     },
     competitor: (() => {
       const ASSETS = 'competitor-assets';
+      // 上傳一張截圖到手動截圖路徑（編輯、更換共用）
+      const uploadShot = async (projectId, siteId, file) => {
+        const err = validateManualFiles([file], 0, 1); if (err) throw new ApiError(422, err);
+        const path = `${projectId}/manual/${siteId}/${crypto.randomUUID()}.${MANUAL_TYPES[file.type]}`;
+        const { error } = await sb.storage.from(ASSETS).upload(path, file, { contentType: file.type, upsert: false });
+        if (error) throw new ApiError(400, `截圖上傳失敗：${error.message}`);
+        return path;
+      };
       let lastWake = 0;
       const wake = async () => { lastWake = Date.now(); try { await sb.functions.invoke('competitor-dispatch', { body: {} }); } catch { /* Worker 尚未部署：任務留在佇列 */ } };
       const dispatch = async (res) => { if (res?.dispatch) await wake(); return res; };
@@ -465,13 +473,26 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
               if (error) throw new ApiError(400, `「${it.file.name}」上傳失敗：${error.message}`);
               uploaded.push(path);
             }
-            return await rpc('ca_add_manual_page', { p_site: siteId, p_items: items.map((it, i) => ({ path: uploaded[i], device: it.device, category: it.category, note: it.note || null, forUrl: it.forUrl || null, step: it.step ?? null })) });
+            return await rpc('ca_add_manual_page', { p_site: siteId, p_items: items.map((it, i) => ({ path: uploaded[i], device: it.device, category: it.category, note: it.note || null, forUrl: it.forUrl || null, step: it.step ?? null, ...(it.prices?.length ? { prices: it.prices } : {}) })) });
           } catch (e) {
             if (uploaded.length) await sb.storage.from(ASSETS).remove(uploaded).catch(() => {});
             throw e;
           }
         },
         removeManualPage: (pageId) => rpc('ca_remove_manual_page', { p_page: pageId }),
+        // 編輯手動頁面（類型、裝置、說明、網址、價格），file：更換截圖
+        async updateManualPage(projectId, siteId, pageId, patch, file = null) {
+          const path = file ? await uploadShot(projectId, siteId, file) : null;
+          try { return await rpc('ca_update_manual_page', { p_page: pageId, p_patch: { ...patch, ...(path ? { path } : {}) } }); }
+          catch (e) { if (path) await sb.storage.from(ASSETS).remove([path]).catch(() => {}); throw e; }
+        },
+        // 更換系統擷取頁面的截圖（指定裝置）
+        async replacePageShot(projectId, siteId, pageId, device, file) {
+          const path = await uploadShot(projectId, siteId, file);
+          try { return await rpc('ca_replace_page_shot', { p_page: pageId, p_device: device, p_path: path }); }
+          catch (e) { await sb.storage.from(ASSETS).remove([path]).catch(() => {}); throw e; }
+        },
+        removePage: (pageId) => rpc('ca_remove_page', { p_page: pageId }),
         // noCache：不使用單站分析快取（只在勾選時傳，未更新資料庫時一般分析仍可用）
         startAnalysis: async (id, { noCache = false } = {}) => dispatch(await rpc('ca_start_analysis', noCache ? { p_id: id, p_no_cache: true } : { p_id: id })),
         startMarketInsight: async (id) => dispatch(await rpc('ca_start_market_insight', { p_id: id })),

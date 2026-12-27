@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { offersFromJsonLd, priceCandidates, priceStats } from '../agents/prices.js';
 
 export const PRICING = {
-  minOfficial: 5, maxBrands: 4, maxSources: 3, cacheDays: 7, changePct: 10, maxGroups: 3,
+  minOfficial: 5, maxBrands: 4, maxSources: 3, cacheDays: 7, changePct: 10, maxGroups: 3, blockedDays: 30,
   monthlyMax: Number(process.env.CA_SERPER_MONTHLY_MAX) || 500,
   gl: 'tw', hl: 'zh-tw',
   // 官方線上點餐／購物平台（分店頁面會再檢查品牌名稱）；外送平台不採用
@@ -16,6 +16,10 @@ export const PRICING = {
 
 const bare = (h) => String(h || '').toLowerCase().replace(/^www\./, '');
 const hostOf = (u) => { try { return bare(new URL(u).hostname); } catch { return ''; } };
+// 不會有價格的頁面（需登入或交易流程）
+const NO_PRICE_PATH = /\/(order|orders|orderlist|member|members|account|accounts|my-?account|mypage|login|signin|sign-in|signup|register|cart|checkout|wishlist)(\/|$)/i;
+const pathOf = (u) => { try { return new URL(u).pathname; } catch { return ''; } };
+const BLOCKED = /防機器人驗證/;
 const squash = (s) => String(s || '').toLowerCase().replace(/[\s.．·・\-_]/g, '');
 
 /** 搜尋關鍵字（程式產生）：品牌＋價目表、品牌＋線上點餐 價格；零售業加 Google Shopping */
@@ -36,6 +40,7 @@ export function pickSources(links, site, { domains = PRICING.domains, max = PRIC
     const url = l.link || l.url; const h = hostOf(url); if (!h) continue;
     const channel = h === own || h.endsWith(`.${own}`) ? 'official' : domains.some((d) => h === d || h.endsWith(`.${d}`)) ? 'official_order' : null;
     if (!channel) continue;
+    if (NO_PRICE_PATH.test(pathOf(url))) continue; // 訂單、會員、登入、購物車：不會有價格
     let key = url; try { const u = new URL(url); key = `${bare(u.hostname)}${u.pathname.replace(/\/$/, '')}`; } catch { /* 原樣 */ }
     if (seen.has(key)) continue; seen.add(key);
     out.push({ url, title: String(l.title || '').slice(0, 120), channel });
@@ -81,16 +86,17 @@ export function itemsFromPage(page, { site, source, now = new Date().toISOString
   return priceCandidates(page.text).map((c) => ({ ...base, product: null, spec: null, price: c.value, promoPrice: c.promo ? c.value : null }));
 }
 
-const chClass = (c) => (c === 'shopping' ? 'shopping' : 'official'); // 官網與官方點餐平台都是官方定價
+const chClass = (c) => (c === 'shopping' ? 'shopping' : 'official'); // 官網、官方點餐平台、手動輸入（官網頁面截圖）都視為官方定價
+const usableItem = (i) => (i.status === 'verified' || i.status === 'manual') && Number.isFinite(i.price);
 const keyOf = (x) => `${normName(x.product)}|${x.spec || ''}|${chClass(x.channel)}`;
 
 /** 同名稱、同規格、同通路且至少 2 個品牌才比較；同品牌取最低價 */
 export function compareGroups(items, { max = PRICING.maxGroups } = {}) {
   const by = new Map();
-  for (const x of items.filter((i) => i.status === 'verified' && i.product && Number.isFinite(i.price))) {
+  for (const x of items.filter((i) => usableItem(i) && i.product)) {
     const k = keyOf(x); const g = by.get(k) || { product: x.product.replace(/【[^】]*】/g, '').trim(), spec: x.spec || null, channel: chClass(x.channel), per: new Map() };
     const cur = g.per.get(x.siteId);
-    if (!cur || x.price < cur.price) g.per.set(x.siteId, { siteId: x.siteId, price: x.price, sourceUrl: x.sourceUrl, conditions: x.conditions || null });
+    if (!cur || x.price < cur.price) g.per.set(x.siteId, { siteId: x.siteId, price: x.price, sourceUrl: x.sourceUrl, conditions: x.conditions || null, ...(x.status === 'manual' ? { manual: true, pageId: x.pageId || null } : {}) });
     by.set(k, g);
   }
   return [...by.values()].filter((g) => g.per.size >= 2)
@@ -102,20 +108,28 @@ export function compareGroups(items, { max = PRICING.maxGroups } = {}) {
 /** 調價：與上次同商品、同規格、同通路的價格比較，變動 ≥ 10% 才列出 */
 export function priceChanges(prev = [], curr = [], pct = PRICING.changePct) {
   const was = new Map();
-  for (const x of prev.filter((i) => i.status === 'verified' && i.product)) { const k = `${x.siteId}|${keyOf(x)}`; if (!was.has(k) || x.price < was.get(k).price) was.set(k, x); }
+  for (const x of prev.filter((i) => usableItem(i) && i.product)) { const k = `${x.siteId}|${keyOf(x)}`; if (!was.has(k) || x.price < was.get(k).price) was.set(k, x); }
   const out = []; const seen = new Set();
-  for (const x of curr.filter((i) => i.status === 'verified' && i.product)) {
+  for (const x of curr.filter((i) => usableItem(i) && i.product)) {
     const k = `${x.siteId}|${keyOf(x)}`; const p = was.get(k); if (!p || seen.has(k)) continue; seen.add(k);
     const d = Math.round(((x.price - p.price) / p.price) * 1000) / 10;
-    if (Math.abs(d) >= pct) out.push({ siteId: x.siteId, product: x.product, spec: x.spec || null, from: p.price, to: x.price, pct: d, sourceUrl: x.sourceUrl });
+    if (Math.abs(d) >= pct) out.push({ siteId: x.siteId, product: x.product, spec: x.spec || null, from: p.price, to: x.price, pct: d, sourceUrl: x.sourceUrl, ...(x.status === 'manual' || p.status === 'manual' ? { manual: true } : {}) });
   }
   return out.sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct));
+}
+
+/** 手動輸入的價格（手動上傳頁面的 meta.prices）：標示 manual，附截圖頁與原始網址 */
+export function manualItems(pages, siteId, now = new Date().toISOString()) {
+  return pages.filter((p) => p.site_id === siteId && p.source === 'manual' && p.status === 'done' && Array.isArray(p.meta?.prices))
+    .flatMap((p) => p.meta.prices.filter((x) => x?.product && Number.isFinite(Number(x.price))).map((x) => ({
+      siteId, product: String(x.product), spec: x.spec || specOf(x.product), channel: 'manual', price: Number(x.price), originalPrice: Number.isFinite(Number(x.originalPrice)) && x.originalPrice != null ? Number(x.originalPrice) : null,
+      promoPrice: null, unit: null, conditions: null, currency: 'TWD', sourceUrl: p.meta.forUrl || null, sourceType: 'manual', status: 'manual', pageId: p.id, capturedAt: now })));
 }
 
 /** 已驗證的外部價格 → 虛擬頁面（只提供價格統計，不當成依據頁面） */
 export function pricingPages(pricing) {
   return Object.entries(pricing?.sites || {}).map(([siteId, s]) => {
-    const offers = (s.items || []).filter((i) => i.status === 'verified' && Number.isFinite(i.price)).map((i) => ({ name: i.product || `${i.price}`, low: i.price, high: i.price }));
+    const offers = (s.items || []).filter(usableItem).map((i) => ({ name: i.product || `${i.price}`, low: i.price, high: i.price }));
     return offers.length ? { id: `pricing:${siteId}`, site_id: siteId, status: 'done', source: 'pricing', virtual: true, text_excerpt: null, meta: { offers } } : null;
   }).filter(Boolean);
 }
@@ -130,7 +144,18 @@ export async function collectPricing({ project, sites, pages = [], apiKey, searc
   const real = sites.filter((s) => !/^shots:/.test(s.url || s.origin || ''));
   const sitePages = (id) => pages.filter((p) => p.site_id === id);
   const official = Object.fromEntries(real.map((s) => [s.id, priceStats(sitePages(s.id))]));
-  const need = real.filter((s) => official[s.id].count < PRICING.minOfficial).map((s) => s.id);
+  // 不浪費搜尋：官網擷取被防機器人驗證擋下，或上次搜到的來源頁都被擋（30 天內）→ 搜到也讀不到，不搜尋
+  const skipped = {};
+  for (const s of real) {
+    const prev = previous?.sites?.[s.id];
+    const prevSrc = prev?.sources || [];
+    if (s.status === 'failed' && BLOCKED.test(s.error || '')) skipped[s.id] = { reason: '官網擷取被防機器人驗證擋下，搜到的官網頁面也無法讀取，未搜尋', at: at };
+    else if (prev?.blockedAt && now - new Date(prev.blockedAt) < PRICING.blockedDays * 864e5) skipped[s.id] = { reason: prev.skipped || '上次搜到的來源頁都被防機器人驗證擋下，未搜尋', at: prev.blockedAt };
+    else if (prevSrc.length && prevSrc.every((x) => x.status === 'unverified' && BLOCKED.test(x.error || ''))) skipped[s.id] = { reason: '上次搜到的來源頁都被防機器人驗證擋下，未搜尋', at: at };
+  }
+  const manual = Object.fromEntries(real.map((s) => [s.id, manualItems(pages, s.id, at)]));
+  const enough = (id) => official[id].count + manual[id].length >= PRICING.minOfficial; // 手動輸入的價格也算
+  const need = real.filter((s) => !enough(s.id) && !skipped[s.id]).map((s) => s.id);
   const shopping = project?.settings?.priceShopping === true || (project?.industries?.codes || []).some((c) => /^47/.test(String(c)));
   const qs = apiKey ? buildPriceQueries({ sites: real, need, shopping }) : [];
   const key = queriesKey(qs);
@@ -153,7 +178,7 @@ export async function collectPricing({ project, sites, pages = [], apiKey, searc
   const out = {};
   for (const s of real) {
     const links = results.filter((r) => r.siteId === s.id).flatMap((r) => r.links.map((l) => ({ ...l, kind: r.kind })));
-    const sources = []; const items = [];
+    const sources = []; const items = [...manual[s.id]];
     for (const src of pickSources(links, s)) {
       let page = null;
       try { page = await verify(src.url); } catch (e) { page = { ok: false, error: String(e?.message || e).slice(0, 120) }; }
@@ -162,7 +187,8 @@ export async function collectPricing({ project, sites, pages = [], apiKey, searc
       sources.push({ url: src.url, title: src.title, channel: src.channel, status: !page?.ok ? 'unverified' : got.length ? 'verified' : 'no_price', ...(page?.ok ? {} : { error: page?.error || '無法讀取來源頁' }), items: got.length });
     }
     const stats = priceStats([...sitePages(s.id), ...pricingPages({ sites: { [s.id]: { items } } })]);
-    out[s.id] = { official: { count: official[s.id].count, structured: official[s.id].structured }, searched: need.includes(s.id) && qs.some((q) => q.siteId === s.id), sources, items, stats };
+    out[s.id] = { official: { count: official[s.id].count, structured: official[s.id].structured }, manual: manual[s.id].length, searched: need.includes(s.id) && qs.some((q) => q.siteId === s.id), sources, items, stats,
+      ...(skipped[s.id] && !enough(s.id) ? { skipped: skipped[s.id].reason, blockedAt: skipped[s.id].at } : {}) };
   }
   const allItems = Object.values(out).flatMap((x) => x.items);
   const prevItems = Object.values(previous?.sites || {}).flatMap((x) => x.items || []);

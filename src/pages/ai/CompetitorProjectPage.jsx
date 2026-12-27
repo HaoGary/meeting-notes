@@ -25,7 +25,7 @@ import SitesTab from '../../features/competitor/SitesTab';
 import FlowPlanTab from '../../features/competitor/FlowPlan';
 import ResultsTab from '../../features/competitor/ResultsTab';
 import ReportTab from '../../features/competitor/ReportTab';
-import ManualUploadDialog from '../../features/competitor/ManualUploadDialog';
+import ManualUploadDialog, { ReplaceShotDialog } from '../../features/competitor/ManualUploadDialog';
 import ShotsOverview from '../../features/competitor/ShotsOverview';
 import MarketTab from '../../features/competitor/MarketTab';
 import ThreatTab from '../../features/competitor/ThreatTab';
@@ -72,6 +72,9 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
   const [keyErr, setKeyErr] = useState('');
   const [manual, setManual] = useState(null); // 手動上傳截圖：{ site, defaults }
   const [delPage, setDelPage] = useState(null); // 刪除手動截圖
+  const [editPage, setEditPage] = useState(null); // 編輯手動截圖：{ page, site }
+  const [replace, setReplace] = useState(null); // 更換系統擷取的截圖：{ page, site, device }
+  const [delCrawled, setDelCrawled] = useState(null); // 刪除系統擷取的頁面
   // 截圖分析：沒有功能流程分頁，「網站截圖」改為「截圖」
   const tabs = p && isShotsProject(p) ? TABS.filter((t) => !['function', 'market', 'threats'].includes(t.key)).map((t) => (t.key === 'sites' ? { ...t, label: '截圖' } : t)) : TABS;
   const tab = tabs.find((t) => t.key === (TAB_ALIAS[tabKey] || tabKey)) ? (TAB_ALIAS[tabKey] || tabKey) : 'overview';
@@ -221,7 +224,8 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
   const body = () => {
     if (tab === 'overview' && shotsMode) return <ShotsOverview project={p} config={config} pages={pages} onManual={canCrawl ? openManual : null} />;
     if (tab === 'overview') return <OverviewTab project={p} config={config} hasReport={!!results?.report} pages={pages} onAddKeyPages={canCrawl ? openKey : null} onManual={canCrawl ? openManual : null} api={api.competitor} />;
-    if (tab === 'sites') return pages ? <SitesTab project={p} pages={pages} onManual={canCrawl ? openManual : null} onRemoveManual={canCrawl ? setDelPage : null} /> : loadErr.pages ? loadFailed('pages') : <CircularProgress size={24} />;
+    if (tab === 'sites') return pages ? <SitesTab project={p} pages={pages} onManual={canCrawl ? openManual : null} onRemoveManual={canCrawl ? setDelPage : null}
+      onEditManual={canCrawl ? (page, site) => setEditPage({ page, site }) : null} onReplaceShot={canCrawl ? (page, site, device) => setReplace({ page, site, device }) : null} onRemovePage={canCrawl ? setDelCrawled : null} /> : loadErr.pages ? loadFailed('pages') : <CircularProgress size={24} />;
     if (tab === 'market') {
       const insightCtl = {
         canRun: canManage && !p.demo, running: busy && p.status === 'analyzing',
@@ -297,6 +301,24 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
     setActing(true);
     try { await api.competitor.removeManualPage(pg.id); toast('已刪除手動截圖'); await Promise.all([load(), fetchPages()]); } catch (e) { toast(e.message, 'error'); } finally { setActing(false); }
   };
+  const reloadAll = () => Promise.all([load(), fetchPages()]);
+  const saveEdit = async ({ patch, file }) => {
+    const { page: pg, site } = editPage;
+    setActing(true);
+    try { await api.competitor.updateManualPage(p.id, site.id, pg.id, patch, file); toast(`已更新截圖${p.runNo ? '，重新分析後套用' : ''}`); setEditPage(null); await reloadAll(); }
+    catch (e) { toast(e.message, 'error'); } finally { setActing(false); }
+  };
+  const saveReplace = async (file) => {
+    const { page: pg, site, device } = replace;
+    setActing(true);
+    try { await api.competitor.replacePageShot(p.id, site.id, pg.id, device, file); toast(`已更換截圖${p.runNo ? '，重新分析後套用' : ''}`); setReplace(null); await reloadAll(); }
+    catch (e) { toast(e.message, 'error'); } finally { setActing(false); }
+  };
+  const removeCrawled = async () => {
+    const pg = delCrawled; setDelCrawled(null);
+    setActing(true);
+    try { await api.competitor.removePage(pg.id); toast('已刪除頁面'); await reloadAll(); } catch (e) { toast(e.message, 'error'); } finally { setActing(false); }
+  };
   const manualCount = (siteId) => (pages || []).filter((x) => x.siteId === siteId && x.source === 'manual').length;
 
   const saveScope = async () => {
@@ -368,6 +390,11 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
         <FormControlLabel sx={{ mt: 1 }} control={<Checkbox checked={noCache} onChange={(e) => setNoCache(e.target.checked)} />} label={<Typography fontSize={13.5}>不使用快取，全部重新分析</Typography>} />
       </AppDialog>
       <ManualUploadDialog open={!!manual} site={manual?.site} defaults={manual?.defaults} existing={manual ? manualCount(manual.site.id) : 0} shots={shotsMode} max={shotsMode ? MAX_SHOTS_PER_TARGET : MAX_MANUAL_SHOTS} busy={acting} onClose={() => setManual(null)} onSubmit={saveManual} />
+      <ManualUploadDialog open={!!editPage} site={editPage?.site} page={editPage?.page} preview={editPage ? editPage.page.shotUrls?.[editPage.page.shots?.[0]] : null} shots={shotsMode} busy={acting} onClose={() => setEditPage(null)} onSubmit={saveEdit} />
+      <ReplaceShotDialog open={!!replace} page={replace?.page} device={replace?.device} busy={acting} onClose={() => setReplace(null)} onSubmit={saveReplace} />
+      <ConfirmDialog open={!!delCrawled} title="刪除頁面" confirmText="刪除" onClose={() => setDelCrawled(null)} onConfirm={removeCrawled}>
+        <Typography fontSize={13.5} lineHeight={1.7}>刪除「{delCrawled?.title || delCrawled?.path}」與截圖，無法復原。重新擷取時可能再次擷取到。</Typography>
+      </ConfirmDialog>
       <ConfirmDialog open={!!delPage} title="刪除手動截圖" confirmText="刪除" onClose={() => setDelPage(null)} onConfirm={removeManual}>
         <Typography fontSize={13.5} lineHeight={1.7}>刪除「{delPage?.title || delPage?.path}」與截圖檔案，無法復原。已產生的分析結果不受影響。</Typography>
       </ConfirmDialog>

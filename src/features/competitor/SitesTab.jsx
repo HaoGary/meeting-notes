@@ -25,7 +25,7 @@ export function SitePicker({ sites, value, onChange }) {
 // 擷取訊息精簡顯示（完整內容滑過時看）
 const shortError = (e) => (/標題相同/.test(e) ? '重複頁面，已略過' : /沒有內容/.test(e) ? '沒有內容，已略過' : e);
 
-export default function SitesTab({ project: p, pages, onManual, onRemoveManual }) {
+export default function SitesTab({ project: p, pages, onManual, onRemoveManual, onEditManual, onReplaceShot, onRemovePage }) {
   const { isDesktop } = useDevice();
   const [siteId, setSiteId] = useState(p.sites[0]?.id);
   const [cat, setCat] = useState('');
@@ -109,11 +109,26 @@ export default function SitesTab({ project: p, pages, onManual, onRemoveManual }
                       <Button size="small" variant="outlined" onClick={() => onManual(site, { category: page.category === 'other' ? undefined : page.category, forUrl: /^https?:/.test(page.url) ? page.url : '' })}>手動上傳</Button>
                     </Stack>
                   ))}
-                {page.source === 'manual' && (
+                {page.source === 'manual' && (<>
                   <Stack direction="row" alignItems="center" gap={1} mb={1.25} flexWrap="wrap">
                     <Tag tone="brand" label="手動上傳" />
                     <Typography fontSize={12.5} color="text.secondary" flex={1} minWidth={0} noWrap title={page.forUrl || ''}>{page.forUrl ? `原始網址：${page.forUrl}` : '沒有原始網址'}</Typography>
+                    {onEditManual && <Button size="small" onClick={() => onEditManual(page, site)}>編輯</Button>}
                     {onRemoveManual && <Button size="small" color="error" onClick={() => onRemoveManual(page)}>刪除</Button>}
+                  </Stack>
+                  {page.prices?.length > 0 && (
+                    <Box mb={1.25} data-testid="manual-price-list">
+                      <Typography fontSize={12.5} color="text.secondary">手動輸入價格</Typography>
+                      {page.prices.map((x, i) => <Typography key={i} fontSize={13.5} sx={{ fontVariantNumeric: 'tabular-nums' }}>{x.product}{x.spec ? `（${x.spec}）` : ''}：NT${Number(x.price).toLocaleString('zh-TW')}{x.originalPrice ? `（原價 NT$${Number(x.originalPrice).toLocaleString('zh-TW')}）` : ''}</Typography>)}
+                    </Box>
+                  )}
+                </>)}
+                {page.source !== 'manual' && (onReplaceShot || onRemovePage) && (
+                  <Stack direction="row" alignItems="center" gap={1} mb={1.25} flexWrap="wrap" data-testid="page-actions">
+                    {page.replaced?.includes(device) ? <Tag tone="info" label="已更換截圖" /> : null}
+                    <Box flex={1} />
+                    {onReplaceShot && page.status === 'done' && <Button size="small" onClick={() => onReplaceShot(page, site, device)}>更換截圖</Button>}
+                    {onRemovePage && <Button size="small" color="error" onClick={() => onRemovePage(page)}>刪除</Button>}
                   </Stack>
                 )}
                 <ShotFrame page={page} device={page.source === 'manual' ? page.shots?.[0] || device : device} />
