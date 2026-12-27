@@ -113,10 +113,11 @@ export function createRuntime({ store, projectId, runNo, budgetUsd, pricing, cal
       if (prev?.data?._fp === spec._fp) {
         const note = `沿用第 ${prev.run_no} 次分析的結果（輸入內容相同）`;
         const now = new Date().toISOString();
-        await store.saveResult({ project_id: projectId, run_no: runNo, agent: spec.agent, site_id: null, data: prev.data });
+        const data = spec.refresh ? spec.refresh(prev.data, { cached: true }) : prev.data; // 例如定位：畫面的價格統計換成最新數字
+        await store.saveResult({ project_id: projectId, run_no: runNo, agent: spec.agent, site_id: null, data });
         await finish({ status: 'done', started_at: now, cost_usd: 0, tokens_in: 0, tokens_out: 0, tokens_cached: 0, note, error: null });
         log(`[cache] ${spec.agent} ${note}`);
-        return { status: 'done', data: prev.data, costUsd: 0, note, cached: true };
+        return { status: 'done', data, costUsd: 0, note, cached: true };
       }
     }
     // 預算預檢（以輸出上限計），超過就停止整次分析的後續呼叫
@@ -161,6 +162,7 @@ export function createRuntime({ store, projectId, runNo, budgetUsd, pricing, cal
         if (data && '_dropped' in data) { const { _dropped, ...rest } = data; data = rest; }
         const gaps = [...(spec.gaps || []), ...(Array.isArray(data?.dataGaps) ? data.dataGaps : [])];
         data = { ...data, dataGaps: [...new Set(gaps)], model: spec.model, ...(spec._fp ? { _fp: spec._fp } : {}) };
+        if (spec.refresh) data = spec.refresh(data, { cached: false });
         await store.saveResult({ project_id: projectId, run_no: runNo, agent: spec.agent, site_id: spec.siteId || null, data });
         await finish({ status: 'done', tokens_in: tokens.input, tokens_cached: tokens.cached, tokens_out: tokens.output, cost_usd: round(cost), note: notes.join('；') || null, error: null });
         log(`[agent] ${spec.agent}${spec.siteId ? ` ${spec.siteId}` : ''} 完成 US$${cost.toFixed(4)}（in ${tokens.input} / cached ${tokens.cached} / out ${tokens.output}）${notes.length ? `｜${notes.join('；')}` : ''}`);

@@ -96,10 +96,18 @@ const usableResearch = (d) => !!d && !d.insufficient && (String(d.summary || '')
  * 輸入資料（程式整理）：W／PR／PM／K／U 編號，每個編號屬於一個網站
  * research: { siteId: data }；voc: collectVoc 的結果（可為 null）
  */
-export function buildSources({ project, sites, research = {}, voc = null, pages = [] }) {
+/** 價格統計差距都在 10% 內（筆數、中位數、四分位數）→ 視為沒有實質變化 */
+export const PRICE_STABLE = 0.1;
+export function priceNear(a, b, tol = PRICE_STABLE) {
+  if (!a?.sufficient || !b?.sufficient) return false;
+  return ['count', 'median', 'p25', 'p75'].every((k) => Number.isFinite(a[k]) && Number.isFinite(b[k]) && Math.abs(a[k] - b[k]) <= tol * Math.max(Math.abs(b[k]), 1));
+}
+
+export function buildSources({ project, sites, research = {}, voc = null, pages = [], prevPrices = null }) {
   const codes = new Map(); const lines = []; let w = 0; let pr = 0; let pm = 0; let k = 0; let u = 0;
   const add = (code, siteId, line, evidence) => { codes.set(code, { siteId, kind: code.replace(/\d+$/, ''), evidence }); lines.push(line); };
-  const prices = {}; const promos = {};
+  const prices = {}; const promos = {}; const inputs = {};
+  const pageIds = new Set(pages.map((p) => p.id));
   for (const s of sites) {
     const d = research[s.id];
     const sp = pages.filter((p) => p.site_id === s.id && p.status === 'done' && !p.virtual); // 外部價格的虛擬頁面不算網站頁面
@@ -115,7 +123,11 @@ export function buildSources({ project, sites, research = {}, voc = null, pages 
     }
     const st = priceStats(pages.filter((p) => p.site_id === s.id));
     prices[s.id] = st;
-    if (st.sufficient) { const c = `PR${++pr}`; add(c, s.id, `${c}｜${name}｜價格統計｜${priceText(st)}`, [{ type: 'price', siteId: s.id }, ...st.pages.slice(0, 3).map((pageId) => ({ type: 'page', pageId }))]); }
+    // 價格小幅變動（例如分店商品上下架）：送給 AI 的價格統計沿用上次，避免定位與後續分析整串重跑；畫面仍顯示最新數字
+    const prev = prevPrices?.[s.id];
+    const use = priceNear(st, prev) ? { ...prev, pages: (prev.pages || []).filter((id) => pageIds.has(id)) } : st;
+    inputs[s.id] = use;
+    if (use.sufficient) { const c = `PR${++pr}`; add(c, s.id, `${c}｜${name}｜價格統計｜${priceText(use)}`, [{ type: 'price', siteId: s.id }, ...use.pages.slice(0, 3).map((pageId) => ({ type: 'page', pageId }))]); }
     const ps = promoStats(pages.filter((p) => p.site_id === s.id));
     promos[s.id] = ps.total ? ps : null;
     if (ps.total) { const c = `PM${++pm}`; add(c, s.id, `${c}｜${name}｜促銷類型｜${promoText(ps)}`, ps.pages.slice(0, 3).map((pageId) => ({ type: 'page', pageId }))); }
@@ -136,19 +148,19 @@ export function buildSources({ project, sites, research = {}, voc = null, pages 
     const t = cut(st[key], 150); if (!t) continue;
     const c = `U${++u}`; add(c, own.id, `${c}｜${own.name}｜${label}｜${t}`, [{ type: 'setting', key, text: t }]);
   }
-  return { codes, lines, prices, promos };
+  return { codes, lines, prices, promos, inputs };
 }
 
 const NUMBER = /\d[\d,]{2,}|\d+\s*(%|％|萬|億|元|倍|成)/;
 const independentDomains = (refs, codes) => new Set(refs.map((r) => codes.get(r)?.evidence?.[0]).filter((e) => e?.type === 'voc' && !['ad', 'brand'].includes(e.sourceType)).map((e) => String(e.domain || e.url).replace(/^(www|m)\./, ''))).size;
 const promoOnly = (refs, codes) => refs.length > 0 && refs.every((r) => { const ev = codes.get(r)?.evidence?.[0]; return ev?.type === 'voc' && ['ad', 'brand'].includes(ev.sourceType); });
 
-export function buildPositioningSpec({ project, sites, research, voc, pages, pagesById, industryCodes = [], model, maxOutputTokens = 4000 }) {
+export function buildPositioningSpec({ project, sites, research, voc, pages, pagesById, industryCodes = [], model, maxOutputTokens = 4000, prevPrices = null }) {
   const axes = axesFor(industryCodes);
   const keyOf = Object.fromEntries(sites.map((s, i) => [s.id, `S${i + 1}`]));
   const keys = sites.map((s) => keyOf[s.id]);
   const base = { agent: 'positioning', siteId: null, model, maxOutputTokens, schema: positioningSchema(keys.length ? keys : ['S1'], axes.map((a) => a.key)), instructions: INSTRUCTIONS, evidenceFields: [], pagesById, reasoningEffort: 'low' };
-  const src = buildSources({ project, sites, research, voc, pages });
+  const src = buildSources({ project, sites, research, voc, pages, prevPrices });
   const covered = sites.filter((s) => [...src.codes.values()].some((c) => c.siteId === s.id && c.kind !== 'U'));
   if (sites.length < 2 || covered.length < 2) return { ...base, insufficient: '有定位資料（網站架構、價格或口碑）的網站少於 2 個', prices: src.prices };
   const text = [
@@ -219,6 +231,13 @@ export function buildPositioningSpec({ project, sites, research, voc, pages, pag
         sources: { voc: voc?.fetchedAt ? { fetchedAt: voc.fetchedAt, items: (voc.items || []).length } : null, prices: Object.values(src.prices).some((p) => p.sufficient) },
         dataGaps: [...new Set((o.dataGaps || []).map(clean).filter(Boolean))].slice(0, 5), _downgraded: downgraded,
       };
+    },
+    // 存檔前（含沿用快取）：畫面的價格統計換成最新數字；pricesInput 記錄送給 AI 的價格統計，作為下次「是否小幅變動」的比對基準
+    // （不在 postProcess 內，因此不影響快取指紋）
+    refresh: (d, { cached = false } = {}) => {
+      if (!d || d.insufficient || !Array.isArray(d.sites)) return d;
+      const pricesInput = cached ? (d.pricesInput || Object.fromEntries(d.sites.filter((x) => x.prices).map((x) => [x.siteId, x.prices]))) : src.inputs;
+      return { ...d, pricesInput, sites: d.sites.map((x) => ({ ...x, prices: src.prices[x.siteId] || null })), ...(d.sources ? { sources: { ...d.sources, prices: Object.values(src.prices).some((x) => x.sufficient) } } : {}) };
     },
   };
 }

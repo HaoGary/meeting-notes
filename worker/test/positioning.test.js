@@ -190,3 +190,46 @@ test('瀏覽器擷取：手動頁面有文字時不算「只有手動截圖」�
   const lim = coverageLimits({ sites: [{ id: 'kk', name: 'KKday' }], pages: [cap], tasks: ['find'] });
   assert.ok(!lim.some((l) => /只有手動截圖/.test(l)), JSON.stringify(lim));
 });
+
+test('價格小幅變動（10% 內）：定位沿用上次的價格輸入，不重新分析；畫面的價格統計仍用最新數字', () => {
+  const args = { project, sites, research, voc, pagesById, industryCodes: ['79'], model: 'gpt-5.5' };
+  const text = (s) => s.input[0].content[0].text;
+  const first = buildPositioningSpec({ ...args, pages });
+  const out = first.refresh(first.postProcess({ summary: 's', sites: [], positions: [], opportunities: [], guide: { fit: [], avoid: [] }, dataGaps: [] }));
+  assert.equal(out.pricesInput.own.median, priceStats(pages.filter((p) => p.site_id === 'own')).median, '記錄這次送給 AI 的價格統計');
+  // 小幅變動：喜鴻一筆價格 142,000 → 146,000（第三四分位數變動約 2%）
+  const small = pages.map((p) => (p.id === 'o1' ? { ...p, text_excerpt: p.text_excerpt.replace('$142,000', '$146,000') } : p));
+  const fresh = priceStats(small.filter((p) => p.site_id === 'own'));
+  assert.notEqual(fresh.p75, out.pricesInput.own.p75);
+  const s2 = buildPositioningSpec({ ...args, pages: small, prevPrices: out.pricesInput });
+  assert.equal(text(s2), text(first), '送給 AI 的內容不變，可沿用快取');
+  const refreshed = s2.refresh(out, { cached: true });
+  assert.equal(refreshed.sites.length, out.sites.length);
+  assert.deepEqual(refreshed.pricesInput, out.pricesInput, '比對基準不跟著小幅變動漂移');
+  // 沒有 prevPrices 時照舊用最新數字
+  assert.notEqual(text(buildPositioningSpec({ ...args, pages: small })), text(first));
+  // 大幅變動（中位數變動超過 10%）→ 用最新數字，重新分析
+  const big = pages.map((p) => (p.id === 'o2' ? { ...p, text_excerpt: '$9,900 起 $12,900 起 $15,900 起 $19,900 起 $21,900 起' } : p));
+  assert.notEqual(text(buildPositioningSpec({ ...args, pages: big, prevPrices: out.pricesInput })), text(first));
+});
+
+test('沿用快取時：畫面的價格統計更新為最新數字', () => {
+  const args = { project, sites, research, voc, pagesById, industryCodes: ['79'], model: 'gpt-5.5' };
+  const first = buildPositioningSpec({ ...args, pages });
+  const out = first.refresh(first.postProcess({ summary: 's', sites: [], axes: { x: 'price', y: 'style' }, positions: [], opportunities: [], guide: { fit: [], avoid: [] }, dataGaps: [] }));
+  const small = pages.map((p) => (p.id === 'o1' ? { ...p, text_excerpt: p.text_excerpt.replace('$142,000', '$146,000') } : p));
+  const s2 = buildPositioningSpec({ ...args, pages: small, prevPrices: out.pricesInput });
+  const r = s2.refresh(out, { cached: true });
+  const own = r.sites.find((x) => x.siteId === 'own');
+  assert.equal(own.prices.p75, priceStats(small.filter((p) => p.site_id === 'own')).p75);
+  assert.equal(out.sites.find((x) => x.siteId === 'own').prices.p75, 128700, '不改動原本的結果物件');
+});
+
+test('舊結果沒有 pricesInput：以當時畫面的價格統計（即當時送給 AI 的數字）作為比對基準', () => {
+  const args = { project, sites, research, voc, pagesById, industryCodes: ['79'], model: 'gpt-5.5' };
+  const first = buildPositioningSpec({ ...args, pages });
+  const old = first.postProcess({ summary: 's', sites: [], positions: [], opportunities: [], guide: { fit: [], avoid: [] }, dataGaps: [] });
+  assert.equal(old.pricesInput, undefined);
+  const r = first.refresh(old, { cached: true });
+  assert.equal(r.pricesInput.own.median, old.sites.find((x) => x.siteId === 'own').prices.median);
+});

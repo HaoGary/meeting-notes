@@ -240,4 +240,11 @@ test('跨網站 Agent 快取：輸入相同時沿用上次的結果（費用 0�
   const fp = projectFingerprint(spec('same')); process.env.CA_WORKER_VERSION = 'new'; assert.equal(projectFingerprint(spec('same')), fp, 'Worker 版本不同：比對碼相同'); delete process.env.CA_WORKER_VERSION;
   PROJECT_CACHE_VERSION.compare = 99; assert.notEqual(projectFingerprint(spec('same')), fp, 'Agent 快取版本不同：比對碼不同'); delete PROJECT_CACHE_VERSION.compare;
   assert.notEqual(projectFingerprint({ ...spec('same'), postProcess: (o) => ({ ...o, b: 1 }) }), projectFingerprint({ ...spec('same'), postProcess: (o) => o }), '後處理程式不同：比對碼不同');
+  // refresh：存檔前（含沿用快取）更新程式統計的欄位；不影響比對碼
+  assert.equal(projectFingerprint({ ...spec('same'), refresh: (d) => ({ ...d, n: 1 }) }), fp, 'refresh 不列入比對碼');
+  const r4 = await createRuntime({ store, projectId: 'p1', runNo: 4, budgetUsd: 2, pricing, callModel }).runAgent({ ...spec('changed'), refresh: (d, o) => ({ ...d, n: 4, cached: o.cached }) });
+  assert.deepEqual([calls, r4.data.n, r4.data.cached], [2, 4, true], '沿用快取時套用 refresh');
+  assert.equal(store.db.results.at(-1).data.n, 4, '存檔的是 refresh 後的結果');
+  const r5 = await createRuntime({ store, projectId: 'p1', runNo: 5, budgetUsd: 2, pricing, callModel }).runAgent({ ...spec('new'), refresh: (d, o) => ({ ...d, n: 5, cached: o.cached }) });
+  assert.deepEqual([calls, r5.data.n, r5.data.cached], [3, 5, false], '重新分析時也套用 refresh');
 });

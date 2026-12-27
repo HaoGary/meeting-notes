@@ -211,7 +211,13 @@ export async function runAnalysis({ store, project, runNo, budgetUsd, models, ca
   }
   // 品牌與產品定位：網站架構分析＋市場口碑＋專案設定＋頁面價格與促銷（程式統計）；結果提供給改善建議與綜合報告
   const research = Object.fromEntries(Object.entries(results.research || {}).filter(([k, d]) => k !== 'project' && usable(d)));
-  const positioning = await runProject('positioning', buildPositioningSpec({ project, sites, research, voc, pages: [...pages, ...pricingPages(priceData)], pagesById, industryCodes, model: models.strong }));
+  // 上次送給定位 Agent 的價格統計：本次價格只小幅變動時沿用，避免定位、改善建議、市場洞察與報告整串重跑
+  let prevPrices = null;
+  if (want.has('positioning') && runNo > 0 && store.lastProjectResult) {
+    const prev = (await store.lastProjectResult(project.id, 'positioning', runNo).catch(() => null))?.data;
+    if (prev && !prev.insufficient) prevPrices = prev.pricesInput || Object.fromEntries((prev.sites || []).filter((x) => x.prices).map((x) => [x.siteId, x.prices]));
+  }
+  const positioning = await runProject('positioning', buildPositioningSpec({ project, sites, research, voc, pages: [...pages, ...pricingPages(priceData)], pagesById, industryCodes, model: models.strong, prevPrices }));
   const optimize = await runProject('optimize', buildOptimizeSpec({ project, sites, facts, compare, pagesById, model: models.strong, positioning }));
   // 產業辨識（市場數據）：統一編號 → 稅籍登記行業；查不到時由 Master 從有消費資料的產業推薦。失敗不影響分析
   let registry = []; let candidates = [];
