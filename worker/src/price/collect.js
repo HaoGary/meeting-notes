@@ -122,7 +122,7 @@ export function priceChanges(prev = [], curr = [], pct = PRICING.changePct) {
 export function manualItems(pages, siteId, now = new Date().toISOString()) {
   return pages.filter((p) => p.site_id === siteId && p.source === 'manual' && p.status === 'done' && Array.isArray(p.meta?.prices))
     .flatMap((p) => p.meta.prices.filter((x) => x?.product && Number.isFinite(Number(x.price))).map((x) => ({
-      siteId, product: String(x.product), spec: x.spec || specOf(x.product), channel: 'manual', price: Number(x.price), originalPrice: Number.isFinite(Number(x.originalPrice)) && x.originalPrice != null ? Number(x.originalPrice) : null,
+      siteId, product: String(x.product), spec: x.spec || specOf(x.product), channel: 'manual', price: Number(x.price), maxPrice: Number(x.maxPrice) > Number(x.price) ? Number(x.maxPrice) : null, originalPrice: Number.isFinite(Number(x.originalPrice)) && x.originalPrice != null ? Number(x.originalPrice) : null,
       promoPrice: null, unit: null, conditions: null, currency: 'TWD', sourceUrl: p.meta.forUrl || null, sourceType: 'manual', status: 'manual', pageId: p.id, capturedAt: now })));
 }
 

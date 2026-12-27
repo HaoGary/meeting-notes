@@ -32,6 +32,7 @@ export default function SitesTab({ project: p, pages, onManual, onRemoveManual, 
   const [status, setStatus] = useState('');
   const [sel, setSel] = useState(null);
   const [device, setDevice] = useState(p.settings.devices[0] || 'desktop');
+  const [allPrices, setAllPrices] = useState(false);
   const site = p.sites.find((s) => s.id === siteId) || p.sites[0];
   const list = useMemo(() => (pages || []).filter((x) => x.siteId === site?.id && (!cat || x.category === cat) && (!status || x.status === status)), [pages, site, cat, status]);
   useEffect(() => { if (!list.find((x) => x.id === sel)) setSel(list.find((x) => x.status === 'done')?.id || list[0]?.id || null); }, [list, sel]);
@@ -119,7 +120,8 @@ export default function SitesTab({ project: p, pages, onManual, onRemoveManual, 
                   {page.prices?.length > 0 && (
                     <Box mb={1.25} data-testid="manual-price-list">
                       <Typography fontSize={12.5} color="text.secondary">手動輸入價格</Typography>
-                      {page.prices.map((x, i) => <Typography key={i} fontSize={13.5} sx={{ fontVariantNumeric: 'tabular-nums' }}>{x.product}{x.spec ? `（${x.spec}）` : ''}：NT${Number(x.price).toLocaleString('zh-TW')}{x.originalPrice ? `（原價 NT$${Number(x.originalPrice).toLocaleString('zh-TW')}）` : ''}</Typography>)}
+                      {(allPrices ? page.prices : page.prices.slice(0, 5)).map((x, i) => <Typography key={i} fontSize={13.5} sx={{ fontVariantNumeric: 'tabular-nums' }}>{x.product}{x.spec && !x.product.replace(/\s/g, '').includes(x.spec.replace(/\s/g, '')) ? `（${x.spec}）` : ''}：NT${Number(x.price).toLocaleString('zh-TW')}{x.maxPrice ? `～${Number(x.maxPrice).toLocaleString('zh-TW')}` : ''}{x.originalPrice ? `（原價 NT$${Number(x.originalPrice).toLocaleString('zh-TW')}）` : ''}</Typography>)}
+                      {page.prices.length > 5 && <Button size="small" sx={{ px: 0, minWidth: 0 }} onClick={() => setAllPrices((v) => !v)}>{allPrices ? '收合' : `顯示全部 ${page.prices.length} 筆`}</Button>}
                     </Box>
                   )}
                 </>)}

@@ -1,7 +1,7 @@
 // 手動上傳截圖：覆蓋率「未擷取」或頁面擷取失敗（被擋、需登入、動態載入）時，由使用者自行補上截圖
 // - 可多張，依選擇順序代表流程步驟；同一批使用相同的頁面類型與裝置
 // - 必須確認截圖不含個人資料；每個網站最多 10 張、單張 10MB、PNG／JPG／WebP
-// - 價格（選填）：一次上傳 1 張時可填，標示「手動輸入」並計入價格分析
+// - 價格（選填）：一次上傳 1 張時可填，可貼上整張價格表；標示「手動輸入」並計入價格分析
 // - 編輯（page）：修改類型、裝置、說明、網址、價格，可更換截圖（選擇新檔才需要確認個人資料）
 import { useEffect, useMemo, useState } from 'react';
 import {
@@ -10,34 +10,50 @@ import {
 import CloseIcon from '@mui/icons-material/Close';
 import AddPhotoAlternateOutlined from '@mui/icons-material/AddPhotoAlternateOutlined';
 import { AppDialog } from '../../components/common/ui';
-import { MANUAL_TYPES, MAX_MANUAL_MB, MAX_MANUAL_SHOTS, MAX_PRICES, PAGE_CATEGORIES, validateManualFiles, validatePrices } from './constants';
+import { MANUAL_TYPES, MAX_MANUAL_MB, MAX_MANUAL_SHOTS, MAX_PRICES, PAGE_CATEGORIES, parsePriceTable, validateManualFiles, validatePrices } from './constants';
 
-const EMPTY = { product: '', spec: '', price: '', originalPrice: '' };
-// 價格列：商品、規格、價格、原價；最多 10 筆
+const EMPTY = { product: '', spec: '', price: '', maxPrice: '', originalPrice: '' };
+const filled = (r) => Object.values(r).some((v) => String(v || '').trim());
+// 價格列：商品、規格、價格、最高價、原價；可貼上整張價格表；最多 50 筆
 export function PriceRows({ rows, onChange, error }) {
+  const [paste, setPaste] = useState(null); // 貼上的文字（null：未開啟）
+  const parsed = useMemo(() => (paste ? parsePriceTable(paste) : []), [paste]);
   const set = (i, k, v) => onChange(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
+  const apply = () => { onChange([...rows.filter(filled), ...parsed].slice(0, MAX_PRICES)); setPaste(null); };
   return (
     <Box data-testid="manual-prices">
-      <Stack direction="row" alignItems="center" justifyContent="space-between" mb={0.75}>
-        <Typography fontSize={14.5} fontWeight={700}>價格（選填）</Typography>
+      <Stack direction="row" alignItems="center" gap={1} mb={0.75}>
+        <Typography fontSize={14.5} fontWeight={700} flex={1}>價格（選填）</Typography>
+        <Button size="small" onClick={() => setPaste(paste == null ? '' : null)}>{paste == null ? '貼上價格表' : '取消貼上'}</Button>
         {rows.length < MAX_PRICES && <Button size="small" onClick={() => onChange([...rows, { ...EMPTY }])}>新增一筆</Button>}
       </Stack>
-      <Stack gap={1}>
+      {paste != null && (
+        <Box mb={1}>
+          <TextField multiline minRows={4} maxRows={10} fullWidth size="small" value={paste} onChange={(e) => setPaste(e.target.value)} autoFocus
+            placeholder={'從網頁表格或試算表複製後貼上，例如：\n6 色系列\t約 $270\n12 / 18 / 24 色套組\t約 $525 – $1,679'} inputProps={{ 'aria-label': '貼上價格表' }} />
+          <Stack direction="row" alignItems="center" gap={1} mt={0.75}>
+            <Typography fontSize={12.5} color="text.secondary" flex={1}>{paste.trim() ? `辨識到 ${parsed.length} 筆${rows.filter(filled).length + parsed.length > MAX_PRICES ? `，最多 ${MAX_PRICES} 筆` : ''}` : '每行一個商品；價格區間會存最低與最高價'}</Typography>
+            <Button size="small" variant="contained" disableElevation disabled={!parsed.length} onClick={apply}>加入 {parsed.length || ''} 筆</Button>
+          </Stack>
+        </Box>
+      )}
+      <Stack gap={1} sx={{ maxHeight: 320, overflowY: 'auto', pt: rows.length ? 0.75 : 0 }}>
         {rows.map((r, i) => (
           <Stack key={i} direction="row" gap={1} alignItems="center" flexWrap={{ xs: 'wrap', sm: 'nowrap' }}>
-            <TextField size="small" label="商品" value={r.product} onChange={(e) => set(i, 'product', e.target.value)} sx={{ flex: { xs: '1 1 100%', sm: 2 } }} inputProps={{ maxLength: 60 }} />
-            <TextField size="small" label="規格" value={r.spec} onChange={(e) => set(i, 'spec', e.target.value)} sx={{ flex: 1, minWidth: 72 }} inputProps={{ maxLength: 30 }} />
-            <TextField size="small" label="價格" value={r.price} onChange={(e) => set(i, 'price', e.target.value)} sx={{ flex: 1, minWidth: 80 }} inputProps={{ inputMode: 'decimal' }} />
-            <TextField size="small" label="原價" value={r.originalPrice} onChange={(e) => set(i, 'originalPrice', e.target.value)} sx={{ flex: 1, minWidth: 80 }} inputProps={{ inputMode: 'decimal' }} />
+            <TextField size="small" label="商品" value={r.product} onChange={(e) => set(i, 'product', e.target.value)} sx={{ flex: { xs: '1 1 100%', sm: 2.2 } }} inputProps={{ maxLength: 60 }} />
+            <TextField size="small" label="規格" value={r.spec} onChange={(e) => set(i, 'spec', e.target.value)} sx={{ flex: 1, minWidth: 64 }} inputProps={{ maxLength: 30 }} />
+            <TextField size="small" label="價格" value={r.price} onChange={(e) => set(i, 'price', e.target.value)} sx={{ flex: 1, minWidth: 72 }} inputProps={{ inputMode: 'decimal' }} />
+            <TextField size="small" label="最高價" value={r.maxPrice || ''} onChange={(e) => set(i, 'maxPrice', e.target.value)} sx={{ flex: 1, minWidth: 72 }} inputProps={{ inputMode: 'decimal' }} />
+            <TextField size="small" label="原價" value={r.originalPrice} onChange={(e) => set(i, 'originalPrice', e.target.value)} sx={{ flex: 1, minWidth: 72 }} inputProps={{ inputMode: 'decimal' }} />
             <IconButton size="small" aria-label={`移除第 ${i + 1} 筆價格`} onClick={() => onChange(rows.filter((_, j) => j !== i))}><CloseIcon sx={{ fontSize: 18 }} /></IconButton>
           </Stack>
         ))}
       </Stack>
-      <Typography fontSize={12.5} color={error ? 'error.main' : 'text.secondary'} mt={0.75}>{error || '截圖中的商品售價，新台幣；會標示為手動輸入'}</Typography>
+      <Typography fontSize={12.5} color={error ? 'error.main' : 'text.secondary'} mt={0.75}>{error || (rows.length ? `${rows.filter(filled).length} 筆；新台幣，標示為手動輸入` : '截圖中的商品售價；標示為手動輸入')}</Typography>
     </Box>
   );
 }
-const toRows = (prices) => (prices || []).map((x) => ({ product: x.product || '', spec: x.spec || '', price: x.price != null ? String(x.price) : '', originalPrice: x.originalPrice != null ? String(x.originalPrice) : '' }));
+const toRows = (prices) => (prices || []).map((x) => ({ product: x.product || '', spec: x.spec || '', price: x.price != null ? String(x.price) : '', maxPrice: x.maxPrice != null ? String(x.maxPrice) : '', originalPrice: x.originalPrice != null ? String(x.originalPrice) : '' }));
 
 export default function ManualUploadDialog({ open, site, existing = 0, max = MAX_MANUAL_SHOTS, shots = false, defaults = {}, page = null, preview = null, busy, onClose, onSubmit }) {
   const edit = !!page;

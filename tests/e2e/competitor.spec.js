@@ -1176,6 +1176,20 @@ test('截圖管理：手動上傳可填價格、編輯（改價格、更換截�
   await expect(page.getByText('已更新截圖')).toBeVisible();
   await expect(page.getByTestId('manual-price-list')).toContainText('北海道五日遊（5日）：NT$42,900（原價 NT$45,900）');
   if (SHOT) await page.screenshot({ path: `${SHOT}/manual-edit.png` });
+  // 貼上價格表（從網頁表格複製，Tab 分隔）：辨識筆數、價格區間存最高價
+  await page.getByRole('button', { name: '編輯', exact: true }).click();
+  const ed2 = page.getByRole('dialog');
+  await ed2.getByRole('button', { name: '貼上價格表' }).click();
+  await ed2.getByLabel('貼上價格表').fill(['類別\t具體品項 / 規格\t參考價格 (NTD)\t備註', '顏彩套組\t6 色系列（蒼、翠、茜）\t約 $270\t網購', '\t12 / 18 / 24 / 36 色套組\t約 $525 – $1,679\t依色數不同', '水干繪具\t12 色套組（20g）\t約 $1,337\t蝦皮'].join('\n'));
+  await expect(ed2.getByTestId('manual-prices')).toContainText('辨識到 3 筆');
+  if (SHOT) await ed2.screenshot({ path: `${SHOT}/paste-prices.png` });
+  await ed2.getByRole('button', { name: '加入 3 筆' }).click();
+  await expect(ed2.getByTestId('manual-prices')).toContainText('4 筆');
+  await ed2.getByRole('button', { name: '儲存' }).click();
+  await expect(page.getByText('已更新截圖').first()).toBeVisible();
+  const plist = page.getByTestId('manual-price-list');
+  await expect(plist).toContainText('12 / 18 / 24 / 36 色套組：NT$525～1,679');
+  await expect(plist).toContainText('12 色套組（20g）：NT$1,337');
   // 刪除手動截圖
   await page.getByRole('button', { name: '刪除', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: '刪除' }).click();

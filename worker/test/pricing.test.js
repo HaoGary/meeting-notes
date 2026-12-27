@@ -194,7 +194,7 @@ test('手動輸入價格：來自手動上傳頁面，標示「手動輸入」�
   const lion = { id: 'lion', name: '雄獅', url: 'https://www.liontravel.com/' };
   const mp = (id, site, prices) => ({ id, site_id: site, status: 'done', source: 'manual', text_excerpt: null, meta: { manual: true, forUrl: 'https://www.kkday.com/zh-tw/product/561661', prices } });
   const pages = [
-    mp('m1', 'kk', [{ product: '北海道富良野・美瑛一日遊', spec: '1日', price: 1560, originalPrice: 1800 }, { product: '旭山動物園一日遊', spec: '1日', price: 1566 }, { product: '小樽運河一日遊', price: 1493 }]),
+    mp('m1', 'kk', [{ product: '北海道富良野・美瑛一日遊', spec: '1日', price: 1560, maxPrice: 1980, originalPrice: 1800 }, { product: '旭山動物園一日遊', spec: '1日', price: 1566 }, { product: '小樽運河一日遊', price: 1493 }]),
     mp('m2', 'kk', [{ product: '登別地獄谷一日遊', price: 2070 }, { product: '洞爺湖一日遊', price: 1990 }]),
     mp('m3', 'lion', [{ product: '北海道富良野・美瑛一日遊', spec: '1日', price: 1999 }]),
   ];
@@ -202,7 +202,7 @@ test('手動輸入價格：來自手動上傳頁面，標示「手動輸入」�
   const out = await collectPricing({ project: { id: 'p', settings: {} }, sites: [kk, lion], pages, apiKey: 'k', search: s, verify: async () => ({ ok: false }), now: new Date('2026-12-27T00:00:00Z') });
   const items = out.sites.kk.items;
   assert.equal(items.length, 5);
-  assert.deepEqual(items[0], { siteId: 'kk', product: '北海道富良野・美瑛一日遊', spec: '1日', channel: 'manual', price: 1560, originalPrice: 1800, promoPrice: null, unit: null, conditions: null, currency: 'TWD', sourceUrl: 'https://www.kkday.com/zh-tw/product/561661', sourceType: 'manual', status: 'manual', pageId: 'm1', capturedAt: '2026-12-27T00:00:00.000Z' });
+  assert.deepEqual(items[0], { siteId: 'kk', product: '北海道富良野・美瑛一日遊', spec: '1日', channel: 'manual', price: 1560, maxPrice: 1980, originalPrice: 1800, promoPrice: null, unit: null, conditions: null, currency: 'TWD', sourceUrl: 'https://www.kkday.com/zh-tw/product/561661', sourceType: 'manual', status: 'manual', pageId: 'm1', capturedAt: '2026-12-27T00:00:00.000Z' });
   assert.equal(out.sites.kk.stats.sufficient, true, '手動價格計入價格區間');
   assert.equal(out.sites.kk.manual, 5);
   assert.deepEqual(out.groups.map((g) => [g.product, g.prices.map((p) => [p.siteId, p.price, p.manual])]), [['北海道富良野・美瑛一日遊', [['kk', 1560, true], ['lion', 1999, true]]]]);
