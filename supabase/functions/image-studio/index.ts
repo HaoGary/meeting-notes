@@ -33,7 +33,7 @@ const RECRAFT_TOKEN = Deno.env.get('RECRAFT_API_TOKEN') || '';
 const RECRAFT_BG_URL = 'https://external.api.recraft.ai/v1/images/removeBackground';
 const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 const GEMINI_REVISION = '2026-05-20';
-const GEMINI_PRICE: Record<string, number> = { '1K': 0.0336, '2K': 0.0504, '4K': 0.113 }; // 官方價目：每張輸出圖片（Standard）
+const GEMINI_PRICE: Record<string, number> = { '1K': 0.0336, '2K': 0.0504, '4K': 0.113 }; // 官方價目：每張輸出圖片（Standard）；前端 src/features/image-studio/models.js 的 GEMINI_PRICE 需同步
 const NB_AR = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '4:5', '5:4', '21:9'];
 const clientOpts = { auth: { persistSession: false, autoRefreshToken: false } };
 const admin = createClient(SUPABASE_URL, SECRET_KEY, clientOpts);
@@ -180,14 +180,16 @@ function geminiKey() {
   return key;
 }
 // 參考圖：Higgsfield 上傳後的 https 網址，由伺服器下載後以 base64 傳給 Gemini（合計 18 MB 以內）
+// 防止被用來存取內部服務：只接受網域名稱（不接受 IP、localhost、內部網域），且不跟隨轉址
+const isPublicHost = (host: string) => !!host && !host.startsWith('[') && !/^\d+(\.\d+){3}$/.test(host) && host.includes('.')
+  && !/(^|\.)(localhost|local|internal|localdomain)$/i.test(host);
 async function fetchRefImages(urls: string[]) {
   const out: { type: string; mime_type: string; data: string }[] = [];
   let total = 0;
   for (const u of urls) {
-    const host = new URL(u).hostname;
-    if (/^(localhost|127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(host) || host.endsWith('.internal')) throw new ApiError(422, '參考圖網址不正確', 'BAD_IMAGES');
+    if (!isPublicHost(new URL(u).hostname)) throw new ApiError(422, '參考圖網址不正確', 'BAD_IMAGES');
     let res: Response;
-    try { res = await fetch(u, { signal: AbortSignal.timeout(30_000) }); } catch { throw new ApiError(504, '下載參考圖逾時', 'REF_FETCH'); }
+    try { res = await fetch(u, { redirect: 'error', signal: AbortSignal.timeout(30_000) }); } catch { throw new ApiError(422, '無法下載參考圖（逾時或網址轉址）', 'REF_FETCH'); }
     const type = (res.headers.get('content-type') || '').split(';')[0].trim();
     if (!res.ok || !['image/png', 'image/jpeg', 'image/webp'].includes(type)) throw new ApiError(422, '參考圖無法讀取（需為 PNG、JPG、WEBP）', 'REF_FETCH');
     const buf = new Uint8Array(await res.arrayBuffer());
@@ -287,16 +289,16 @@ Deno.serve(async (req) => {
       if (!/^[\w-]{8,64}$/.test(idem)) throw new ApiError(422, '缺少 idempotencyKey', 'BAD_IDEMPOTENCY');
       if (isGoogle(model)) {
         const usd = Number((await estimate(model, input)).usd);
+        // 失敗不計輸出圖片費用（Google 仍可能收少量思考與輸入 token，未列入估算）
+        const logGoogle = (status: 'completed' | 'failed', images: number, error?: string) => logUsage({ user_id: userId, kind: 'generate', provider: 'google', model, images,
+          est_usd: status === 'completed' ? usd * images : 0, status, error: error?.slice(0, 300), finished_at: new Date().toISOString() });
         let out;
-        try { out = await geminiGenerate(input); } catch (e) {
-          await logUsage({ user_id: userId, kind: 'generate', provider: 'google', model, images: 1, est_usd: 0, status: 'failed', error: (e as Error).message?.slice(0, 300), finished_at: new Date().toISOString() });
-          throw e;
-        }
+        try { out = await geminiGenerate(input); } catch (e) { await logGoogle('failed', 1, (e as Error).message); throw e; }
         if (!out.images.length) {
-          await logUsage({ user_id: userId, kind: 'generate', provider: 'google', model, images: 1, est_usd: 0, status: 'failed', error: '沒有回傳圖片', finished_at: new Date().toISOString() });
+          await logGoogle('failed', 1, '沒有回傳圖片');
           throw new ApiError(502, 'Gemini 沒有回傳圖片（可能內容不符規範），請調整提示詞', 'GEMINI_NO_IMAGE');
         }
-        await logUsage({ user_id: userId, kind: 'generate', provider: 'google', model, images: out.images.length, est_usd: usd * out.images.length, status: 'completed', finished_at: new Date().toISOString() });
+        await logGoogle('completed', out.images.length);
         return json(200, { ok: true, requestId: null, status: 'completed', imageUrls: out.images, usd: String(usd * out.images.length) });
       }
       // 送出前先取得官方預估金額（不收費），作為平台費用的估算依據

@@ -16,6 +16,7 @@ import { createCostsApi } from './mockCosts';
 import { createCompetitorApi } from './mockCompetitor';
 import { createMarketApi } from './mockMarket';
 import { createNotionSyncApi } from './mockNotionSync';
+import { GEMINI_PRICE } from '../features/image-studio/models';
 export { devFlags };
 
 function load() {
@@ -511,6 +512,8 @@ export function createApi(getToken, { onUnauthorized } = {}) {
     imageStudio: (() => {
       const jobs = new Map(); // requestId → { at, input, canceled }
       const guard = async () => requirePerm(await me(), 'system.permissions');
+      // 測試用延遲（只在預覽模式）：localStorage mock.imageStudio.delays = {"status":4000,"estimate:4k":1500}
+      const testDelay = (k) => { try { return Number(JSON.parse(localStorage.getItem('mock.imageStudio.delays') || '{}')[k]) || 0; } catch { return 0; } };
       // 示範圖：依提示詞產生色塊 SVG（不連線 Higgsfield）
       const demo = (input) => {
         const [w, h] = (input.aspect_ratio || '1:1').split(':').map(Number).map((x) => (Number.isFinite(x) ? x : 1));
@@ -526,10 +529,10 @@ export function createApi(getToken, { onUnauthorized } = {}) {
         },
         async upload(dataUrl) { await delay(200); await guard(); return { ok: true, url: dataUrl }; },
         async estimate(model, input) {
-          await delay(150); await guard();
+          await delay(150 + testDelay(`estimate:${input?.resolution || input?.image_size || ''}`)); await guard();
           // 示範價格（依官方價目；Grok、Recraft V4.1 未公布固定價，示範用 0.040）；Kling 系列＝張數 × 單價
           const kling = { '2k': 0.063, '4k': 0.094, '8k': 0.157 }[input?.resolution || '2k'] || 0.063;
-          if (/^google\//.test(model)) return { ok: true, model, input, estimate: { usd: String({ '1K': 0.0336, '2K': 0.0504, '4K': 0.113 }[input?.image_size || '1K']) }, preview: true };
+          if (/^google\//.test(model)) return { ok: true, model, input, estimate: { usd: String(GEMINI_PRICE[input?.image_size || '1K']) }, preview: true };
           const usd = /seedream/.test(model) ? (input?.resolution === '2k' ? '0.108' : '0.054')
             : /kling/.test(model) ? (kling * (Number(input?.series_amount) || 1)).toFixed(3)
               : /grok|recraft/.test(model) ? '0.040' : '0.010';
@@ -554,7 +557,7 @@ export function createApi(getToken, { onUnauthorized } = {}) {
           return { ok: true, requestId, status: 'queued', preview: true };
         },
         async status(requestId) {
-          await delay(100); await guard();
+          await delay(100 + testDelay('status')); await guard();
           const j = jobs.get(requestId); if (!j) throw new ApiError(404, '找不到這個請求');
           if (j.canceled) return { ok: false, requestId, status: 'canceled', imageUrl: null };
           const t = Date.now() - j.at;

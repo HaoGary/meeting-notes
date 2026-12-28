@@ -18,7 +18,7 @@ import UploadFileOutlined from '@mui/icons-material/UploadFileOutlined';
 import PageHeader from '../../components/common/PageHeader';
 import { useToast } from '../../components/common/ui';
 import {
-  MODELS, modelsFor, maxCountOf, planRequests, refProblem, ACTIONS, EXPRESSIONS, VIEWS, SCENES, FRAMINGS, STYLES, characterPrompt, textPrompt, prepareImage, newKey,
+  MODELS, modelsFor, maxCountOf, planRequests, refProblem, ACTIONS, EXPRESSIONS, VIEWS, SCENES, FRAMINGS, STYLES, characterPrompt, textPrompt, prepareImage, shrinkDataUrl, newKey,
 } from '../../features/image-studio/models';
 
 const TERMINAL = ['completed', 'failed', 'nsfw', 'canceled'];
@@ -43,6 +43,15 @@ const Select = ({ label, value, onChange, options }) => (
   </TextField>
 );
 
+// 一個請求回傳的圖片拆成多筆紀錄（系列模式、多張回傳）；費用平均分攤；沒有圖片時標示失敗
+function expandImages(job, urls, totalUsd) {
+  if (!urls.length) return [{ ...job, status: 'failed', imageUrl: null, error: job.error || '沒有回傳圖片' }];
+  const each = totalUsd != null ? totalUsd / urls.length : null;
+  if (urls.length === 1) return [{ ...job, status: 'completed', imageUrl: urls[0], estUsd: totalUsd ?? job.estUsd }];
+  return urls.map((u, i) => ({ ...job, key: i ? `${job.key}-${i + 1}` : job.key, status: 'completed', imageUrl: u, estUsd: each, images: 1, seriesIndex: i + 1, seriesTotal: urls.length }));
+}
+const isPending = (j) => j.requestId && !TERMINAL.includes(j.status) && j.status !== 'error';
+
 export default function ImageStudioPage({ api }) {
   const toast = useToast();
   const [mode, setMode] = useState('character');
@@ -62,6 +71,8 @@ export default function ImageStudioPage({ api }) {
   const refInput = useRef(null); const poseInput = useRef(null); const canvasRef = useRef(null); const uploadInput = useRef(null);
   const [bgBusy, setBgBusy] = useState(false);
   const [view, setView] = useState('result'); // 去背結果：result（只看結果）／compare（與原圖對照）
+  const patchJob = (key, patch) => setJobs((x) => x.map((j) => (j.key === key ? { ...j, ...patch } : j)));
+  const replaceJob = (key, fn) => setJobs((x) => x.flatMap((j) => (j.key === key ? fn(j) : [j])));
 
   // 切換模型：只保留新模型支援的值（例如比例 1:1），其他改用該模型的預設值；不支援的參數不會送出
   const eff = useMemo(() => Object.fromEntries(Object.entries(model.params).map(([k, p]) => [k, p.options.some(([v]) => v === params[k]) ? params[k] : p.default])), [model, params]);
@@ -80,11 +91,12 @@ export default function ImageStudioPage({ api }) {
   useEffect(() => {
     if (!canGenerate) { setEst({ loading: false, usd: null, error: '' }); return undefined; }
     setEst((e) => ({ ...e, loading: true, error: '' }));
+    let alive = true; // 參數又改了：較慢回來的舊結果不更新畫面
     const t = setTimeout(() => {
-      api.imageStudio.estimate(endpoint, input).then((r) => setEst({ loading: false, usd: r.estimate?.usd != null ? Number(r.estimate.usd) : null, error: '' }))
-        .catch((e) => setEst({ loading: false, usd: null, error: e.message }));
+      api.imageStudio.estimate(endpoint, input).then((r) => alive && setEst({ loading: false, usd: r.estimate?.usd != null ? Number(r.estimate.usd) : null, error: '' }))
+        .catch((e) => alive && setEst({ loading: false, usd: null, error: e.message }));
     }, 600);
-    return () => clearTimeout(t);
+    return () => { alive = false; clearTimeout(t); };
   }, [api, endpoint, input, canGenerate]);
 
   // 參考圖上傳（縮圖後上傳到 Higgsfield，取得 image_urls 用的網址）
@@ -118,10 +130,10 @@ export default function ImageStudioPage({ api }) {
         try {
           const r = await api.imageStudio.submit(endpoint, input, key);
           const urls = r.imageUrls || [];
-          setJobs((x) => x.flatMap((j) => (j.key !== key ? [j] : (urls.length ? urls : [null]).map((u, i) => ({ ...j, key: i ? `${key}-${i + 1}` : key, status: u ? 'completed' : 'failed', imageUrl: u, error: u ? '' : '沒有回傳圖片', estUsd: r.usd != null ? Number(r.usd) / Math.max(1, urls.length) : j.estUsd })))));
+          replaceJob(key, (j) => expandImages(j, urls, r.usd != null ? Number(r.usd) : null));
           if (urls.length) setSelected((cur) => cur || key);
         } catch (e) {
-          setJobs((x) => x.map((j) => (j.key === key ? { ...j, status: 'error', error: e.message } : j)));
+          patchJob(key, { status: 'error', error: e.message });
           toast(e.message, 'error');
         }
       }));
@@ -134,9 +146,9 @@ export default function ImageStudioPage({ api }) {
         setJobs((x) => [job, ...x]);
         try {
           const r = await api.imageStudio.submit(endpoint, input, key);
-          setJobs((x) => x.map((j) => (j.key === key ? { ...j, requestId: r.requestId, status: r.status || 'queued' } : j)));
+          patchJob(key, { requestId: r.requestId, status: r.status || 'queued' });
         } catch (e) {
-          setJobs((x) => x.map((j) => (j.key === key ? { ...j, status: 'error', error: e.message } : j)));
+          patchJob(key, { status: 'error', error: e.message });
           toast(e.message, 'error');
           break;
         }
@@ -145,32 +157,36 @@ export default function ImageStudioPage({ api }) {
   };
 
   // 輪詢未完成的請求
+  // 上一輪還沒查完（回應慢於 3 秒）就跳過，避免同一個請求被查兩次、系列圖重複拆分
   const jobsRef = useRef(jobs); jobsRef.current = jobs;
+  const polling = useRef(false);
   useEffect(() => {
     const t = setInterval(async () => {
-      const pending = jobsRef.current.filter((j) => j.requestId && !TERMINAL.includes(j.status) && j.status !== 'error');
-      for (const j of pending) {
-        if (Date.now() - j.createdAt > MAX_WAIT_MS) { setJobs((x) => x.map((y) => (y.key === j.key ? { ...y, status: 'error', error: '超過 5 分鐘仍未完成，請稍後重新整理紀錄' } : y))); continue; }
-        try {
-          const s = await api.imageStudio.status(j.requestId);
-          const urls = s.imageUrls?.length ? s.imageUrls : s.imageUrl ? [s.imageUrl] : [];
-          // 系列模式一個請求回傳多張：拆成多筆紀錄（共用 requestId），費用平均分攤
-          setJobs((x) => x.flatMap((y) => {
-            if (y.key !== j.key) return [y];
-            const base = { ...y, status: s.status, imageUrl: urls[0] || null, error: s.error || '' };
-            if (s.status !== 'completed' || urls.length < 2) return [base];
-            const each = y.estUsd != null ? y.estUsd / urls.length : null;
-            return urls.map((u, i) => ({ ...base, key: i ? `${y.key}-${i + 1}` : y.key, imageUrl: u, estUsd: each, images: 1, seriesIndex: i + 1, seriesTotal: urls.length }));
-          }));
-          if (s.status === 'completed') setSelected((cur) => cur || j.key);
-        } catch { /* 暫時查詢失敗，下次再查 */ }
-      }
+      if (polling.current) return;
+      const pending = jobsRef.current.filter(isPending);
+      if (!pending.length) return;
+      polling.current = true;
+      try {
+        for (const j of pending) {
+          if (Date.now() - j.createdAt > MAX_WAIT_MS) { patchJob(j.key, { status: 'error', error: '超過 5 分鐘仍未完成，請稍後重新整理紀錄' }); continue; }
+          try {
+            const s = await api.imageStudio.status(j.requestId);
+            const urls = s.imageUrls?.length ? s.imageUrls : s.imageUrl ? [s.imageUrl] : [];
+            replaceJob(j.key, (y) => {
+              if (y.status === 'completed') return [y]; // 已經處理過
+              if (s.status !== 'completed') return [{ ...y, status: s.status, error: s.error || '' }];
+              return expandImages({ ...y, error: '' }, urls, y.estUsd);
+            });
+            if (s.status === 'completed') setSelected((cur) => cur || j.key);
+          } catch { /* 暫時查詢失敗，下次再查 */ }
+        }
+      } finally { polling.current = false; }
     }, POLL_MS);
     return () => clearInterval(t);
   }, [api]);
 
   const cancel = async (j) => {
-    try { await api.imageStudio.cancel(j.requestId); setJobs((x) => x.map((y) => (y.key === j.key ? { ...y, status: 'canceled' } : y))); }
+    try { await api.imageStudio.cancel(j.requestId); patchJob(j.key, { status: 'canceled' }); }
     catch (e) { toast(e.message, 'warning'); }
   };
 
@@ -184,9 +200,10 @@ export default function ImageStudioPage({ api }) {
     setMode('character'); toast('已加入角色參考圖');
     if (local) {
       try {
-        const type = /^data:image\/(png|jpeg|webp);base64,/.exec(j.imageUrl)?.[0].slice(5, -8) || 'image/png';
-        const r = await api.imageStudio.upload(j.imageUrl, type);
-        setRefs((x) => x.map((y) => (y.id === id ? { ...y, url: r.url, uploading: false } : y)));
+        // 大圖（Nano Banana 3 成果、去背結果）先縮到長邊 2048，避免超過上傳上限 8 MB
+        const img = await shrinkDataUrl(j.imageUrl);
+        const r = await api.imageStudio.upload(img.dataUrl, img.type);
+        setRefs((x) => x.map((y) => (y.id === id ? { ...y, preview: img.dataUrl, url: r.url, uploading: false, width: img.width, height: img.height } : y)));
       } catch (e) { setRefs((x) => x.map((y) => (y.id === id ? { ...y, uploading: false, error: e.message } : y))); toast(`上傳失敗：${e.message}`, 'error'); }
     }
   };
@@ -217,7 +234,7 @@ export default function ImageStudioPage({ api }) {
   };
   const source = current?.kind === 'cutout' ? jobs.find((j) => j.key === current.sourceKey) : null;
   const fileName = (j) => `${j.kind === 'cutout' ? 'cutout' : 'image'}-${new Date(j.createdAt).toISOString().slice(0, 19).replace(/[-:T]/g, '')}.png`;
-  const pendingCount = jobs.filter((j) => j.requestId && !TERMINAL.includes(j.status) && j.status !== 'error').length;
+  const pendingCount = jobs.filter(isPending).length;
 
   // ── 左欄：模式、模型與參數 ──
   const left = (

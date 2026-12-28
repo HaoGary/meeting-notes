@@ -31,3 +31,14 @@ describe('image studio models', () => {
     for (const m of MODELS) for (const p of Object.values(m.params)) expect(p.options.map(([v]) => v)).toContain(p.default);
   });
 });
+
+describe('Nano Banana 3 價目', () => {
+  it('前端與 Edge Function 的 GEMINI_PRICE 一致、解析度選項來自價目', async () => {
+    const fs = await import('node:fs');
+    const { GEMINI_PRICE } = await import('../../src/features/image-studio/models');
+    const src = fs.readFileSync('supabase/functions/image-studio/index.ts', 'utf8');
+    const edge = JSON.parse(/GEMINI_PRICE: Record<string, number> = (\{[^}]+\})/.exec(src)[1].replace(/'/g, '"'));
+    expect(edge).toEqual(GEMINI_PRICE);
+    expect(modelById('nano-banana-3').params.image_size.options.map(([v]) => v)).toEqual(Object.keys(GEMINI_PRICE));
+  });
+});

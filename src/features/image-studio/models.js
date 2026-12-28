@@ -9,6 +9,9 @@ const SEEDREAM_AR = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '21:9'];
 const KLING_AR = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '21:9'];
 const RECRAFT_AR = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '5:4', '4:5', '2:1', '1:2', '14:10', '10:14', '6:10'];
 const RECRAFT_FMT = [['png', 'PNG'], ['jpg', 'JPG'], ['webp', 'WEBP']];
+// Nano Banana 3 官方價目（每張輸出圖片，Standard）；Edge Function image-studio 的 GEMINI_PRICE 需同步
+export const GEMINI_PRICE = { '1K': 0.0336, '2K': 0.0504, '4K': 0.113 };
+const usd3 = (n) => `US$${n.toFixed(3)}`;
 const NB_AR = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '4:5', '5:4', '21:9'];
 
 // 參數與允許值依 Higgsfield 官方 API reference（2026/12/28 查詢）；價格以送出前的 Estimate API 為準
@@ -99,12 +102,12 @@ export const MODELS = [
     label: 'Nano Banana 3',
     provider: 'google',
     sync: true,
-    note: 'Google Gemini・可直接生成透明背景；每張 1K US$0.034、2K US$0.050、4K US$0.113（另有少量思考與輸入費用，Google 帳單）',
+    note: `Google Gemini・可直接生成透明背景；每張 ${Object.entries(GEMINI_PRICE).map(([k, v]) => `${k} ${usd3(v)}`).join('、')}（另有少量思考與輸入費用，Google 帳單）`,
     endpoints: { text: 'google/gemini-nano-banana-3', character: 'google/gemini-nano-banana-3' },
     maxRefs: 10,
     perRequest: 1,
     params: {
-      image_size: { label: '解析度', options: [['1K', '1K'], ['2K', '2K'], ['4K', '4K']], default: '1K' },
+      image_size: { label: '解析度', options: Object.keys(GEMINI_PRICE).map((k) => [k, k]), default: '1K' },
       aspect_ratio: { label: '圖片比例', options: opts(NB_AR), default: '1:1' },
       background: { label: '背景', options: [['auto', '自動'], ['transparent', '透明'], ['opaque', '不透明']], default: 'auto' },
       thinking_level: { label: '思考程度', options: [['medium', '標準'], ['minimal', '快速']], default: 'medium' },
@@ -175,6 +178,14 @@ export async function prepareImage(file, max = 2048) {
   const dataUrl = canvas.toDataURL(type, 0.92);
   if (dataUrl.length > 10.5 * 1024 * 1024) throw new Error('圖片過大，請換一張較小的圖片');
   return { dataUrl, type, width: w, height: h };
+}
+
+// data URL（生成結果、去背結果、上傳的圖）：PNG／JPG／WEBP 縮到長邊 max；其他格式（預覽模式的示範 SVG）原樣使用
+export async function shrinkDataUrl(dataUrl, max = 2048) {
+  const type = /^data:([\w/+.-]+)[;,]/.exec(dataUrl)?.[1] || '';
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(type)) return { dataUrl, type: type || 'image/png' };
+  const blob = await (await fetch(dataUrl)).blob();
+  return prepareImage(blob, max);
 }
 
 export const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `k${Date.now()}${Math.random().toString(36).slice(2)}`);

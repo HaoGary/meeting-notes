@@ -188,3 +188,48 @@ test('AI 圖像工作室：Nano Banana 3（Gemini）同步生成，可選背景�
   await expect(row).toContainText('0.10');
   errors.assertNone();
 });
+
+test('AI 圖像工作室：查詢進度很慢時不重複查詢，系列圖不會重複出現', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, 'image-studio');
+  await page.evaluate(() => localStorage.setItem('mock.imageStudio.delays', JSON.stringify({ status: 4000 })));
+  await page.getByRole('button', { name: '文字生圖' }).click();
+  await page.getByLabel('AI 模型').click(); await page.getByRole('option', { name: 'Kling Image 4.0' }).click();
+  await page.getByLabel('提示詞').fill('四格分鏡');
+  await page.getByLabel('生成數量').click(); await page.getByRole('option', { name: '3 張' }).click();
+  await page.getByRole('button', { name: '生成 3 張' }).click();
+  await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(3, { timeout: 20_000 });
+  await page.waitForTimeout(9000); // 讓重疊的查詢都回來
+  await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(3);
+  errors.assertNone();
+});
+
+test('AI 圖像工作室：預估回應順序顛倒時，顯示最後一次參數的金額', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, 'image-studio');
+  await page.evaluate(() => localStorage.setItem('mock.imageStudio.delays', JSON.stringify({ 'estimate:4k': 2500 })));
+  await page.getByRole('button', { name: '文字生圖' }).click();
+  await page.getByLabel('AI 模型').click(); await page.getByRole('option', { name: 'Kling Image 4.0' }).click();
+  await page.getByLabel('提示詞').fill('海邊咖啡店');
+  await page.getByLabel('解析度').click(); await page.getByRole('option', { name: '4K' }).click();
+  await page.waitForTimeout(900); // 4K 的查詢已送出（很慢）
+  await page.getByLabel('解析度').click(); await page.getByRole('option', { name: '2K' }).click();
+  await expect(page.getByTestId('is-estimate')).toContainText('US$0.063');
+  await page.waitForTimeout(3000); // 4K 的舊回應回來
+  await expect(page.getByTestId('is-estimate')).toContainText('US$0.063');
+  errors.assertNone();
+});
+
+test('AI 圖像工作室：大圖加為參考圖前先縮小（長邊 2048）', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, 'image-studio');
+  // 上傳 3000×2000 的圖到畫布，再按「延伸」
+  const big = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 3000; c.height = 2000; const g = c.getContext('2d'); g.fillStyle = '#f80'; g.fillRect(0, 0, 3000, 2000); return c.toDataURL('image/png'); });
+  await page.locator('input[type=file]:not([multiple])').last().setInputFiles({ name: 'big.png', mimeType: 'image/png', buffer: Buffer.from(big.split(',')[1], 'base64') });
+  await expect(page.getByTestId('is-canvas-image')).toBeVisible();
+  await page.getByRole('button', { name: '延伸', exact: true }).click();
+  const ref = page.getByRole('img', { name: '角色參考圖' });
+  await expect(ref).toHaveCount(1);
+  await expect.poll(() => ref.evaluate(async (img) => { await img.decode(); return [img.naturalWidth, img.naturalHeight]; })).toEqual([2048, 1365]);
+  errors.assertNone();
+});
