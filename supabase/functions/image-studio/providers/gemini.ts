@@ -67,6 +67,7 @@ const ISO = 'isolated at its exact original position and size on a transparent b
 const COMPLETE = 'Every visible part of the original image must appear in exactly one layer; do not drop anything. In every layer, redraw any part that was hidden behind another element so each layer is complete with no holes or missing areas.';
 const BG = '(1) the clean, fully inpainted background with all foreground subjects and text removed (if the original background is transparent or a plain color, keep this layer as that same plain or transparent background)';
 const BASE = '(2) the main character\'s base body — face, hair, skin and a simple fitted inner outfit — with the separated items removed and every area they covered fully redrawn (use the simple inner outfit wherever clothing was removed; no nudity)';
+const GARMENT = 'Draw each separated clothing item in ghost-mannequin style, as if worn by an invisible body: fill the inside of every sleeve opening, the back of the collar, hood and neckline behind the neck and head, and any lining seen through openings with the garment\'s own inner fabric, so the garment has no transparent gaps where the body, arms, hands or hair used to be.';
 const item = (n: number, e: string) => `(${n}) the ${e}, complete (redraw parts hidden by other elements), ${ISO}`;
 
 export function layerPrompt(count: number | null, elements: string[], split = 'scene') {
@@ -77,10 +78,10 @@ export function layerPrompt(count: number | null, elements: string[], split = 's
   if (count) {
     const rest = count - head.length - named.length;
     const tail = rest > 0 ? [`${named.length ? 'and ' : 'then '}the remaining ${what} in ${rest} more layer${rest > 1 ? 's' : ''}, one element or group per layer, each complete and ${ISO}`] : [];
-    return `Decompose this image into ${count} separate full-canvas registered layers, ${RULE}: ${[...head, ...named, ...tail].join(', ')}. ${COMPLETE}`;
+    return `Decompose this image into ${count} separate full-canvas registered layers, ${RULE}: ${[...head, ...named, ...tail].join(', ')}. ${COMPLETE}${character ? ` ${GARMENT}` : ''}`;
   }
   const list = named.length ? ` Separate these into their own layers: ${named.join(', ')}.` : '';
-  return `Decompose this image into 3 to 6 separate full-canvas registered layers, ${RULE}: ${head.join(', ')}, then one layer per ${character ? 'clothing item, accessory or effect' : 'main foreground element or group (characters, props, text)'}, each complete and ${ISO}.${list} ${COMPLETE}`;
+  return `Decompose this image into 3 to 6 separate full-canvas registered layers, ${RULE}: ${head.join(', ')}, then one layer per ${character ? 'clothing item, accessory or effect' : 'main foreground element or group (characters, props, text)'}, each complete and ${ISO}.${list} ${COMPLETE}${character ? ` ${GARMENT}` : ''}`;
 }
 
 export async function decompose(source: { bytes: Uint8Array; mime: string }, input: Record<string, unknown>) {

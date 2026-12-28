@@ -410,6 +410,9 @@ Deno.test('圖層拆分：角色拆件指令含角色本體並要求補畫被遮
   assertMatch(text, /\(4\) the 裝備, complete/);
   assertMatch(text, /do not drop anything/);
   assertMatch(text, /no holes or missing areas/);
+  assertMatch(text, /ghost-mannequin/);
+  assertMatch(text, /inside of every sleeve/);
+  assertMatch(text, /back of the collar/);
   r = await call({ action: 'layers_create', dataUrl, split: 'scene', layers: 'auto', elements: 'a、b、c、d、e、f', image_size: '1K', aspect_ratio: '1:1' }, asUser);
   assertEquals((await r.json()).error.code, 'TOO_MANY_ELEMENTS');
 });
