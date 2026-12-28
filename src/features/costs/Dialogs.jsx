@@ -1,7 +1,7 @@
 // 平台費用管理的對話框：費用紀錄（新增／編輯）、匯率設定、服務設定、CSV 匯入
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Alert, Box, Button, Chip, FormControlLabel, IconButton, MenuItem, Stack, Switch, Table, TableBody, TableCell, TableHead, TableRow, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography,
+  Alert, Box, Button, Chip, CircularProgress, FormControlLabel, IconButton, MenuItem, Stack, Switch, Table, TableBody, TableCell, TableHead, TableRow, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography,
 } from '@mui/material';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
 import EditOutlined from '@mui/icons-material/EditOutlined';
@@ -259,6 +259,46 @@ export function ImportDialog({ open, api, services, onClose, onDone }) {
         )}
         {rows?.length > 0 && (
           <Stack direction="row" gap={0.75} flexWrap="wrap">{[...new Set(rows.map((r) => r.serviceId))].map((id) => <Chip key={id} size="small" label={services.find((s) => s.id === id)?.name || id} />)}</Stack>
+        )}
+      </Stack>
+    </AppDialog>
+  );
+}
+
+// ── Higgsfield 連線測試（AI 圖像工作室串接前驗證）──────────────
+// 以登入者的工作階段呼叫 Edge Function image-studio（action: verify）：驗證 HF_API_KEY_SECRET 是否可讀取、憑證是否有效，並用官方 Estimate API 預估一張圖的費用
+// 不生成圖片、不產生生成費用；金鑰只在伺服器端使用，畫面與回應都不含金鑰
+export function HiggsfieldTestDialog({ open, api, onClose }) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null); // { ok, data } | { ok: false, message, code, status }
+  useEffect(() => { if (open) setResult(null); }, [open]);
+  const run = async () => {
+    setBusy(true); setResult(null);
+    try { setResult({ ok: true, data: await api.imageStudio.verify() }); }
+    catch (e) { setResult({ ok: false, message: e.message, code: e.code || e.details?.code || '', status: e.status || 0 }); }
+    finally { setBusy(false); }
+  };
+  const d = result?.ok ? result.data : null;
+  return (
+    <AppDialog open={open} title="Higgsfield 連線測試" onClose={onClose} maxWidth="sm"
+      actions={<><Button color="inherit" onClick={onClose}>關閉</Button><Button variant="contained" onClick={run} disabled={busy} startIcon={busy ? <CircularProgress size={16} color="inherit" /> : null}>{busy ? '驗證中…' : '開始驗證'}</Button></>}>
+      <Stack gap={2} pt={0.5}>
+        <Typography fontSize={13}>檢查伺服器端的 Higgsfield 金鑰是否可用，並以官方費用預估功能估算一張圖的價格。不會生成圖片，也不會產生生成費用。</Typography>
+        {result && (
+          <Box data-testid="hf-verify-result">
+            {d ? (
+              <Alert severity="success">
+                <Typography fontSize={14} fontWeight={600}>憑證有效{d.preview ? '（預覽模式示範結果）' : ''}</Typography>
+                <Typography fontSize={13} mt={0.5}>費用預估：{d.estimate?.usd != null ? `US$${d.estimate.usd}` : '未回傳金額'}／張</Typography>
+                <Typography fontSize={12.5} color="text.secondary" mt={0.25}>模型 {d.model}・{d.input?.resolution}・{d.input?.aspect_ratio}</Typography>
+              </Alert>
+            ) : (
+              <Alert severity="error">
+                <Typography fontSize={14} fontWeight={600}>{result.message}</Typography>
+                {(result.code || result.status) && <Typography fontSize={12.5} mt={0.25}>代碼：{[result.status || null, result.code || null].filter(Boolean).join('・')}</Typography>}
+              </Alert>
+            )}
+          </Box>
         )}
       </Stack>
     </AppDialog>

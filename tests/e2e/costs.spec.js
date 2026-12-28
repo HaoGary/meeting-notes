@@ -68,3 +68,18 @@ test('手機版：費用總覽與明細卡片', async ({ page }) => {
   expect(overflow).toBe(false);
   err.assertNone();
 });
+
+// Higgsfield 連線測試：已登入的系統管理員從平台費用管理執行（只驗證憑證與費用預估，不生成圖片）
+test('平台費用管理：Higgsfield 連線測試顯示憑證狀態與費用預估，不生成圖片', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, 'costs');
+  await page.getByRole('button', { name: '更多設定' }).click();
+  await page.getByRole('menuitem', { name: 'Higgsfield 連線測試' }).click();
+  const dlg = page.getByRole('dialog', { name: 'Higgsfield 連線測試' });
+  await expect(dlg).toContainText('不會生成圖片');
+  await dlg.getByRole('button', { name: '開始驗證' }).click();
+  await expect(dlg.getByTestId('hf-verify-result')).toContainText('憑證有效');
+  await expect(dlg.getByTestId('hf-verify-result')).toContainText('US$0.01');
+  await expect(dlg.getByTestId('hf-verify-result')).toContainText('meta/muse-image-2.0/text-to-image');
+  errors.assertNone();
+});

@@ -16,13 +16,14 @@ import EditOutlined from '@mui/icons-material/EditOutlined';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
 import LockOutlined from '@mui/icons-material/LockOutlined';
 import InfoOutlined from '@mui/icons-material/InfoOutlined';
+import VerifiedUserOutlined from '@mui/icons-material/VerifiedUserOutlined';
 import PageHeader from '../../components/common/PageHeader';
 import TablePager, { DEFAULT_PAGE_SIZE, usePaged } from '../../components/common/TablePager';
 import { ConfirmDialog, loadErrorMessage, useToast } from '../../components/common/ui';
 import { DateInput } from '../../components/common/pickers';
 import { useDevice } from '../../hooks/useDevice';
 import { BarTrend, Donut, HBars, Legend, TREND_LEGEND, useTrendData } from '../../features/costs/Charts';
-import { RatesDialog, RecordDialog, ServicesDialog, ImportDialog } from '../../features/costs/Dialogs';
+import { RatesDialog, RecordDialog, ServicesDialog, ImportDialog, HiggsfieldTestDialog } from '../../features/costs/Dialogs';
 import { CATEGORIES, CATEGORY, SOURCE, STATUS, addDays, fmtTime, isoDate, money, num, twd } from '../../features/costs/constants';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
 
@@ -174,6 +175,7 @@ export default function CostsPage({ api }) {
         <MenuItem onClick={() => { setMenu(null); setDialog({ type: 'rates' }); }}><ListItemIcon><CurrencyExchangeOutlined fontSize="small" /></ListItemIcon>匯率設定</MenuItem>
         <MenuItem onClick={() => { setMenu(null); setDialog({ type: 'services' }); }}><ListItemIcon><SettingsOutlined fontSize="small" /></ListItemIcon>服務設定</MenuItem>
         <MenuItem onClick={() => { setMenu(null); setDialog({ type: 'import' }); }}><ListItemIcon><UploadFileOutlined fontSize="small" /></ListItemIcon>匯入 CSV</MenuItem>
+        {api.imageStudio && <MenuItem onClick={() => { setMenu(null); setDialog({ type: 'higgsfield' }); }}><ListItemIcon><VerifiedUserOutlined fontSize="small" /></ListItemIcon>Higgsfield 連線測試</MenuItem>}
       </Menu>
 
       <Stack gap={{ xs: 2, sm: 2.5 }} sx={{ px: { xs: 1.5, sm: 2, md: 3 }, pb: 12 }}>
@@ -326,6 +328,7 @@ export default function CostsPage({ api }) {
       <RecordDialog open={dialog?.type === 'record'} record={dialog?.record} services={services} api={api} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); refreshAll(); }} />
       <RatesDialog open={dialog?.type === 'rates'} api={api} onClose={() => setDialog(null)} onChanged={refreshAll} />
       <ServicesDialog open={dialog?.type === 'services'} api={api} services={services} onClose={() => setDialog(null)} onChanged={() => loadMeta()} />
+      <HiggsfieldTestDialog open={dialog?.type === 'higgsfield'} api={api} onClose={() => setDialog(null)} />
       <ImportDialog open={dialog?.type === 'import'} api={api} services={services} onClose={() => setDialog(null)} onDone={() => { setDialog(null); refreshAll(); }} />
       <ConfirmDialog open={dialog?.type === 'delete'} title="刪除費用" onClose={() => setDialog(null)}
         confirmText="刪除" onConfirm={() => remove(dialog.record)}>

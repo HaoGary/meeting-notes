@@ -507,6 +507,15 @@ export function createApi(getToken, { onUnauthorized } = {}) {
     market: createMarketApi({ guard: async () => requirePerm(await me(), 'ai.competitor_view'), delay }),
     notionSync: createNotionSyncApi({ getDb: () => db, persist, me: () => me(), can: (u, key) => permsOf(u).has(key), delay, ApiError }),
 
+    // AI 圖像工作室（預覽模式：不連線 Higgsfield，回傳示範結果）
+    imageStudio: {
+      async verify() {
+        await delay(300);
+        requirePerm(await me(), 'system.permissions');
+        return { ok: true, credentials: 'valid', model: 'meta/muse-image-2.0/text-to-image', input: { prompt: 'A cute orange fox mascot with a green scarf, flat illustration, white background', resolution: '1k', aspect_ratio: '1:1' }, estimate: { usd: '0.01' }, preview: true };
+      },
+    },
+
     vectorizeAi: {
       async quota() {
         await delay(80);
