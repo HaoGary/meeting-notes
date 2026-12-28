@@ -57,8 +57,23 @@ npx supabase migration list      # 本機與遠端應完全一致
 
 ## 部署 Edge Function
 
+**建議：GitHub Actions 自動部署**（`.github/workflows/supabase-functions.yml`）
+
+- 推送到 `main` 時，只部署這次 `supabase/functions/<名稱>/` 有變動的函式；`_shared/` 有變動時一併部署 notion-sync 三個函式。
+- 部署前先跑 `deno check` 與該函式資料夾內的 `*.test.ts`，失敗就不部署（線上維持原版本）。
+- 手動部署：GitHub → Actions →「Deploy Supabase Edge Functions」→ Run workflow，輸入函式名稱（可多個，以空白分隔）。
+- 首次設定：Supabase Dashboard → 頭像 → Account preferences → Access Tokens 產生 token，存到 GitHub repo 的 Secret `SUPABASE_ACCESS_TOKEN`。
+
+本機手動部署（備用）：
+
 ```bash
-npx supabase functions deploy accounts --no-verify-jwt
+npx supabase functions deploy accounts --project-ref lvfpljcpyajhkdpzxcde --use-api --no-verify-jwt
+```
+
+本機測試 image-studio（不連線外部服務）：
+
+```bash
+deno test -A --node-modules-dir=none supabase/functions/image-studio/
 ```
 
 `--no-verify-jwt`：函式內部會自行向 Auth 驗證登入者（新版 API key 不是 JWT，平台的 JWT 檢查不適用）。

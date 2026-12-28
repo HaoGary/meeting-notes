@@ -1,0 +1,77 @@
+// Nano Banana 3：Google 官方 Gemini Interactions API（POST /v1beta/interactions，x-goog-api-key、Api-Revision 2026-05-20）
+// - 金鑰：Supabase Secret GEMINI_API_KEY；同步回應 base64 圖片，以 data URL 回傳前端
+// - 費用依官方每張圖片 token 換算（不含思考與輸入 token）
+import { ApiError, withDetail } from '../lib/http.ts';
+
+const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
+const GEMINI_REVISION = '2026-05-20';
+// 官方價目：每張輸出圖片（Standard）；前端 src/features/image-studio/models.js 的 GEMINI_PRICE 需同步（單元測試會比對）
+export const GEMINI_PRICE: Record<string, number> = { '1K': 0.0336, '2K': 0.0504, '4K': 0.113 };
+
+export const estimate = (input: Record<string, unknown>) =>
+  ({ usd: String(GEMINI_PRICE[String(input.image_size || '1K')] ?? GEMINI_PRICE['1K']), raw: { source: 'Google 官方價目（每張輸出圖片，不含思考與輸入 token）' } });
+
+function geminiKey() {
+  const key = (Deno.env.get('GEMINI_API_KEY') || '').trim();
+  if (!key) throw new ApiError(503, '尚未設定 Gemini 金鑰（Supabase Secrets：GEMINI_API_KEY）', 'NOT_CONFIGURED');
+  return key;
+}
+
+// 參考圖：Higgsfield 上傳後的 https 網址，由伺服器下載後以 base64 傳給 Gemini（合計 18 MB 以內）
+// 防止被用來存取內部服務：只接受網域名稱（不接受 IP、localhost、內部網域），且不跟隨轉址
+export const isPublicHost = (host: string) => !!host && !host.startsWith('[') && !/^\d+(\.\d+){3}$/.test(host) && host.includes('.')
+  && !/(^|\.)(localhost|local|internal|localdomain)$/i.test(host);
+
+async function fetchRefImages(urls: string[]) {
+  const out: { type: string; mime_type: string; data: string }[] = [];
+  let total = 0;
+  for (const u of urls) {
+    if (!isPublicHost(new URL(u).hostname)) throw new ApiError(422, '參考圖網址不正確', 'BAD_IMAGES');
+    let res: Response;
+    try { res = await fetch(u, { redirect: 'error', signal: AbortSignal.timeout(30_000) }); } catch { throw new ApiError(422, '無法下載參考圖（逾時或網址轉址）', 'REF_FETCH'); }
+    const type = (res.headers.get('content-type') || '').split(';')[0].trim();
+    if (!res.ok || !['image/png', 'image/jpeg', 'image/webp'].includes(type)) throw new ApiError(422, '參考圖無法讀取（需為 PNG、JPG、WEBP）', 'REF_FETCH');
+    const buf = new Uint8Array(await res.arrayBuffer());
+    total += buf.length;
+    if (total > 18 * 1024 * 1024) throw new ApiError(422, '參考圖合計超過 18 MB，請減少張數', 'REF_TOO_LARGE');
+    let bin = ''; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+    out.push({ type: 'image', mime_type: type, data: btoa(bin) });
+  }
+  return out;
+}
+
+export async function generate(input: Record<string, unknown>) {
+  const refs = await fetchRefImages((input.image_urls as string[]) || []);
+  const responseFormat: Record<string, unknown> = { type: 'image', mime_type: 'image/png' };
+  if (input.aspect_ratio) responseFormat.aspect_ratio = input.aspect_ratio;
+  if (input.image_size) responseFormat.image_size = input.image_size;
+  if (input.background) responseFormat.background = input.background;
+  const body: Record<string, unknown> = { model: 'gemini-nano-banana-3', input: [{ type: 'text', text: input.prompt }, ...refs], response_format: responseFormat };
+  if (input.thinking_level) body.generation_config = { thinking_level: input.thinking_level };
+  let res: Response;
+  try {
+    res = await fetch(GEMINI_URL, {
+      method: 'POST', headers: { 'x-goog-api-key': geminiKey(), 'Content-Type': 'application/json', 'Api-Revision': GEMINI_REVISION },
+      body: JSON.stringify(body), signal: AbortSignal.timeout(140_000),
+    });
+  } catch (e) {
+    if (e instanceof ApiError) throw e;
+    throw new ApiError(504, 'Gemini 回應逾時（可改用較低解析度或「快速」思考程度）', 'GEMINI_TIMEOUT');
+  }
+  const text = await res.text();
+  // deno-lint-ignore no-explicit-any
+  let data: any = null; try { data = JSON.parse(text); } catch { data = null; }
+  if (!res.ok) {
+    const detail = String(data?.error?.message ?? '').slice(0, 200);
+    if (res.status === 401 || res.status === 403) throw new ApiError(502, withDetail(`Gemini 金鑰無效或沒有權限（HTTP ${res.status}）`, detail), 'GEMINI_AUTH');
+    if (res.status === 429) throw new ApiError(503, withDetail('Gemini 額度不足或請求過於頻繁', detail), 'GEMINI_RATE_LIMIT');
+    if (res.status === 400) throw new ApiError(422, withDetail('參數不正確或內容不符規範', detail), 'GEMINI_INPUT');
+    throw new ApiError(502, withDetail(`Gemini 錯誤（HTTP ${res.status}）`, detail), 'GEMINI_ERROR');
+  }
+  const images: string[] = [];
+  for (const step of data?.steps ?? []) {
+    if (step?.type !== 'model_output') continue;
+    for (const c of step.content ?? []) if (c?.type === 'image' && typeof c.data === 'string') images.push(`data:${c.mime_type || 'image/png'};base64,${c.data}`);
+  }
+  return { images, interactionId: typeof data?.id === 'string' ? data.id : null };
+}

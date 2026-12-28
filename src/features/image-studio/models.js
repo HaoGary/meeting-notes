@@ -12,7 +12,7 @@ const SEEDREAM_AR = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '21:9'];
 const KLING_AR = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '21:9'];
 const RECRAFT_AR = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '5:4', '4:5', '2:1', '1:2', '14:10', '10:14', '6:10'];
 const RECRAFT_FMT = [['png', 'PNG'], ['jpg', 'JPG'], ['webp', 'WEBP']];
-// Nano Banana 3 官方價目（每張輸出圖片，Standard）；Edge Function image-studio 的 GEMINI_PRICE 需同步
+// Nano Banana 3 官方價目（每張輸出圖片，Standard）；Edge Function image-studio/providers/gemini.ts 的 GEMINI_PRICE 需同步
 export const GEMINI_PRICE = { '1K': 0.0336, '2K': 0.0504, '4K': 0.113 };
 const usd3 = (n) => `US$${n.toFixed(3)}`;
 const NB_AR = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '4:5', '5:4', '21:9'];
