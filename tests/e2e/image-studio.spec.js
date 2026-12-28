@@ -47,7 +47,7 @@ test('AI 圖像工作室：模型選單有 Muse、Grok、Seedream、Kling、Recr
   await page.getByRole('button', { name: '文字生圖' }).click();
   await page.getByLabel('提示詞').fill('森林裡的小木屋');
   await page.getByLabel('AI 模型').click();
-  await expect(page.getByRole('option')).toHaveText(['Muse Image 2.0', 'Grok Imagine 2.0', 'Seedream 5.0 Pro', 'Kling Image 4.0', 'Recraft V4.1', 'Recraft V4.1 Pro']);
+  await expect(page.getByRole('option')).toHaveText(['Muse Image 2.0', 'Grok Imagine 2.0', 'Seedream 5.0 Pro', 'Kling Image 4.0', 'Recraft V4.1', 'Recraft V4.1 Pro', 'Nano Banana 3']);
   await page.getByRole('option', { name: 'Seedream 5.0 Pro' }).click();
   await expect(page.getByLabel('品質')).toHaveCount(0);
   await page.getByLabel('解析度').click();
@@ -97,7 +97,7 @@ test('AI 圖像工作室：Kling 2 張以上改為系列一次生成（預估為
   await login(page, 'image-studio');
   // 延伸設計：模型選單沒有 Recraft
   await page.getByLabel('AI 模型').click();
-  await expect(page.getByRole('option')).toHaveText(['Muse Image 2.0', 'Grok Imagine 2.0', 'Seedream 5.0 Pro', 'Kling Image 4.0']);
+  await expect(page.getByRole('option')).toHaveText(['Muse Image 2.0', 'Grok Imagine 2.0', 'Seedream 5.0 Pro', 'Kling Image 4.0', 'Nano Banana 3']);
   await page.getByRole('option', { name: 'Kling Image 4.0' }).click();
   // 1×1 的參考圖不符合 Kling 限制
   await page.locator('input[type=file][multiple]').setInputFiles({ name: 'tiny.png', mimeType: 'image/png', buffer: png1 });
@@ -159,5 +159,32 @@ test('AI 圖像工作室：生圖與去背會記入平台費用（Higgsfield 依
     await page.getByRole('option', { name: 'Recraft Remove Background' }).click({ timeout: 1000 });
   }).toPass();
   await expect(table.locator('tr', { hasText: 'AI 圖像工作室去背' })).toContainText('Recraft');
+  errors.assertNone();
+});
+
+test('AI 圖像工作室：Nano Banana 3（Gemini）同步生成，可選背景與思考程度，費用記入 Google Gemini API', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, 'image-studio');
+  await page.getByRole('button', { name: '文字生圖' }).click();
+  await page.getByLabel('AI 模型').click(); await page.getByRole('option', { name: 'Nano Banana 3' }).click();
+  await page.getByLabel('提示詞').fill('透明背景的橘色狐狸貼紙');
+  await page.getByLabel('解析度').click();
+  await expect(page.getByRole('option')).toHaveText(['1K', '2K', '4K']);
+  await page.getByRole('option', { name: '2K' }).click();
+  await page.getByLabel('背景').click(); await page.getByRole('option', { name: '透明', exact: true }).click();
+  await expect(page.getByLabel('思考程度')).toHaveText('標準');
+  await expect(page.getByTestId('is-estimate')).toContainText('預估 US$0.050');
+  await page.getByLabel('生成數量').click(); await page.getByRole('option', { name: '2 張' }).click();
+  await page.getByRole('button', { name: '生成 2 張' }).click();
+  await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(2, { timeout: 15_000 });
+  await expect(page.getByTestId('is-canvas-image')).toBeVisible();
+  await page.locator('[aria-label="主選單"]').getByText('平台費用管理').click();
+  await expect(async () => {
+    await page.getByRole('combobox', { name: 'AI 模型' }).click();
+    await page.getByRole('option', { name: 'gemini-nano-banana-3' }).click({ timeout: 1000 });
+  }).toPass();
+  const row = page.locator('table tr', { hasText: 'AI 圖像工作室生圖' });
+  await expect(row).toContainText('Google Gemini API');
+  await expect(row).toContainText('0.10');
   errors.assertNone();
 });

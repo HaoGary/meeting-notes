@@ -529,6 +529,7 @@ export function createApi(getToken, { onUnauthorized } = {}) {
           await delay(150); await guard();
           // 示範價格（依官方價目；Grok、Recraft V4.1 未公布固定價，示範用 0.040）；Kling 系列＝張數 × 單價
           const kling = { '2k': 0.063, '4k': 0.094, '8k': 0.157 }[input?.resolution || '2k'] || 0.063;
+          if (/^google\//.test(model)) return { ok: true, model, input, estimate: { usd: String({ '1K': 0.0336, '2K': 0.0504, '4K': 0.113 }[input?.image_size || '1K']) }, preview: true };
           const usd = /seedream/.test(model) ? (input?.resolution === '2k' ? '0.108' : '0.054')
             : /kling/.test(model) ? (kling * (Number(input?.series_amount) || 1)).toFixed(3)
               : /grok|recraft/.test(model) ? '0.040' : '0.010';
@@ -537,6 +538,14 @@ export function createApi(getToken, { onUnauthorized } = {}) {
         async submit(model, input) {
           await delay(200); await guard();
           if (!String(input?.prompt || '').trim()) throw new ApiError(422, '提示詞需為 1–4000 字', { code: 'BAD_PROMPT' });
+          // Nano Banana 3（Gemini）：同步回應，直接回傳圖片
+          if (/^google\//.test(model)) {
+            await delay(900);
+            const est = await this.estimate(model, input);
+            db.imageStudioUsage = [...(db.imageStudioUsage || []), { kind: 'generate', provider: 'google', model, images: 1, usd: Number(est.estimate.usd), status: 'completed', at: Date.now() }];
+            persist();
+            return { ok: true, requestId: null, status: 'completed', imageUrls: [demo(input)], usd: est.estimate.usd, preview: true };
+          }
           const requestId = crypto.randomUUID(); jobs.set(requestId, { at: Date.now(), input, canceled: false });
           // 使用紀錄（與正式版 image_studio_usage 相同概念，平台費用估算用）
           const est = await this.estimate(model, input);

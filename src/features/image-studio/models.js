@@ -9,6 +9,7 @@ const SEEDREAM_AR = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '21:9'];
 const KLING_AR = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '21:9'];
 const RECRAFT_AR = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '5:4', '4:5', '2:1', '1:2', '14:10', '10:14', '6:10'];
 const RECRAFT_FMT = [['png', 'PNG'], ['jpg', 'JPG'], ['webp', 'WEBP']];
+const NB_AR = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '4:5', '5:4', '21:9'];
 
 // 參數與允許值依 Higgsfield 官方 API reference（2026/12/28 查詢）；價格以送出前的 Estimate API 為準
 // endpoints.character 為 null：該模型沒有參考圖編輯，只能用在「文字生圖」
@@ -89,6 +90,24 @@ export const MODELS = [
     params: {
       aspect_ratio: { label: '圖片比例', options: opts(RECRAFT_AR), default: '1:1' },
       output_format: { label: '檔案格式', options: RECRAFT_FMT, default: 'png' },
+    },
+  },
+  {
+    // Google 官方 Gemini API（Interactions API），金鑰為 Supabase Secret GEMINI_API_KEY；費用由 Google 帳單收取
+    // 同步回應（一次請求約數十秒），不需輪詢；4K 以上與「高」思考程度可能超過 Edge Function 時限，先不開放 8K、high
+    id: 'nano-banana-3',
+    label: 'Nano Banana 3',
+    provider: 'google',
+    sync: true,
+    note: 'Google Gemini・可直接生成透明背景；每張 1K US$0.034、2K US$0.050、4K US$0.113（另有少量思考與輸入費用，Google 帳單）',
+    endpoints: { text: 'google/gemini-nano-banana-3', character: 'google/gemini-nano-banana-3' },
+    maxRefs: 10,
+    perRequest: 1,
+    params: {
+      image_size: { label: '解析度', options: [['1K', '1K'], ['2K', '2K'], ['4K', '4K']], default: '1K' },
+      aspect_ratio: { label: '圖片比例', options: opts(NB_AR), default: '1:1' },
+      background: { label: '背景', options: [['auto', '自動'], ['transparent', '透明'], ['opaque', '不透明']], default: 'auto' },
+      thinking_level: { label: '思考程度', options: [['medium', '標準'], ['minimal', '快速']], default: 'medium' },
     },
   },
 ];

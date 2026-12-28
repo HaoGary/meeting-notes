@@ -7,9 +7,11 @@
 // - 依官方文件：Authorization: Key <KEY_ID>:<KEY_SECRET>；Base URL https://api.higgsfield.ai
 //   預估費用 POST /estimate/{model}（與生成相同參數，回傳 USD）；生成為非同步：送出 → request_id → GET /requests/{id}/status
 //   failed、nsfw 不收費；只有 queued 可取消；送出時帶 Idempotency-Key 避免重送造成重複扣費
+// - Nano Banana 3：Google 官方 Gemini Interactions API（POST /v1beta/interactions，x-goog-api-key、Api-Revision 2026-05-20），
+//   金鑰為 Supabase Secret GEMINI_API_KEY；同步回應 base64 圖片，以 data URL 回傳前端；費用依官方每張圖片 token 換算（不含思考與輸入 token）
 // - 使用紀錄：每次生圖、去背寫一筆 image_studio_usage（平台費用自動估算用）；寫入失敗不影響生成，只記錄錯誤名稱
 // - 權限：Supabase 服務金鑰（Dashboard 測試用），或具「權限管理」（system.permissions）的系統管理者
-// - 開放模型：Muse Image 2.0、Grok Imagine 2.0、Seedream 5.0 Pro、Kling Image 4.0（文字生圖與多參考圖編輯；Kling 另有一次 2–10 張的系列模式）、Recraft V4.1／V4.1 Pro（僅文字生圖）；生成紀錄、額度、Storage 待資料庫規劃確認後再加
+// - 開放模型：Muse Image 2.0、Grok Imagine 2.0、Seedream 5.0 Pro、Kling Image 4.0（文字生圖與多參考圖編輯；Kling 另有一次 2–10 張的系列模式）、Recraft V4.1／V4.1 Pro（僅文字生圖）、Nano Banana 3（Gemini API）；生成紀錄、額度、Storage 待資料庫規劃確認後再加
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const CORS = {
@@ -29,6 +31,10 @@ const HF_BASE = 'https://api.higgsfield.ai';
 // 去背：沿用「AI 圖片向量化」已設定的 Recraft 金鑰（Supabase Secrets：RECRAFT_API_TOKEN）；US$0.01／次，開啟零資料保留
 const RECRAFT_TOKEN = Deno.env.get('RECRAFT_API_TOKEN') || '';
 const RECRAFT_BG_URL = 'https://external.api.recraft.ai/v1/images/removeBackground';
+const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
+const GEMINI_REVISION = '2026-05-20';
+const GEMINI_PRICE: Record<string, number> = { '1K': 0.0336, '2K': 0.0504, '4K': 0.113 }; // 官方價目：每張輸出圖片（Standard）
+const NB_AR = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '4:5', '5:4', '21:9'];
 const clientOpts = { auth: { persistSession: false, autoRefreshToken: false } };
 const admin = createClient(SUPABASE_URL, SECRET_KEY, clientOpts);
 
@@ -59,7 +65,10 @@ const SPECS: Record<string, Spec> = {
   // Recraft V4.1：只有文字生圖（不接受參考圖）；標準 1k、Pro 2k；官方未公布固定價，以 Estimate 為準
   'recraft/v4.1/text-to-image': { label: 'Recraft V4.1', params: { resolution: ['1k'], aspect_ratio: RECRAFT_AR, output_format: RECRAFT_FMT }, images: 'none' },
   'recraft/v4.1/pro/text-to-image': { label: 'Recraft V4.1 Pro', params: { resolution: ['2k'], aspect_ratio: RECRAFT_AR, output_format: RECRAFT_FMT }, images: 'none' },
+  // Nano Banana 3（Google Gemini API）：參考圖選填；8K 與 high 思考可能超過 Edge Function 時限，暫不開放
+  'google/gemini-nano-banana-3': { label: 'Nano Banana 3', params: { image_size: ['1K', '2K', '4K'], aspect_ratio: NB_AR, background: ['auto', 'transparent', 'opaque'], thinking_level: ['minimal', 'medium'] }, images: 'optional', maxImages: 10 },
 };
+const isGoogle = (model: string) => model.startsWith('google/');
 function validateInput(model: string, i: Record<string, unknown>) {
   const spec = SPECS[model];
   if (!spec) throw new ApiError(422, '不支援的模型', 'BAD_MODEL');
@@ -164,7 +173,68 @@ async function updateUsage(requestId: string, status: string, error?: unknown) {
   if (e) console.error('image-studio usage update failed', e.code);
 }
 
+// ── Nano Banana 3（Gemini Interactions API） ──
+function geminiKey() {
+  const key = (Deno.env.get('GEMINI_API_KEY') || '').trim();
+  if (!key) throw new ApiError(503, '尚未設定 Gemini 金鑰（Supabase Secrets：GEMINI_API_KEY）', 'NOT_CONFIGURED');
+  return key;
+}
+// 參考圖：Higgsfield 上傳後的 https 網址，由伺服器下載後以 base64 傳給 Gemini（合計 18 MB 以內）
+async function fetchRefImages(urls: string[]) {
+  const out: { type: string; mime_type: string; data: string }[] = [];
+  let total = 0;
+  for (const u of urls) {
+    const host = new URL(u).hostname;
+    if (/^(localhost|127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(host) || host.endsWith('.internal')) throw new ApiError(422, '參考圖網址不正確', 'BAD_IMAGES');
+    let res: Response;
+    try { res = await fetch(u, { signal: AbortSignal.timeout(30_000) }); } catch { throw new ApiError(504, '下載參考圖逾時', 'REF_FETCH'); }
+    const type = (res.headers.get('content-type') || '').split(';')[0].trim();
+    if (!res.ok || !['image/png', 'image/jpeg', 'image/webp'].includes(type)) throw new ApiError(422, '參考圖無法讀取（需為 PNG、JPG、WEBP）', 'REF_FETCH');
+    const buf = new Uint8Array(await res.arrayBuffer());
+    total += buf.length;
+    if (total > 18 * 1024 * 1024) throw new ApiError(422, '參考圖合計超過 18 MB，請減少張數', 'REF_TOO_LARGE');
+    let bin = ''; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+    out.push({ type: 'image', mime_type: type, data: btoa(bin) });
+  }
+  return out;
+}
+async function geminiGenerate(input: Record<string, unknown>) {
+  const refs = await fetchRefImages((input.image_urls as string[]) || []);
+  const responseFormat: Record<string, unknown> = { type: 'image', mime_type: 'image/png' };
+  if (input.aspect_ratio) responseFormat.aspect_ratio = input.aspect_ratio;
+  if (input.image_size) responseFormat.image_size = input.image_size;
+  if (input.background) responseFormat.background = input.background;
+  const body: Record<string, unknown> = { model: 'gemini-nano-banana-3', input: [{ type: 'text', text: input.prompt }, ...refs], response_format: responseFormat };
+  if (input.thinking_level) body.generation_config = { thinking_level: input.thinking_level };
+  let res: Response;
+  try {
+    res = await fetch(GEMINI_URL, {
+      method: 'POST', headers: { 'x-goog-api-key': geminiKey(), 'Content-Type': 'application/json', 'Api-Revision': GEMINI_REVISION },
+      body: JSON.stringify(body), signal: AbortSignal.timeout(140_000),
+    });
+  } catch (e) {
+    if (e instanceof ApiError) throw e;
+    throw new ApiError(504, 'Gemini 回應逾時（可改用較低解析度或「快速」思考程度）', 'GEMINI_TIMEOUT');
+  }
+  const text = await res.text();
+  let data: any = null; try { data = JSON.parse(text); } catch { data = null; }
+  if (!res.ok) {
+    const detail = String(data?.error?.message ?? '').slice(0, 200);
+    if (res.status === 401 || res.status === 403) throw new ApiError(502, `Gemini 金鑰無效或沒有權限（HTTP ${res.status}）${detail ? `：${detail}` : ''}`, 'GEMINI_AUTH');
+    if (res.status === 429) throw new ApiError(503, `Gemini 額度不足或請求過於頻繁${detail ? `：${detail}` : ''}`, 'GEMINI_RATE_LIMIT');
+    if (res.status === 400) throw new ApiError(422, `參數不正確或內容不符規範${detail ? `：${detail}` : ''}`, 'GEMINI_INPUT');
+    throw new ApiError(502, `Gemini 錯誤（HTTP ${res.status}）${detail ? `：${detail}` : ''}`, 'GEMINI_ERROR');
+  }
+  const images: string[] = [];
+  for (const step of data?.steps ?? []) {
+    if (step?.type !== 'model_output') continue;
+    for (const c of step.content ?? []) if (c?.type === 'image' && typeof c.data === 'string') images.push(`data:${c.mime_type || 'image/png'};base64,${c.data}`);
+  }
+  return { images, interactionId: typeof data?.id === 'string' ? data.id : null };
+}
+
 const estimate = async (model: string, input: Record<string, unknown>) => {
+  if (isGoogle(model)) return { usd: String(GEMINI_PRICE[String(input.image_size || '1K')] ?? GEMINI_PRICE['1K']), raw: { source: 'Google 官方價目（每張輸出圖片，不含思考與輸入 token）' } };
   const d = await hf(`/estimate/${model}`, { method: 'POST', body: input });
   const usd = d?.usd ?? d?.cost ?? d?.price ?? null;
   return { usd: usd == null ? null : String(usd), raw: d };
@@ -215,6 +285,20 @@ Deno.serve(async (req) => {
       const input = validateInput(model, body.input || {});
       const idem = String(body.idempotencyKey || '');
       if (!/^[\w-]{8,64}$/.test(idem)) throw new ApiError(422, '缺少 idempotencyKey', 'BAD_IDEMPOTENCY');
+      if (isGoogle(model)) {
+        const usd = Number((await estimate(model, input)).usd);
+        let out;
+        try { out = await geminiGenerate(input); } catch (e) {
+          await logUsage({ user_id: userId, kind: 'generate', provider: 'google', model, images: 1, est_usd: 0, status: 'failed', error: (e as Error).message?.slice(0, 300), finished_at: new Date().toISOString() });
+          throw e;
+        }
+        if (!out.images.length) {
+          await logUsage({ user_id: userId, kind: 'generate', provider: 'google', model, images: 1, est_usd: 0, status: 'failed', error: '沒有回傳圖片', finished_at: new Date().toISOString() });
+          throw new ApiError(502, 'Gemini 沒有回傳圖片（可能內容不符規範），請調整提示詞', 'GEMINI_NO_IMAGE');
+        }
+        await logUsage({ user_id: userId, kind: 'generate', provider: 'google', model, images: out.images.length, est_usd: usd * out.images.length, status: 'completed', finished_at: new Date().toISOString() });
+        return json(200, { ok: true, requestId: null, status: 'completed', imageUrls: out.images, usd: String(usd * out.images.length) });
+      }
       // 送出前先取得官方預估金額（不收費），作為平台費用的估算依據
       const est = await estimate(model, input).catch(() => ({ usd: null }));
       const sub = await hf(`/${model}`, { method: 'POST', body: input, headers: { 'Idempotency-Key': idem } });

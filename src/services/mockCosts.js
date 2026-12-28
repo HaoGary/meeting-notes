@@ -11,6 +11,7 @@ export function buildCostSeed(now = Date.now()) {
   const services = [
     { id: 'recraft', name: 'Recraft', category: 'third_party', billing: 'usage', currency: 'USD', unitPrice: 0.01, unitLabel: '次', autoSource: 'recraft_vectorize', note: 'AI 圖片向量化；自動依使用紀錄估算', active: true },
     { id: 'higgsfield', name: 'Higgsfield', category: 'ai_model', billing: 'usage', currency: 'USD', unitPrice: null, unitLabel: '張', autoSource: 'higgsfield_image', note: 'AI 圖像工作室生圖；依生成紀錄的官方預估金額自動估算', active: true },
+    { id: 'google-gemini', name: 'Google Gemini API', category: 'ai_model', billing: 'usage', currency: 'USD', unitPrice: null, unitLabel: '張', autoSource: 'gemini_image', note: 'AI 圖像工作室 Nano Banana 3；依生成紀錄的預估金額自動估算', active: true },
     { id: 'supabase', name: 'Supabase', category: 'database', billing: 'subscription', currency: 'USD', unitPrice: null, unitLabel: '月', autoSource: null, note: '資料庫、驗證、Edge Functions；請依帳單登錄', active: true },
     { id: 'github-pages', name: 'GitHub Pages', category: 'hosting', billing: 'subscription', currency: 'USD', unitPrice: null, unitLabel: '月', autoSource: null, note: '網站主機（目前免費）', active: true },
     { id: 'claude-api', name: 'Claude API（示範）', category: 'ai_model', billing: 'usage', currency: 'USD', unitPrice: null, unitLabel: '1M tokens', autoSource: null, note: '示範資料', active: true },
@@ -139,8 +140,13 @@ export function createCostsApi({ getDb, persist, me, delay, ApiError }) {
       }
       const hf = c.services.find((s) => s.autoSource === 'higgsfield_image' && s.active);
       if (hf) {
-        const g = {}; for (const x of done.filter((y) => y.kind === 'generate')) { const k = `${iso(x.at)}|${x.model}`; g[k] = g[k] || { count: 0, amount: 0 }; g[k].count += x.images; g[k].amount += x.usd || 0; }
+        const g = {}; for (const x of done.filter((y) => y.kind === 'generate' && y.provider !== 'google')) { const k = `${iso(x.at)}|${x.model}`; g[k] = g[k] || { count: 0, amount: 0 }; g[k].count += x.images; g[k].amount += x.usd || 0; }
         for (const [k, v] of Object.entries(g)) { const [date, model] = k.split('|'); upsert(`${hf.id}:${date}:${model}`, { date, serviceId: hf.id, item: 'AI 圖像工作室生圖', model, count: v.count, unitCost: null, amount: +v.amount.toFixed(6), currency: 'USD', note: '依生成紀錄估算（送出時的官方預估金額，張數為圖片數），實際金額以 Higgsfield 帳單為準' }); }
+      }
+      const gm = c.services.find((s) => s.autoSource === 'gemini_image' && s.active);
+      if (gm) {
+        const g = {}; for (const x of done.filter((y) => y.kind === 'generate' && y.provider === 'google')) { const k = iso(x.at); g[k] = g[k] || { count: 0, amount: 0 }; g[k].count += x.images; g[k].amount += x.usd || 0; }
+        for (const [date, v] of Object.entries(g)) upsert(`${gm.id}:${date}:gemini-nano-banana-3`, { date, serviceId: gm.id, item: 'AI 圖像工作室生圖', model: 'gemini-nano-banana-3', count: v.count, unitCost: null, amount: +v.amount.toFixed(6), currency: 'USD', note: '依生成紀錄估算（解析度單價，不含思考與輸入 token），實際金額以 Google 帳單為準' });
       }
       persist();
       return { records: n };

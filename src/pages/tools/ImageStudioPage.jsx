@@ -109,6 +109,24 @@ export default function ImageStudioPage({ api }) {
     // 單欄版面（手機、平板）：送出後捲到成果預覽
     if (window.innerWidth < 1200) canvasRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     const snapshot = { model: model.label, endpoint, input, mode };
+    // 同步回應的模型（Nano Banana 3）：每張一個請求、同時送出，回應即為成果，不需輪詢
+    if (model.sync) {
+      const keys = Array.from({ length: plan.requests }, () => newKey());
+      setJobs((x) => [...keys.map((key) => ({ key, requestId: null, status: 'in_progress', imageUrl: null, error: '', createdAt: Date.now(), estUsd: est.usd, images: 1, ...snapshot })), ...x]);
+      setBusy(false);
+      await Promise.all(keys.map(async (key) => {
+        try {
+          const r = await api.imageStudio.submit(endpoint, input, key);
+          const urls = r.imageUrls || [];
+          setJobs((x) => x.flatMap((j) => (j.key !== key ? [j] : (urls.length ? urls : [null]).map((u, i) => ({ ...j, key: i ? `${key}-${i + 1}` : key, status: u ? 'completed' : 'failed', imageUrl: u, error: u ? '' : '沒有回傳圖片', estUsd: r.usd != null ? Number(r.usd) / Math.max(1, urls.length) : j.estUsd })))));
+          if (urls.length) setSelected((cur) => cur || key);
+        } catch (e) {
+          setJobs((x) => x.map((j) => (j.key === key ? { ...j, status: 'error', error: e.message } : j)));
+          toast(e.message, 'error');
+        }
+      }));
+      return;
+    }
     try {
       for (let i = 0; i < plan.requests; i++) {
         const key = newKey(); // 每個請求一個 Idempotency-Key：網路重送不會重複扣費
