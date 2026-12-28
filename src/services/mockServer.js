@@ -525,7 +525,12 @@ export function createApi(getToken, { onUnauthorized } = {}) {
           return { ok: true, credentials: 'valid', model: 'meta/muse-image-2.0/text-to-image', input: { prompt: 'A cute orange fox mascot with a green scarf, flat illustration, white background', resolution: '1k', aspect_ratio: '1:1' }, estimate: { usd: '0.01' }, preview: true };
         },
         async upload(dataUrl) { await delay(200); await guard(); return { ok: true, url: dataUrl }; },
-        async estimate(model, input) { await delay(150); await guard(); return { ok: true, model, input, estimate: { usd: '0.010' }, preview: true }; },
+        async estimate(model, input) {
+          await delay(150); await guard();
+          // 示範價格（依官方價目；Grok 未公布固定價，示範用 0.040）
+          const usd = /seedream/.test(model) ? (input?.resolution === '2k' ? '0.108' : '0.054') : /grok/.test(model) ? '0.040' : '0.010';
+          return { ok: true, model, input, estimate: { usd }, preview: true };
+        },
         async submit(model, input) {
           await delay(200); await guard();
           if (!String(input?.prompt || '').trim()) throw new ApiError(422, '提示詞需為 1–4000 字', { code: 'BAD_PROMPT' });

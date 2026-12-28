@@ -7,7 +7,7 @@
 //   預估費用 POST /estimate/{model}（與生成相同參數，回傳 USD）；生成為非同步：送出 → request_id → GET /requests/{id}/status
 //   failed、nsfw 不收費；只有 queued 可取消；送出時帶 Idempotency-Key 避免重送造成重複扣費
 // - 權限：Supabase 服務金鑰（Dashboard 測試用），或具「權限管理」（system.permissions）的系統管理者
-// - 目前開放 Muse Image 2.0 文字生圖與編輯（多參考圖，角色延伸用；US$0.01／張）；生成紀錄、額度、Storage 待資料庫規劃確認後再加
+// - 開放模型：Muse Image 2.0、Grok Imagine 2.0、Seedream 5.0 Pro（文字生圖與多參考圖編輯）；生成紀錄、額度、Storage 待資料庫規劃確認後再加
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const CORS = {
@@ -27,32 +27,40 @@ const HF_BASE = 'https://api.higgsfield.ai';
 const clientOpts = { auth: { persistSession: false, autoRefreshToken: false } };
 const admin = createClient(SUPABASE_URL, SECRET_KEY, clientOpts);
 
-// 測試階段允許的模型與參數（依官方模型文件）
-const MODELS: Record<string, { label: string; validate: (i: Record<string, unknown>) => Record<string, unknown> }> = {
-  'meta/muse-image-2.0/text-to-image': {
-    label: 'Muse Image 2.0 文字生圖',
-    validate: (i) => {
-      const prompt = String(i.prompt ?? '').trim();
-      if (!prompt || prompt.length > 4000) throw new ApiError(422, '提示詞需為 1–4000 字', 'BAD_PROMPT');
-      const resolution = i.resolution ?? '1k';
-      if (!['1k', '2k'].includes(String(resolution))) throw new ApiError(422, '解析度只支援 1k、2k', 'BAD_PARAM');
-      const aspect_ratio = i.aspect_ratio ?? '1:1';
-      if (!ASPECTS.includes(String(aspect_ratio))) throw new ApiError(422, '不支援的圖片比例', 'BAD_PARAM');
-      return { prompt, resolution, aspect_ratio };
-    },
-  },
+// 允許的模型與參數（依官方 API reference；只送出文件列出的參數，避免不相容的設定）
+type Spec = { label: string; params: Record<string, string[]>; images: 'none' | 'optional' | 'required'; maxImages?: number };
+const MUSE_AR = ['auto', '1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '4:5', '5:4', '21:9'];
+const SEEDREAM_AR = ['auto', '1:1', '4:3', '16:9', '3:2', '21:9', '3:4', '9:16', '2:3'];
+const GROK_AR = ['auto', '1:1', '1:2', '2:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16'];
+const SPECS: Record<string, Spec> = {
+  // Muse Image 2.0：US$0.01／張（1k、2k 同價）
+  'meta/muse-image-2.0/text-to-image': { label: 'Muse Image 2.0 文字生圖', params: { resolution: ['1k', '2k'], aspect_ratio: MUSE_AR }, images: 'none' },
+  'meta/muse-image-2.0/edit': { label: 'Muse Image 2.0 編輯', params: { resolution: ['1k', '2k'], aspect_ratio: MUSE_AR }, images: 'required', maxImages: 10 },
+  // Grok Imagine 2.0：同一個 endpoint 生成與編輯（image_urls 選填，最多 10 張）
+  'xai/grok-imagine-image-2.0': { label: 'Grok Imagine 2.0', params: { quality: ['low', 'medium'], resolution: ['1k', '2k'], aspect_ratio: GROK_AR }, images: 'optional', maxImages: 10 },
+  // Seedream 5.0 Pro：1k／1.5k US$0.054、2k US$0.108（官方價目）
+  'bytedance/seedream/v5.0/pro/text-to-image': { label: 'Seedream 5.0 Pro 文字生圖', params: { resolution: ['1k', '1.5k', '2k'], aspect_ratio: SEEDREAM_AR }, images: 'none' },
+  'bytedance/seedream/v5.0/pro/edit': { label: 'Seedream 5.0 Pro 編輯', params: { resolution: ['1k', '1.5k', '2k'], aspect_ratio: SEEDREAM_AR }, images: 'required', maxImages: 10 },
 };
-const ASPECTS = ['auto', '1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '4:5', '5:4', '21:9'];
-MODELS['meta/muse-image-2.0/edit'] = {
-  label: 'Muse Image 2.0 編輯（多參考圖）',
-  validate: (i) => {
-    const base = MODELS['meta/muse-image-2.0/text-to-image'].validate(i);
-    const urls = Array.isArray(i.image_urls) ? i.image_urls.map(String) : [];
-    if (urls.length < 1 || urls.length > 10) throw new ApiError(422, '參考圖需為 1–10 張', 'BAD_IMAGES');
-    if (!urls.every((u) => /^https:\/\/[^\s]+$/.test(u) && u.length < 2000)) throw new ApiError(422, '參考圖網址不正確', 'BAD_IMAGES');
-    return { ...base, image_urls: urls };
-  },
-};
+function validateInput(model: string, i: Record<string, unknown>) {
+  const spec = SPECS[model];
+  if (!spec) throw new ApiError(422, '不支援的模型', 'BAD_MODEL');
+  const prompt = String(i.prompt ?? '').trim();
+  if (!prompt || prompt.length > 4000) throw new ApiError(422, '提示詞需為 1–4000 字', 'BAD_PROMPT');
+  const out: Record<string, unknown> = { prompt };
+  for (const [k, allowed] of Object.entries(spec.params)) {
+    if (i[k] === undefined || i[k] === null || i[k] === '') continue; // 未指定時使用模型預設值
+    if (!allowed.includes(String(i[k]))) throw new ApiError(422, `${spec.label} 不支援 ${k}=${String(i[k])}`, 'BAD_PARAM');
+    out[k] = String(i[k]);
+  }
+  const urls = Array.isArray(i.image_urls) ? i.image_urls.map(String) : [];
+  if (spec.images === 'none' && urls.length) throw new ApiError(422, `${spec.label} 不接受參考圖`, 'BAD_IMAGES');
+  if (spec.images === 'required' && urls.length < 1) throw new ApiError(422, '請至少提供 1 張參考圖', 'BAD_IMAGES');
+  if (urls.length > (spec.maxImages ?? 0)) throw new ApiError(422, `參考圖最多 ${spec.maxImages} 張`, 'BAD_IMAGES');
+  if (!urls.every((u) => /^https:\/\/[^\s]+$/.test(u) && u.length < 2000)) throw new ApiError(422, '參考圖網址不正確', 'BAD_IMAGES');
+  if (urls.length) out.image_urls = urls;
+  return out;
+}
 const UPLOAD_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const UPLOAD_MAX = 8 * 1024 * 1024;
 const TEST_INPUT = { prompt: 'A cute orange fox mascot with a green scarf, flat illustration, white background', resolution: '1k', aspect_ratio: '1:1' };
@@ -140,8 +148,7 @@ Deno.serve(async (req) => {
 
     if (action === 'estimate') {
       const model = String(body.model || '');
-      if (!MODELS[model]) throw new ApiError(422, '不支援的模型', 'BAD_MODEL');
-      const input = MODELS[model].validate(body.input || {});
+      const input = validateInput(model, body.input || {});
       return json(200, { ok: true, model, input, estimate: await estimate(model, input) });
     }
 
@@ -165,8 +172,7 @@ Deno.serve(async (req) => {
     // 送出生成：帶 Idempotency-Key（前端每次按下產生一個），重送不會重複建立請求；立即回傳，前端以 status 查詢進度
     if (action === 'submit') {
       const model = String(body.model || '');
-      if (!MODELS[model]) throw new ApiError(422, '不支援的模型', 'BAD_MODEL');
-      const input = MODELS[model].validate(body.input || {});
+      const input = validateInput(model, body.input || {});
       const idem = String(body.idempotencyKey || '');
       if (!/^[\w-]{8,64}$/.test(idem)) throw new ApiError(422, '缺少 idempotencyKey', 'BAD_IDEMPOTENCY');
       const sub = await hf(`/${model}`, { method: 'POST', body: input, headers: { 'Idempotency-Key': idem } });

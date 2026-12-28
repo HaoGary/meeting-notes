@@ -2,19 +2,48 @@
 // 每個模型只列出官方文件確認過的參數；表單依 params 動態產生，切換模型時不會出現不相容的設定。
 // 新增模型時：在 Edge Function image-studio 的 MODELS 加上同一個 endpoint 的驗證，再在這裡加一筆。
 
-const ASPECTS = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '4:5', '5:4', '21:9'];
+const opts = (list) => list.map((a) => [a, a]);
+const MUSE_AR = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '4:5', '5:4', '21:9'];
+const GROK_AR = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '1:2', '2:1'];
+const SEEDREAM_AR = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '21:9'];
 
+// 參數與允許值依 Higgsfield 官方 API reference（2026/12/28 查詢）；價格以送出前的 Estimate API 為準
 export const MODELS = [
   {
     id: 'muse-image-2.0',
     label: 'Muse Image 2.0',
-    note: '文字生圖與多參考圖編輯，每張約 US$0.01',
+    note: 'Meta・文字生圖與多參考圖編輯，每張 US$0.01',
     endpoints: { text: 'meta/muse-image-2.0/text-to-image', character: 'meta/muse-image-2.0/edit' },
     maxRefs: 10, // 編輯模式 image_urls 1–10 張（角色參考圖＋姿勢參考圖合計）
     perRequest: 1, // 每個請求產生 1 張；生成多張時送出多個請求
     params: {
       resolution: { label: '解析度', options: [['1k', '1K'], ['2k', '2K']], default: '1k' },
-      aspect_ratio: { label: '圖片比例', options: ASPECTS.map((a) => [a, a]), default: '1:1' },
+      aspect_ratio: { label: '圖片比例', options: opts(MUSE_AR), default: '1:1' },
+    },
+  },
+  {
+    id: 'grok-imagine-2.0',
+    label: 'Grok Imagine 2.0',
+    note: 'xAI・生成與編輯，強調保留細節與一致性',
+    endpoints: { text: 'xai/grok-imagine-image-2.0', character: 'xai/grok-imagine-image-2.0' }, // 同一個 endpoint，帶 image_urls 即為編輯
+    maxRefs: 10,
+    perRequest: 1,
+    params: {
+      quality: { label: '品質', options: [['medium', '標準'], ['low', '快速']], default: 'medium' },
+      resolution: { label: '解析度', options: [['1k', '1K'], ['2k', '2K']], default: '1k' },
+      aspect_ratio: { label: '圖片比例', options: opts(GROK_AR), default: '1:1' },
+    },
+  },
+  {
+    id: 'seedream-5.0-pro',
+    label: 'Seedream 5.0 Pro',
+    note: 'ByteDance・插畫、海報、產品圖；1K／1.5K 每張 US$0.054、2K US$0.108',
+    endpoints: { text: 'bytedance/seedream/v5.0/pro/text-to-image', character: 'bytedance/seedream/v5.0/pro/edit' },
+    maxRefs: 10,
+    perRequest: 1,
+    params: {
+      resolution: { label: '解析度', options: [['1k', '1K'], ['1.5k', '1.5K'], ['2k', '2K']], default: '1k' },
+      aspect_ratio: { label: '圖片比例', options: opts(SEEDREAM_AR), default: '1:1' },
     },
   },
 ];

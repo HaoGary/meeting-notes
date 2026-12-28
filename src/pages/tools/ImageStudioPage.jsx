@@ -59,14 +59,14 @@ export default function ImageStudioPage({ api }) {
   const [busy, setBusy] = useState(false);
   const refInput = useRef(null); const poseInput = useRef(null); const canvasRef = useRef(null);
 
-  // 切換模型：參數改用該模型的預設值（不同模型不共用不相容的設定）
-  useEffect(() => { setParams(Object.fromEntries(Object.entries(model.params).map(([k, p]) => [k, p.default]))); }, [modelId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 切換模型：只保留新模型支援的值（例如比例 1:1），其他改用該模型的預設值；不支援的參數不會送出
+  const eff = useMemo(() => Object.fromEntries(Object.entries(model.params).map(([k, p]) => [k, p.options.some(([v]) => v === params[k]) ? params[k] : p.default])), [model, params]);
 
   const readyRefs = refs.filter((r) => r.url);
   const imageUrls = [...readyRefs.map((r) => r.url), ...(pose?.url ? [pose.url] : [])].slice(0, model.maxRefs);
   const prompt = mode === 'character' ? characterPrompt({ ...ch, hasPose: !!pose?.url }) : textPrompt(tx);
   const endpoint = model.endpoints[mode];
-  const input = useMemo(() => ({ prompt, ...params, ...(mode === 'character' ? { image_urls: imageUrls } : {}) }), [prompt, params, mode, imageUrls.join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
+  const input = useMemo(() => ({ prompt, ...eff, ...(mode === 'character' ? { image_urls: imageUrls } : {}) }), [prompt, eff, mode, imageUrls.join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
   const canGenerate = mode === 'character' ? readyRefs.length > 0 && !refs.some((r) => r.uploading) && !pose?.uploading : tx.prompt.trim().length > 0;
 
   // 費用預估：參數停止變動 0.6 秒後查詢（官方 Estimate API）
@@ -212,7 +212,7 @@ export default function ImageStudioPage({ api }) {
 
         <Divider />
         <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
-          {Object.entries(model.params).map(([k, p]) => <Select key={k} label={p.label} value={params[k]} onChange={(v) => setParams({ ...params, [k]: v })} options={p.options} />)}
+          {Object.entries(model.params).map(([k, p]) => <Select key={k} label={p.label} value={eff[k]} onChange={(v) => setParams({ ...params, [k]: v })} options={p.options} />)}
           <Select label="生成數量" value={String(count)} onChange={(v) => setCount(Number(v))} options={[1, 2, 3, 4].map((x) => [String(x), `${x} 張`])} />
         </Box>
         <Stack gap={1}>
@@ -267,7 +267,7 @@ export default function ImageStudioPage({ api }) {
         <Section title="圖片屬性">
           {current ? (
             <Stack gap={0.75} sx={{ fontSize: 13, '& dt': { color: 'text.secondary' } }} component="dl" m={0} data-testid="is-props">
-              {[['模式', current.mode === 'character' ? '角色延伸設計' : '文字生圖'], ['模型', current.model], ['比例', current.input.aspect_ratio], ['解析度', String(current.input.resolution).toUpperCase()],
+              {[['模式', current.mode === 'character' ? '角色延伸設計' : '文字生圖'], ['模型', current.model], ['比例', current.input.aspect_ratio], ['解析度', current.input.resolution ? String(current.input.resolution).toUpperCase() : '預設'],
                 ['預估費用', current.estUsd != null ? usd(current.estUsd) : '—'], ['狀態', STATUS_LABEL[current.status] || current.status], ['Request ID', current.requestId || '—']].map(([k, v]) => (
                 <Stack key={k} direction="row" gap={1}><Box component="dt" sx={{ width: 72, flexShrink: 0 }}>{k}</Box><Box component="dd" m={0} sx={{ wordBreak: 'break-all' }}>{v}</Box></Stack>
               ))}

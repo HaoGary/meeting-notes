@@ -39,3 +39,30 @@ test('AI 圖像工作室：沒有權限管理權限的帳號看不到選單、�
   await expect(page.locator('[aria-label="主選單"]').getByText('AI 圖像工作室')).toHaveCount(0);
   await expect(page.getByText('AI 圖像工作室目前僅開放系統管理者測試。')).toBeVisible();
 });
+
+test('AI 圖像工作室：模型選單有 Muse、Grok、Seedream；參數依模型動態顯示，切換時只保留支援的值', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, 'image-studio');
+  await page.getByRole('button', { name: '文字生圖' }).click();
+  await page.getByLabel('提示詞').fill('森林裡的小木屋');
+  await page.getByLabel('AI 模型').click();
+  await expect(page.getByRole('option')).toHaveText(['Muse Image 2.0', 'Grok Imagine 2.0', 'Seedream 5.0 Pro']);
+  await page.getByRole('option', { name: 'Seedream 5.0 Pro' }).click();
+  await expect(page.getByLabel('品質')).toHaveCount(0);
+  await page.getByLabel('解析度').click();
+  await expect(page.getByRole('option')).toHaveText(['1K', '1.5K', '2K']);
+  await page.getByRole('option', { name: '2K' }).click();
+  await expect(page.getByTestId('is-estimate')).toContainText('US$0.108');
+  // 切到 Muse：不支援 1.5K／2K 以外的值時改用預設；Muse 支援 2K，保留
+  await page.getByLabel('AI 模型').click(); await page.getByRole('option', { name: 'Muse Image 2.0' }).click();
+  await expect(page.getByLabel('解析度')).toHaveText('2K');
+  await expect(page.getByTestId('is-estimate')).toContainText('US$0.010');
+  // Grok：多一個「品質」
+  await page.getByLabel('AI 模型').click(); await page.getByRole('option', { name: 'Grok Imagine 2.0' }).click();
+  await expect(page.getByLabel('品質')).toHaveText('標準');
+  await page.getByLabel('圖片比例').click();
+  await expect(page.getByRole('option', { name: '2:1' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('is-estimate')).toContainText('US$0.040');
+  errors.assertNone();
+});
