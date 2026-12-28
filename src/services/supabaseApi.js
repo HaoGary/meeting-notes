@@ -584,6 +584,7 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
         submit: (model, input, idempotencyKey) => call('submit', { model, input, idempotencyKey }),
         status: (requestId) => call('status', { requestId }),
         cancel: (requestId) => call('cancel', { requestId }),
+        removeBg: ({ imageUrl, dataUrl }) => call('remove_bg', imageUrl ? { imageUrl } : { dataUrl }), // 去背（Recraft，每次 US$0.01）
       };
     })(),
 

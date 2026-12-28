@@ -527,8 +527,11 @@ export function createApi(getToken, { onUnauthorized } = {}) {
         async upload(dataUrl) { await delay(200); await guard(); return { ok: true, url: dataUrl }; },
         async estimate(model, input) {
           await delay(150); await guard();
-          // 示範價格（依官方價目；Grok 未公布固定價，示範用 0.040）
-          const usd = /seedream/.test(model) ? (input?.resolution === '2k' ? '0.108' : '0.054') : /grok/.test(model) ? '0.040' : '0.010';
+          // 示範價格（依官方價目；Grok、Recraft V4.1 未公布固定價，示範用 0.040）；Kling 系列＝張數 × 單價
+          const kling = { '2k': 0.063, '4k': 0.094, '8k': 0.157 }[input?.resolution || '2k'] || 0.063;
+          const usd = /seedream/.test(model) ? (input?.resolution === '2k' ? '0.108' : '0.054')
+            : /kling/.test(model) ? (kling * (Number(input?.series_amount) || 1)).toFixed(3)
+              : /grok|recraft/.test(model) ? '0.040' : '0.010';
           return { ok: true, model, input, estimate: { usd }, preview: true };
         },
         async submit(model, input) {
@@ -544,7 +547,15 @@ export function createApi(getToken, { onUnauthorized } = {}) {
           const t = Date.now() - j.at;
           if (t < 800) return { ok: false, requestId, status: 'queued', imageUrl: null };
           if (t < 1800) return { ok: false, requestId, status: 'in_progress', imageUrl: null };
-          return { ok: true, requestId, status: 'completed', imageUrl: demo(j.input), preview: true };
+          const urls = Array.from({ length: Number(j.input?.series_amount) || 1 }, (_, i) => demo({ ...j.input, prompt: `${j.input.prompt}#${i}` }));
+          return { ok: true, requestId, status: 'completed', imageUrl: urls[0], imageUrls: urls, preview: true };
+        },
+        // 去背示範：回傳透明背景的示範圖
+        async removeBg({ imageUrl, dataUrl }) {
+          await delay(600); await guard();
+          if (!imageUrl && !dataUrl) throw new ApiError(422, '沒有收到圖片', { code: 'NO_IMAGE' });
+          const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><circle cx="256" cy="256" r="128" fill="hsl(250,70%,55%)"/><text x="50%" y="488" font-size="20" text-anchor="middle" fill="#555">預覽模式去背示範</text></svg>';
+          return { ok: true, dataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`, usd: '0.01', preview: true };
         },
         async cancel(requestId) {
           await delay(100); await guard();

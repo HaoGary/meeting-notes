@@ -6,8 +6,14 @@ const opts = (list) => list.map((a) => [a, a]);
 const MUSE_AR = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '4:5', '5:4', '21:9'];
 const GROK_AR = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '1:2', '2:1'];
 const SEEDREAM_AR = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '21:9'];
+const KLING_AR = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '21:9'];
+const RECRAFT_AR = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '5:4', '4:5', '2:1', '1:2', '14:10', '10:14', '6:10'];
+const RECRAFT_FMT = [['png', 'PNG'], ['jpg', 'JPG'], ['webp', 'WEBP']];
 
 // 參數與允許值依 Higgsfield 官方 API reference（2026/12/28 查詢）；價格以送出前的 Estimate API 為準
+// endpoints.character 為 null：該模型沒有參考圖編輯，只能用在「文字生圖」
+// series：一次請求產生 2–10 張相關圖片（series_amount）；maxCount：「生成數量」上限
+// refRule：參考圖限制（Kling 編輯：JPG／PNG、邊長至少 300 px、長寬比 2:5–5:2）
 export const MODELS = [
   {
     id: 'muse-image-2.0',
@@ -46,7 +52,61 @@ export const MODELS = [
       aspect_ratio: { label: '圖片比例', options: opts(SEEDREAM_AR), default: '1:1' },
     },
   },
+  {
+    id: 'kling-image-4.0',
+    label: 'Kling Image 4.0',
+    note: 'Kling・高解析度、細節與文字；每張 2K US$0.063、4K US$0.094、8K US$0.157；2 張以上一次生成系列圖',
+    endpoints: { text: 'kling-image/v4.0/text-to-image', character: 'kling-image/v4.0/edit' },
+    series: { text: 'kling-image/v4.0/text-to-image/series', character: 'kling-image/v4.0/edit/series', min: 2, max: 10 },
+    maxRefs: 10,
+    maxCount: 10,
+    perRequest: 1,
+    refRule: { minSide: 300, minRatio: 0.4, maxRatio: 2.5 },
+    params: {
+      resolution: { label: '解析度', options: [['2k', '2K'], ['4k', '4K'], ['8k', '8K']], default: '2k' },
+      aspect_ratio: { label: '圖片比例', options: opts(KLING_AR), default: '1:1' },
+    },
+  },
+  {
+    id: 'recraft-4.1',
+    label: 'Recraft V4.1',
+    note: 'Recraft・插畫、品牌視覺；1K；僅文字生圖（不接受參考圖），價格以預估為準',
+    endpoints: { text: 'recraft/v4.1/text-to-image', character: null },
+    maxRefs: 0,
+    perRequest: 1,
+    params: {
+      aspect_ratio: { label: '圖片比例', options: opts(RECRAFT_AR), default: '1:1' },
+      output_format: { label: '檔案格式', options: RECRAFT_FMT, default: 'png' },
+    },
+  },
+  {
+    id: 'recraft-4.1-pro',
+    label: 'Recraft V4.1 Pro',
+    note: 'Recraft・2K 高解析度版；僅文字生圖（不接受參考圖），價格以預估為準',
+    endpoints: { text: 'recraft/v4.1/pro/text-to-image', character: null },
+    maxRefs: 0,
+    perRequest: 1,
+    params: {
+      aspect_ratio: { label: '圖片比例', options: opts(RECRAFT_AR), default: '1:1' },
+      output_format: { label: '檔案格式', options: RECRAFT_FMT, default: 'png' },
+    },
+  },
 ];
+export const modelsFor = (mode) => MODELS.filter((m) => m.endpoints[mode]);
+export const maxCountOf = (m) => m.maxCount || 4;
+// 送出計畫：系列模式一次請求 n 張；其他模型每張一個請求
+export function planRequests(m, mode, n) {
+  if (m.series && n >= m.series.min) return { endpoint: m.series[mode], requests: 1, perRequest: Math.min(n, m.series.max), series: true };
+  return { endpoint: m.endpoints[mode], requests: n, perRequest: 1, series: false };
+}
+// 參考圖是否符合模型限制；回傳錯誤訊息或空字串
+export function refProblem(m, { width, height } = {}) {
+  const r = m.refRule; if (!r || !width || !height) return '';
+  if (Math.min(width, height) < r.minSide) return `${m.label} 的參考圖邊長需至少 ${r.minSide} px`;
+  const ratio = width / height;
+  if (ratio < r.minRatio || ratio > r.maxRatio) return `${m.label} 的參考圖長寬比需在 2:5 到 5:2 之間`;
+  return '';
+}
 export const modelById = (id) => MODELS.find((m) => m.id === id) || MODELS[0];
 
 // 角色延伸：選項以中文顯示、以英文送出（模型對英文指令較穩定）

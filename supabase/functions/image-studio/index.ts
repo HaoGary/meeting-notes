@@ -1,13 +1,13 @@
 // AI 圖像工作室：Higgsfield API 代理
 // POST /functions/v1/image-studio   JSON { action, ... }
-// action：verify（憑證＋預估）、upload（參考圖上傳）、estimate、submit（送出生成，立即回傳 request_id）、status、cancel
+// action：verify（憑證＋預估）、upload（參考圖上傳）、estimate、submit（送出生成，立即回傳 request_id）、status、cancel、remove_bg（去背，Recraft）
 //
 // - 金鑰存在 Supabase Secrets：HF_API_KEY_SECRET（完整金鑰，格式 KEY_ID:KEY_SECRET），只在伺服器端使用，不回傳、不寫入日誌
 // - 依官方文件：Authorization: Key <KEY_ID>:<KEY_SECRET>；Base URL https://api.higgsfield.ai
 //   預估費用 POST /estimate/{model}（與生成相同參數，回傳 USD）；生成為非同步：送出 → request_id → GET /requests/{id}/status
 //   failed、nsfw 不收費；只有 queued 可取消；送出時帶 Idempotency-Key 避免重送造成重複扣費
 // - 權限：Supabase 服務金鑰（Dashboard 測試用），或具「權限管理」（system.permissions）的系統管理者
-// - 開放模型：Muse Image 2.0、Grok Imagine 2.0、Seedream 5.0 Pro（文字生圖與多參考圖編輯）；生成紀錄、額度、Storage 待資料庫規劃確認後再加
+// - 開放模型：Muse Image 2.0、Grok Imagine 2.0、Seedream 5.0 Pro、Kling Image 4.0（文字生圖與多參考圖編輯；Kling 另有一次 2–10 張的系列模式）、Recraft V4.1／V4.1 Pro（僅文字生圖）；生成紀錄、額度、Storage 待資料庫規劃確認後再加
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const CORS = {
@@ -24,14 +24,22 @@ const SECRET_KEY = envKey('SUPABASE_SECRET_KEYS', 'SUPABASE_SERVICE_ROLE_KEY');
 const LEGACY_SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
 const PUBLISHABLE_KEY = envKey('SUPABASE_PUBLISHABLE_KEYS', 'SUPABASE_ANON_KEY');
 const HF_BASE = 'https://api.higgsfield.ai';
+// 去背：沿用「AI 圖片向量化」已設定的 Recraft 金鑰（Supabase Secrets：RECRAFT_API_TOKEN）；US$0.01／次，開啟零資料保留
+const RECRAFT_TOKEN = Deno.env.get('RECRAFT_API_TOKEN') || '';
+const RECRAFT_BG_URL = 'https://external.api.recraft.ai/v1/images/removeBackground';
 const clientOpts = { auth: { persistSession: false, autoRefreshToken: false } };
 const admin = createClient(SUPABASE_URL, SECRET_KEY, clientOpts);
 
 // 允許的模型與參數（依官方 API reference；只送出文件列出的參數，避免不相容的設定）
-type Spec = { label: string; params: Record<string, string[]>; images: 'none' | 'optional' | 'required'; maxImages?: number };
+type Spec = { label: string; params: Record<string, string[]>; ints?: Record<string, [number, number, boolean]>; images: 'none' | 'optional' | 'required'; maxImages?: number; maxPrompt?: number };
 const MUSE_AR = ['auto', '1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '4:5', '5:4', '21:9'];
 const SEEDREAM_AR = ['auto', '1:1', '4:3', '16:9', '3:2', '21:9', '3:4', '9:16', '2:3'];
 const GROK_AR = ['auto', '1:1', '1:2', '2:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16'];
+const KLING_AR = ['auto', '16:9', '9:16', '1:1', '4:3', '3:4', '3:2', '2:3', '21:9'];
+const KLING_RES = ['2k', '4k', '8k'];
+const RECRAFT_AR = ['1:1', '2:1', '1:2', '3:2', '2:3', '4:3', '3:4', '5:4', '4:5', '6:10', '14:10', '10:14', '16:9', '9:16'];
+const RECRAFT_FMT = ['jpg', 'png', 'webp'];
+const SERIES: Record<string, [number, number, boolean]> = { series_amount: [2, 10, true] }; // [最小, 最大, 必填]
 const SPECS: Record<string, Spec> = {
   // Muse Image 2.0：US$0.01／張（1k、2k 同價）
   'meta/muse-image-2.0/text-to-image': { label: 'Muse Image 2.0 文字生圖', params: { resolution: ['1k', '2k'], aspect_ratio: MUSE_AR }, images: 'none' },
@@ -41,6 +49,14 @@ const SPECS: Record<string, Spec> = {
   // Seedream 5.0 Pro：1k／1.5k US$0.054、2k US$0.108（官方價目）
   'bytedance/seedream/v5.0/pro/text-to-image': { label: 'Seedream 5.0 Pro 文字生圖', params: { resolution: ['1k', '1.5k', '2k'], aspect_ratio: SEEDREAM_AR }, images: 'none' },
   'bytedance/seedream/v5.0/pro/edit': { label: 'Seedream 5.0 Pro 編輯', params: { resolution: ['1k', '1.5k', '2k'], aspect_ratio: SEEDREAM_AR }, images: 'required', maxImages: 10 },
+  // Kling Image 4.0：每張 2k US$0.063、4k US$0.094、8k US$0.157；系列模式一次 2–10 張（series_amount × 單價）
+  'kling-image/v4.0/text-to-image': { label: 'Kling Image 4.0 文字生圖', params: { resolution: KLING_RES, aspect_ratio: KLING_AR }, images: 'none' },
+  'kling-image/v4.0/text-to-image/series': { label: 'Kling Image 4.0 系列生圖', params: { resolution: KLING_RES, aspect_ratio: KLING_AR }, ints: SERIES, images: 'none' },
+  'kling-image/v4.0/edit': { label: 'Kling Image 4.0 編輯', params: { resolution: KLING_RES, aspect_ratio: KLING_AR }, images: 'required', maxImages: 10 },
+  'kling-image/v4.0/edit/series': { label: 'Kling Image 4.0 系列編輯', params: { resolution: KLING_RES, aspect_ratio: KLING_AR }, ints: SERIES, images: 'required', maxImages: 10 },
+  // Recraft V4.1：只有文字生圖（不接受參考圖）；標準 1k、Pro 2k；官方未公布固定價，以 Estimate 為準
+  'recraft/v4.1/text-to-image': { label: 'Recraft V4.1', params: { resolution: ['1k'], aspect_ratio: RECRAFT_AR, output_format: RECRAFT_FMT }, images: 'none' },
+  'recraft/v4.1/pro/text-to-image': { label: 'Recraft V4.1 Pro', params: { resolution: ['2k'], aspect_ratio: RECRAFT_AR, output_format: RECRAFT_FMT }, images: 'none' },
 };
 function validateInput(model: string, i: Record<string, unknown>) {
   const spec = SPECS[model];
@@ -52,6 +68,12 @@ function validateInput(model: string, i: Record<string, unknown>) {
     if (i[k] === undefined || i[k] === null || i[k] === '') continue; // 未指定時使用模型預設值
     if (!allowed.includes(String(i[k]))) throw new ApiError(422, `${spec.label} 不支援 ${k}=${String(i[k])}`, 'BAD_PARAM');
     out[k] = String(i[k]);
+  }
+  for (const [k, [min, max, required]] of Object.entries(spec.ints ?? {})) {
+    if (i[k] === undefined || i[k] === null || i[k] === '') { if (required) throw new ApiError(422, `${spec.label} 需要 ${k}`, 'BAD_PARAM'); continue; }
+    const v = Number(i[k]);
+    if (!Number.isInteger(v) || v < min || v > max) throw new ApiError(422, `${spec.label} 的 ${k} 需為 ${min}–${max} 的整數`, 'BAD_PARAM');
+    out[k] = v;
   }
   const urls = Array.isArray(i.image_urls) ? i.image_urls.map(String) : [];
   if (spec.images === 'none' && urls.length) throw new ApiError(422, `${spec.label} 不接受參考圖`, 'BAD_IMAGES');
@@ -191,14 +213,47 @@ Deno.serve(async (req) => {
       return json(200, { ok: true, requestId: id, status: 'canceled' });
     }
 
+    // 去背（Recraft Remove Background）：輸入為生成結果的 https 網址或使用者上傳圖片的 data URL；回傳透明 PNG（data URL，不經第三方暫存網址）
+    if (action === 'remove_bg') {
+      if (!RECRAFT_TOKEN) throw new ApiError(503, '去背尚未設定（缺少 Recraft API 金鑰），請聯絡系統管理員', 'NOT_CONFIGURED');
+      const imageUrl = String(body.imageUrl || '');
+      const dataUrl = String(body.dataUrl || '');
+      let source = '';
+      if (imageUrl) { if (!/^https:\/\/[^\s]+$/.test(imageUrl) || imageUrl.length > 2000) throw new ApiError(422, '圖片網址不正確', 'BAD_IMAGE'); source = imageUrl; }
+      else if (/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(dataUrl)) {
+        if (dataUrl.length > 20 * 1024 * 1024 * 1.37) throw new ApiError(422, '圖片超過 20 MB', 'TOO_LARGE');
+        source = dataUrl;
+      } else throw new ApiError(422, '沒有收到圖片', 'NO_IMAGE');
+      let res: Response;
+      try {
+        res = await fetch(RECRAFT_BG_URL, {
+          method: 'POST', headers: { Authorization: `Bearer ${RECRAFT_TOKEN}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ image_url: source, image_format: 'png', response_format: 'b64_json', zdr: true }), signal: AbortSignal.timeout(90_000),
+        });
+      } catch { throw new ApiError(504, 'Recraft 回應逾時，請稍後再試', 'RECRAFT_NETWORK'); }
+      const text = await res.text();
+      if (!res.ok) {
+        const t = text.slice(0, 200);
+        if (res.status === 401 || res.status === 403) throw new ApiError(502, 'Recraft API 金鑰無效，請聯絡系統管理員', 'RECRAFT_AUTH');
+        if (res.status === 402 || /balance|credit|insufficient/i.test(t)) throw new ApiError(502, 'Recraft 帳戶餘額不足，請聯絡系統管理員', 'RECRAFT_BALANCE');
+        if (res.status === 429) throw new ApiError(503, 'Recraft 服務忙碌中，請稍後再試', 'RECRAFT_BUSY');
+        if (res.status === 400 || res.status === 422) throw new ApiError(422, `無法處理這張圖片（邊長需 256–4096 px、1,600 萬像素以內）${t ? `：${t}` : ''}`, 'RECRAFT_INPUT');
+        throw new ApiError(502, `Recraft 服務暫時無法使用（HTTP ${res.status}）`, 'RECRAFT_ERROR');
+      }
+      let out: any = null; try { out = JSON.parse(text); } catch { out = null; }
+      const b64 = out?.image?.b64_json;
+      if (typeof b64 !== 'string' || !b64) throw new ApiError(502, 'Recraft 回傳格式不正確', 'RECRAFT_FORMAT');
+      return json(200, { ok: true, dataUrl: `data:image/png;base64,${b64}`, credits: out.credits ?? null, usd: '0.01' });
+    }
+
     if (action === 'status') {
       const id = String(body.requestId || '');
       if (!/^[0-9a-f-]{36}$/i.test(id)) throw new ApiError(422, 'requestId 格式不正確', 'BAD_ID');
       const st = await hf(`/requests/${id}/status`);
-      return json(200, { ok: st?.status === 'completed', requestId: id, status: st?.status, imageUrl: st?.images?.[0]?.url ?? null, error: st?.error ?? null, expiresAt: st?.expires_at ?? null });
+      return json(200, { ok: st?.status === 'completed', requestId: id, status: st?.status, imageUrl: st?.images?.[0]?.url ?? null, imageUrls: Array.isArray(st?.images) ? st.images.map((x: any) => x?.url).filter(Boolean) : [], error: st?.error ?? null, expiresAt: st?.expires_at ?? null });
     }
 
-    throw new ApiError(400, '不支援的 action（verify、upload、estimate、submit、status、cancel）', 'BAD_ACTION');
+    throw new ApiError(400, '不支援的 action（verify、upload、estimate、submit、status、cancel、remove_bg）', 'BAD_ACTION');
   } catch (e) {
     const err = e instanceof ApiError ? e : new ApiError(500, '伺服器錯誤，請稍後再試', 'INTERNAL');
     if (!(e instanceof ApiError)) console.error('image-studio internal error', (e as Error)?.name);

@@ -4,7 +4,7 @@ import { login, trackErrors } from './helpers';
 // AI 圖像工作室（預覽模式：不連線 Higgsfield，回傳示範圖）
 const png1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
-test('AI 圖像工作室：選單進入；文字生圖顯示預估費用、生成 2 張並顯示於畫布與紀錄；角色延伸需先上傳參考圖', async ({ page }) => {
+test('AI 圖像工作室：選單進入；文字生圖顯示預估費用、生成 2 張並顯示於畫布與紀錄；延伸設計需先上傳參考圖', async ({ page }) => {
   const errors = trackErrors(page);
   await login(page, 'meetings');
   await page.locator('[aria-label="主選單"]').getByText('AI 圖像工作室').click();
@@ -27,9 +27,10 @@ test('AI 圖像工作室：選單進入；文字生圖顯示預估費用、生�
   await expect(page.getByTestId('is-canvas-image')).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(2);
   await expect(page.getByTestId('is-props')).toContainText('文字生圖');
-  await expect(page.getByRole('button', { name: '去背' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: '延伸設計' })).toBeVisible(); // 模式名稱
+  await expect(page.getByRole('button', { name: '圖層', exact: true })).toBeDisabled();
   // 用此圖延伸：加入角色參考圖並切到角色延伸
-  await page.getByRole('button', { name: '用此圖延伸' }).click();
+  await page.getByRole('button', { name: '延伸', exact: true }).click();
   await expect(page.getByRole('img', { name: '角色參考圖' })).toHaveCount(2);
   errors.assertNone();
 });
@@ -40,13 +41,13 @@ test('AI 圖像工作室：沒有權限管理權限的帳號看不到選單、�
   await expect(page.getByText('AI 圖像工作室目前僅開放系統管理者測試。')).toBeVisible();
 });
 
-test('AI 圖像工作室：模型選單有 Muse、Grok、Seedream；參數依模型動態顯示，切換時只保留支援的值', async ({ page }) => {
+test('AI 圖像工作室：模型選單有 Muse、Grok、Seedream、Kling、Recraft；參數依模型動態顯示，切換時只保留支援的值', async ({ page }) => {
   const errors = trackErrors(page);
   await login(page, 'image-studio');
   await page.getByRole('button', { name: '文字生圖' }).click();
   await page.getByLabel('提示詞').fill('森林裡的小木屋');
   await page.getByLabel('AI 模型').click();
-  await expect(page.getByRole('option')).toHaveText(['Muse Image 2.0', 'Grok Imagine 2.0', 'Seedream 5.0 Pro']);
+  await expect(page.getByRole('option')).toHaveText(['Muse Image 2.0', 'Grok Imagine 2.0', 'Seedream 5.0 Pro', 'Kling Image 4.0', 'Recraft V4.1', 'Recraft V4.1 Pro']);
   await page.getByRole('option', { name: 'Seedream 5.0 Pro' }).click();
   await expect(page.getByLabel('品質')).toHaveCount(0);
   await page.getByLabel('解析度').click();
@@ -64,5 +65,66 @@ test('AI 圖像工作室：模型選單有 Muse、Grok、Seedream；參數依模
   await expect(page.getByRole('option', { name: '2:1' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('is-estimate')).toContainText('US$0.040');
+  errors.assertNone();
+});
+
+test('AI 圖像工作室：去背（生成結果與上傳的圖片皆可）、與原圖對照、下載透明 PNG', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, 'image-studio');
+  await expect(page.getByRole('button', { name: '去背', exact: true })).toBeDisabled(); // 還沒有圖片
+  // 上傳外部圖片到畫布 → 去背
+  await page.locator('input[type=file]:not([multiple])').last().setInputFiles('tests/fixtures/logo.png');
+  await expect(page.getByTestId('is-canvas-image')).toBeVisible();
+  await expect(page.getByTestId('is-props')).toContainText('使用者上傳');
+  await page.getByRole('button', { name: '去背', exact: true }).click();
+  await expect(page.getByTestId('is-compare')).toBeVisible();
+  await expect(page.getByTestId('is-compare').getByRole('img', { name: '原圖' })).toBeVisible();
+  await expect(page.getByTestId('is-compare').getByRole('img', { name: '去背' })).toBeVisible();
+  await expect(page.getByTestId('is-props')).toContainText('去背結果（透明 PNG）');
+  await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(2);
+  await expect(page.getByRole('button', { name: '去背', exact: true })).toBeDisabled(); // 去背結果不能再去背
+  await page.getByRole('button', { name: '去背結果', exact: true }).click();
+  await expect(page.getByRole('img', { name: '去背結果' })).toBeVisible();
+  await expect(page.getByRole('link', { name: '下載' })).toHaveAttribute('download', /^cutout-\d{14}\.png$/);
+  // 去背結果也能當角色參考圖
+  await page.getByRole('button', { name: '延伸', exact: true }).click();
+  await expect(page.getByRole('img', { name: '角色參考圖' })).toHaveCount(1);
+  errors.assertNone();
+});
+
+test('AI 圖像工作室：Kling 2 張以上改為系列一次生成（預估為張數 × 單價）、結果拆成多筆；Recraft 只在文字生圖；Kling 參考圖需至少 300 px', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, 'image-studio');
+  // 延伸設計：模型選單沒有 Recraft
+  await page.getByLabel('AI 模型').click();
+  await expect(page.getByRole('option')).toHaveText(['Muse Image 2.0', 'Grok Imagine 2.0', 'Seedream 5.0 Pro', 'Kling Image 4.0']);
+  await page.getByRole('option', { name: 'Kling Image 4.0' }).click();
+  // 1×1 的參考圖不符合 Kling 限制
+  await page.locator('input[type=file][multiple]').setInputFiles({ name: 'tiny.png', mimeType: 'image/png', buffer: png1 });
+  await expect(page.getByTestId('is-estimate')).toHaveText('Kling Image 4.0 的參考圖邊長需至少 300 px');
+  await expect(page.getByRole('button', { name: /^生成/ })).toBeDisabled();
+  // 文字生圖：Kling 解析度 2K／4K／8K、數量最多 10 張
+  await page.getByRole('button', { name: '文字生圖' }).click();
+  await page.getByLabel('提示詞').fill('海邊咖啡店的四格分鏡');
+  await page.getByLabel('解析度').click();
+  await expect(page.getByRole('option')).toHaveText(['2K', '4K', '8K']);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('is-estimate')).toContainText('預估 US$0.063');
+  await page.getByLabel('生成數量').click();
+  await expect(page.getByRole('option')).toHaveCount(10);
+  await page.getByRole('option', { name: '4 張' }).click();
+  await expect(page.getByTestId('is-estimate')).toContainText('預估 US$0.252（系列 4 張，一次生成）');
+  await page.getByRole('button', { name: '生成 4 張' }).click();
+  await expect(page.getByTestId('is-canvas-image')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(4);
+  // Recraft：文字生圖可選，有「檔案格式」、沒有解析度；切到 Recraft 後數量上限回到 4 張
+  await page.getByLabel('AI 模型').click(); await page.getByRole('option', { name: 'Recraft V4.1 Pro' }).click();
+  await expect(page.getByLabel('解析度')).toHaveCount(0);
+  await expect(page.getByLabel('檔案格式')).toHaveText('PNG');
+  await expect(page.getByLabel('生成數量')).toHaveText('4 張');
+  await expect(page.getByTestId('is-estimate')).toContainText('× 4');
+  // 切回延伸設計：Recraft 不支援，自動改用第一個可用的模型
+  await page.getByRole('button', { name: '延伸設計' }).click();
+  await expect(page.getByLabel('AI 模型')).toHaveText('Muse Image 2.0');
   errors.assertNone();
 });
