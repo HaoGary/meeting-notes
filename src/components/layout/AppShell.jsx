@@ -2,7 +2,7 @@
 // 正式整合時，這層會由既有專案的 Layout 取代，會議功能只註冊選單項目與路由。
 import { useEffect, useState } from 'react';
 import {
-  AppBar, Avatar, Badge, Box, Divider, Drawer, IconButton, List, ListItemButton, ListItemIcon, ListItemText, ListSubheader,
+  AppBar, Avatar, Badge, Box, ButtonBase, Collapse, Divider, Drawer, IconButton, List, ListItemButton, ListItemIcon, ListItemText, ListSubheader,
   Menu, MenuItem, Stack, Toolbar, Tooltip, Typography,
 } from '@mui/material';
 import MenuIcon from '@mui/icons-material/Menu';
@@ -33,6 +33,7 @@ const FULL_W = 232;
 const MINI_W = 68;
 
 // 選單設定：新增頁面只需在此加一筆；perm 為需要的權限（後端仍會再驗證）
+export const NAV_CLOSED_KEY = 'nav.closedGroups';
 export const NAV = [
   { section: '會議管理', items: [
     { key: 'meetings', label: '會議紀錄', icon: EventNoteOutlined, match: ['meetings', 'meeting'] },
@@ -74,6 +75,14 @@ export default function AppShell({ page, onNavigate, badges = {}, user, permissi
   const width = collapsed ? MINI_W : FULL_W;
 
   const go = (key) => { onNavigate(key); setMobileOpen(false); };
+  // 類別收合：記住使用者收合的類別（同一瀏覽器）；切換到某類別的頁面時自動展開該類別；圖示列（收合選單）一律顯示全部圖示
+  const [closed, setClosed] = useState(() => { try { return new Set(JSON.parse(localStorage.getItem(NAV_CLOSED_KEY) || '[]')); } catch { return new Set(); } });
+  const saveClosed = (next) => { setClosed(next); try { localStorage.setItem(NAV_CLOSED_KEY, JSON.stringify([...next])); } catch { /* 無法儲存時只在本次有效 */ } };
+  const toggleGroup = (section) => { const next = new Set(closed); if (next.has(section)) next.delete(section); else next.add(section); saveClosed(next); };
+  useEffect(() => {
+    const g = NAV.find((x) => x.items.some((it) => (it.match || [it.key]).includes(page)));
+    if (g && closed.has(g.section)) { const next = new Set(closed); next.delete(g.section); saveClosed(next); }
+  }, [page]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const nav = (
     <Box component="nav" aria-label="主選單" sx={{ width: desktop ? width : FULL_W, transition: 'width .2s', overflowX: 'hidden', height: '100%', display: 'flex', flexDirection: 'column' }}>
@@ -85,10 +94,25 @@ export default function AppShell({ page, onNavigate, badges = {}, user, permissi
         </Stack>
       )}
       <Box sx={{ flex: 1, overflowY: 'auto', py: 2 }}>
-        {NAV.map((g) => ({ ...g, items: g.items.filter((it) => !it.hidden && (!it.perm || permissions.includes(it.perm))) })).filter((g) => g.items.length).map((g) => (
+        {NAV.map((g) => ({ ...g, items: g.items.filter((it) => !it.hidden && (!it.perm || permissions.includes(it.perm))) })).filter((g) => g.items.length).map((g) => {
+          const open = collapsed || !closed.has(g.section);
+          const listId = `nav-group-${g.section}`;
+          const hasActive = g.items.some((it) => (it.match || [it.key]).includes(page));
+          const groupBadge = g.items.reduce((n, it) => n + ((it.badgeKey && badges[it.badgeKey]) || 0), 0);
+          return (
           <List key={g.section} dense
-            subheader={!collapsed && <ListSubheader disableSticky sx={{ bgcolor: 'transparent', lineHeight: '18px', py: 0.5, mb: 0.5, fontSize: 12, fontWeight: 600, color: 'text.disabled', px: 1.25 }}>{g.section}</ListSubheader>}
-            sx={{ px: 1.25, pt: 0, pb: 2, '&:last-of-type': { pb: 0 } }}>
+            subheader={!collapsed && (
+              <ListSubheader disableSticky disableGutters sx={{ bgcolor: 'transparent', lineHeight: '18px', mb: 0.5 }}>
+                <ButtonBase onClick={() => toggleGroup(g.section)} aria-expanded={open} aria-controls={listId}
+                  sx={{ width: '100%', justifyContent: 'flex-start', gap: 0.5, py: 0.75, px: 1.25, borderRadius: 1, fontSize: 12, fontWeight: 600, color: !open && hasActive ? 'primary.main' : 'text.disabled', '&:hover': { bgcolor: 'action.hover', color: 'text.secondary' }, '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main' } }}>
+                  <Box component="span" sx={{ flex: 1, textAlign: 'left' }}>{g.section}</Box>
+                  {!open && groupBadge > 0 && <Badge badgeContent={groupBadge} color="primary" sx={{ mr: 1.25, '& .MuiBadge-badge': { position: 'static', transform: 'none' } }} />}
+                  <KeyboardArrowDown sx={{ fontSize: 18, transition: 'transform .2s', transform: open ? 'none' : 'rotate(-90deg)' }} />
+                </ButtonBase>
+              </ListSubheader>
+            )}
+            sx={{ px: 1.25, pt: 0, pb: open ? 2 : 1, '&:last-of-type': { pb: 0 } }}>
+            <Collapse in={open} timeout={200} unmountOnExit={false} id={listId}>
             {g.items.map((it) => {
               const active = (it.match || [it.key]).includes(page);
               const Icon = it.icon;
@@ -108,8 +132,10 @@ export default function AppShell({ page, onNavigate, badges = {}, user, permissi
                 </Tooltip>
               );
             })}
+            </Collapse>
           </List>
-        ))}
+          );
+        })}
       </Box>
     </Box>
   );

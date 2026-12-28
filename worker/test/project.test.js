@@ -259,7 +259,11 @@ test('完整分析：依分析重點執行、跨網站分析、寫入報告、�
   assert.equal(plan.kind, 'flowplan'); assert.deepEqual(plan.groups, ['下單']);
   assert.equal(plan.principles[0].text, '付款前不強制登入'); // 標題結尾句號去掉
   const fp = call.calls.find((c) => c.name === 'flowplan');
-  assert.equal(fp.model, 'gpt-5.5');
+  assert.equal(fp.model, models.fast, '流程規劃改用低成本模型（第 2 階段 #10）');
+  const { flowplanModel } = await import('../src/analyze.js');
+  assert.equal(flowplanModel(models, {}), models.fast);
+  assert.equal(flowplanModel(models, { CA_FLOWPLAN_MODEL: 'strong' }), models.strong, '環境變數可改回高階模型（不必改程式）');
+  assert.equal(flowplanModel(models, { CA_FLOWPLAN_MODEL: 'gpt-x' }), 'gpt-x');
   // 截圖減量（第 2 階段 #7，折衷 18 張）：先附功能分析引用的頁面（我方 a1、a2；競品B b2），配額有剩再補其他頁面（b1）
   assert.deepEqual(fp.input[0].content.filter((x) => /\[截圖 I/.test(x.text || '')).map((x) => x.text.match(/（(\/\w+)，/)[1]), ['/a1', '/a2', '/b2', '/b1']);
   const f1 = plan.features.find((f) => f.key === 'F1');
