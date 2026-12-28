@@ -67,7 +67,7 @@ npx supabase migration list      # 本機與遠端應完全一致
 本機手動部署（備用）：
 
 ```bash
-npx supabase functions deploy accounts --project-ref lvfpljcpyajhkdpzxcde --use-api --no-verify-jwt
+npx supabase functions deploy accounts --remote=lvfpljcpyajhkdpzxcde --use-api --no-verify-jwt
 ```
 
 本機測試 image-studio（不連線外部服務）：
