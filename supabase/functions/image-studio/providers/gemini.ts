@@ -2,6 +2,7 @@
 // - 金鑰：Supabase Secret GEMINI_API_KEY；同步回應 base64 圖片，以 data URL 回傳前端
 // - 費用依官方每張圖片 token 換算（不含思考與輸入 token）
 import { ApiError, withDetail } from '../lib/http.ts';
+import { splitElements } from '../lib/specs.ts';
 
 const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 const GEMINI_REVISION = '2026-05-20';
@@ -56,26 +57,36 @@ export async function generate(input: Record<string, unknown>) {
   return interact(requestBody([{ type: 'text', text: input.prompt }, ...refs], input));
 }
 
-// 圖層拆分（官方 Layer decomposition）：第 0 層為補畫後的背景，其後為各前景元素（透明背景、位置與原圖相同）
+// 圖層拆分（官方 Layer decomposition）：第 0 層為補畫後的背景，其後為各元素（透明背景、位置與原圖相同）
 // 依官方建議：原圖放在前面、比例與原圖相同、明確列出要分離的元素、不設 background（否則背景層也會變透明）
-export function layerPrompt(count: number | null, elements: string[]) {
-  const rule = 'keeping every element at its EXACT original pixel coordinates and scale (do not re-center, enlarge, or crop any layer)';
-  const ISO = 'isolated at its exact original position and size on a transparent background';
-  const bg = '(1) the clean, fully inpainted background with all foreground subjects and text removed';
+// 另要求：每個元素都要出現在某一層（不可遺漏），被遮住的部分要補畫完整（不留空洞）
+// - scene：背景＋各物件
+// - character：背景＋角色本體（臉、頭髮、皮膚與簡單內層衣物，被配件遮住處補畫；不畫裸露）＋各配件
+const RULE = 'keeping every element at its EXACT original pixel coordinates and scale (do not re-center, enlarge, or crop any layer)';
+const ISO = 'isolated at its exact original position and size on a transparent background';
+const COMPLETE = 'Every visible part of the original image must appear in exactly one layer; do not drop anything. In every layer, redraw any part that was hidden behind another element so each layer is complete with no holes or missing areas.';
+const BG = '(1) the clean, fully inpainted background with all foreground subjects and text removed (if the original background is transparent or a plain color, keep this layer as that same plain or transparent background)';
+const BASE = '(2) the main character\'s base body — face, hair, skin and a simple fitted inner outfit — with the separated items removed and every area they covered fully redrawn (use the simple inner outfit wherever clothing was removed; no nudity)';
+const item = (n: number, e: string) => `(${n}) the ${e}, complete (redraw parts hidden by other elements), ${ISO}`;
+
+export function layerPrompt(count: number | null, elements: string[], split = 'scene') {
+  const character = split === 'character';
+  const head = character ? [BG, BASE] : [BG];
+  const named = elements.map((e, i) => item(head.length + i + 1, e));
+  const what = character ? 'clothing items, accessories or effects' : 'main foreground elements';
   if (count) {
-    const named = elements.slice(0, count - 1).map((e, i) => `(${i + 2}) the ${e} ${ISO}`);
-    const rest = count - 1 - named.length;
-    const tail = rest > 0 ? [`${named.length ? 'and ' : 'then '}the remaining main foreground elements in ${rest} more layer${rest > 1 ? 's' : ''}, one element or group per layer, each ${ISO}`] : [];
-    return `Decompose this image into ${count} separate full-canvas registered layers, ${rule}: ${[bg, ...named, ...tail].join(', ')}.`;
+    const rest = count - head.length - named.length;
+    const tail = rest > 0 ? [`${named.length ? 'and ' : 'then '}the remaining ${what} in ${rest} more layer${rest > 1 ? 's' : ''}, one element or group per layer, each complete and ${ISO}`] : [];
+    return `Decompose this image into ${count} separate full-canvas registered layers, ${RULE}: ${[...head, ...named, ...tail].join(', ')}. ${COMPLETE}`;
   }
-  const list = elements.length ? ` Separate these elements into their own layers: ${elements.join(', ')}.` : '';
-  return `Decompose this image into 3 to 6 separate full-canvas registered layers, ${rule}: ${bg}, then one layer per main foreground element or group (characters, props, text), each ${ISO}.${list}`;
+  const list = named.length ? ` Separate these into their own layers: ${named.join(', ')}.` : '';
+  return `Decompose this image into 3 to 6 separate full-canvas registered layers, ${RULE}: ${head.join(', ')}, then one layer per ${character ? 'clothing item, accessory or effect' : 'main foreground element or group (characters, props, text)'}, each complete and ${ISO}.${list} ${COMPLETE}`;
 }
 
 export async function decompose(source: { bytes: Uint8Array; mime: string }, input: Record<string, unknown>) {
-  const elements = String(input.elements || '').split(/[、,，;；\n]+/).map((x) => x.trim()).filter(Boolean).slice(0, 5);
+  const elements = splitElements(input.elements);
   const count = input.layers && input.layers !== 'auto' ? Number(input.layers) : null;
-  const content = [{ type: 'image', mime_type: source.mime, data: toB64(source.bytes) }, { type: 'text', text: layerPrompt(count, elements) }];
+  const content = [{ type: 'image', mime_type: source.mime, data: toB64(source.bytes) }, { type: 'text', text: layerPrompt(count, elements, String(input.split || 'scene')) }];
   return interact(requestBody(content, input, false));
 }
 

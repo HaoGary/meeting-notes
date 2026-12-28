@@ -20,6 +20,11 @@ const NB_AR = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '4:5', '5:4', 
 // 圖層拆分（Nano Banana 3）：層數、解析度；比例取最接近原圖的（官方建議與原圖相同，避免圖層錯位）
 export const LAYER_COUNTS = [['auto', '自動（3–6 層）'], ['3', '3 層'], ['4', '4 層'], ['5', '5 層'], ['6', '6 層']];
 export const LAYER_SIZES = [['1K', '1K'], ['2K', '2K']];
+// 拆分方式：場景（背景＋各物件）／角色拆件（背景＋角色本體＋各配件；被遮住處補畫）
+export const LAYER_SPLITS = [['scene', '場景（背景＋各物件）'], ['character', '角色拆件（背景＋本體＋配件）']];
+export const splitElements = (v) => String(v ?? '').split(/[、,，;；\n]+/).map((x) => x.trim()).filter(Boolean);
+// 可分離的元素數：層數扣掉背景（角色拆件再扣角色本體）；自動以 6 層計（與 Edge Function 相同規則）
+export const maxLayerElements = (split, layers) => (layers === 'auto' ? 6 : Number(layers)) - (split === 'character' ? 2 : 1);
 export function nearestRatio(width, height, list = NB_AR) {
   if (!width || !height) return '1:1';
   const r = width / height;

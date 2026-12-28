@@ -64,9 +64,13 @@ export function validateInput(model: string, i: Record<string, unknown>) {
 }
 
 // 圖層拆分參數：層數 3–6 或自動；解析度 1K／2K（4K 以上與「高」思考可能超過 Edge Function 時限）
-const LAYER_OPTS: Record<string, string[]> = { layers: ['auto', '3', '4', '5', '6'], image_size: ['1K', '2K'], aspect_ratio: NB_AR, thinking_level: ['minimal', 'medium'] };
+// split：scene（背景＋各物件）／character（背景＋角色本體＋各配件）
+const LAYER_OPTS: Record<string, string[]> = { split: ['scene', 'character'], layers: ['auto', '3', '4', '5', '6'], image_size: ['1K', '2K'], aspect_ratio: NB_AR, thinking_level: ['minimal', 'medium'] };
+export const splitElements = (v: unknown) => String(v ?? '').split(/[、,，;；\n]+/).map((x) => x.trim()).filter(Boolean);
+// 可分離的元素數：層數扣掉背景（角色拆件再扣角色本體）；自動以 6 層計
+export const maxLayerElements = (split: string, layers: string) => (layers === 'auto' ? 6 : Number(layers)) - (split === 'character' ? 2 : 1);
 export function validateLayerInput(i: Record<string, unknown>) {
-  const out: Record<string, unknown> = { thinking_level: 'medium' };
+  const out: Record<string, unknown> = { split: 'scene', layers: 'auto', thinking_level: 'medium' };
   for (const [k, allowed] of Object.entries(LAYER_OPTS)) {
     if (i[k] === undefined || i[k] === null || i[k] === '') continue;
     if (!allowed.includes(String(i[k]))) throw new ApiError(422, `圖層拆分不支援 ${k}=${String(i[k])}`, 'BAD_PARAM');
@@ -74,6 +78,8 @@ export function validateLayerInput(i: Record<string, unknown>) {
   }
   const elements = String(i.elements ?? '').trim();
   if (elements.length > 300) throw new ApiError(422, '要分離的元素最多 300 字', 'BAD_PARAM');
+  const max = maxLayerElements(String(out.split), String(out.layers));
+  if (splitElements(elements).length > max) throw new ApiError(422, `${out.layers === 'auto' ? '最多' : `${out.layers} 層最多`}可分離 ${max} 個元素，請增加層數或減少元素`, 'TOO_MANY_ELEMENTS');
   if (elements) out.elements = elements;
   return out;
 }

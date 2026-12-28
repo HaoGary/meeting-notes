@@ -83,3 +83,13 @@ describe('圖層拆分', () => {
     expect(layerCost('auto', '1K')).toEqual([GEMINI_PRICE['1K'] * 3, GEMINI_PRICE['1K'] * 6]);
   });
 });
+
+describe('圖層拆分元素數', () => {
+  it('前端與 Edge Function 規則相同：層數扣背景（角色拆件再扣本體）', async () => {
+    const { maxLayerElements, splitElements } = await import('../../src/features/image-studio/models');
+    expect(maxLayerElements('scene', '3')).toBe(2);
+    expect(maxLayerElements('character', '3')).toBe(1);
+    expect(maxLayerElements('character', 'auto')).toBe(4);
+    expect(splitElements('外套、法杖，特效\n')).toEqual(['外套', '法杖', '特效']);
+  });
+});

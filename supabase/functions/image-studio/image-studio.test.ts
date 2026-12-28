@@ -386,3 +386,30 @@ Deno.test('layers：列出某張原圖的圖層（依層序）；history 不列�
   assertEquals(b.ok, true);
   assertEquals(calls.find((c) => c.method === 'DELETE' && c.url.includes('/storage/'))!.body, { prefixes: ['p/src.png', 'p/0.png', 'p/1.png'] });
 });
+
+Deno.test('圖層拆分：角色拆件指令含角色本體並要求補畫被遮住的部分；元素超過可用層數時擋下（不呼叫 Gemini）', async () => {
+  reset([
+    ...authRoutes(),
+    [/interactions$/, () => j(200, { steps: [{ type: 'model_output', content: [0, 1, 2, 3].map((i) => ({ type: 'image', mime_type: 'image/png', data: btoa(`L${i}`) })) }] })],
+    [/^POST http:\/\/sb\.test\/rest\/v1\/image_studio_images/, () => j(201, [])],
+    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path&storage_path/, () => j(200, [])],
+  ]);
+  const dataUrl = `data:image/png;base64,${btoa('PNG')}`;
+  let r = await call({ action: 'layers_create', dataUrl, split: 'character', layers: '3', elements: '衣服、裝備', image_size: '1K', aspect_ratio: '1:1' }, asUser);
+  let b = await r.json();
+  assertEquals([r.status, b.error.code], [422, 'TOO_MANY_ELEMENTS']);
+  assertMatch(b.error.message, /3 層最多可分離 1 個元素/);
+  assertEquals(calls.filter((c) => c.url.includes('interactions')).length, 0);
+  r = await call({ action: 'layers_create', dataUrl, split: 'character', layers: '4', elements: '衣服、裝備', image_size: '1K', aspect_ratio: '1:1' }, asUser);
+  b = await r.json();
+  assertEquals(b.layers.length, 4);
+  const text = calls.find((c) => c.url.includes('interactions'))!.body.input[1].text as string;
+  assertMatch(text, /\(2\) the main character's base body/);
+  assertMatch(text, /no nudity/);
+  assertMatch(text, /\(3\) the 衣服, complete/);
+  assertMatch(text, /\(4\) the 裝備, complete/);
+  assertMatch(text, /do not drop anything/);
+  assertMatch(text, /no holes or missing areas/);
+  r = await call({ action: 'layers_create', dataUrl, split: 'scene', layers: 'auto', elements: 'a、b、c、d、e、f', image_size: '1K', aspect_ratio: '1:1' }, asUser);
+  assertEquals((await r.json()).error.code, 'TOO_MANY_ELEMENTS');
+});

@@ -331,7 +331,13 @@ test('AI 圖像工作室：圖層拆分（預估費用、疊合預覽、個別�
   await dlg.getByLabel('拆成幾層').click(); await page.getByRole('option', { name: '4 層' }).click();
   await dlg.getByLabel('解析度').click(); await page.getByRole('option', { name: '2K' }).click();
   await expect(dlg.getByTestId('is-layer-estimate')).toHaveText('預估 US$0.202（每層算一張圖）');
-  await dlg.getByLabel('要分離的元素（選填）').fill('角色、標題文字');
+  // 角色拆件：4 層最多分離 2 個元素，超過時提示並不能送出
+  await dlg.getByLabel('拆分方式').click(); await page.getByRole('option', { name: '角色拆件（背景＋本體＋配件）' }).click();
+  await dlg.getByLabel('要分離的元素（選填）').fill('外套、法杖、特效');
+  await expect(dlg).toContainText('4 層最多可分離 2 個元素');
+  await expect(dlg.getByRole('button', { name: '開始拆分' })).toBeDisabled();
+  await dlg.getByLabel('要分離的元素（選填）').fill('外套、法杖');
+  await expect(dlg).toContainText('第 1 層是角色本體');
   await dlg.getByRole('button', { name: '開始拆分' }).click();
   // 結果：右側 4 層（背景＋3），畫布切到圖層疊合
   await expect(page.getByTestId('is-layers').locator('img')).toHaveCount(4, { timeout: 10_000 });

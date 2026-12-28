@@ -559,10 +559,12 @@ export function createApi(getToken, { onUnauthorized } = {}) {
           persist(); return { ok: true, id };
         },
         // 圖層拆分示範：第 0 層為背景、其後為透明背景上的圓形（不連線 Gemini）
-        async layersCreate({ sourceId, imageUrl, dataUrl, layers = 'auto', image_size = '1K', aspect_ratio = '1:1', elements = '' } = {}) {
+        async layersCreate({ sourceId, imageUrl, dataUrl, split = 'scene', layers = 'auto', image_size = '1K', aspect_ratio = '1:1', elements = '' } = {}) {
           await delay(700 + testDelay('layers')); const u = await guard();
           if (!imageUrl && !dataUrl) throw new ApiError(422, '無法讀取原圖', { code: 'BAD_IMAGE' });
           if (!['auto', '3', '4', '5', '6'].includes(String(layers)) || !['1K', '2K'].includes(image_size)) throw new ApiError(422, '圖層拆分參數不正確', { code: 'BAD_PARAM' });
+          const max = (layers === 'auto' ? 6 : Number(layers)) - (split === 'character' ? 2 : 1);
+          if (String(elements).split(/[、,，;；\n]+/).filter((x) => x.trim()).length > max) throw new ApiError(422, `最多可分離 ${max} 個元素`, { code: 'TOO_MANY_ELEMENTS' });
           const n = layers === 'auto' ? 4 : Number(layers);
           const [w, h] = aspect_ratio.split(':').map(Number); const W = 512; const H = Math.round((W * h) / w);
           const svg = (i) => `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${i === 0 ? `<rect width="100%" height="100%" fill="hsl(200,40%,88%)"/>` : `<circle cx="${(W * i) / (n + 1)}" cy="${H / 2}" r="${Math.min(W, H) / 6}" fill="hsl(${i * 70},70%,55%)"/>`}</svg>`;
@@ -570,7 +572,7 @@ export function createApi(getToken, { onUnauthorized } = {}) {
           const unit = GEMINI_PRICE[image_size];
           db.imageStudioUsage = [...(db.imageStudioUsage || []), { kind: 'generate', provider: 'google', model: 'google/gemini-nano-banana-3/layers', images: n, usd: unit * n, status: 'completed', at: Date.now() }];
           const src = (db.imageStudioImages || []).find((x) => x.id === sourceId && x.userId === u.id);
-          const saved = saveImages(u.id, { kind: 'layer', provider: 'google', model: 'google/gemini-nano-banana-3/layers', sourceId: src ? sourceId : null, input: { prompt: elements || null, layers, image_size, aspect_ratio } }, urls);
+          const saved = saveImages(u.id, { kind: 'layer', provider: 'google', model: 'google/gemini-nano-banana-3/layers', sourceId: src ? sourceId : null, input: { prompt: elements || null, split, layers, image_size, aspect_ratio } }, urls);
           return { ok: true, layers: saved.map((x, i) => ({ index: i, id: x.id, url: x.url })), usd: String(unit * n), preview: true };
         },
         async layers(sourceId) {

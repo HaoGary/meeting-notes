@@ -23,7 +23,7 @@ import VisibilityOffOutlined from '@mui/icons-material/VisibilityOffOutlined';
 import PageHeader from '../../components/common/PageHeader';
 import { useToast } from '../../components/common/ui';
 import {
-  MODELS, modelsFor, maxCountOf, defaultOf, buildParams, planRequests, refProblem, ACTIONS, EXPRESSIONS, VIEWS, SCENES, FRAMINGS, STYLES, characterPrompt, textPrompt, prepareImage, shrinkDataUrl, newKey, LAYER_COUNTS, LAYER_SIZES, nearestRatio, layerCost,
+  MODELS, modelsFor, maxCountOf, defaultOf, buildParams, planRequests, refProblem, ACTIONS, EXPRESSIONS, VIEWS, SCENES, FRAMINGS, STYLES, characterPrompt, textPrompt, prepareImage, shrinkDataUrl, newKey, LAYER_COUNTS, LAYER_SIZES, LAYER_SPLITS, splitElements, maxLayerElements, nearestRatio, layerCost,
 } from '../../features/image-studio/models';
 
 const TERMINAL = ['completed', 'failed', 'nsfw', 'canceled'];
@@ -249,7 +249,7 @@ export default function ImageStudioPage({ api }) {
       const img = new Image(); img.src = src.imageUrl; await img.decode().catch(() => {});
       const r = await api.imageStudio.layersCreate({
         sourceId: src.historyId || null, ...(src.imageUrl.startsWith('data:') ? { dataUrl: src.imageUrl } : { imageUrl: src.imageUrl }),
-        layers: opt.layers, elements: opt.elements.trim(), image_size: opt.image_size, aspect_ratio: nearestRatio(img.naturalWidth, img.naturalHeight), thinking_level: 'medium',
+        split: opt.split, layers: opt.layers, elements: opt.elements.trim(), image_size: opt.image_size, aspect_ratio: nearestRatio(img.naturalWidth, img.naturalHeight), thinking_level: 'medium',
       });
       setLayers((x) => ({ ...x, [src.key]: { loading: false, items: r.layers.map((l) => ({ ...l, visible: true })) } }));
       setCanvasView('layers');
@@ -421,7 +421,7 @@ export default function ImageStudioPage({ api }) {
           '& .MuiButton-startIcon': { m: { xs: 0, sm: '0 6px 0 -2px' } } }}>
           <Tooltip describeChild title="上傳圖片到畫布，可直接去背或延伸"><Button size="small" startIcon={<UploadFileOutlined />} onClick={() => uploadInput.current?.click()}>上傳</Button></Tooltip>
           <Tooltip describeChild title={current?.kind === 'cutout' ? '這張已經去背' : 'Recraft 去背・每次 US$0.01'}><span><Button size="small" startIcon={bgBusy ? <CircularProgress size={16} /> : <ContentCutOutlined />} disabled={!current?.imageUrl || current?.kind === 'cutout' || bgBusy} onClick={removeBg}>{bgBusy ? '去背中' : '去背'}</Button></span></Tooltip>
-          <Tooltip describeChild title="用 Nano Banana 3 拆成 3–6 層（背景＋各元素）"><span><Button size="small" startIcon={layerBusy ? <CircularProgress size={16} /> : <LayersOutlined />} disabled={!current?.imageUrl || layerBusy} onClick={() => setLayerDialog({ layers: 'auto', elements: '', image_size: '1K' })}>{layerBusy ? '拆分中' : '圖層'}</Button></span></Tooltip>
+          <Tooltip describeChild title="用 Nano Banana 3 拆成 3–6 層（背景＋各元素）"><span><Button size="small" startIcon={layerBusy ? <CircularProgress size={16} /> : <LayersOutlined />} disabled={!current?.imageUrl || layerBusy} onClick={() => setLayerDialog({ split: 'scene', layers: 'auto', elements: '', image_size: '1K' })}>{layerBusy ? '拆分中' : '圖層'}</Button></span></Tooltip>
           <Tooltip describeChild title="加入角色參考圖，繼續延伸設計"><span><Button size="small" startIcon={<ReplayOutlined />} disabled={!current?.imageUrl} onClick={() => addAsRef(current)}>延伸</Button></span></Tooltip>
           <Button size="small" startIcon={<FileDownloadOutlined />} disabled={!current?.imageUrl} onClick={() => download(current)}>下載</Button>
         </Box>
@@ -555,9 +555,17 @@ export default function ImageStudioPage({ api }) {
         {layerDialog && (
           <DialogContent>
             <Stack gap={2} pt={1}>
+              <Select label="拆分方式" value={layerDialog.split} onChange={(v) => setLayerDialog({ ...layerDialog, split: v })} options={LAYER_SPLITS} />
               <Select label="拆成幾層" value={layerDialog.layers} onChange={(v) => setLayerDialog({ ...layerDialog, layers: v })} options={LAYER_COUNTS} />
-              <TextField label="要分離的元素（選填）" placeholder="例：角色、帽子、標題文字" size="small" value={layerDialog.elements} onChange={(e) => setLayerDialog({ ...layerDialog, elements: e.target.value.slice(0, 300) })}
-                helperText="列出元素會拆得比較乾淨；第 0 層固定是補畫後的背景" />
+              {(() => {
+                const max = maxLayerElements(layerDialog.split, layerDialog.layers); const over = splitElements(layerDialog.elements).length > max;
+                return (
+                  <TextField label="要分離的元素（選填）" placeholder={layerDialog.split === 'character' ? '例：外套、法杖、特效' : '例：角色、帽子、標題文字'} size="small" value={layerDialog.elements}
+                    onChange={(e) => setLayerDialog({ ...layerDialog, elements: e.target.value.slice(0, 300) })} error={over} inputProps={{ 'data-testid': 'is-layer-elements' }}
+                    helperText={over ? `${layerDialog.layers === 'auto' ? '最多' : `${layerDialog.layers} 層最多`}可分離 ${max} 個元素，請增加層數或減少元素`
+                      : layerDialog.split === 'character' ? `以頓號分隔；第 0 層是背景、第 1 層是角色本體（被配件遮住處會補畫），其餘每層一個配件（最多 ${max} 個）` : `以頓號分隔；第 0 層是補畫後的背景，其餘每層一個元素（最多 ${max} 個）`} />
+                );
+              })()}
               <Select label="解析度" value={layerDialog.image_size} onChange={(v) => setLayerDialog({ ...layerDialog, image_size: v })} options={LAYER_SIZES} />
               <Typography fontSize={13} color="text.secondary" data-testid="is-layer-estimate">
                 {(() => { const [a, b] = layerCost(layerDialog.layers, layerDialog.image_size); return a === b ? `預估 ${usd(a)}（每層算一張圖）` : `預估 ${usd(a)}–${usd(b)}（依實際層數，每層算一張圖）`; })()}
@@ -566,7 +574,7 @@ export default function ImageStudioPage({ api }) {
             </Stack>
           </DialogContent>
         )}
-        <DialogActions><Button color="inherit" onClick={() => setLayerDialog(null)}>取消</Button><Button variant="contained" onClick={createLayers}>開始拆分</Button></DialogActions>
+        <DialogActions><Button color="inherit" onClick={() => setLayerDialog(null)}>取消</Button><Button variant="contained" onClick={createLayers} disabled={!layerDialog || splitElements(layerDialog.elements).length > maxLayerElements(layerDialog.split, layerDialog.layers)}>開始拆分</Button></DialogActions>
       </Dialog>
       <Dialog open={!!confirmDelete} onClose={() => setConfirmDelete(null)} maxWidth="xs" fullWidth>
         <DialogTitle>刪除這張圖？</DialogTitle>
