@@ -566,19 +566,26 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
 
     // ── 個人帳號設定 ──
     // ── AI 圖像工作室（Higgsfield，經 Edge Function image-studio；以登入者的工作階段呼叫，金鑰只在伺服器端） ──
-    imageStudio: {
-      // 驗證憑證＋費用預估（不生成圖片、不產生生成費用）
-      async verify() {
-        const { data, error } = await sb.functions.invoke('image-studio', { body: { action: 'verify' } });
+    imageStudio: (() => {
+      const call = async (action, params = {}) => {
+        const { data, error } = await sb.functions.invoke('image-studio', { body: { action, ...params } });
         if (!error) return data;
         let res = null;
         try { res = await error.context?.json(); } catch { /* 非 JSON 回應 */ }
         const status = error.context?.status || 0;
         const er = res?.error || {};
         if (status === 401) throw unauthorized(er.message, er.code);
-        throw new ApiError(status, er.message || (status ? 'Higgsfield 驗證失敗，請稍後再試' : '網路連線失敗，請稍後再試'), { code: er.code });
-      },
-    },
+        throw new ApiError(status, er.message || (status ? 'AI 圖像服務暫時無法使用，請稍後再試' : '網路連線失敗，請稍後再試'), { code: er.code });
+      };
+      return {
+        verify: () => call('verify'), // 驗證憑證＋費用預估（不生成圖片）
+        upload: (dataUrl, contentType) => call('upload', { dataUrl, contentType }),
+        estimate: (model, input) => call('estimate', { model, input }),
+        submit: (model, input, idempotencyKey) => call('submit', { model, input, idempotencyKey }),
+        status: (requestId) => call('status', { requestId }),
+        cancel: (requestId) => call('cancel', { requestId }),
+      };
+    })(),
 
     // ── AI 圖片向量化（Recraft，經 Edge Function vectorize-ai） ──
     vectorizeAi: {

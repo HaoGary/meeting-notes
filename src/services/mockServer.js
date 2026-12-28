@@ -508,13 +508,47 @@ export function createApi(getToken, { onUnauthorized } = {}) {
     notionSync: createNotionSyncApi({ getDb: () => db, persist, me: () => me(), can: (u, key) => permsOf(u).has(key), delay, ApiError }),
 
     // AI 圖像工作室（預覽模式：不連線 Higgsfield，回傳示範結果）
-    imageStudio: {
-      async verify() {
-        await delay(300);
-        requirePerm(await me(), 'system.permissions');
-        return { ok: true, credentials: 'valid', model: 'meta/muse-image-2.0/text-to-image', input: { prompt: 'A cute orange fox mascot with a green scarf, flat illustration, white background', resolution: '1k', aspect_ratio: '1:1' }, estimate: { usd: '0.01' }, preview: true };
-      },
-    },
+    imageStudio: (() => {
+      const jobs = new Map(); // requestId → { at, input, canceled }
+      const guard = async () => requirePerm(await me(), 'system.permissions');
+      // 示範圖：依提示詞產生色塊 SVG（不連線 Higgsfield）
+      const demo = (input) => {
+        const [w, h] = (input.aspect_ratio || '1:1').split(':').map(Number).map((x) => (Number.isFinite(x) ? x : 1));
+        const W = 512; const H = Math.round((W * h) / w) || 512;
+        const hue = [...String(input.prompt)].reduce((n, c) => n + c.charCodeAt(0), 0) % 360;
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="100%" height="100%" fill="hsl(${hue},60%,92%)"/><circle cx="${W / 2}" cy="${H / 2}" r="${Math.min(W, H) / 4}" fill="hsl(${hue},70%,55%)"/><text x="50%" y="${H - 24}" font-size="20" text-anchor="middle" fill="#555">預覽模式示範圖</text></svg>`;
+        return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+      };
+      return {
+        async verify() {
+          await delay(300); await guard();
+          return { ok: true, credentials: 'valid', model: 'meta/muse-image-2.0/text-to-image', input: { prompt: 'A cute orange fox mascot with a green scarf, flat illustration, white background', resolution: '1k', aspect_ratio: '1:1' }, estimate: { usd: '0.01' }, preview: true };
+        },
+        async upload(dataUrl) { await delay(200); await guard(); return { ok: true, url: dataUrl }; },
+        async estimate(model, input) { await delay(150); await guard(); return { ok: true, model, input, estimate: { usd: '0.010' }, preview: true }; },
+        async submit(model, input) {
+          await delay(200); await guard();
+          if (!String(input?.prompt || '').trim()) throw new ApiError(422, '提示詞需為 1–4000 字', { code: 'BAD_PROMPT' });
+          const requestId = crypto.randomUUID(); jobs.set(requestId, { at: Date.now(), input, canceled: false });
+          return { ok: true, requestId, status: 'queued', preview: true };
+        },
+        async status(requestId) {
+          await delay(100); await guard();
+          const j = jobs.get(requestId); if (!j) throw new ApiError(404, '找不到這個請求');
+          if (j.canceled) return { ok: false, requestId, status: 'canceled', imageUrl: null };
+          const t = Date.now() - j.at;
+          if (t < 800) return { ok: false, requestId, status: 'queued', imageUrl: null };
+          if (t < 1800) return { ok: false, requestId, status: 'in_progress', imageUrl: null };
+          return { ok: true, requestId, status: 'completed', imageUrl: demo(j.input), preview: true };
+        },
+        async cancel(requestId) {
+          await delay(100); await guard();
+          const j = jobs.get(requestId); if (!j) throw new ApiError(404, '找不到這個請求');
+          if (Date.now() - j.at >= 800) throw new ApiError(409, '已開始處理，無法取消', { code: 'CANNOT_CANCEL' });
+          j.canceled = true; return { ok: true, requestId, status: 'canceled' };
+        },
+      };
+    })(),
 
     vectorizeAi: {
       async quota() {

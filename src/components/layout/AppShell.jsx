@@ -24,6 +24,7 @@ import GridOnOutlined from '@mui/icons-material/GridOnOutlined';
 import TransformOutlined from '@mui/icons-material/TransformOutlined';
 import CloudSyncOutlined from '@mui/icons-material/CloudSyncOutlined';
 import TravelExploreOutlined from '@mui/icons-material/TravelExploreOutlined';
+import PaletteOutlined from '@mui/icons-material/PaletteOutlined';
 import PolicyOutlined from '@mui/icons-material/PolicyOutlined';
 import { features } from '../../services/config';
 import { useDevice } from '../../hooks/useDevice';
@@ -51,6 +52,7 @@ export const NAV = [
   ] },
   { section: 'AI工具', items: [
     { key: 'competitor', label: '競品分析', icon: TravelExploreOutlined, perm: 'ai.competitor_view', match: ['competitor', 'competitor-project'], hidden: !features.aiCompetitor },
+    { key: 'image-studio', label: 'AI 圖像工作室', icon: PaletteOutlined, perm: 'system.permissions' }, // 測試期間僅開放系統管理者（權限管理）
   ] },
   { section: '系統設定', items: [
     { key: 'accounts', label: '帳號管理', icon: PeopleAltOutlined, perm: 'system.accounts' },

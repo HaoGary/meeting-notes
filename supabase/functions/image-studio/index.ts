@@ -1,12 +1,13 @@
-// AI 圖像工作室：Higgsfield API 代理（第 1 步：驗證憑證、費用預估、單張生成測試）
+// AI 圖像工作室：Higgsfield API 代理
 // POST /functions/v1/image-studio   JSON { action, ... }
+// action：verify（憑證＋預估）、upload（參考圖上傳）、estimate、submit（送出生成，立即回傳 request_id）、status、cancel
 //
 // - 金鑰存在 Supabase Secrets：HF_API_KEY_SECRET（完整金鑰，格式 KEY_ID:KEY_SECRET），只在伺服器端使用，不回傳、不寫入日誌
 // - 依官方文件：Authorization: Key <KEY_ID>:<KEY_SECRET>；Base URL https://api.higgsfield.ai
 //   預估費用 POST /estimate/{model}（與生成相同參數，回傳 USD）；生成為非同步：送出 → request_id → GET /requests/{id}/status
 //   failed、nsfw 不收費；只有 queued 可取消；送出時帶 Idempotency-Key 避免重送造成重複扣費
 // - 權限：Supabase 服務金鑰（Dashboard 測試用），或具「權限管理」（system.permissions）的系統管理者
-// - 目前只開放 Muse Image 2.0 文字生圖（US$0.01／張）做串接測試；正式功能（任務表、額度、Storage）待資料庫規劃確認後再加
+// - 目前開放 Muse Image 2.0 文字生圖與編輯（多參考圖，角色延伸用；US$0.01／張）；生成紀錄、額度、Storage 待資料庫規劃確認後再加
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const CORS = {
@@ -36,11 +37,24 @@ const MODELS: Record<string, { label: string; validate: (i: Record<string, unkno
       const resolution = i.resolution ?? '1k';
       if (!['1k', '2k'].includes(String(resolution))) throw new ApiError(422, '解析度只支援 1k、2k', 'BAD_PARAM');
       const aspect_ratio = i.aspect_ratio ?? '1:1';
-      if (!['auto', '1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '4:5', '5:4', '21:9'].includes(String(aspect_ratio))) throw new ApiError(422, '不支援的圖片比例', 'BAD_PARAM');
+      if (!ASPECTS.includes(String(aspect_ratio))) throw new ApiError(422, '不支援的圖片比例', 'BAD_PARAM');
       return { prompt, resolution, aspect_ratio };
     },
   },
 };
+const ASPECTS = ['auto', '1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '4:5', '5:4', '21:9'];
+MODELS['meta/muse-image-2.0/edit'] = {
+  label: 'Muse Image 2.0 編輯（多參考圖）',
+  validate: (i) => {
+    const base = MODELS['meta/muse-image-2.0/text-to-image'].validate(i);
+    const urls = Array.isArray(i.image_urls) ? i.image_urls.map(String) : [];
+    if (urls.length < 1 || urls.length > 10) throw new ApiError(422, '參考圖需為 1–10 張', 'BAD_IMAGES');
+    if (!urls.every((u) => /^https:\/\/[^\s]+$/.test(u) && u.length < 2000)) throw new ApiError(422, '參考圖網址不正確', 'BAD_IMAGES');
+    return { ...base, image_urls: urls };
+  },
+};
+const UPLOAD_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const UPLOAD_MAX = 8 * 1024 * 1024;
 const TEST_INPUT = { prompt: 'A cute orange fox mascot with a green scarf, flat illustration, white background', resolution: '1k', aspect_ratio: '1:1' };
 
 class ApiError extends Error {
@@ -131,27 +145,44 @@ Deno.serve(async (req) => {
       return json(200, { ok: true, model, input, estimate: await estimate(model, input) });
     }
 
-    // 2. 單張生成測試（會計費，需 confirm: true）；帶 Idempotency-Key，同一個 key 重送不會重複建立請求
-    if (action === 'generate_test') {
-      if (body.confirm !== true) throw new ApiError(400, '會產生計費請求，請帶 confirm: true', 'CONFIRM_REQUIRED');
-      const model = 'meta/muse-image-2.0/text-to-image';
-      const input = MODELS[model].validate({ ...TEST_INPUT, ...(body.input || {}) });
-      const idem = typeof body.idempotencyKey === 'string' && /^[\w-]{8,64}$/.test(body.idempotencyKey) ? body.idempotencyKey : crypto.randomUUID();
-      const est = await estimate(model, input);
-      const started = Date.now();
-      const sub = await hf(`/${model}`, { method: 'POST', body: input, headers: { 'Idempotency-Key': idem, 'Hf-Expires-After': '86400' } });
-      const requestId = sub?.request_id;
-      if (!requestId) throw new ApiError(502, 'Higgsfield 沒有回傳 request_id', 'HF_FORMAT');
-      let st = sub;
-      while (!['completed', 'failed', 'nsfw', 'canceled'].includes(st?.status) && Date.now() - started < 120_000) {
-        await new Promise((r) => setTimeout(r, 2500));
-        st = await hf(`/requests/${requestId}/status`);
+    // 參考圖上傳（官方預簽網址流程：取得 upload_url → PUT → 回傳 public_url 供 image_urls 使用）
+    if (action === 'upload') {
+      const contentType = String(body.contentType || '');
+      if (!UPLOAD_TYPES.includes(contentType)) throw new ApiError(422, '只支援 PNG、JPG、WEBP', 'BAD_TYPE');
+      const m = /^data:([\w/+.-]+);base64,(.+)$/.exec(String(body.dataUrl || ''));
+      if (!m || m[1] !== contentType) throw new ApiError(422, '圖片資料格式不正確', 'BAD_DATA');
+      const bytes = Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0));
+      if (bytes.length > UPLOAD_MAX) throw new ApiError(422, '圖片超過 8 MB', 'TOO_LARGE');
+      const up = await hf('/files/generate-upload-url', { method: 'POST', body: { content_type: contentType } });
+      if (!up?.upload_url || !up?.public_url) throw new ApiError(502, 'Higgsfield 沒有回傳上傳網址', 'HF_FORMAT');
+      let put: Response;
+      try { put = await fetch(up.upload_url, { method: 'PUT', headers: { ...(up.upload_headers || {}), 'Content-Type': contentType }, body: bytes, signal: AbortSignal.timeout(60_000) }); }
+      catch { throw new ApiError(504, '上傳到 Higgsfield 逾時，請稍後再試', 'HF_UPLOAD'); }
+      if (!put.ok) throw new ApiError(502, `上傳到 Higgsfield 失敗（HTTP ${put.status}）`, 'HF_UPLOAD');
+      return json(200, { ok: true, url: up.public_url });
+    }
+
+    // 送出生成：帶 Idempotency-Key（前端每次按下產生一個），重送不會重複建立請求；立即回傳，前端以 status 查詢進度
+    if (action === 'submit') {
+      const model = String(body.model || '');
+      if (!MODELS[model]) throw new ApiError(422, '不支援的模型', 'BAD_MODEL');
+      const input = MODELS[model].validate(body.input || {});
+      const idem = String(body.idempotencyKey || '');
+      if (!/^[\w-]{8,64}$/.test(idem)) throw new ApiError(422, '缺少 idempotencyKey', 'BAD_IDEMPOTENCY');
+      const sub = await hf(`/${model}`, { method: 'POST', body: input, headers: { 'Idempotency-Key': idem } });
+      if (!sub?.request_id) throw new ApiError(502, 'Higgsfield 沒有回傳 request_id', 'HF_FORMAT');
+      return json(200, { ok: true, requestId: sub.request_id, status: sub.status || 'queued', expiresAfter: sub.expires_after ?? null });
+    }
+
+    // 取消：官方只允許 queued 時取消（成功 202；已開始處理回 400）
+    if (action === 'cancel') {
+      const id = String(body.requestId || '');
+      if (!/^[0-9a-f-]{36}$/i.test(id)) throw new ApiError(422, 'requestId 格式不正確', 'BAD_ID');
+      try { await hf(`/requests/${id}/cancel`, { method: 'POST' }); } catch (e) {
+        if (e instanceof ApiError && e.code === 'HF_INPUT') throw new ApiError(409, '已開始處理，無法取消', 'CANNOT_CANCEL');
+        throw e;
       }
-      const secs = Math.round((Date.now() - started) / 1000);
-      const result = { requestId, idempotencyKey: idem, status: st?.status || 'unknown', seconds: secs, estimate: est, input };
-      if (st?.status === 'completed' && st?.images?.[0]?.url) return json(200, { ok: true, ...result, imageUrl: st.images[0].url, expiresAt: st.expires_at ?? null });
-      if (['failed', 'nsfw', 'canceled'].includes(st?.status)) return json(200, { ok: false, ...result, error: st?.error ?? null, note: st.status === 'canceled' ? '已取消' : '官方說明 failed／nsfw 不收費' });
-      return json(202, { ok: false, ...result, note: '2 分鐘內尚未完成，可稍後以 action: status 查詢' });
+      return json(200, { ok: true, requestId: id, status: 'canceled' });
     }
 
     if (action === 'status') {
@@ -161,7 +192,7 @@ Deno.serve(async (req) => {
       return json(200, { ok: st?.status === 'completed', requestId: id, status: st?.status, imageUrl: st?.images?.[0]?.url ?? null, error: st?.error ?? null, expiresAt: st?.expires_at ?? null });
     }
 
-    throw new ApiError(400, '不支援的 action（verify、estimate、generate_test、status）', 'BAD_ACTION');
+    throw new ApiError(400, '不支援的 action（verify、upload、estimate、submit、status、cancel）', 'BAD_ACTION');
   } catch (e) {
     const err = e instanceof ApiError ? e : new ApiError(500, '伺服器錯誤，請稍後再試', 'INTERNAL');
     if (!(e instanceof ApiError)) console.error('image-studio internal error', (e as Error)?.name);

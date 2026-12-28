@@ -27,6 +27,7 @@ const PermissionsPage = lazy(loadPermissions);
 const AccountSettingsPage = lazy(loadAccountSettings);
 const VectorizePage = lazy(() => import('./pages/tools/VectorizePage'));
 const PixelFixPage = lazy(() => import('./pages/tools/PixelFixPage'));
+const ImageStudioPage = lazy(() => import('./pages/tools/ImageStudioPage'));
 const ConvertPage = lazy(() => import('./pages/tools/ConvertPage'));
 const NotionSyncPage = lazy(() => import('./pages/tools/NotionSyncPage'));
 const CostsPage = lazy(() => import('./pages/admin/CostsPage'));
@@ -382,6 +383,9 @@ export default function App() {
         ? <CompetitorProjectPage key={`${currentUser.id}-${route.id}-${reloadKey}`} api={api} projectId={route.id} tab={route.tab} canManage={can('ai.competitor_manage')}
             onTab={(tab) => setRoute({ page: 'competitor-project', id: route.id, tab: tab === 'overview' ? null : tab })} onBack={() => navigate({ page: 'competitor' })} />
         : noAccess('檢視競品分析', features.aiCompetitor ? null : '競品分析將在資料庫與 Worker 建立完成後開放。'))}
+      {route.page === 'image-studio' && (can('system.permissions')
+        ? <ImageStudioPage key={currentUser.id + reloadKey} api={api} />
+        : noAccess('AI 圖像工作室', 'AI 圖像工作室目前僅開放系統管理者測試。'))}
       {route.page === 'costs' && (isSysAdmin
         ? <CostsPage key={currentUser.id + reloadKey} api={api} />
         : noAccess('平台費用管理', '「平台費用管理」僅開放系統管理員使用，如需查看請聯絡系統管理員。'))}

@@ -1,0 +1,72 @@
+// AI 圖像工作室：模型設定與提示詞組合
+// 每個模型只列出官方文件確認過的參數；表單依 params 動態產生，切換模型時不會出現不相容的設定。
+// 新增模型時：在 Edge Function image-studio 的 MODELS 加上同一個 endpoint 的驗證，再在這裡加一筆。
+
+const ASPECTS = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '4:5', '5:4', '21:9'];
+
+export const MODELS = [
+  {
+    id: 'muse-image-2.0',
+    label: 'Muse Image 2.0',
+    note: '文字生圖與多參考圖編輯，每張約 US$0.01',
+    endpoints: { text: 'meta/muse-image-2.0/text-to-image', character: 'meta/muse-image-2.0/edit' },
+    maxRefs: 10, // 編輯模式 image_urls 1–10 張（角色參考圖＋姿勢參考圖合計）
+    perRequest: 1, // 每個請求產生 1 張；生成多張時送出多個請求
+    params: {
+      resolution: { label: '解析度', options: [['1k', '1K'], ['2k', '2K']], default: '1k' },
+      aspect_ratio: { label: '圖片比例', options: ASPECTS.map((a) => [a, a]), default: '1:1' },
+    },
+  },
+];
+export const modelById = (id) => MODELS.find((m) => m.id === id) || MODELS[0];
+
+// 角色延伸：選項以中文顯示、以英文送出（模型對英文指令較穩定）
+export const ACTIONS = [['', '不指定'], ['standing', '站立'], ['sitting', '坐下'], ['running', '奔跑'], ['jumping', '跳躍'], ['waving hand', '揮手'], ['walking', '走路'], ['pointing forward', '指向前方']];
+export const EXPRESSIONS = [['', '不指定'], ['happy smiling', '開心'], ['angry', '生氣'], ['surprised', '驚訝'], ['sad', '悲傷'], ['calm', '平靜'], ['laughing', '大笑']];
+export const VIEWS = [['', '不指定'], ['front view', '正面'], ['back view', '背面'], ['side view', '側面'], ['three-quarter view (45 degrees)', '45 度']];
+export const SCENES = [['', '不指定'], ['indoor room', '室內'], ['outdoor park', '戶外'], ['festive celebration with decorations', '節慶'], ['forest', '森林'], ['plain white background', '白色背景']];
+export const FRAMINGS = [['', '不指定'], ['full body shot', '全身'], ['half body shot', '半身'], ['close-up portrait', '特寫']];
+export const STYLES = [['', '不指定'], ['flat vector illustration', '扁平插畫'], ['cute cartoon', '卡通'], ['watercolor painting', '水彩'], ['3D render', '3D 渲染'], ['pixel art', '像素風'], ['photorealistic', '寫實攝影'], ['anime style', '動漫']];
+
+const pick = (list, v) => list.find(([k]) => k === v)?.[0] || '';
+
+// 角色延伸提示詞：固定「保持同一角色」的指令＋使用者選的變化；角色特徵由使用者填寫（之後可改為 AI 分析）
+export function characterPrompt({ features = '', action = '', expression = '', view = '', scene = '', framing = '', custom = '', hasPose = false }) {
+  const changes = [
+    pick(ACTIONS, action) && `pose: ${pick(ACTIONS, action)}`,
+    pick(EXPRESSIONS, expression) && `expression: ${pick(EXPRESSIONS, expression)}`,
+    pick(VIEWS, view) && `camera angle: ${pick(VIEWS, view)}`,
+    pick(FRAMINGS, framing) && `framing: ${pick(FRAMINGS, framing)}`,
+    pick(SCENES, scene) && `scene: ${pick(SCENES, scene)}`,
+  ].filter(Boolean);
+  return [
+    'Create a new image of the exact same character shown in the reference images.',
+    'Keep the character identical: same face, facial features, body and head proportions, colors, outfit, accessories, markings, line style and art style.',
+    'Do not redesign the character and do not change its colors, proportions or clothing unless explicitly requested.',
+    features.trim() && `Character details to preserve: ${features.trim()}`,
+    hasPose && 'Use the last reference image only as a pose reference; do not copy its character design.',
+    changes.length && `Change only the following: ${changes.join('; ')}.`,
+    custom.trim() && `Additional instructions: ${custom.trim()}`,
+  ].filter(Boolean).join('\n');
+}
+
+export function textPrompt({ prompt = '', style = '', framing = '' }) {
+  return [prompt.trim(), pick(STYLES, style) && `Style: ${pick(STYLES, style)}.`, pick(FRAMINGS, framing) && `Framing: ${pick(FRAMINGS, framing)}.`].filter(Boolean).join('\n');
+}
+
+// 參考圖：縮到長邊 2048 以內、轉成 PNG（有透明）或 JPEG，控制上傳大小
+export async function prepareImage(file, max = 2048) {
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) throw new Error('只支援 PNG、JPG、WEBP');
+  if (file.size > 20 * 1024 * 1024) throw new Error('圖片超過 20 MB');
+  const bmp = await createImageBitmap(file);
+  const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const w = Math.round(bmp.width * scale); const h = Math.round(bmp.height * scale);
+  const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
+  canvas.getContext('2d').drawImage(bmp, 0, 0, w, h); bmp.close?.();
+  const type = file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png';
+  const dataUrl = canvas.toDataURL(type, 0.92);
+  if (dataUrl.length > 10.5 * 1024 * 1024) throw new Error('圖片過大，請換一張較小的圖片');
+  return { dataUrl, type, width: w, height: h };
+}
+
+export const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `k${Date.now()}${Math.random().toString(36).slice(2)}`);
