@@ -146,7 +146,7 @@ export async function ownImage(userId: string, id: string) {
 
 // 某張原圖的圖層（依層序）
 async function layerRows(userId: string, sourceId: string) {
-  const { data, error } = await admin.from('image_studio_images').select('id,storage_path,layer_index').eq('source_id', sourceId).eq('user_id', userId).eq('kind', 'layer').order('layer_index', { ascending: true });
+  const { data, error } = await admin.from('image_studio_images').select('id,storage_path,layer_index,usage_id,created_at').eq('source_id', sourceId).eq('user_id', userId).eq('kind', 'layer').order('created_at', { ascending: false }).order('layer_index', { ascending: true });
   if (error) throw new ApiError(500, '讀取圖層失敗', 'DB_ERROR');
   return data ?? [];
 }
@@ -154,7 +154,8 @@ async function layerRows(userId: string, sourceId: string) {
 export async function listLayers(userId: string, sourceId: string) {
   const rows = await layerRows(userId, sourceId);
   const urls = await signUrls(rows.map((r) => String(r.storage_path)));
-  return rows.map((r) => ({ id: String(r.id), index: Number(r.layer_index), url: urls.get(String(r.storage_path)) ?? null }));
+  // run：同一次拆分的圖層共用（usage id；舊資料沒有時用建立時間）
+  return rows.map((r) => ({ id: String(r.id), index: Number(r.layer_index), url: urls.get(String(r.storage_path)) ?? null, run: String(r.usage_id ?? r.created_at), createdAt: r.created_at ?? null }));
 }
 
 // 加星號：原圖的圖層一起保留

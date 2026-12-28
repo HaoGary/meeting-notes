@@ -223,3 +223,17 @@ export async function shrinkDataUrl(dataUrl, max = 2048) {
 }
 
 export const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `k${Date.now()}${Math.random().toString(36).slice(2)}`);
+
+// 圖層拆分紀錄：同一張原圖可能拆過多次，依 run（該次的 usage id）分組，最新的在前；每組依層序（由下到上）
+export function groupLayerRuns(list) {
+  const map = new Map();
+  for (const l of list || []) {
+    const key = l.run ?? 'legacy';
+    if (!map.has(key)) map.set(key, { run: key, createdAt: l.createdAt ?? null, items: [] });
+    map.get(key).items.push({ ...l, visible: l.visible ?? true });
+  }
+  return [...map.values()]
+    .map((r) => ({ ...r, items: r.items.sort((a, b) => a.index - b.index) }))
+    .sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')));
+}
+

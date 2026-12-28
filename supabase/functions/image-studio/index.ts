@@ -102,7 +102,8 @@ async function createLayers(body: Record<string, unknown>, userId: string | null
   const { elements, ...params } = input;
   const saved = await saveImages({ userId, usageId, kind: 'layer', provider: 'google', model: LAYER_MODEL, sourceId, input: { prompt: elements ?? null, ...params } }, blobs);
   const ok = saved.length === out.images.length;
-  return { ok: true, layers: out.images.map((u, i) => ({ index: i, id: ok ? saved[i].id : null, url: ok ? saved[i].url : u })), usd: String(unit * out.images.length) };
+  const run = usageId ?? crypto.randomUUID(); const createdAt = new Date().toISOString();
+  return { ok: true, layers: out.images.map((u, i) => ({ index: i, id: ok ? saved[i].id : null, url: ok ? saved[i].url : u, run, createdAt })), usd: String(unit * out.images.length) };
 }
 
 async function handle(action: string, body: Record<string, unknown>, userId: string | null) {

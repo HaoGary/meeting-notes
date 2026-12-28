@@ -20,10 +20,11 @@ import StarBorderIcon from '@mui/icons-material/StarBorder';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
 import VisibilityOutlined from '@mui/icons-material/VisibilityOutlined';
 import VisibilityOffOutlined from '@mui/icons-material/VisibilityOffOutlined';
+import SortableList from '../../features/forms/Sortable';
 import PageHeader from '../../components/common/PageHeader';
 import { useToast } from '../../components/common/ui';
 import {
-  MODELS, modelsFor, maxCountOf, defaultOf, buildParams, planRequests, refProblem, ACTIONS, EXPRESSIONS, VIEWS, SCENES, FRAMINGS, STYLES, characterPrompt, textPrompt, prepareImage, shrinkDataUrl, newKey, LAYER_COUNTS, LAYER_SIZES, LAYER_SPLITS, splitElements, maxLayerElements, nearestRatio, layerCost,
+  MODELS, modelsFor, maxCountOf, defaultOf, buildParams, planRequests, refProblem, ACTIONS, EXPRESSIONS, VIEWS, SCENES, FRAMINGS, STYLES, characterPrompt, textPrompt, prepareImage, shrinkDataUrl, newKey, LAYER_COUNTS, LAYER_SIZES, LAYER_SPLITS, splitElements, maxLayerElements, nearestRatio, layerCost, groupLayerRuns,
 } from '../../features/image-studio/models';
 
 const TERMINAL = ['completed', 'failed', 'nsfw', 'canceled'];
@@ -91,7 +92,8 @@ export default function ImageStudioPage({ api }) {
   const replaceJob = (key, fn) => setJobs((x) => x.flatMap((j) => (j.key === key ? fn(j) : [j])));
   const [history, setHistory] = useState({ loading: false, next: null, keepDays: 30, error: '' });
   const [confirmDelete, setConfirmDelete] = useState(null);
-  // 圖層：layers[jobKey] = { loading, items: [{ id, index, url, visible }] }；canvasView：image（原圖）／layers（圖層疊合）
+  // 圖層：layers[jobKey] = { loading, runs: [{ run, createdAt, items: [{ id, index, url, visible }] }], active }（同一張圖可拆多次，最新的在前；items 由下到上）
+  // canvasView：image（原圖）／layers（圖層疊合）
   const [layers, setLayers] = useState({});
   const [layerDialog, setLayerDialog] = useState(null); // { layers, elements, image_size }
   const [layerBusy, setLayerBusy] = useState(false);
@@ -228,15 +230,16 @@ export default function ImageStudioPage({ api }) {
   };
 
   const current = jobs.find((j) => j.key === selected) || jobs.find((j) => j.status === 'completed') || null;
-  const currentLayers = current ? layers[current.key] : null;
+  const layerState = current ? layers[current.key] : null;
+  const currentLayers = layerState ? { ...layerState, items: layerState.runs?.[layerState.active ?? 0]?.items ?? [] } : null;
   // 選取已保存的圖時，載入它之前拆好的圖層（每張只載入一次）
   useEffect(() => {
     if (!current?.historyId || layers[current.key] || !api.imageStudio.layers) return;
     const key = current.key;
-    setLayers((x) => ({ ...x, [key]: { loading: true, items: [] } }));
+    setLayers((x) => ({ ...x, [key]: { loading: true, runs: [], active: 0 } }));
     api.imageStudio.layers(current.historyId)
-      .then((r) => setLayers((x) => ({ ...x, [key]: { loading: false, items: r.layers.map((l) => ({ ...l, visible: true })) } })))
-      .catch(() => setLayers((x) => ({ ...x, [key]: { loading: false, items: [] } })));
+      .then((r) => setLayers((x) => ({ ...x, [key]: { loading: false, runs: groupLayerRuns(r.layers), active: 0 } })))
+      .catch(() => setLayers((x) => ({ ...x, [key]: { loading: false, runs: [], active: 0 } })));
   }, [current?.key, current?.historyId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setCanvasView(currentLayers?.items?.length ? canvasView : 'image'); }, [current?.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -251,12 +254,20 @@ export default function ImageStudioPage({ api }) {
         sourceId: src.historyId || null, ...(src.imageUrl.startsWith('data:') ? { dataUrl: src.imageUrl } : { imageUrl: src.imageUrl }),
         split: opt.split, layers: opt.layers, elements: opt.elements.trim(), image_size: opt.image_size, aspect_ratio: nearestRatio(img.naturalWidth, img.naturalHeight), thinking_level: 'medium',
       });
-      setLayers((x) => ({ ...x, [src.key]: { loading: false, items: r.layers.map((l) => ({ ...l, visible: true })) } }));
+      // 新的一次拆分放最前面並切過去；之前拆過的保留在「拆分紀錄」
+      setLayers((x) => ({ ...x, [src.key]: { loading: false, runs: [...groupLayerRuns(r.layers), ...(x[src.key]?.runs || [])], active: 0 } }));
       setCanvasView('layers');
       toast(`已拆成 ${r.layers.length} 層（約 ${usd(Number(r.usd))}）`);
     } catch (e) { toast(e.message, 'error'); } finally { setLayerBusy(false); }
   };
-  const toggleLayer = (idx) => setLayers((x) => ({ ...x, [current.key]: { ...x[current.key], items: x[current.key].items.map((l) => (l.index === idx ? { ...l, visible: !l.visible } : l)) } }));
+  // 只改目前這次拆分的圖層；以圖層 id 區分（不同次拆分的同名圖層互不影響）
+  const layerKey = (l) => l.id || `${l.run}:${l.index}`;
+  const updateLayers = (fn) => setLayers((x) => {
+    const st = x[current.key]; const a = st.active ?? 0;
+    return { ...x, [current.key]: { ...st, runs: st.runs.map((r, i) => (i === a ? { ...r, items: fn(r.items) } : r)) } };
+  });
+  const toggleLayer = (k) => updateLayers((items) => items.map((l) => (layerKey(l) === k ? { ...l, visible: !l.visible } : l)));
+  const layerName = (l) => (l.index === 0 ? '背景' : `圖層 ${l.index}`);
   const addAsRef = async (j) => {
     if (!j?.imageUrl) return;
     if (refs.length + (pose ? 1 : 0) >= model.maxRefs) { toast(`參考圖最多 ${model.maxRefs} 張`, 'warning'); return; }
@@ -445,7 +456,7 @@ export default function ImageStudioPage({ api }) {
           // 圖層疊合：第 0 層（背景）撐出尺寸，其餘圖層全畫布疊在上面；隱藏的圖層不顯示
           <Box sx={{ position: 'relative', maxWidth: '100%', lineHeight: 0 }} data-testid="is-layer-stack">
             {currentLayers.items.map((l, i) => (
-              <Box key={l.index} component="img" src={l.url} alt={l.index === 0 ? '背景圖層' : `圖層 ${l.index}`}
+              <Box key={layerKey(l)} component="img" src={l.url} alt={l.index === 0 ? '背景圖層' : `圖層 ${l.index}`}
                 sx={{ ...(i === 0 ? { position: 'relative' } : { position: 'absolute', inset: 0, width: '100%', height: '100%' }), maxWidth: '100%', maxHeight: { xs: 420, lg: 560 }, objectFit: 'contain', visibility: l.visible ? 'visible' : 'hidden' }} />
             ))}
           </Box>
@@ -478,15 +489,25 @@ export default function ImageStudioPage({ api }) {
           {layerBusy ? <Stack direction="row" alignItems="center" gap={1}><CircularProgress size={16} /><Typography fontSize={13} color="text.secondary">拆分中…</Typography></Stack>
             : currentLayers?.loading ? <CircularProgress size={16} />
               : currentLayers?.items?.length ? (
-                <Stack gap={0.75} data-testid="is-layers">
-                  {[...currentLayers.items].reverse().map((l) => (
-                    <Stack key={l.index} direction="row" alignItems="center" gap={1}>
-                      <Box component="img" src={l.url} alt="" sx={{ width: 40, height: 40, objectFit: 'contain', borderRadius: 0.5, border: 1, borderColor: 'divider', bgcolor: 'grey.100', opacity: l.visible ? 1 : 0.4 }} />
-                      <Typography fontSize={13} sx={{ flex: 1 }} color={l.visible ? 'text.primary' : 'text.disabled'}>{l.index === 0 ? '背景' : `圖層 ${l.index}`}</Typography>
-                      <IconButton size="small" aria-label={`${l.visible ? '隱藏' : '顯示'}${l.index === 0 ? '背景' : `圖層 ${l.index}`}`} onClick={() => { toggleLayer(l.index); setCanvasView('layers'); }}>{l.visible ? <VisibilityOutlined fontSize="small" /> : <VisibilityOffOutlined fontSize="small" />}</IconButton>
-                      <IconButton size="small" aria-label={`下載${l.index === 0 ? '背景' : `圖層 ${l.index}`}`} onClick={() => download({ imageUrl: l.url, kind: 'layer', index: l.index, createdAt: current.createdAt })}><FileDownloadOutlined fontSize="small" /></IconButton>
-                    </Stack>
-                  ))}
+                <Stack gap={1}>
+                  {currentLayers.runs.length > 1 && (
+                    <Select label="拆分紀錄" value={String(currentLayers.active ?? 0)} onChange={(v) => { setLayers((x) => ({ ...x, [current.key]: { ...x[current.key], active: Number(v) } })); setCanvasView('layers'); }}
+                      options={currentLayers.runs.map((r, i) => [String(i), `${i === 0 ? '最新' : `前 ${i} 次`}${r.createdAt ? `・${new Date(r.createdAt).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}` : ''}・${r.items.length} 層`])} />
+                  )}
+                  {/* 面板由上到下＝最上層到最下層（與 items 相反）；拖拉把手或鍵盤（空白鍵拿起、↑↓ 移動、空白鍵放下）調整順序 */}
+                  <Stack gap={0.75} data-testid="is-layers">
+                    <SortableList items={[...currentLayers.items].reverse().map((l) => ({ ...l, id: layerKey(l) }))}
+                      onReorder={(list) => { updateLayers(() => [...list].reverse()); setCanvasView('layers'); }}
+                      renderItem={(l, handle) => (
+                        <Stack direction="row" alignItems="center" gap={0.5} data-testid="is-layer-row">
+                          {handle(`拖拉排序：${layerName(l)}`)}
+                          <Box component="img" src={l.url} alt="" sx={{ width: 40, height: 40, objectFit: 'contain', borderRadius: 0.5, border: 1, borderColor: 'divider', bgcolor: 'grey.100', opacity: l.visible ? 1 : 0.4, ml: 0.5 }} />
+                          <Typography fontSize={13} sx={{ flex: 1, ml: 0.5 }} color={l.visible ? 'text.primary' : 'text.disabled'} data-testid="is-layer-name">{layerName(l)}</Typography>
+                          <IconButton size="small" aria-label={`${l.visible ? '隱藏' : '顯示'}${layerName(l)}`} onClick={() => { toggleLayer(l.id); setCanvasView('layers'); }}>{l.visible ? <VisibilityOutlined fontSize="small" /> : <VisibilityOffOutlined fontSize="small" />}</IconButton>
+                          <IconButton size="small" aria-label={`下載${layerName(l)}`} onClick={() => download({ imageUrl: l.url, kind: 'layer', index: l.index, createdAt: current.createdAt })}><FileDownloadOutlined fontSize="small" /></IconButton>
+                        </Stack>
+                      )} />
+                  </Stack>
                 </Stack>
               ) : <Typography fontSize={13} color="text.disabled">{current?.imageUrl ? '按「圖層」把這張圖拆成背景與各元素（3–6 層）' : '選擇圖片後可拆分圖層'}</Typography>}
         </Section>

@@ -84,6 +84,24 @@ describe('圖層拆分', () => {
   });
 });
 
+describe('圖層拆分紀錄與排序', () => {
+  it('同一張原圖拆多次時依「次」分組，最新的在前；每組依層序，預設全部顯示', async () => {
+    const { groupLayerRuns } = await import('../../src/features/image-studio/models');
+    const runs = groupLayerRuns([
+      { id: 'b1', index: 1, run: 'B', createdAt: '2026-12-28T15:10:00Z' },
+      { id: 'a0', index: 0, run: 'A', createdAt: '2026-12-28T15:00:00Z' },
+      { id: 'b0', index: 0, run: 'B', createdAt: '2026-12-28T15:10:00Z' },
+      { id: 'a1', index: 1, run: 'A', createdAt: '2026-12-28T15:00:00Z' },
+      { id: 'a2', index: 2, run: 'A', createdAt: '2026-12-28T15:00:00Z' },
+    ]);
+    expect(runs.map((r) => [r.run, r.items.map((l) => l.id)])).toEqual([['B', ['b0', 'b1']], ['A', ['a0', 'a1', 'a2']]]);
+    expect(runs[0].items.every((l) => l.visible)).toBe(true);
+    expect(groupLayerRuns([])).toEqual([]);
+    // 舊資料沒有 run：視為同一次
+    expect(groupLayerRuns([{ id: 'x', index: 0 }, { id: 'y', index: 1 }]).length).toBe(1);
+  });
+});
+
 describe('圖層拆分元素數', () => {
   it('前端與 Edge Function 規則相同：層數扣背景（角色拆件再扣本體）', async () => {
     const { maxLayerElements, splitElements } = await import('../../src/features/image-studio/models');

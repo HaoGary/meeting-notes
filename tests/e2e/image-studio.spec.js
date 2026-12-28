@@ -363,3 +363,61 @@ test('AI 圖像工作室：圖層拆分（預估費用、疊合預覽、個別�
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('meeting-notes-preview-db-v6')).imageStudioImages.map((x) => `${x.kind}:${x.source_id}:${x.id}`))).toEqual([]);
   errors.assertNone();
 });
+
+test('AI 圖像工作室：同一張圖拆多次時只顯示一次的圖層（可切換拆分紀錄）；隱藏只影響該層；可拖拉或用鍵盤調整圖層順序', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, 'image-studio');
+  await page.getByRole('button', { name: '文字生圖' }).click();
+  await page.getByLabel('提示詞').fill('海報');
+  await page.getByRole('button', { name: /^生成/ }).click();
+  await expect(page.getByTestId('is-saved-actions')).toBeVisible({ timeout: 15_000 });
+  const split = async (n) => {
+    await page.getByRole('button', { name: '圖層', exact: true }).click();
+    const dlg = page.getByRole('dialog', { name: '拆分圖層' });
+    await dlg.getByLabel('拆成幾層').click(); await page.getByRole('option', { name: `${n} 層` }).click();
+    await dlg.getByRole('button', { name: '開始拆分' }).click();
+    await expect(dlg).toBeHidden();
+  };
+  await split(3);
+  await expect(page.getByTestId('is-layers').locator('img')).toHaveCount(3, { timeout: 10_000 });
+  await split(4);
+  // 只顯示最新一次的 4 層，不會累積成 7 層
+  const panel = page.getByTestId('is-layers');
+  await expect(panel.locator('img')).toHaveCount(4, { timeout: 10_000 });
+  await expect(page.getByRole('button', { name: '圖層（4）' })).toBeVisible();
+  // 切換到上一次拆分
+  const runSel = page.getByRole('combobox', { name: /^拆分紀錄/ });
+  await runSel.click();
+  await expect(page.getByRole('option')).toHaveCount(2);
+  await page.getByRole('option').nth(1).click();
+  await expect(panel.locator('img')).toHaveCount(3);
+  await runSel.click(); await page.getByRole('option').first().click();
+  await expect(panel.locator('img')).toHaveCount(4);
+  // 隱藏圖層 1 只影響這一層
+  await page.getByRole('button', { name: '隱藏圖層 1' }).click();
+  await expect(page.getByRole('button', { name: '顯示圖層 1' })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: '隱藏圖層 2' })).toHaveCount(1);
+  await runSel.click(); await page.getByRole('option').nth(1).click();
+  await expect(page.getByRole('button', { name: '隱藏圖層 1' })).toHaveCount(1); // 上一次的圖層 1 不受影響
+  await runSel.click(); await page.getByRole('option').first().click();
+  // 面板由上到下：圖層 3、2、1、背景
+  const names = () => panel.getByTestId('is-layer-name').allTextContents();
+  await expect.poll(names).toEqual(['圖層 3', '圖層 2', '圖層 1', '背景']);
+  // 鍵盤（共用排序元件）：把手按空白鍵拿起、↑ 移動、空白鍵放下 → 圖層 1 往上一層
+  await page.getByRole('button', { name: '拖拉排序：圖層 1' }).focus();
+  for (const k of ['Space', 'ArrowUp', 'Space']) { await page.keyboard.press(k); await page.waitForTimeout(250); }
+  await expect.poll(names).toEqual(['圖層 3', '圖層 1', '圖層 2', '背景']);
+  // 滑鼠拖拉：背景拖到最上面
+  const a = await page.getByRole('button', { name: '拖拉排序：背景' }).boundingBox();
+  const b = await page.getByRole('button', { name: '拖拉排序：圖層 3' }).boundingBox();
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2); await page.mouse.down();
+  await page.mouse.move(a.x + a.width / 2 + 8, a.y + a.height / 2 - 8, { steps: 4 });
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2 - 10, { steps: 12 });
+  await page.waitForTimeout(150); await page.mouse.up();
+  await expect.poll(names).toEqual(['背景', '圖層 3', '圖層 1', '圖層 2']);
+  // 疊合畫布同步：由下到上繪製，最上層畫在最後
+  await expect.poll(() => page.getByTestId('is-layer-stack').locator('img').evaluateAll((els) => els.map((e) => e.alt))).toEqual(['圖層 2', '圖層 1', '圖層 3', '背景圖層']);
+  // 背景移到最上層時仍完整顯示（不因第一張改變而跑版）
+  await expect(page.getByRole('img', { name: '背景圖層' })).toBeVisible();
+  errors.assertNone();
+});

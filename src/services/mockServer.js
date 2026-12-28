@@ -527,12 +527,13 @@ export function createApi(getToken, { onUnauthorized } = {}) {
       const stripInput = (input = {}) => { const { image_urls: refs, ...rest } = input; return refs?.length ? { ...rest, image_count: refs.length } : rest; };
       const saveImages = (userId, meta, urls) => {
         const { prompt = null, ...params } = meta.input || {};
-        const rows = urls.map((url, i) => ({ id: crypto.randomUUID(), userId, kind: meta.kind, source_id: meta.sourceId || null, provider: meta.provider, model: meta.model, mode: meta.mode || null,
+        const usageId = crypto.randomUUID(); const at = Date.now();
+        const rows = urls.map((url, i) => ({ id: crypto.randomUUID(), userId, usage_id: usageId, kind: meta.kind, source_id: meta.sourceId || null, provider: meta.provider, model: meta.model, mode: meta.mode || null,
           prompt, params, url, mime: 'image/png', series_index: meta.kind !== 'layer' && urls.length > 1 ? i + 1 : null, series_total: meta.kind !== 'layer' && urls.length > 1 ? urls.length : null,
-          layer_index: meta.kind === 'layer' ? i : null, pinned: false, created_at: new Date(Date.now() + i).toISOString() }));
+          layer_index: meta.kind === 'layer' ? i : null, pinned: false, created_at: new Date(at + i).toISOString() }));
         db.imageStudioImages = [...rows, ...(db.imageStudioImages || [])];
         persist();
-        return rows.map((r) => ({ id: r.id, url: r.url }));
+        return rows.map((r) => ({ id: r.id, url: r.url, run: usageId, createdAt: new Date(at).toISOString() }));
       };
       const toItem = ({ userId: _u, ...r }) => r;
       return {
@@ -573,12 +574,12 @@ export function createApi(getToken, { onUnauthorized } = {}) {
           db.imageStudioUsage = [...(db.imageStudioUsage || []), { kind: 'generate', provider: 'google', model: 'google/gemini-nano-banana-3/layers', images: n, usd: unit * n, status: 'completed', at: Date.now() }];
           const src = (db.imageStudioImages || []).find((x) => x.id === sourceId && x.userId === u.id);
           const saved = saveImages(u.id, { kind: 'layer', provider: 'google', model: 'google/gemini-nano-banana-3/layers', sourceId: src ? sourceId : null, input: { prompt: elements || null, split, layers, image_size, aspect_ratio } }, urls);
-          return { ok: true, layers: saved.map((x, i) => ({ index: i, id: x.id, url: x.url })), usd: String(unit * n), preview: true };
+          return { ok: true, layers: saved.map((x, i) => ({ index: i, id: x.id, url: x.url, run: x.run, createdAt: x.createdAt })), usd: String(unit * n), preview: true };
         },
         async layers(sourceId) {
           await delay(80); const u = await guard();
           const rows = (db.imageStudioImages || []).filter((x) => x.userId === u.id && x.kind === 'layer' && x.source_id === sourceId).sort((a, b) => a.layer_index - b.layer_index);
-          return { ok: true, layers: rows.map((x) => ({ id: x.id, index: x.layer_index, url: x.url })), preview: true };
+          return { ok: true, layers: rows.map((x) => ({ id: x.id, index: x.layer_index, url: x.url, run: x.usage_id ?? x.created_at, createdAt: x.created_at })), preview: true };
         },
         async verify() {
           await delay(300); await guard();

@@ -358,7 +358,7 @@ Deno.test('layers_create：參數驗證（層數 3–6 或自動、解析度 1K�
 Deno.test('layers：列出某張原圖的圖層（依層序）；history 不列出圖層；加星號／刪除原圖時一併處理圖層', async () => {
   reset([
     ...authRoutes(),
-    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path%2Clayer_index&source_id=eq\./, () => j(200, [{ id: 'L0', storage_path: 'p/0.png', layer_index: 0 }, { id: 'L1', storage_path: 'p/1.png', layer_index: 1 }])],
+    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path%2Clayer_index%2Cusage_id%2Ccreated_at&source_id=eq\./, () => j(200, [{ id: 'L0', storage_path: 'p/0.png', layer_index: 0, usage_id: 'U1', created_at: 'T1' }, { id: 'L1', storage_path: 'p/1.png', layer_index: 1, usage_id: 'U1', created_at: 'T1' }])],
     [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path&pinned=eq\.false/, () => j(200, [])],
     [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path&id=eq\./, () => j(200, [{ id: SRC, storage_path: 'p/src.png' }])],
     [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=/, () => j(200, [])],
@@ -368,7 +368,7 @@ Deno.test('layers：列出某張原圖的圖層（依層序）；history 不列�
   ]);
   let r = await call({ action: 'layers', sourceId: SRC }, asUser);
   let b = await r.json();
-  assertEquals(b.layers.map((l: any) => [l.index, l.id]), [[0, 'L0'], [1, 'L1']]);
+  assertEquals(b.layers.map((l: any) => [l.index, l.id, l.run, l.createdAt]), [[0, 'L0', 'U1', 'T1'], [1, 'L1', 'U1', 'T1']]);
   assertMatch(decodeURIComponent(calls.find((c) => c.url.includes('source_id=eq.'))!.url), new RegExp(`user_id=eq\\.${USER}`));
   calls = [];
   r = await call({ action: 'history' }, asUser);
@@ -403,6 +403,8 @@ Deno.test('圖層拆分：角色拆件指令含角色本體並要求補畫被遮
   r = await call({ action: 'layers_create', dataUrl, split: 'character', layers: '4', elements: '衣服、裝備', image_size: '1K', aspect_ratio: '1:1' }, asUser);
   b = await r.json();
   assertEquals(b.layers.length, 4);
+  assertEquals(typeof b.layers[0].run, 'string');
+  assertEquals(b.layers.every((l: any) => l.run === b.layers[0].run), true);
   const text = calls.find((c) => c.url.includes('interactions'))!.body.input[1].text as string;
   assertMatch(text, /\(2\) the main character's base body/);
   assertMatch(text, /no nudity/);
