@@ -3,7 +3,7 @@
 // - 每項「粗體結論標題：簡短說明」，附依據（截圖、市場指標、新聞、威脅預警）；推論另外標示；排序、去重、依據檢查由 Worker 程式處理
 // - 版本：v4（Worker 0.46.0，標題＋說明、各分頁重點）；v3 為一段文字（粗體沿用）；v2／v1 只取有事實或推論依據的前 5 項，待驗證的不列；
 //   沒有各分頁重點的舊報告，各分頁改為沿用各分頁的一句結論
-import { Fragment } from 'react';
+import { Fragment, useState } from 'react';
 import { Box, Link, Stack, Typography } from '@mui/material';
 import { hostOf } from './constants';
 
@@ -108,9 +108,32 @@ export default function ReportDigest({ digest: d, project: p, ev, createdAt, onG
             ))}
           </Stack>
         </>)}
-        {d.limitations?.length > 0 && <Typography sx={{ fontSize: 13.5, color: N.muted, mt: 4 }}>資料限制：{d.limitations.join('；')}</Typography>}
+        {d.limitations?.length > 0 && <Limitations list={d.limitations} />}
       </Box>
       {ev?.dialog}
+    </Box>
+  );
+}
+
+// 資料限制（畫面）：各網站「未擷取到…」合併成一句、其他限制只取重點；完整內容按「詳細」展開（Markdown／PDF 保留完整內容）
+export function shortLimitations(list = []) {
+  const missing = []; const other = [];
+  for (const t of list) {
+    const m = String(t).match(/^(.+?)：未擷取到/);
+    if (m) { if (!missing.includes(m[1])) missing.push(m[1]); } else other.push(String(t).split(/[，,]/)[0]);
+  }
+  return [missing.length ? `部分頁面類型未擷取到（${missing.join('、')}）` : null, ...other].filter(Boolean).join('；');
+}
+
+function Limitations({ list }) {
+  const [open, setOpen] = useState(false);
+  const short = shortLimitations(list); const full = list.join('；');
+  return (
+    <Box sx={{ mt: 4 }} data-testid="ca-digest-limitations">
+      <Typography sx={{ fontSize: 13.5, color: N.muted }}>
+        資料限制：{open ? full : short}
+        {short !== full && <>{' '}<Link component="button" type="button" underline="hover" onClick={() => setOpen((v) => !v)} sx={{ fontSize: 13.5, verticalAlign: 'baseline' }}>{open ? '收合' : '詳細'}</Link></>}
+      </Typography>
     </Box>
   );
 }

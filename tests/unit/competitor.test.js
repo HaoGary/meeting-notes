@@ -509,3 +509,14 @@ describe('報告頁：v4 核心結論與各分頁重點', () => {
     expect(md).not.toContain('### 市場數據'); expect(md).not.toContain('**d**');
   });
 });
+
+describe('資料限制簡述（畫面）', () => {
+  it('各網站「未擷取到…」合併成一句列出網站；其他限制只取第一個逗號前；完整內容保留在詳細', async () => {
+    const { shortLimitations } = await import('../../src/features/competitor/ReportDigest.jsx');
+    // 書道筆墨官網第 3 次分析的實際資料限制
+    const list = ['薰風堂：未擷取到表單或聯絡頁', '正大光明：未擷取到搜尋結果頁（只有分類列表頁）、商品詳情頁、表單或聯絡頁', '鳳凰顏料：未擷取到搜尋結果頁、表單或聯絡頁', '未執行 UX 啟發式評估，缺點判斷以功能檢核與截圖為主'];
+    expect(shortLimitations(list)).toBe('部分頁面類型未擷取到（薰風堂、正大光明、鳳凰顏料）；未執行 UX 啟發式評估');
+    expect(shortLimitations(['乙資料不足'])).toBe('乙資料不足');
+    expect(shortLimitations([])).toBe('');
+  });
+});

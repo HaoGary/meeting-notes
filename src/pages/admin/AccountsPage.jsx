@@ -181,8 +181,8 @@ export default function AccountsPage({ api, currentUser, canSetRole }) {
       {u.locked && <Chip size="small" color="error" variant="outlined" label="已鎖定" sx={{ height: 22 }} />}
       {u.pendingInvite && <Chip size="small" color="warning" variant="outlined" label="待設定密碼" sx={{ height: 22 }} />}
       {!u.pendingInvite && !u.emailVerified && <Chip size="small" color="warning" variant="outlined" label="Email 未驗證" sx={{ height: 22 }} />}
-      {u.mustChangePassword && <Chip size="small" variant="outlined" label="待變更臨時密碼" sx={{ height: 22 }} />}
-      {u.sessionCount > 0 && <Chip size="small" label={`${u.sessionCount} 台裝置登入中`} sx={{ height: 22, bgcolor: '#ecfdf5', color: 'success.dark' }} />}
+      {u.mustChangePassword && <Tooltip title="使用臨時密碼，下次登入需變更"><Chip size="small" variant="outlined" label="待改密碼" sx={{ height: 22 }} /></Tooltip>}
+      {u.sessionCount > 0 && <Tooltip title={`${u.sessionCount} 台裝置登入中`}><Chip size="small" label={`登入中・${u.sessionCount}`} aria-label={`${u.sessionCount} 台裝置登入中`} sx={{ height: 22, bgcolor: '#ecfdf5', color: 'success.dark' }} /></Tooltip>}
       {!u.locked && !u.pendingInvite && u.emailVerified && !u.mustChangePassword && !u.sessionCount && <Typography fontSize={13} color="text.disabled">—</Typography>}
     </Stack>
   );

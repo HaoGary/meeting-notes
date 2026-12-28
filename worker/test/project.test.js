@@ -260,9 +260,10 @@ test('完整分析：依分析重點執行、跨網站分析、寫入報告、�
   assert.equal(plan.principles[0].text, '付款前不強制登入'); // 標題結尾句號去掉
   const fp = call.calls.find((c) => c.name === 'flowplan');
   assert.equal(fp.model, 'gpt-5.5');
-  assert.equal(fp.input[0].content.filter((x) => x.type === 'input_image').length, 4, '兩站各 2 張截圖');
+  // 截圖減量（第 2 階段 #7）：只附功能分析引用的頁面（我方 a1、a2；競品B b2），原本兩站各 2 張
+  assert.deepEqual(fp.input[0].content.filter((x) => /\[截圖 I/.test(x.text || '')).map((x) => x.text.match(/（(\/\w+)，/)[1]), ['/a1', '/a2', '/b2']);
   const f1 = plan.features.find((f) => f.key === 'F1');
-  assert.equal(f1.source, 'observed'); assert.equal(f1.evidence[0].pageId, fp.input[0].content.find((x) => /\[截圖 I3\]/.test(x.text || '')) && 'b1'); assert.deepEqual(f1.sites, ['競品B']);
+  assert.equal(f1.source, 'observed'); assert.equal(f1.evidence[0].pageId, 'b2', 'I3 是競品B 的 b2'); assert.deepEqual(f1.sites, ['競品B']);
   assert.equal(plan.features.find((f) => f.key === 'F2').source, 'ai', '沒有依據的 observed 改為 AI 規劃建議');
   const fl = plan.flows[0];
   assert.equal(fl.nodes.find((n) => n.id === 'n2').source, 'observed', '節點沿用功能的依據');

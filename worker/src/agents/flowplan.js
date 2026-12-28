@@ -78,7 +78,17 @@ function siteText(site, fn, pages) {
 /**
  * sites：已擷取的網站；pages：本專案頁面；fnResults：{ siteId: 單站功能分析結果 }
  */
-export async function buildFlowplanSpec({ project, sites, pages, fnResults = {}, store, model, maxOutputTokens = 16000, maxImages = 24 }) {
+/** 功能分析結果中引用的頁面（任何層級的 pageId） */
+export function citedPageIds(fn) {
+  const ids = new Set();
+  if (!fn || fn.insufficient) return ids;
+  const walk = (v) => { if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { if (k === 'pageId' && typeof x === 'string') ids.add(x); else walk(x); } };
+  walk(fn);
+  return ids;
+}
+
+// 截圖減量（Token 優化第 2 階段 #7）：原本每次 24 張（輸入 3.5–4.2 萬 tokens），改為只附功能分析已引用的頁面、最多 12 張
+export async function buildFlowplanSpec({ project, sites, pages, fnResults = {}, store, model, maxOutputTokens = 16000, maxImages = 12 }) {
   const pagesById = new Map(pages.map((p) => [p.id, p]));
   const base = { agent: 'function', callName: 'flowplan', siteId: null, model, maxOutputTokens, schema: FlowplanSchema, instructions: INSTRUCTIONS, evidenceFields: [], pagesById, reasoningEffort: 'medium' };
   const usable = sites.filter((s) => pages.some((p) => p.site_id === s.id && p.status === 'done' && Object.keys(p.shots || {}).length));
@@ -94,22 +104,29 @@ export async function buildFlowplanSpec({ project, sites, pages, fnResults = {},
   for (const s of usable) {
     const rank = (p) => { const i = SHOT_ORDER.indexOf(p.category); return (i < 0 ? SHOT_ORDER.length : i) * 10 + (p.depth || 0); };
     const cand = pages.filter((p) => p.site_id === s.id && p.status === 'done' && Object.keys(p.shots || {}).length).sort((a, b) => rank(a) - rank(b));
+    const cited = citedPageIds(fnResults[s.id]);
     const order = []; const seenCat = new Set();
-    for (const p of cand) if (!seenCat.has(p.category)) { seenCat.add(p.category); order.push(p); }
-    for (const p of cand) if (!order.includes(p)) order.push(p);
+    let slots;
+    if (cand.some((p) => cited.has(p.id))) {
+      // 有功能分析結果：只附引用的頁面；先附每頁的 Desktop，配額還有剩再附 Mobile
+      const picked = cand.filter((p) => cited.has(p.id));
+      const devs = (p) => ['desktop', 'mobile'].filter((d) => p.shots[d]).concat(Object.keys(p.shots).filter((d) => !['desktop', 'mobile'].includes(d)));
+      slots = [...picked.map((p) => [p, devs(p)[0]]), ...picked.flatMap((p) => devs(p).slice(1).map((d) => [p, d]))];
+    } else {
+      for (const p of cand) if (!seenCat.has(p.category)) { seenCat.add(p.category); order.push(p); }
+      for (const p of cand) if (!order.includes(p)) order.push(p);
+      slots = order.flatMap((p) => ['desktop', 'mobile'].filter((d) => p.shots[d]).concat(Object.keys(p.shots).filter((d) => !['desktop', 'mobile'].includes(d))).map((d) => [p, d]));
+    }
     let used = 0;
-    for (const p of order) {
-      for (const device of ['desktop', 'mobile'].filter((d) => p.shots[d]).concat(Object.keys(p.shots).filter((d) => !['desktop', 'mobile'].includes(d)))) {
-        if (used >= per || n >= maxImages || !store) break;
-        let buf; try { buf = await store.download(p.shots[device]); } catch { continue; }
-        const [t] = await screenshotTiles(buf, device, { maxTiles: 1 }).catch(() => []);
-        if (!t) continue;
-        const ref = `I${++n}`; idOf.set(ref, { siteId: s.id, pageId: p.id, device });
-        content.push({ type: 'input_text', text: `\n[截圖 ${ref}] ${s.name}・${cut(p.title?.split(/[｜|]/)[0] || p.path, 20)}（${p.path}，${p.category}）・${device === 'mobile' ? 'Mobile' : 'Desktop'}${p.source === 'manual' ? '・使用者上傳' : ''}` });
-        content.push({ type: 'input_image', image: t.dataUrl, detail: 'high' });
-        est += estimateImageTokens(t); tiles++; used++;
-      }
-      if (used >= per || n >= maxImages) break;
+    for (const [p, device] of slots) {
+      if (used >= per || n >= maxImages || !store) break;
+      let buf; try { buf = await store.download(p.shots[device]); } catch { continue; }
+      const [t] = await screenshotTiles(buf, device, { maxTiles: 1 }).catch(() => []);
+      if (!t) continue;
+      const ref = `I${++n}`; idOf.set(ref, { siteId: s.id, pageId: p.id, device });
+      content.push({ type: 'input_text', text: `\n[截圖 ${ref}] ${s.name}・${cut(p.title?.split(/[｜|]/)[0] || p.path, 20)}（${p.path}，${p.category}）・${device === 'mobile' ? 'Mobile' : 'Desktop'}${p.source === 'manual' ? '・使用者上傳' : ''}` });
+      content.push({ type: 'input_image', image: t.dataUrl, detail: 'high' });
+      est += estimateImageTokens(t); tiles++; used++;
     }
   }
   if (!tiles) return { ...base, insufficient: '沒有可用的截圖' };

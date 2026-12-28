@@ -535,11 +535,12 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
   const growth = entrants && entrants.previous > 0 ? entrants.recent / entrants.previous - 1 : null;
   const head = (
     <Paper variant="outlined" sx={{ borderRadius: 1.5, px: { xs: 1.5, sm: 2 }, pt: { xs: 1.5, sm: 2 } }}>
-      <Stack direction="row" gap={1.5} alignItems="flex-start" justifyContent="space-between">
-        <Box minWidth={0}>
+      {/* 手機：標題與發票期間上下排列，避免產業名稱（例如三個產業合計）與期間選單重疊 */}
+      <Stack direction={{ xs: 'column', sm: 'row' }} gap={{ xs: 1, sm: 1.5 }} alignItems={{ xs: 'stretch', sm: 'flex-start' }} justifyContent="space-between">
+        <Box minWidth={0} flex={1}>
           <Typography fontSize={15} fontWeight={700}>市場分析</Typography>
           {confirmed.length > 1 ? (
-            <TextField select variant="standard" size="small" value={pick} onChange={(e) => setPick(e.target.value)} sx={{ mt: 0.25, minWidth: 180, '& .MuiInputBase-input': { fontSize: 13.5, color: 'text.secondary' } }} slotProps={{ htmlInput: { 'aria-label': '產業' } }} InputProps={{ disableUnderline: true }}>
+            <TextField select variant="standard" size="small" value={pick} onChange={(e) => setPick(e.target.value)} sx={{ mt: 0.25, minWidth: 0, maxWidth: '100%', '& .MuiInputBase-input': { fontSize: 13.5, color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }} slotProps={{ htmlInput: { 'aria-label': '產業' } }} InputProps={{ disableUnderline: true }}>
               <MenuItem value="all">{confirmed.map((x) => x.name).join('＋')}（合計）</MenuItem>
               {confirmed.map((x) => <MenuItem key={x.code} value={x.code}>{x.name}</MenuItem>)}
             </TextField>
@@ -547,7 +548,7 @@ export default function MarketTab({ api, project, onGoOverview, insight, insight
         </Box>
         {/* 期間只影響電子發票數據（市場總覽）；其他分頁各自標示統計期間 */}
         {tab === 'overview' && (
-          <TextField select size="small" label="發票期間" value={period} onChange={(e) => setPeriod(e.target.value)} sx={{ minWidth: 140, '& .MuiInputBase-input': { fontSize: 13.5 } }} slotProps={{ htmlInput: { 'aria-label': '發票期間' } }}
+          <TextField select size="small" label="發票期間" value={period} onChange={(e) => setPeriod(e.target.value)} sx={{ minWidth: 140, flexShrink: 0, alignSelf: { xs: 'flex-start', sm: 'auto' }, mt: { xs: 0.5, sm: 0 }, '& .MuiInputBase-input': { fontSize: 13.5 } }} slotProps={{ htmlInput: { 'aria-label': '發票期間' } }}
             InputProps={{ startAdornment: <CalendarMonthOutlined sx={{ fontSize: 18, color: 'text.secondary', mr: 0.75 }} /> }}>
             {PERIODS.map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
           </TextField>

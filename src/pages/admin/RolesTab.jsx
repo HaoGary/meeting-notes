@@ -78,14 +78,14 @@ export default function RolesTab({ api, onChanged }) {
             <TableRow>
               <TableCell sx={{ bgcolor: '#f9fafb !important', width: { xs: 140, sm: 200 }, minWidth: { xs: 140, sm: 180 }, fontSize: { xs: 13, sm: 12 }, color: 'text.secondary', fontWeight: 600 }}>權限項目</TableCell>
               {roles.map((r) => (
-                <TableCell key={r.id} align="center" sx={{ position: 'relative', bgcolor: '#f9fafb', width: { xs: 112, sm: 200 }, minWidth: { xs: 112, sm: 120 }, maxWidth: { xs: 140, sm: 200 }, verticalAlign: 'top', py: 1.25, px: '30px !important' }}>
-                  {/* 角色名稱置中、單行（過長以 … 省略，滑過看全名）；刪除鈕固定在右上角，不擠壓名稱 */}
+                <TableCell key={r.id} align="center" sx={{ position: 'relative', bgcolor: '#f9fafb', width: { xs: 112, sm: 200 }, minWidth: { xs: 112, sm: 120 }, maxWidth: { xs: 140, sm: 200 }, verticalAlign: 'top', py: 1.25, px: { xs: '10px !important', sm: '30px !important' } }}>
+                  {/* 角色名稱置中、單行（過長以 … 省略，滑過看全名）；刪除鈕：桌面固定在右上角；手機放在使用者數下方，不壓住名稱 */}
                   <Typography fontWeight={650} fontSize={{ xs: 13, sm: 14 }} lineHeight={1.5} noWrap title={r.name}>{r.name}</Typography>
                   <Typography fontSize={{ xs: 11.5, sm: 12 }} lineHeight={1.5} color="text.disabled" noWrap>{r.userCount} 位使用者</Typography>
                   {!r.locked && !['manager', 'member', 'viewer'].includes(r.id) && (
                     <Tooltip title="刪除角色">
                       <IconButton size="small" aria-label={`刪除角色「${r.name}」`} onClick={() => setDelRole(r)}
-                        sx={{ position: 'absolute', top: 6, right: 4, p: 0.5, color: 'text.disabled', '&:hover': { color: 'error.main', bgcolor: 'transparent' } }}>
+                        sx={{ position: { xs: 'static', sm: 'absolute' }, top: 6, right: 4, mt: { xs: 0.25, sm: 0 }, p: 0.5, color: 'text.disabled', '&:hover': { color: 'error.main', bgcolor: 'transparent' } }}>
                         <DeleteOutline sx={{ fontSize: 16 }} />
                       </IconButton>
                     </Tooltip>
