@@ -104,5 +104,6 @@ jobs:
             flag=""
             case " $NO_VERIFY_JWT " in *" $f "*) flag="--no-verify-jwt";; esac
             echo "部署 $f $flag"
-            supabase functions deploy "$f" --project-ref "$SUPABASE_PROJECT_ID" --use-api $flag
+            # --yes：CI 沒有互動終端機，需明確確認部署；--remote 取代已淘汰的 --project-ref
+            supabase functions deploy "$f" --remote="$SUPABASE_PROJECT_ID" --use-api --yes $flag
           done
