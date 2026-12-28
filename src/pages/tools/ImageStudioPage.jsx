@@ -1,10 +1,10 @@
 // AI工具 › AI 圖像工作室（Higgsfield，經 Edge Function image-studio；金鑰只在伺服器端）
 // 三欄：左＝模式、模型與參數；中＝畫布與後製工具；右＝圖層、圖片屬性與生成紀錄
 // 目前：文字生圖、延伸設計（多參考圖編輯）可實際生成；去背（Recraft，生成結果或上傳的圖片皆可）；拆分圖層即將推出
-// 生成紀錄只保留在本次瀏覽（尚未建立資料表）；Higgsfield 圖片網址約 7 天後失效，需要的圖片請下載
+// 生成紀錄：生成與去背結果由 Edge Function 存進 Storage，保存 30 天（加星號保留）；只看得到自己的
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert, Box, Button, Chip, CircularProgress, Divider, IconButton, MenuItem, Paper, Stack, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography,
+  Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Divider, IconButton, MenuItem, Paper, Stack, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography,
 } from '@mui/material';
 import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import AddPhotoAlternateOutlined from '@mui/icons-material/AddPhotoAlternateOutlined';
@@ -15,6 +15,9 @@ import LayersOutlined from '@mui/icons-material/LayersOutlined';
 import ReplayOutlined from '@mui/icons-material/ReplayOutlined';
 import ImageOutlined from '@mui/icons-material/ImageOutlined';
 import UploadFileOutlined from '@mui/icons-material/UploadFileOutlined';
+import StarIcon from '@mui/icons-material/Star';
+import StarBorderIcon from '@mui/icons-material/StarBorder';
+import DeleteOutline from '@mui/icons-material/DeleteOutline';
 import PageHeader from '../../components/common/PageHeader';
 import { useToast } from '../../components/common/ui';
 import {
@@ -44,12 +47,23 @@ const Select = ({ label, value, onChange, options }) => (
 );
 
 // 一個請求回傳的圖片拆成多筆紀錄（系列模式、多張回傳）；費用平均分攤；沒有圖片時標示失敗
-function expandImages(job, urls, totalUsd) {
+// saved：已存進生成紀錄的 [{ id, url }]（張數相同時改用保存後的網址，並記下紀錄 ID）
+function expandImages(job, urls, totalUsd, saved = []) {
   if (!urls.length) return [{ ...job, status: 'failed', imageUrl: null, error: job.error || '沒有回傳圖片' }];
+  const useSaved = saved.length === urls.length;
+  const at = (i) => (useSaved ? { imageUrl: saved[i].url, historyId: saved[i].id } : { imageUrl: urls[i] });
   const each = totalUsd != null ? totalUsd / urls.length : null;
-  if (urls.length === 1) return [{ ...job, status: 'completed', imageUrl: urls[0], estUsd: totalUsd ?? job.estUsd }];
-  return urls.map((u, i) => ({ ...job, key: i ? `${job.key}-${i + 1}` : job.key, status: 'completed', imageUrl: u, estUsd: each, images: 1, seriesIndex: i + 1, seriesTotal: urls.length }));
+  if (urls.length === 1) return [{ ...job, status: 'completed', ...at(0), estUsd: totalUsd ?? job.estUsd }];
+  return urls.map((u, i) => ({ ...job, key: i ? `${job.key}-${i + 1}` : job.key, status: 'completed', ...at(i), estUsd: each, images: 1, seriesIndex: i + 1, seriesTotal: urls.length }));
 }
+const modelLabel = (endpoint) => (endpoint === 'recraft/remove-background' ? 'Recraft 去背'
+  : MODELS.find((m) => Object.values(m.endpoints).includes(endpoint) || Object.values(m.series || {}).includes(endpoint))?.label || endpoint);
+// 生成紀錄（伺服器）→ 畫面上的紀錄格式
+const fromHistory = (h) => ({
+  key: `h:${h.id}`, historyId: h.id, kind: h.kind === 'remove_bg' ? 'cutout' : 'gen', sourceKey: h.source_id ? `h:${h.source_id}` : null, requestId: null, status: 'completed',
+  imageUrl: h.url, error: '', createdAt: Date.parse(h.created_at), estUsd: null, model: modelLabel(h.model), endpoint: h.model, input: { ...(h.params || {}), ...(h.prompt ? { prompt: h.prompt } : {}) },
+  mode: h.mode, pinned: !!h.pinned, seriesIndex: h.series_index, seriesTotal: h.series_total,
+});
 const isPending = (j) => j.requestId && !TERMINAL.includes(j.status) && j.status !== 'error';
 
 export default function ImageStudioPage({ api }) {
@@ -73,6 +87,19 @@ export default function ImageStudioPage({ api }) {
   const [view, setView] = useState('result'); // 去背結果：result（只看結果）／compare（與原圖對照）
   const patchJob = (key, patch) => setJobs((x) => x.map((j) => (j.key === key ? { ...j, ...patch } : j)));
   const replaceJob = (key, fn) => setJobs((x) => x.flatMap((j) => (j.key === key ? fn(j) : [j])));
+  const [history, setHistory] = useState({ loading: false, next: null, keepDays: 30, error: '' });
+  const [confirmDelete, setConfirmDelete] = useState(null);
+
+  // 生成紀錄：進入頁面載入最近 30 筆；「載入更多」往前載入（已在畫面上的不重複）
+  const loadHistory = async (before = null) => {
+    setHistory((h) => ({ ...h, loading: true, error: '' }));
+    try {
+      const r = await api.imageStudio.history({ before, limit: 30 });
+      setJobs((x) => { const have = new Set(x.map((j) => j.historyId).filter(Boolean)); return [...x, ...r.items.filter((h) => !have.has(h.id)).map(fromHistory)]; });
+      setHistory({ loading: false, next: r.next, keepDays: r.keepDays ?? 30, error: '' });
+    } catch (e) { setHistory((h) => ({ ...h, loading: false, error: e.message })); }
+  };
+  useEffect(() => { if (api.imageStudio.history) loadHistory(); }, [api]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 切換模型：只保留新模型支援的值（例如比例 1:1），其他改用該模型的預設值；不支援的參數不會送出
   // 延伸設計的比例預設「自動（同參考圖）」，文字生圖預設 1:1
@@ -131,9 +158,9 @@ export default function ImageStudioPage({ api }) {
       setBusy(false);
       await Promise.all(keys.map(async (key) => {
         try {
-          const r = await api.imageStudio.submit(endpoint, input, key);
+          const r = await api.imageStudio.submit(endpoint, input, key, { mode });
           const urls = r.imageUrls || [];
-          replaceJob(key, (j) => expandImages(j, urls, r.usd != null ? Number(r.usd) : null));
+          replaceJob(key, (j) => expandImages(j, urls, r.usd != null ? Number(r.usd) : null, r.images || []));
           if (urls.length) setSelected((cur) => cur || key);
         } catch (e) {
           patchJob(key, { status: 'error', error: e.message });
@@ -148,7 +175,7 @@ export default function ImageStudioPage({ api }) {
         const job = { key, requestId: null, status: 'queued', imageUrl: null, error: '', createdAt: Date.now(), estUsd: est.usd, images: plan.perRequest, ...snapshot };
         setJobs((x) => [job, ...x]);
         try {
-          const r = await api.imageStudio.submit(endpoint, input, key);
+          const r = await api.imageStudio.submit(endpoint, input, key, { mode });
           patchJob(key, { requestId: r.requestId, status: r.status || 'queued' });
         } catch (e) {
           patchJob(key, { status: 'error', error: e.message });
@@ -178,7 +205,7 @@ export default function ImageStudioPage({ api }) {
             replaceJob(j.key, (y) => {
               if (y.status === 'completed') return [y]; // 已經處理過
               if (s.status !== 'completed') return [{ ...y, status: s.status, error: s.error || '' }];
-              return expandImages({ ...y, error: '' }, urls, y.estUsd);
+              return expandImages({ ...y, error: '' }, urls, y.estUsd, s.saved || []);
             });
             if (s.status === 'completed') setSelected((cur) => cur || j.key);
           } catch { /* 暫時查詢失敗，下次再查 */ }
@@ -217,9 +244,9 @@ export default function ImageStudioPage({ api }) {
     if (!src?.imageUrl || bgBusy) return;
     setBgBusy(true);
     try {
-      const r = await api.imageStudio.removeBg(src.imageUrl.startsWith('data:') ? { dataUrl: src.imageUrl } : { imageUrl: src.imageUrl });
+      const r = await api.imageStudio.removeBg({ ...(src.imageUrl.startsWith('data:') ? { dataUrl: src.imageUrl } : { imageUrl: src.imageUrl }), sourceId: src.historyId });
       const key = newKey();
-      setJobs((x) => [{ key, kind: 'cutout', sourceKey: src.key, requestId: null, status: 'completed', imageUrl: r.dataUrl, error: '', createdAt: Date.now(), estUsd: Number(r.usd ?? 0.01), model: 'Recraft 去背', input: src.input || {}, mode: src.mode }, ...x]);
+      setJobs((x) => [{ key, kind: 'cutout', sourceKey: src.key, historyId: r.id || null, requestId: null, status: 'completed', imageUrl: r.url || r.dataUrl, error: '', createdAt: Date.now(), estUsd: Number(r.usd ?? 0.01), model: 'Recraft 去背', input: src.input || {}, mode: src.mode }, ...x]);
       setSelected(key); setView('compare');
       toast('已完成去背');
     } catch (e) { toast(e.message, 'error'); } finally { setBgBusy(false); }
@@ -236,6 +263,28 @@ export default function ImageStudioPage({ api }) {
     } catch (e) { toast(e.message, 'error'); }
   };
   const source = current?.kind === 'cutout' ? jobs.find((j) => j.key === current.sourceKey) : null;
+
+  // 加星號保留／刪除（只對已保存的紀錄）
+  const togglePin = async (j) => {
+    try { const r = await api.imageStudio.pin(j.historyId, !j.pinned); patchJob(j.key, { pinned: r.pinned }); toast(r.pinned ? '已加星號，不會自動刪除' : `已取消星號，${history.keepDays} 天後自動刪除`); }
+    catch (e) { toast(e.message, 'error'); }
+  };
+  const removeSaved = async (j) => {
+    setConfirmDelete(null);
+    try { await api.imageStudio.deleteImage(j.historyId); setJobs((x) => x.filter((y) => y.key !== j.key)); if (selected === j.key) setSelected(null); toast('已刪除'); }
+    catch (e) { toast(e.message, 'error'); }
+  };
+  const daysLeft = (j) => Math.max(0, Math.ceil((j.createdAt + history.keepDays * 864e5 - Date.now()) / 864e5));
+  // 下載：先抓成檔案再存（簽名網址、Higgsfield 網址在不同網域，直接下載不會套用檔名）
+  const download = async (j) => {
+    if (!j?.imageUrl) return;
+    let href = j.imageUrl; let revoke = false;
+    if (!href.startsWith('data:')) {
+      try { href = URL.createObjectURL(await (await fetch(href)).blob()); revoke = true; } catch { window.open(j.imageUrl, '_blank', 'noopener'); return; }
+    }
+    const a = document.createElement('a'); a.href = href; a.download = fileName(j); document.body.appendChild(a); a.click(); a.remove();
+    if (revoke) setTimeout(() => URL.revokeObjectURL(href), 10_000);
+  };
   const fileName = (j) => `${j.kind === 'cutout' ? 'cutout' : 'image'}-${new Date(j.createdAt).toISOString().slice(0, 19).replace(/[-:T]/g, '')}.png`;
   const pendingCount = jobs.filter(isPending).length;
 
@@ -333,7 +382,7 @@ export default function ImageStudioPage({ api }) {
           <Tooltip describeChild title={current?.kind === 'cutout' ? '這張已經去背' : 'Recraft 去背・每次 US$0.01'}><span><Button size="small" startIcon={bgBusy ? <CircularProgress size={16} /> : <ContentCutOutlined />} disabled={!current?.imageUrl || current?.kind === 'cutout' || bgBusy} onClick={removeBg}>{bgBusy ? '去背中' : '去背'}</Button></span></Tooltip>
           <Tooltip describeChild title="拆分圖層（即將推出）"><span><Button size="small" startIcon={<LayersOutlined />} disabled>圖層</Button></span></Tooltip>
           <Tooltip describeChild title="加入角色參考圖，繼續延伸設計"><span><Button size="small" startIcon={<ReplayOutlined />} disabled={!current?.imageUrl} onClick={() => addAsRef(current)}>延伸</Button></span></Tooltip>
-          <Button size="small" startIcon={<FileDownloadOutlined />} disabled={!current?.imageUrl} component="a" href={current?.imageUrl || undefined} target="_blank" rel="noopener" download={current ? fileName(current) : undefined}>下載</Button>
+          <Button size="small" startIcon={<FileDownloadOutlined />} disabled={!current?.imageUrl} onClick={() => download(current)}>下載</Button>
         </Box>
         <input ref={uploadInput} type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={(e) => { uploadToCanvas(e.target.files?.[0]); e.target.value = ''; }} />
       </Stack>
@@ -383,6 +432,15 @@ export default function ImageStudioPage({ api }) {
               ))}
             </Stack>
           ) : <Typography fontSize={13} color="text.disabled">尚未選擇圖片</Typography>}
+          {current?.historyId && (
+            <Stack direction="row" alignItems="center" gap={1} mt={1.5} data-testid="is-saved-actions">
+              <Typography fontSize={12.5} color="text.secondary" sx={{ flex: 1 }}>{current.pinned ? '已加星號保留' : `保存中・剩 ${daysLeft(current)} 天`}</Typography>
+              <Tooltip title={current.pinned ? '取消星號' : `加星號保留（不會在 ${history.keepDays} 天後刪除）`}>
+                <IconButton size="small" aria-label={current.pinned ? '取消星號' : '加星號保留'} onClick={() => togglePin(current)} color={current.pinned ? 'warning' : 'default'}>{current.pinned ? <StarIcon fontSize="small" /> : <StarBorderIcon fontSize="small" />}</IconButton>
+              </Tooltip>
+              <Tooltip title="刪除這張圖"><IconButton size="small" aria-label="刪除這張圖" onClick={() => setConfirmDelete(current)}><DeleteOutline fontSize="small" /></IconButton></Tooltip>
+            </Stack>
+          )}
         </Section>
       </Paper>
       <Paper variant="outlined" sx={{ borderRadius: 1.5, p: 2 }}>
@@ -395,6 +453,7 @@ export default function ImageStudioPage({ api }) {
                   sx={{ position: 'relative', aspectRatio: '1', borderRadius: 1, overflow: 'hidden', cursor: 'pointer', border: 2, borderColor: current?.key === j.key ? 'primary.main' : 'transparent', bgcolor: 'grey.100', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                   {j.imageUrl ? <Box component="img" src={j.imageUrl} alt="" loading="lazy" sx={{ width: '100%', height: '100%', objectFit: j.kind === 'cutout' ? 'contain' : 'cover' }} />
                     : TERMINAL.includes(j.status) || j.status === 'error' ? null : <CircularProgress size={18} />}
+                  {j.pinned && <StarIcon aria-label="已加星號" sx={{ position: 'absolute', top: 3, right: 3, fontSize: 16, color: 'warning.main', filter: 'drop-shadow(0 0 2px #fff)' }} />}
                   {j.kind && j.kind !== 'gen' && <Chip size="small" label={j.kind === 'cutout' ? '去背' : '上傳'} sx={{ position: 'absolute', top: 4, left: 4, height: 18, fontSize: 10.5, bgcolor: 'rgba(255,255,255,.9)', '& .MuiChip-label': { px: 0.75 } }} />}
                   {j.status !== 'completed' && (
                     <Chip size="small" label={STATUS_LABEL[j.status] || j.status} color={STATUS_COLOR[j.status] || 'default'}
@@ -406,7 +465,9 @@ export default function ImageStudioPage({ api }) {
             </Box>
           ) : <Typography fontSize={13} color="text.disabled">尚無紀錄</Typography>}
           {jobs.some((j) => j.error) && <Alert severity="warning" sx={{ mt: 1.5, py: 0, fontSize: 12.5 }}>{jobs.find((j) => j.error).error}</Alert>}
-          {jobs.length > 0 && <Typography fontSize={12} color="text.disabled" mt={1.5}>紀錄只保留在本次瀏覽；圖片網址約 7 天後失效，需要的圖片請下載。</Typography>}
+          {history.next && <Button size="small" fullWidth sx={{ mt: 1 }} disabled={history.loading} onClick={() => loadHistory(history.next)}>{history.loading ? '載入中…' : '載入更多'}</Button>}
+          {history.error && <Typography fontSize={12} color="error.main" mt={1}>無法載入生成紀錄：{history.error}</Typography>}
+          <Typography fontSize={12} color="text.disabled" mt={1.5}>生成與去背結果保存 {history.keepDays} 天，加星號可保留；上傳到畫布的圖不保存。</Typography>
         </Section>
       </Paper>
     </Stack>
@@ -418,6 +479,11 @@ export default function ImageStudioPage({ api }) {
       <Box sx={{ px: { xs: 1.5, sm: 2, md: 3 }, pb: 6, display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', lg: '320px minmax(0, 1fr) 280px' }, alignItems: 'start' }}>
         {left}{center}{right}
       </Box>
+      <Dialog open={!!confirmDelete} onClose={() => setConfirmDelete(null)} maxWidth="xs" fullWidth>
+        <DialogTitle>刪除這張圖？</DialogTitle>
+        <DialogContent><Typography fontSize={14}>圖片與生成紀錄會一併刪除，無法復原。</Typography></DialogContent>
+        <DialogActions><Button color="inherit" onClick={() => setConfirmDelete(null)}>取消</Button><Button color="error" variant="contained" onClick={() => removeSaved(confirmDelete)}>刪除</Button></DialogActions>
+      </Dialog>
     </Box>
   );
 }

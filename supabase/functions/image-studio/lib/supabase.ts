@@ -1,4 +1,5 @@
 // Supabase 連線與權限：服務金鑰（Dashboard 測試）或具「權限管理」（system.permissions）的系統管理者
+// deno-lint-ignore no-import-prefix -- Supabase Edge Functions 慣用寫法，不另設 deno.json
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { ApiError } from './http.ts';
 

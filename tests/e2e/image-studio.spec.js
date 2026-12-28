@@ -85,7 +85,8 @@ test('AI 圖像工作室：去背（生成結果與上傳的圖片皆可）、�
   await expect(page.getByRole('button', { name: '去背', exact: true })).toBeDisabled(); // 去背結果不能再去背
   await page.getByRole('button', { name: '去背結果', exact: true }).click();
   await expect(page.getByRole('img', { name: '去背結果' })).toBeVisible();
-  await expect(page.getByRole('link', { name: '下載' })).toHaveAttribute('download', /^cutout-\d{14}\.png$/);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '下載' }).click()]);
+  expect(dl.suggestedFilename()).toMatch(/^cutout-\d{14}\.png$/);
   // 去背結果也能當角色參考圖
   await page.getByRole('button', { name: '延伸', exact: true }).click();
   await expect(page.getByRole('img', { name: '角色參考圖' })).toHaveCount(1);
@@ -247,5 +248,70 @@ test('AI 圖像工作室：延伸設計比例預設「自動（同參考圖）�
   await page.locator('input[type=file][multiple]').setInputFiles({ name: 'fox.png', mimeType: 'image/png', buffer: png1 });
   await expect(page.getByTestId('is-ref-warning')).toHaveText('1 張參考圖上傳失敗，不會送出；請移除後重新上傳');
   await expect(page.getByRole('button', { name: /^生成/ })).toBeDisabled();
+  errors.assertNone();
+});
+
+test('AI 圖像工作室：生成紀錄重新整理後仍在；可加星號保留、刪除（需確認）；去背記下原圖', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, 'image-studio');
+  await page.getByRole('button', { name: '文字生圖' }).click();
+  await page.getByLabel('提示詞').fill('保存測試');
+  await page.getByLabel('生成數量').click(); await page.getByRole('option', { name: '2 張' }).click();
+  await page.getByRole('button', { name: '生成 2 張' }).click();
+  await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(2, { timeout: 15_000 });
+  await expect(page.getByTestId('is-history').getByText(/排隊中|生成中/)).toHaveCount(0, { timeout: 15_000 }); // 完成後才會存進紀錄
+  await expect(page.getByTestId('is-saved-actions')).toContainText('保存中・剩 30 天');
+  await page.getByRole('button', { name: '去背', exact: true }).click();
+  await expect(page.getByTestId('is-compare')).toBeVisible();
+  await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(3);
+  // 重新整理：紀錄仍在（含去背），去背結果仍可與原圖對照
+  await page.reload();
+  await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(3);
+  await page.getByTestId('is-history').getByRole('button').first().click();
+  await expect(page.getByTestId('is-props')).toContainText('去背結果');
+  await page.getByRole('button', { name: '與原圖對照' }).click();
+  await expect(page.getByTestId('is-compare')).toBeVisible();
+  // 加星號保留 → 重新整理後仍是保留
+  await page.getByTestId('is-history').getByRole('button').nth(1).click();
+  await expect(page.getByTestId('is-props')).toContainText('Muse Image 2.0');
+  await page.getByRole('button', { name: '加星號保留' }).click();
+  await expect(page.getByTestId('is-saved-actions')).toContainText('已加星號保留');
+  await page.reload();
+  await expect(page.getByLabel('已加星號')).toHaveCount(1);
+  // 刪除：先確認，取消不刪
+  await page.getByTestId('is-history').getByRole('button').last().click();
+  await page.getByRole('button', { name: '刪除這張圖' }).click();
+  await page.getByRole('button', { name: '取消' }).click();
+  await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(3);
+  await page.getByRole('button', { name: '刪除這張圖' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '刪除' }).click();
+  await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(2);
+  await page.reload();
+  await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(2);
+  errors.assertNone();
+});
+
+test('AI 圖像工作室：只看得到自己的生成紀錄；超過 30 天未加星號的會被清除', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, 'image-studio');
+  await page.getByRole('button', { name: '文字生圖' }).click();
+  await page.getByLabel('提示詞').fill('別人看不到');
+  await page.getByRole('button', { name: /^生成/ }).click();
+  await expect(page.getByTestId('is-saved-actions')).toBeVisible({ timeout: 15_000 });
+  // 模擬：一筆 40 天前的別人的紀錄、一筆 40 天前自己的未加星號紀錄、一筆 40 天前自己加星號的紀錄
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((k) => { try { return Array.isArray(JSON.parse(localStorage.getItem(k)).imageStudioImages); } catch { return false; } });
+    const db = JSON.parse(localStorage.getItem(key));
+    const me = db.imageStudioImages[0].userId;
+    const old = new Date(Date.now() - 40 * 864e5).toISOString();
+    const base = { kind: 'generate', provider: 'higgsfield', model: 'meta/muse-image-2.0/text-to-image', mode: 'text', params: {}, url: db.imageStudioImages[0].url, mime: 'image/png', source_id: null, series_index: null, series_total: null };
+    db.imageStudioImages.push({ ...base, id: 'other', userId: 'someone-else', prompt: '別人的', pinned: false, created_at: new Date().toISOString() });
+    db.imageStudioImages.push({ ...base, id: 'old', userId: me, prompt: '過期', pinned: false, created_at: old });
+    db.imageStudioImages.push({ ...base, id: 'kept', userId: me, prompt: '保留', pinned: true, created_at: old });
+    localStorage.setItem(key, JSON.stringify(db));
+  });
+  await page.reload();
+  await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(2); // 自己剛生成的＋加星號的舊圖
+  await expect(page.getByLabel('已加星號')).toHaveCount(1);
   errors.assertNone();
 });

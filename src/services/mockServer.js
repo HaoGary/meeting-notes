@@ -511,7 +511,7 @@ export function createApi(getToken, { onUnauthorized } = {}) {
     // AI 圖像工作室（預覽模式：不連線 Higgsfield，回傳示範結果）
     imageStudio: (() => {
       const jobs = new Map(); // requestId → { at, input, canceled }
-      const guard = async () => requirePerm(await me(), 'system.permissions');
+      const guard = async () => { const u = await me(); requirePerm(u, 'system.permissions'); return u; };
       // 測試用延遲（只在預覽模式）：localStorage mock.imageStudio.delays = {"status":4000,"estimate:4k":1500}
       const testDelay = (k) => { try { return Number(JSON.parse(localStorage.getItem('mock.imageStudio.delays') || '{}')[k]) || 0; } catch { return 0; } };
       // 示範圖：依提示詞產生色塊 SVG（不連線 Higgsfield）
@@ -522,7 +522,39 @@ export function createApi(getToken, { onUnauthorized } = {}) {
         const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="100%" height="100%" fill="hsl(${hue},60%,92%)"/><circle cx="${W / 2}" cy="${H / 2}" r="${Math.min(W, H) / 4}" fill="hsl(${hue},70%,55%)"/><text x="50%" y="${H - 24}" font-size="20" text-anchor="middle" fill="#555">預覽模式示範圖</text></svg>`;
         return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
       };
+      // 生成紀錄（與正式版 image_studio_images 相同規則：只看自己的、30 天後刪除未加星號的）
+      const KEEP_DAYS = 30;
+      const stripInput = (input = {}) => { const { image_urls: refs, ...rest } = input; return refs?.length ? { ...rest, image_count: refs.length } : rest; };
+      const saveImages = (userId, meta, urls) => {
+        const { prompt = null, ...params } = meta.input || {};
+        const rows = urls.map((url, i) => ({ id: crypto.randomUUID(), userId, kind: meta.kind, source_id: meta.sourceId || null, provider: meta.provider, model: meta.model, mode: meta.mode || null,
+          prompt, params, url, mime: 'image/png', series_index: urls.length > 1 ? i + 1 : null, series_total: urls.length > 1 ? urls.length : null, pinned: false, created_at: new Date(Date.now() + i).toISOString() }));
+        db.imageStudioImages = [...rows, ...(db.imageStudioImages || [])];
+        persist();
+        return rows.map((r) => ({ id: r.id, url: r.url }));
+      };
+      const toItem = ({ userId: _u, ...r }) => r;
       return {
+        async history({ before = null, limit = 30 } = {}) {
+          await delay(120); const u = await guard();
+          const cutoff = Date.now() - KEEP_DAYS * 864e5;
+          db.imageStudioImages = (db.imageStudioImages || []).filter((r) => r.pinned || Date.parse(r.created_at) >= cutoff);
+          const mine = db.imageStudioImages.filter((r) => r.userId === u.id && (!before || r.created_at < before)).sort((a, b) => b.created_at.localeCompare(a.created_at));
+          const items = mine.slice(0, limit).map(toItem);
+          return { ok: true, keepDays: KEEP_DAYS, items, next: mine.length > limit ? items[items.length - 1].created_at : null, preview: true };
+        },
+        async pin(id, pinned) {
+          await delay(80); const u = await guard();
+          const r = (db.imageStudioImages || []).find((x) => x.id === id && x.userId === u.id); if (!r) throw new ApiError(404, '找不到這張圖', { code: 'NOT_FOUND' });
+          r.pinned = !!pinned; persist(); return { ok: true, id, pinned: r.pinned };
+        },
+        async deleteImage(id) {
+          await delay(80); const u = await guard();
+          const before = (db.imageStudioImages || []).length;
+          db.imageStudioImages = (db.imageStudioImages || []).filter((x) => !(x.id === id && x.userId === u.id));
+          if (db.imageStudioImages.length === before) throw new ApiError(404, '找不到這張圖', { code: 'NOT_FOUND' });
+          persist(); return { ok: true, id };
+        },
         async verify() {
           await delay(300); await guard();
           return { ok: true, credentials: 'valid', model: 'meta/muse-image-2.0/text-to-image', input: { prompt: 'A cute orange fox mascot with a green scarf, flat illustration, white background', resolution: '1k', aspect_ratio: '1:1' }, estimate: { usd: '0.01' }, preview: true };
@@ -542,8 +574,8 @@ export function createApi(getToken, { onUnauthorized } = {}) {
               : /grok|recraft/.test(model) ? '0.040' : '0.010';
           return { ok: true, model, input, estimate: { usd }, preview: true };
         },
-        async submit(model, input) {
-          await delay(200); await guard();
+        async submit(model, input, _key, meta = {}) {
+          await delay(200); const u = await guard();
           if (!String(input?.prompt || '').trim()) throw new ApiError(422, '提示詞需為 1–4000 字', { code: 'BAD_PROMPT' });
           // Nano Banana 3（Gemini）：同步回應，直接回傳圖片
           if (/^google\//.test(model)) {
@@ -551,9 +583,10 @@ export function createApi(getToken, { onUnauthorized } = {}) {
             const est = await this.estimate(model, input);
             db.imageStudioUsage = [...(db.imageStudioUsage || []), { kind: 'generate', provider: 'google', model, images: 1, usd: Number(est.estimate.usd), status: 'completed', at: Date.now() }];
             persist();
-            return { ok: true, requestId: null, status: 'completed', imageUrls: [demo(input)], usd: est.estimate.usd, preview: true };
+            const images = saveImages(u.id, { kind: 'generate', provider: 'google', model, mode: meta.mode, input: stripInput(input) }, [demo(input)]);
+            return { ok: true, requestId: null, status: 'completed', imageUrls: images.map((x) => x.url), images, usd: est.estimate.usd, preview: true };
           }
-          const requestId = crypto.randomUUID(); jobs.set(requestId, { at: Date.now(), input, canceled: false });
+          const requestId = crypto.randomUUID(); jobs.set(requestId, { at: Date.now(), input, canceled: false, model, mode: meta.mode, userId: u.id });
           // 使用紀錄（與正式版 image_studio_usage 相同概念，平台費用估算用）
           const est = await this.estimate(model, input);
           db.imageStudioUsage = [...(db.imageStudioUsage || []), { requestId, kind: 'generate', model, images: Number(input?.series_amount) || 1, usd: Number(est.estimate.usd), status: 'queued', at: Date.now() }];
@@ -570,16 +603,19 @@ export function createApi(getToken, { onUnauthorized } = {}) {
           const urls = Array.from({ length: Number(j.input?.series_amount) || 1 }, (_, i) => demo({ ...j.input, prompt: `${j.input.prompt}#${i}` }));
           const rec = (db.imageStudioUsage || []).find((x) => x.requestId === requestId);
           if (rec && rec.status !== 'completed') { rec.status = 'completed'; persist(); }
-          return { ok: true, requestId, status: 'completed', imageUrl: urls[0], imageUrls: urls, preview: true };
+          if (!j.saved) j.saved = saveImages(j.userId, { kind: 'generate', provider: 'higgsfield', model: j.model, mode: j.mode, input: stripInput(j.input) }, urls);
+          return { ok: true, requestId, status: 'completed', imageUrl: urls[0], imageUrls: urls, saved: j.saved, preview: true };
         },
         // 去背示範：回傳透明背景的示範圖
-        async removeBg({ imageUrl, dataUrl }) {
-          await delay(600); await guard();
+        async removeBg({ imageUrl, dataUrl, sourceId }) {
+          await delay(600); const u = await guard();
           if (!imageUrl && !dataUrl) throw new ApiError(422, '沒有收到圖片', { code: 'NO_IMAGE' });
           db.imageStudioUsage = [...(db.imageStudioUsage || []), { kind: 'remove_bg', model: 'recraft/remove-background', images: 1, usd: 0.01, status: 'completed', at: Date.now() }];
           persist();
           const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><circle cx="256" cy="256" r="128" fill="hsl(250,70%,55%)"/><text x="50%" y="488" font-size="20" text-anchor="middle" fill="#555">預覽模式去背示範</text></svg>';
-          return { ok: true, dataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`, usd: '0.01', preview: true };
+          const src = (db.imageStudioImages || []).find((x) => x.id === sourceId && x.userId === u.id);
+          const [saved] = saveImages(u.id, { kind: 'remove_bg', provider: 'recraft', model: 'recraft/remove-background', sourceId: src ? sourceId : null }, [`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`]);
+          return { ok: true, dataUrl: null, url: saved.url, id: saved.id, usd: '0.01', preview: true };
         },
         async reconcile() { await delay(50); await guard(); return { ok: true, checked: 0, updated: 0, preview: true }; },
         async cancel(requestId) {

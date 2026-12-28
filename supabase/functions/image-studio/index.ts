@@ -1,20 +1,21 @@
 // AI 圖像工作室：生圖服務代理（Higgsfield、Google Gemini、Recraft）
 // POST /functions/v1/image-studio   JSON { action, ... }
 // action：verify（憑證＋預估）、upload（參考圖上傳）、estimate、submit（送出生成）、status、cancel、remove_bg（去背）、
-//         reconcile（補查尚未完成的請求狀態，平台費用頁同步前呼叫）
+//         reconcile（補查尚未完成的請求狀態，平台費用頁同步前呼叫）、history／pin／delete（生成紀錄）
 //
 // 檔案結構：
 //   lib/http.ts        CORS、錯誤類別、JSON 回應
 //   lib/supabase.ts    Supabase 連線、權限（服務金鑰或系統管理者）
 //   lib/specs.ts       允許的模型與參數、輸入驗證（新增模型從這裡開始）
 //   lib/usage.ts       使用紀錄 image_studio_usage（平台費用估算用）
+//   lib/history.ts     生成紀錄：成果存進 Storage（bucket image-studio）＋ image_studio_images，30 天後自動清除
 //   providers/*.ts     各家服務（higgsfield、gemini、recraft）
 // 金鑰都在 Supabase Secrets（HF_API_KEY_SECRET、GEMINI_API_KEY、RECRAFT_API_TOKEN），只在伺服器端使用，不回傳、不寫入日誌
-// 生成紀錄、額度、Storage 待資料庫規劃確認後再加
 import { ApiError, CORS, json } from './lib/http.ts';
 import { authorize } from './lib/supabase.ts';
 import { isGoogle, validateInput } from './lib/specs.ts';
 import { logUsage, pendingRequestIds, TERMINAL, updateUsage } from './lib/usage.ts';
+import { cleanupExpired, decodeDataUrl, deleteImage, KEEP_DAYS, listHistory, ownImage, saveHiggsfieldResult, saveImages, setPinned, storedInput } from './lib/history.ts';
 import * as higgsfield from './providers/higgsfield.ts';
 import * as gemini from './providers/gemini.ts';
 import * as recraft from './providers/recraft.ts';
@@ -29,30 +30,51 @@ const requestId = (body: Record<string, unknown>) => {
 };
 const estimate = (model: string, input: Record<string, unknown>) => (isGoogle(model) ? Promise.resolve(gemini.estimate(input)) : higgsfield.estimate(model, input));
 const now = () => new Date().toISOString();
+const modeOf = (v: unknown) => (v === 'character' || v === 'text' ? v : null);
+const needUser = (userId: string | null) => { if (!userId) throw new ApiError(403, '生成紀錄需要以使用者身分登入', 'NEED_USER'); return userId; };
+const UUID = /^[0-9a-f-]{36}$/i;
 
 // Nano Banana 3：同步生成；失敗不計輸出圖片費用（Google 仍可能收少量思考與輸入 token，未列入估算）
-async function submitGoogle(model: string, input: Record<string, unknown>, userId: string | null) {
+async function submitGoogle(model: string, input: Record<string, unknown>, mode: string | null, userId: string | null) {
   const usd = Number(gemini.estimate(input).usd);
   const log = (status: 'completed' | 'failed', images: number, error?: string) => logUsage({ user_id: userId, kind: 'generate', provider: 'google', model, images,
-    est_usd: status === 'completed' ? usd * images : 0, status, error: error?.slice(0, 300), finished_at: now() });
+    est_usd: status === 'completed' ? usd * images : 0, status, error: error?.slice(0, 300), finished_at: now(), input: storedInput(input), mode });
   let out;
   try { out = await gemini.generate(input); } catch (e) { await log('failed', 1, (e as Error).message); throw e; }
   if (!out.images.length) {
     await log('failed', 1, '沒有回傳圖片');
     throw new ApiError(502, 'Gemini 沒有回傳圖片（可能內容不符規範），請調整提示詞', 'GEMINI_NO_IMAGE');
   }
-  await log('completed', out.images.length);
-  return { ok: true, requestId: null, status: 'completed', imageUrls: out.images, usd: String(usd * out.images.length) };
+  const usageId = await log('completed', out.images.length);
+  // 存進生成紀錄：成功時只回傳簽名網址（不再傳一次 base64）；失敗時回傳原圖 data URL
+  const blobs = out.images.map(decodeDataUrl).filter((b) => !!b) as { bytes: Uint8Array; mime: string }[];
+  const saved = await saveImages({ userId, usageId, kind: 'generate', provider: 'google', model, mode, input: storedInput(input) }, blobs);
+  const ok = saved.length === out.images.length;
+  return { ok: true, requestId: null, status: 'completed', imageUrls: ok ? saved.map((x) => x.url) : out.images, images: ok ? saved : [], usd: String(usd * out.images.length) };
 }
 
 // Higgsfield：非同步；送出前先取得官方預估金額（不收費）作為平台費用的估算依據
-async function submitHiggsfield(model: string, input: Record<string, unknown>, idem: string, userId: string | null) {
+async function submitHiggsfield(model: string, input: Record<string, unknown>, idem: string, mode: string | null, userId: string | null) {
   const est = await higgsfield.estimate(model, input).catch(() => ({ usd: null }));
   const sub = await higgsfield.submit(model, input, idem);
   const usdNum = est.usd == null ? null : Number(est.usd);
   await logUsage({ user_id: userId, kind: 'generate', provider: 'higgsfield', model, request_id: sub.requestId, images: Number(input.series_amount) || 1,
-    est_usd: Number.isFinite(usdNum) ? usdNum : null, status: TERMINAL.includes(sub.status) || sub.status === 'in_progress' ? sub.status : 'queued' });
+    est_usd: Number.isFinite(usdNum) ? usdNum : null, status: TERMINAL.includes(sub.status) || sub.status === 'in_progress' ? sub.status : 'queued',
+    input: storedInput(input), mode });
   return { ok: true, requestId: sub.requestId, status: sub.status, expiresAfter: sub.expiresAfter };
+}
+
+// 查詢未完成請求的最新狀態；完成的存進生成紀錄（單筆失敗下次再查）
+async function refreshPending(ids: string[]) {
+  let updated = 0;
+  await Promise.all(ids.map(async (id) => {
+    try {
+      const st = await higgsfield.status(id);
+      if (st.status) { await updateUsage(id, st.status, st.error); updated++; }
+      if (st.status === 'completed') await saveHiggsfieldResult(id, st.imageUrls);
+    } catch { /* 下次再查 */ }
+  }));
+  return updated;
 }
 
 async function handle(action: string, body: Record<string, unknown>, userId: string | null) {
@@ -71,13 +93,15 @@ async function handle(action: string, body: Record<string, unknown>, userId: str
       const input = validateInput(model, (body.input as Record<string, unknown>) || {});
       const idem = String(body.idempotencyKey || '');
       if (!/^[\w-]{8,64}$/.test(idem)) throw new ApiError(422, '缺少 idempotencyKey', 'BAD_IDEMPOTENCY');
-      return isGoogle(model) ? submitGoogle(model, input, userId) : submitHiggsfield(model, input, idem, userId);
+      const mode = modeOf(body.mode);
+      return isGoogle(model) ? submitGoogle(model, input, mode, userId) : submitHiggsfield(model, input, idem, mode, userId);
     }
     case 'status': {
       const id = requestId(body);
       const st = await higgsfield.status(id);
       await updateUsage(id, st.status, st.error);
-      return { ok: st.status === 'completed', requestId: id, status: st.status, imageUrl: st.imageUrls[0] ?? null, imageUrls: st.imageUrls, error: st.error, expiresAt: st.expiresAt };
+      const saved = st.status === 'completed' ? await saveHiggsfieldResult(id, st.imageUrls) : [];
+      return { ok: st.status === 'completed', requestId: id, status: st.status, imageUrl: st.imageUrls[0] ?? null, imageUrls: st.imageUrls, saved, error: st.error, expiresAt: st.expiresAt };
     }
     case 'cancel': {
       const id = requestId(body);
@@ -88,21 +112,42 @@ async function handle(action: string, body: Record<string, unknown>, userId: str
     case 'remove_bg': {
       const source = recraft.bgSource(String(body.imageUrl || ''), String(body.dataUrl || ''));
       const out = await recraft.removeBackground(source);
-      await logUsage({ user_id: userId, kind: 'remove_bg', provider: 'recraft', model: 'recraft/remove-background', images: 1, est_usd: recraft.REMOVE_BG_USD, status: 'completed', finished_at: now() });
-      return { ok: true, dataUrl: out.dataUrl, credits: out.credits, usd: String(recraft.REMOVE_BG_USD) };
+      const usageId = await logUsage({ user_id: userId, kind: 'remove_bg', provider: 'recraft', model: 'recraft/remove-background', images: 1, est_usd: recraft.REMOVE_BG_USD, status: 'completed', finished_at: now() });
+      // 去背結果存進生成紀錄，並記下原圖（只接受自己的紀錄）
+      const sid = String(body.sourceId || '');
+      const sourceId = userId && UUID.test(sid) && (await ownImage(userId, sid)) ? sid : null;
+      const blob = decodeDataUrl(out.dataUrl);
+      const [saved] = blob ? await saveImages({ userId, usageId, kind: 'remove_bg', provider: 'recraft', model: 'recraft/remove-background', sourceId }, [blob]) : [];
+      return { ok: true, dataUrl: saved ? null : out.dataUrl, url: saved?.url ?? null, id: saved?.id ?? null, credits: out.credits, usd: String(recraft.REMOVE_BG_USD) };
     }
     case 'reconcile': { // 使用者離開頁面時請求可能停在 queued／in_progress
       const ids = await pendingRequestIds(20);
       if (!ids) throw new ApiError(500, '讀取使用紀錄失敗', 'DB_ERROR');
-      let updated = 0;
-      for (const id of ids) {
-        try { const st = await higgsfield.status(id); if (st.status) { await updateUsage(id, st.status, st.error); updated++; } }
-        catch { /* 單筆查詢失敗，下次再查 */ }
-      }
-      return { ok: true, checked: ids.length, updated };
+      return { ok: true, checked: ids.length, updated: await refreshPending(ids) };
+    }
+    case 'history': { // 自己的生成紀錄（新到舊）；順便清除過期的圖、補回自己未完成的請求（重新整理頁面時）
+      const uid = needUser(userId);
+      await cleanupExpired(100);
+      const mine = await pendingRequestIds(5, uid);
+      const recovered = mine ? await refreshPending(mine) : 0;
+      const limit = Math.min(60, Math.max(1, Number(body.limit) || 30));
+      const before = typeof body.before === 'string' && !Number.isNaN(Date.parse(body.before)) ? body.before : null;
+      return { ok: true, keepDays: KEEP_DAYS, recovered, ...(await listHistory(uid, before, limit)) };
+    }
+    case 'pin': {
+      const uid = needUser(userId);
+      const id = String(body.id || '');
+      await setPinned(uid, id, body.pinned === true);
+      return { ok: true, id, pinned: body.pinned === true };
+    }
+    case 'delete': {
+      const uid = needUser(userId);
+      const id = String(body.id || '');
+      await deleteImage(uid, id);
+      return { ok: true, id };
     }
     default:
-      throw new ApiError(400, '不支援的 action（verify、upload、estimate、submit、status、cancel、remove_bg、reconcile）', 'BAD_ACTION');
+      throw new ApiError(400, '不支援的 action（verify、upload、estimate、submit、status、cancel、remove_bg、reconcile、history、pin、delete）', 'BAD_ACTION');
   }
 }
 

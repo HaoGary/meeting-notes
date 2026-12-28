@@ -42,10 +42,8 @@ const baseRoutes = (): typeof routes => [
 
 let handler: (req: Request) => Promise<Response>;
 const realServe = Deno.serve;
-// deno-lint-ignore no-explicit-any
 (Deno as any).serve = (h: any) => { handler = h; return { finished: Promise.resolve() }; };
 await import('./index.ts');
-// deno-lint-ignore no-explicit-any
 (Deno as any).serve = realServe;
 
 const call = (body: unknown, headers: Record<string, string> = { apikey: SERVICE }) =>
@@ -193,4 +191,125 @@ Deno.test('不支援的 action：400', async () => {
   const r = await call({ action: 'nope' });
   assertEquals(r.status, 400);
   assertEquals((await r.json()).error.code, 'BAD_ACTION');
+});
+
+// ── 生成紀錄（Storage＋image_studio_images） ──
+const USER = '0000000a-0000-4000-8000-00000000000a';
+const USER_TOKEN = 'user-jwt-token';
+const asUser = { Authorization: `Bearer ${USER_TOKEN}` };
+const authRoutes = (): typeof routes => [
+  [/^GET http:\/\/sb\.test\/auth\/v1\/user/, () => j(200, { id: USER, aud: 'authenticated', role: 'authenticated', email: 'u@test' })],
+  [/^POST http:\/\/sb\.test\/rest\/v1\/rpc\/has_perm/, () => j(200, true)],
+  [/^POST http:\/\/sb\.test\/storage\/v1\/object\/image-studio\//, () => j(200, { Key: 'ok' })],
+  [/^POST http:\/\/sb\.test\/storage\/v1\/object\/sign\/image-studio/, (c) => j(200, (c.body.paths as string[]).map((p) => ({ path: p, signedURL: `/object/sign/image-studio/${p}?token=t`, error: null })))],
+];
+const uploads = () => calls.filter((c) => /\/storage\/v1\/object\/image-studio\//.test(c.url) && c.method === 'POST').map((c) => decodeURIComponent(c.url.split('/object/image-studio/')[1]));
+const historyRows = () => calls.filter((c) => c.url.startsWith(`${SB}/rest/v1/image_studio_images`) && c.method === 'POST').flatMap((c) => c.body);
+
+Deno.test('Nano Banana 3（登入者）：成果存進 Storage 與生成紀錄，回傳簽名網址與紀錄 ID', async () => {
+  reset([
+    ...authRoutes(),
+    [/^POST http:\/\/sb\.test\/rest\/v1\/image_studio_usage/, () => j(201, [{ id: 'usage-1' }])],
+    [/^POST http:\/\/sb\.test\/rest\/v1\/image_studio_images/, () => j(201, [])],
+    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images/, (c) => j(200, [{ id: 'img-1', storage_path: decodeURIComponent(c.url).match(/storage_path=in\.\("?([^")]+)/)![1] }])],
+    [/interactions$/, () => j(200, { steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/png', data: btoa('PNGDATA') }] }] })],
+  ]);
+  const r = await call({ action: 'submit', model: 'google/gemini-nano-banana-3', mode: 'text', input: { prompt: 'fox sticker', image_size: '1K' }, idempotencyKey: 'key-12345678' }, asUser);
+  assertEquals(r.status, 200);
+  const b = await r.json();
+  const [path] = uploads();
+  assertMatch(path, new RegExp(`^${USER}/\\d{6}/[0-9a-f-]{36}\\.png$`));
+  assertEquals(b.images, [{ id: 'img-1', url: `${SB}/storage/v1/object/sign/image-studio/${path}?token=t` }]);
+  assertEquals(b.imageUrls, [b.images[0].url]); // 存檔成功時不再回傳 base64
+  const [row] = historyRows();
+  assertEquals([row.user_id, row.kind, row.provider, row.mode, row.prompt, row.usage_id, row.mime, row.storage_path], [USER, 'generate', 'google', 'text', 'fox sticker', 'usage-1', 'image/png', path]);
+  assertEquals(row.params, { image_size: '1K' });
+  assertEquals(usageRows()[0].input, { prompt: 'fox sticker', image_size: '1K' });
+});
+
+Deno.test('Higgsfield 完成時：伺服器下載成果存檔（路徑以 request_id 命名，重複查詢不重複存）', async () => {
+  const RID = '33333333-3333-3333-3333-333333333333';
+  let saved = false;
+  reset([
+    ...authRoutes(),
+    [/^GET https:\/\/api\.higgsfield\.ai\/requests\/.+\/status$/, () => j(200, { status: 'completed', images: [{ url: 'https://cdn.higgsfield.ai/r/a.png' }, { url: 'https://cdn.higgsfield.ai/r/b.png' }] })],
+    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_usage/, () => j(200, [{ id: 'usage-9', user_id: USER, model: 'kling-image/v4.0/text-to-image/series', input: { prompt: 'story', series_amount: 2, image_count: 0 }, mode: 'text' }])],
+    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path%2Cseries_index&usage_id/, () => j(200, saved ? [{ id: 'h1', storage_path: `${USER}/x/${RID}-1.png`, series_index: 1 }, { id: 'h2', storage_path: `${USER}/x/${RID}-2.png`, series_index: 2 }] : [])],
+    [/^GET https:\/\/cdn\.higgsfield\.ai\/r\/.\.png$/, () => new Response(PNG, { headers: { 'Content-Type': 'image/png' } })],
+    [/^POST http:\/\/sb\.test\/rest\/v1\/image_studio_images/, () => { saved = true; return j(201, []); }],
+    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path&storage_path/, (c) => j(200, decodeURIComponent(c.url).match(/storage_path=in\.\(([^)]+)\)/)![1].split(',').map((p, i) => ({ id: `h${i + 1}`, storage_path: p.replace(/"/g, '') })))],
+  ]);
+  let r = await call({ action: 'status', requestId: RID }, asUser);
+  let b = await r.json();
+  assertEquals(uploads().map((p) => p.replace(/^.+\//, '')), [`${RID}-1.png`, `${RID}-2.png`]);
+  const rows = historyRows();
+  assertEquals(rows.map((x: any) => [x.series_index, x.series_total, x.usage_id, x.prompt, x.provider]), [[1, 2, 'usage-9', 'story', 'higgsfield'], [2, 2, 'usage-9', 'story', 'higgsfield']]);
+  assertEquals(rows[0].params, { series_amount: 2, image_count: 0 });
+  assertEquals(b.saved.map((x: any) => x.id), ['h1', 'h2']);
+  // 第二次查詢：已存過，不再下載與上傳
+  calls = [];
+  r = await call({ action: 'status', requestId: RID }, asUser);
+  b = await r.json();
+  assertEquals(uploads().length, 0);
+  assertEquals(calls.filter((c) => c.url.includes('cdn.higgsfield.ai')).length, 0);
+  assertEquals(b.saved.map((x: any) => x.id), ['h1', 'h2']);
+});
+
+Deno.test('history：只列出自己的紀錄並附簽名網址；同時清除 30 天前未加星號的圖', async () => {
+  reset([
+    ...authRoutes(),
+    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path&pinned=eq\.false/, () => j(200, [{ id: 'old', storage_path: 'old/1.png' }])],
+    [/^DELETE http:\/\/sb\.test\/storage\/v1\/object\/image-studio/, () => j(200, [])],
+    [/^DELETE http:\/\/sb\.test\/rest\/v1\/image_studio_images/, () => new Response(null, { status: 204 })],
+    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=/, () => j(200, [{ id: 'a', storage_path: `${USER}/202612/a.png`, kind: 'generate', model: 'm', created_at: '2026-12-28T00:00:00Z', pinned: false }])],
+  ]);
+  const r = await call({ action: 'history', limit: 30 }, asUser);
+  const b = await r.json();
+  assertEquals(b.items.length, 1);
+  assertEquals(b.items[0].url, `${SB}/storage/v1/object/sign/image-studio/${USER}/202612/a.png?token=t`);
+  assertEquals(b.keepDays, 30);
+  const list = calls.find((c) => c.method === 'GET' && c.url.includes('image_studio_images?select=') && c.url.includes('user_id'))!;
+  assertMatch(decodeURIComponent(list.url), new RegExp(`user_id=eq\\.${USER}`));
+  const rm = calls.find((c) => c.method === 'DELETE' && c.url.includes('/storage/'))!;
+  assertEquals(rm.body, { prefixes: ['old/1.png'] });
+  assertMatch(decodeURIComponent(calls.find((c) => c.method === 'GET' && c.url.includes('pinned=eq.false'))!.url), /created_at=lt\./);
+});
+
+Deno.test('pin／delete：只能改自己的紀錄；刪除時一併刪除 Storage 檔案', async () => {
+  reset([
+    ...authRoutes(),
+    [/^PATCH http:\/\/sb\.test\/rest\/v1\/image_studio_images/, () => j(200, [{ id: 'a' }])],
+    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path&id=eq\.a/, () => j(200, [{ id: 'a', storage_path: `${USER}/202612/a.png` }])],
+    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path&id=eq\.zzz/, () => j(200, [])],
+    [/^DELETE http:\/\/sb\.test\/storage\/v1\/object\/image-studio/, () => j(200, [])],
+    [/^DELETE http:\/\/sb\.test\/rest\/v1\/image_studio_images/, () => new Response(null, { status: 204 })],
+  ]);
+  let r = await call({ action: 'pin', id: 'a', pinned: true }, asUser);
+  assertEquals((await r.json()).pinned, true);
+  const patch = calls.find((c) => c.method === 'PATCH')!;
+  assertEquals(patch.body, { pinned: true });
+  assertMatch(decodeURIComponent(patch.url), new RegExp(`user_id=eq\\.${USER}`));
+  r = await call({ action: 'delete', id: 'a' }, asUser);
+  assertEquals(r.status, 200);
+  assertEquals(calls.find((c) => c.method === 'DELETE' && c.url.includes('/storage/'))!.body, { prefixes: [`${USER}/202612/a.png`] });
+  r = await call({ action: 'delete', id: 'zzz' }, asUser);
+  assertEquals(r.status, 404);
+  r = await call({ action: 'history' });
+  assertEquals((await r.json()).error.code, 'NEED_USER'); // 服務金鑰沒有使用者，不提供紀錄
+});
+
+Deno.test('history：補回自己未完成的 Higgsfield 請求（重新整理頁面時）', async () => {
+  reset([
+    ...authRoutes(),
+    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path&pinned=eq\.false/, () => j(200, [])],
+    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_usage\?select=request_id/, () => j(200, [{ request_id: '44444444-4444-4444-4444-444444444444' }])],
+    [/^GET https:\/\/api\.higgsfield\.ai\/requests\/44444444-4444-4444-4444-444444444444\/status$/, () => j(200, { status: 'in_progress' })],
+    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=/, () => j(200, [])],
+  ]);
+  const r = await call({ action: 'history' }, asUser);
+  const b = await r.json();
+  assertEquals(b.recovered, 1);
+  const q = calls.find((c) => c.url.includes('image_studio_usage?select=request_id'))!;
+  assertMatch(decodeURIComponent(q.url), new RegExp(`user_id=eq\\.${USER}`));
+  assert(!decodeURIComponent(q.url).includes('created_at=lt.'), '自己的請求不限 30 秒');
 });

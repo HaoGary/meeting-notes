@@ -581,11 +581,15 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
         verify: () => call('verify'), // 驗證憑證＋費用預估（不生成圖片）
         upload: (dataUrl, contentType) => call('upload', { dataUrl, contentType }),
         estimate: (model, input) => call('estimate', { model, input }),
-        submit: (model, input, idempotencyKey) => call('submit', { model, input, idempotencyKey }),
+        submit: (model, input, idempotencyKey, meta = {}) => call('submit', { model, input, idempotencyKey, mode: meta.mode }),
         status: (requestId) => call('status', { requestId }),
         cancel: (requestId) => call('cancel', { requestId }),
-        removeBg: ({ imageUrl, dataUrl }) => call('remove_bg', imageUrl ? { imageUrl } : { dataUrl }), // 去背（Recraft，每次 US$0.01）
+        removeBg: ({ imageUrl, dataUrl, sourceId }) => call('remove_bg', { ...(imageUrl ? { imageUrl } : { dataUrl }), sourceId }), // 去背（Recraft，每次 US$0.01）
         reconcile: () => call('reconcile'), // 補查未完成請求的狀態（平台費用同步前）
+        // 生成紀錄（保存 30 天，加星號保留）
+        history: ({ before = null, limit = 30 } = {}) => call('history', { before, limit }),
+        pin: (id, pinned) => call('pin', { id, pinned }),
+        deleteImage: (id) => call('delete', { id }),
       };
     })(),
 
