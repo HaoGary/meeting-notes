@@ -231,12 +231,18 @@ export default function ImageStudioPage({ api }) {
   // ── 中欄：畫布與後製工具 ──
   const center = (
     <Paper ref={canvasRef} variant="outlined" sx={{ borderRadius: 1.5, p: 2, display: 'flex', flexDirection: 'column', minHeight: { xs: 360, lg: 620 }, scrollMarginTop: 72 }} component="section" aria-label="成果預覽">
-      <Stack direction="row" alignItems="center" gap={0.5} flexWrap="wrap" mb={1.5}>
-        <Typography fontSize={14} fontWeight={600} sx={{ flex: 1 }}>成果預覽</Typography>
-        <Tooltip title="即將推出"><span><Button size="small" startIcon={<ContentCutOutlined />} disabled>去背</Button></span></Tooltip>
-        <Tooltip title="即將推出"><span><Button size="small" startIcon={<LayersOutlined />} disabled>拆分圖層</Button></span></Tooltip>
-        <Button size="small" startIcon={<ReplayOutlined />} disabled={!current?.imageUrl} onClick={() => useAsRef(current)}>用此圖延伸</Button>
-        <Button size="small" startIcon={<FileDownloadOutlined />} disabled={!current?.imageUrl} component="a" href={current?.imageUrl || undefined} target="_blank" rel="noopener" download>下載</Button>
+      {/* 標題不換行；寬度不夠時工具列整排移到標題下方（不把標題擠成直排） */}
+      <Stack direction="row" alignItems="center" columnGap={1} rowGap={0.5} flexWrap="wrap" mb={1.5}>
+        <Typography fontSize={14} fontWeight={600} noWrap sx={{ flex: '1 0 auto', mr: 'auto' }}>成果預覽</Typography>
+        {/* 手機：4 個工具等寬一列、圖示在上文字在下 */}
+        <Box sx={{ display: { xs: 'grid', sm: 'flex' }, gridTemplateColumns: 'repeat(4, 1fr)', width: { xs: '100%', sm: 'auto' }, alignItems: 'center', gap: 0.25,
+          '& > span, & > a, & > button': { minWidth: 0 }, '& .MuiButton-root': { whiteSpace: 'nowrap', minWidth: 0, px: 1, width: { xs: '100%', sm: 'auto' }, flexDirection: { xs: 'column', sm: 'row' }, gap: { xs: 0.25, sm: 0 }, fontSize: { xs: 12, sm: 13 } },
+          '& .MuiButton-startIcon': { m: { xs: 0, sm: '0 6px 0 -2px' } } }}>
+          <Tooltip title="即將推出"><span><Button size="small" startIcon={<ContentCutOutlined />} disabled>去背</Button></span></Tooltip>
+          <Tooltip title="即將推出"><span><Button size="small" startIcon={<LayersOutlined />} disabled>拆分圖層</Button></span></Tooltip>
+          <Button size="small" startIcon={<ReplayOutlined />} disabled={!current?.imageUrl} onClick={() => useAsRef(current)}>用此圖延伸</Button>
+          <Button size="small" startIcon={<FileDownloadOutlined />} disabled={!current?.imageUrl} component="a" href={current?.imageUrl || undefined} target="_blank" rel="noopener" download>下載</Button>
+        </Box>
       </Stack>
       <Box sx={{ flex: 1, borderRadius: 1, bgcolor: 'grey.50', display: 'flex', alignItems: 'center', justifyContent: 'center', p: 2, minHeight: 300,
         backgroundImage: 'linear-gradient(45deg,#eee 25%,transparent 25%),linear-gradient(-45deg,#eee 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#eee 75%),linear-gradient(-45deg,transparent 75%,#eee 75%)', backgroundSize: '20px 20px', backgroundPosition: '0 0,0 10px,10px -10px,-10px 0' }}>
