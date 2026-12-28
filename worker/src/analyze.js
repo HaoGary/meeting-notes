@@ -41,10 +41,11 @@ const LABEL = { research: '網站架構', uiux: 'UI/UX', function: '功能', rwd
 
 // 跨網站分析的保守預估（輸入 tokens、輸出上限），用來保留預算
 const PROJECT_EST = { compare: { input: 16000, maxOutput: 5000 }, positioning: { input: 9000, maxOutput: 4000 }, optimize: { input: 14000, maxOutput: 10000 }, master: { input: 4000, maxOutput: 3000 }, flowplan: { input: 40000, maxOutput: 16000 }, market: { input: 14000, maxOutput: 6000 }, report: { input: 14000, maxOutput: 7000 } };
-// 流程規劃模型（Token 優化第 2 階段 #10）：預設低成本模型（輸出單價為高階模型的 1/3）；環境變數 CA_FLOWPLAN_MODEL=strong 可改回高階模型，或指定模型名稱
+// 流程規劃模型（Token 優化第 2 階段 #10）：實測低成本模型（terra）費用 −62%，但有截圖依據的流程步驟從 16／11 個降到 0／3 個、流程從 4／2 條剩 2 條
+// （旅遊第 29 次、手搖飲第 33 次），品質明顯下降 → 維持高階模型；環境變數 CA_FLOWPLAN_MODEL=fast 可改用低成本模型，或指定模型名稱
 export function flowplanModel(models, env = process.env) {
   const v = String(env.CA_FLOWPLAN_MODEL || '').trim();
-  return v === 'strong' ? models.strong : v === 'fast' || !v ? models.fast : v;
+  return v === 'fast' ? models.fast : v === 'strong' || !v ? models.strong : v;
 }
 
 export function projectReserve(pricing, models, agents = PROJECT_AGENTS) {
