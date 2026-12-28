@@ -1,0 +1,109 @@
+# Supabase Edge Functions 自動部署：推送到 main 時，只部署這次有變動的函式（先跑測試，測試失敗就不部署）
+# 也可以在 GitHub → Actions → 「Deploy Supabase Edge Functions」→ Run workflow 手動部署指定的函式
+#
+# 首次使用（只需設定一次）：
+#   1. Supabase Dashboard → 右上角頭像 → Account preferences → Access Tokens → Generate new token
+#   2. GitHub repo → Settings → Secrets and variables → Actions → New repository secret
+#      名稱 SUPABASE_ACCESS_TOKEN，值貼上第 1 步的 token（不要貼到程式碼或對話裡）
+# 函式的 API 金鑰（HF_API_KEY_SECRET、GEMINI_API_KEY 等）仍放在 Supabase Secrets，這裡不需要、也不會讀取
+name: Deploy Supabase Edge Functions
+
+on:
+  push:
+    branches: [main]
+    paths: ['supabase/functions/**']
+  workflow_dispatch:
+    inputs:
+      functions:
+        description: '要部署的函式（以空白分隔，例如 image-studio）'
+        required: true
+        default: image-studio
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-functions
+  cancel-in-progress: false
+
+env:
+  SUPABASE_PROJECT_ID: lvfpljcpyajhkdpzxcde
+  # 這些函式都在函式內自行驗證身分（服務金鑰或登入＋權限），部署時維持 verify_jwt = false（與目前線上設定相同）
+  NO_VERIFY_JWT: accounts competitor-dispatch image-studio notion-sync-api notion-sync-auth notion-sync-run vectorize-ai
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      functions: ${{ steps.pick.outputs.functions }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: pick
+        name: 找出要部署的函式
+        env:
+          MANUAL: ${{ github.event.inputs.functions }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          if [ -n "$MANUAL" ]; then
+            list="$MANUAL"
+          elif [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BEFORE" 2>/dev/null; then
+            echo "找不到上一次的提交，不自動部署；請用 Run workflow 手動指定函式"; list=""
+          else
+            changed=$(git diff --name-only "$BEFORE" "$AFTER" -- supabase/functions | cut -d/ -f3 | sort -u)
+            list=""
+            for f in $changed; do
+              if [ "$f" = "_shared" ]; then list="$list notion-sync-api notion-sync-auth notion-sync-run";
+              elif [ -f "supabase/functions/$f/index.ts" ]; then list="$list $f"; fi
+            done
+          fi
+          list=$(echo $list | tr ' ' '\n' | sort -u | tr '\n' ' ' | xargs)
+          for f in $list; do
+            if [ ! -f "supabase/functions/$f/index.ts" ]; then echo "::error::找不到函式 $f"; exit 1; fi
+          done
+          echo "要部署：${list:-（無）}"
+          echo "functions=$list" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: plan
+    if: needs.plan.outputs.functions != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      # 專案根目錄有 package.json（前端用），--node-modules-dir=none 讓 Deno 直接下載 npm: 套件，不依賴前端的 node_modules
+      - name: 型別檢查與測試
+        env:
+          FUNCTIONS: ${{ needs.plan.outputs.functions }}
+        run: |
+          for f in $FUNCTIONS; do
+            deno check --node-modules-dir=none "supabase/functions/$f/index.ts"
+            tests=$(find "supabase/functions/$f" -name '*.test.ts')
+            if [ -n "$tests" ]; then deno test -A --node-modules-dir=none $tests; fi
+          done
+
+  deploy:
+    needs: [plan, test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: 部署
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          FUNCTIONS: ${{ needs.plan.outputs.functions }}
+        run: |
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then echo "::error::尚未設定 GitHub Secret SUPABASE_ACCESS_TOKEN"; exit 1; fi
+          for f in $FUNCTIONS; do
+            flag=""
+            case " $NO_VERIFY_JWT " in *" $f "*) flag="--no-verify-jwt";; esac
+            echo "部署 $f $flag"
+            # --yes：CI 沒有互動終端機，需明確確認部署；--remote 取代已淘汰的 --project-ref
+            supabase functions deploy "$f" --remote="$SUPABASE_PROJECT_ID" --use-api --yes $flag
+          done
