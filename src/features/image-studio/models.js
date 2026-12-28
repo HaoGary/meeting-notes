@@ -17,6 +17,20 @@ export const GEMINI_PRICE = { '1K': 0.0336, '2K': 0.0504, '4K': 0.113 };
 const usd3 = (n) => `US$${n.toFixed(3)}`;
 const NB_AR = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '4:5', '5:4', '21:9'];
 
+// 圖層拆分（Nano Banana 3）：層數、解析度；比例取最接近原圖的（官方建議與原圖相同，避免圖層錯位）
+export const LAYER_COUNTS = [['auto', '自動（3–6 層）'], ['3', '3 層'], ['4', '4 層'], ['5', '5 層'], ['6', '6 層']];
+export const LAYER_SIZES = [['1K', '1K'], ['2K', '2K']];
+export function nearestRatio(width, height, list = NB_AR) {
+  if (!width || !height) return '1:1';
+  const r = width / height;
+  return list.reduce((best, x) => { const [a, b] = x.split(':').map(Number); return Math.abs(Math.log(a / b / r)) < Math.abs(Math.log(best.split(':').map(Number).reduce((p, q) => p / q) / r)) ? x : best; }, list[0]);
+}
+// 預估費用：每層算一張輸出圖；自動時以 3–6 層顯示區間
+export function layerCost(layers, size) {
+  const unit = GEMINI_PRICE[size] ?? GEMINI_PRICE['1K'];
+  return layers === 'auto' ? [unit * 3, unit * 6] : [unit * Number(layers), unit * Number(layers)];
+}
+
 // 參數與允許值依 Higgsfield 官方 API reference（2026/12/28 查詢）；價格以送出前的 Estimate API 為準
 // endpoints.character 為 null：該模型沒有參考圖編輯，只能用在「文字生圖」
 // series：一次請求產生 2–10 張相關圖片（series_amount）；maxCount：「生成數量」上限
@@ -28,7 +42,6 @@ export const MODELS = [
     note: 'Meta・文字生圖與多參考圖編輯，每張 US$0.01',
     endpoints: { text: 'meta/muse-image-2.0/text-to-image', character: 'meta/muse-image-2.0/edit' },
     maxRefs: 10, // 編輯模式 image_urls 1–10 張（角色參考圖＋姿勢參考圖合計）
-    perRequest: 1, // 每個請求產生 1 張；生成多張時送出多個請求
     params: {
       resolution: { label: '解析度', options: [['1k', '1K'], ['2k', '2K']], default: '1k' },
       aspect_ratio: arParam(MUSE_AR),
@@ -40,7 +53,6 @@ export const MODELS = [
     note: 'xAI・生成與編輯，強調保留細節與一致性',
     endpoints: { text: 'xai/grok-imagine-image-2.0', character: 'xai/grok-imagine-image-2.0' }, // 同一個 endpoint，帶 image_urls 即為編輯
     maxRefs: 10,
-    perRequest: 1,
     params: {
       quality: { label: '品質', options: [['medium', '標準'], ['low', '快速']], default: 'medium' },
       resolution: { label: '解析度', options: [['1k', '1K'], ['2k', '2K']], default: '1k' },
@@ -53,7 +65,6 @@ export const MODELS = [
     note: 'ByteDance・插畫、海報、產品圖；1K／1.5K 每張 US$0.054、2K US$0.108',
     endpoints: { text: 'bytedance/seedream/v5.0/pro/text-to-image', character: 'bytedance/seedream/v5.0/pro/edit' },
     maxRefs: 10,
-    perRequest: 1,
     params: {
       resolution: { label: '解析度', options: [['1k', '1K'], ['1.5k', '1.5K'], ['2k', '2K']], default: '1k' },
       aspect_ratio: arParam(SEEDREAM_AR),
@@ -68,7 +79,6 @@ export const MODELS = [
     series: { text: 'kling-image/v4.0/text-to-image/series', character: 'kling-image/v4.0/edit/series', min: 2, max: 10 },
     maxRefs: 10,
     maxCount: 10,
-    perRequest: 1,
     refRule: { minSide: 300, minRatio: 0.4, maxRatio: 2.5 },
     params: {
       resolution: { label: '解析度', options: [['2k', '2K'], ['4k', '4K'], ['8k', '8K']], default: '2k' },
@@ -81,7 +91,6 @@ export const MODELS = [
     note: 'Recraft・插畫、品牌視覺；1K；僅文字生圖（不接受參考圖），價格以預估為準',
     endpoints: { text: 'recraft/v4.1/text-to-image', character: null },
     maxRefs: 0,
-    perRequest: 1,
     params: {
       aspect_ratio: { label: '圖片比例', options: opts(RECRAFT_AR), default: '1:1' },
       output_format: { label: '檔案格式', options: RECRAFT_FMT, default: 'png' },
@@ -93,7 +102,6 @@ export const MODELS = [
     note: 'Recraft・2K 高解析度版；僅文字生圖（不接受參考圖），價格以預估為準',
     endpoints: { text: 'recraft/v4.1/pro/text-to-image', character: null },
     maxRefs: 0,
-    perRequest: 1,
     params: {
       aspect_ratio: { label: '圖片比例', options: opts(RECRAFT_AR), default: '1:1' },
       output_format: { label: '檔案格式', options: RECRAFT_FMT, default: 'png' },
@@ -110,7 +118,6 @@ export const MODELS = [
     endpoints: { text: 'google/gemini-nano-banana-3', character: 'google/gemini-nano-banana-3' },
     omitAuto: ['aspect_ratio'], // 官方：不指定比例時跟參考圖同比例（文字生圖為 1:1）
     maxRefs: 10,
-    perRequest: 1,
     params: {
       image_size: { label: '解析度', options: Object.keys(GEMINI_PRICE).map((k) => [k, k]), default: '1K' },
       aspect_ratio: arParam(NB_AR),

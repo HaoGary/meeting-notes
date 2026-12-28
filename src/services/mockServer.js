@@ -528,7 +528,8 @@ export function createApi(getToken, { onUnauthorized } = {}) {
       const saveImages = (userId, meta, urls) => {
         const { prompt = null, ...params } = meta.input || {};
         const rows = urls.map((url, i) => ({ id: crypto.randomUUID(), userId, kind: meta.kind, source_id: meta.sourceId || null, provider: meta.provider, model: meta.model, mode: meta.mode || null,
-          prompt, params, url, mime: 'image/png', series_index: urls.length > 1 ? i + 1 : null, series_total: urls.length > 1 ? urls.length : null, pinned: false, created_at: new Date(Date.now() + i).toISOString() }));
+          prompt, params, url, mime: 'image/png', series_index: meta.kind !== 'layer' && urls.length > 1 ? i + 1 : null, series_total: meta.kind !== 'layer' && urls.length > 1 ? urls.length : null,
+          layer_index: meta.kind === 'layer' ? i : null, pinned: false, created_at: new Date(Date.now() + i).toISOString() }));
         db.imageStudioImages = [...rows, ...(db.imageStudioImages || [])];
         persist();
         return rows.map((r) => ({ id: r.id, url: r.url }));
@@ -539,21 +540,43 @@ export function createApi(getToken, { onUnauthorized } = {}) {
           await delay(120); const u = await guard();
           const cutoff = Date.now() - KEEP_DAYS * 864e5;
           db.imageStudioImages = (db.imageStudioImages || []).filter((r) => r.pinned || Date.parse(r.created_at) >= cutoff);
-          const mine = db.imageStudioImages.filter((r) => r.userId === u.id && (!before || r.created_at < before)).sort((a, b) => b.created_at.localeCompare(a.created_at));
+          const mine = db.imageStudioImages.filter((r) => r.userId === u.id && r.kind !== 'layer' && (!before || r.created_at < before)).sort((a, b) => b.created_at.localeCompare(a.created_at));
           const items = mine.slice(0, limit).map(toItem);
           return { ok: true, keepDays: KEEP_DAYS, items, next: mine.length > limit ? items[items.length - 1].created_at : null, preview: true };
         },
         async pin(id, pinned) {
           await delay(80); const u = await guard();
           const r = (db.imageStudioImages || []).find((x) => x.id === id && x.userId === u.id); if (!r) throw new ApiError(404, '找不到這張圖', { code: 'NOT_FOUND' });
-          r.pinned = !!pinned; persist(); return { ok: true, id, pinned: r.pinned };
+          r.pinned = !!pinned;
+          for (const l of db.imageStudioImages) if (l.source_id === id && l.kind === 'layer' && l.userId === u.id) l.pinned = r.pinned; // 圖層一起保留
+          persist(); return { ok: true, id, pinned: r.pinned };
         },
         async deleteImage(id) {
           await delay(80); const u = await guard();
           const before = (db.imageStudioImages || []).length;
-          db.imageStudioImages = (db.imageStudioImages || []).filter((x) => !(x.id === id && x.userId === u.id));
+          db.imageStudioImages = (db.imageStudioImages || []).filter((x) => !(x.userId === u.id && (x.id === id || (x.source_id === id && x.kind === 'layer'))));
           if (db.imageStudioImages.length === before) throw new ApiError(404, '找不到這張圖', { code: 'NOT_FOUND' });
           persist(); return { ok: true, id };
+        },
+        // 圖層拆分示範：第 0 層為背景、其後為透明背景上的圓形（不連線 Gemini）
+        async layersCreate({ sourceId, imageUrl, dataUrl, layers = 'auto', image_size = '1K', aspect_ratio = '1:1', elements = '' } = {}) {
+          await delay(700 + testDelay('layers')); const u = await guard();
+          if (!imageUrl && !dataUrl) throw new ApiError(422, '無法讀取原圖', { code: 'BAD_IMAGE' });
+          if (!['auto', '3', '4', '5', '6'].includes(String(layers)) || !['1K', '2K'].includes(image_size)) throw new ApiError(422, '圖層拆分參數不正確', { code: 'BAD_PARAM' });
+          const n = layers === 'auto' ? 4 : Number(layers);
+          const [w, h] = aspect_ratio.split(':').map(Number); const W = 512; const H = Math.round((W * h) / w);
+          const svg = (i) => `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${i === 0 ? `<rect width="100%" height="100%" fill="hsl(200,40%,88%)"/>` : `<circle cx="${(W * i) / (n + 1)}" cy="${H / 2}" r="${Math.min(W, H) / 6}" fill="hsl(${i * 70},70%,55%)"/>`}</svg>`;
+          const urls = Array.from({ length: n }, (_, i) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg(i))}`);
+          const unit = GEMINI_PRICE[image_size];
+          db.imageStudioUsage = [...(db.imageStudioUsage || []), { kind: 'generate', provider: 'google', model: 'google/gemini-nano-banana-3/layers', images: n, usd: unit * n, status: 'completed', at: Date.now() }];
+          const src = (db.imageStudioImages || []).find((x) => x.id === sourceId && x.userId === u.id);
+          const saved = saveImages(u.id, { kind: 'layer', provider: 'google', model: 'google/gemini-nano-banana-3/layers', sourceId: src ? sourceId : null, input: { prompt: elements || null, layers, image_size, aspect_ratio } }, urls);
+          return { ok: true, layers: saved.map((x, i) => ({ index: i, id: x.id, url: x.url })), usd: String(unit * n), preview: true };
+        },
+        async layers(sourceId) {
+          await delay(80); const u = await guard();
+          const rows = (db.imageStudioImages || []).filter((x) => x.userId === u.id && x.kind === 'layer' && x.source_id === sourceId).sort((a, b) => a.layer_index - b.layer_index);
+          return { ok: true, layers: rows.map((x) => ({ id: x.id, index: x.layer_index, url: x.url })), preview: true };
         },
         async verify() {
           await delay(300); await guard();

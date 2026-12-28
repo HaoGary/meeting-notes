@@ -590,6 +590,9 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
         history: ({ before = null, limit = 30 } = {}) => call('history', { before, limit }),
         pin: (id, pinned) => call('pin', { id, pinned }),
         deleteImage: (id) => call('delete', { id }),
+        // 圖層拆分（Nano Banana 3）：layers 'auto'|'3'–'6'、image_size '1K'|'2K'、aspect_ratio、elements（選填）
+        layersCreate: (params) => call('layers_create', params),
+        layers: (sourceId) => call('layers', { sourceId }),
       };
     })(),
 

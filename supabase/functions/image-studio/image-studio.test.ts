@@ -281,6 +281,7 @@ Deno.test('pin／delete：只能改自己的紀錄；刪除時一併刪除 Stora
     [/^PATCH http:\/\/sb\.test\/rest\/v1\/image_studio_images/, () => j(200, [{ id: 'a' }])],
     [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path&id=eq\.a/, () => j(200, [{ id: 'a', storage_path: `${USER}/202612/a.png` }])],
     [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path&id=eq\.zzz/, () => j(200, [])],
+    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path%2Clayer_index/, () => j(200, [])],
     [/^DELETE http:\/\/sb\.test\/storage\/v1\/object\/image-studio/, () => j(200, [])],
     [/^DELETE http:\/\/sb\.test\/rest\/v1\/image_studio_images/, () => new Response(null, { status: 204 })],
   ]);
@@ -312,4 +313,76 @@ Deno.test('history：補回自己未完成的 Higgsfield 請求（重新整理�
   const q = calls.find((c) => c.url.includes('image_studio_usage?select=request_id'))!;
   assertMatch(decodeURIComponent(q.url), new RegExp(`user_id=eq\\.${USER}`));
   assert(!decodeURIComponent(q.url).includes('created_at=lt.'), '自己的請求不限 30 秒');
+});
+
+// ── 圖層拆分 ──
+const SRC = '5555aaaa-5555-4555-8555-555555555555';
+Deno.test('layers_create：下載原圖送 Nano Banana 3 拆分；逐層存檔（layer_index、source_id）並記錄費用（層數 × 單價）', async () => {
+  reset([
+    ...authRoutes(),
+    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path&id=eq\.5555/, () => j(200, [{ id: SRC, storage_path: `${USER}/202612/src.png` }])],
+    [/^GET https:\/\/sb\.test-signed\.supabase\.co\/src\.png$/, () => new Response(PNG, { headers: { 'Content-Type': 'image/png' } })],
+    [/interactions$/, () => j(200, { steps: [{ type: 'model_output', content: [0, 1, 2].map((i) => ({ type: 'image', mime_type: 'image/png', data: btoa(`L${i}`) })) }] })],
+    [/^POST http:\/\/sb\.test\/rest\/v1\/image_studio_usage/, () => j(201, [{ id: 'usage-L' }])],
+    [/^POST http:\/\/sb\.test\/rest\/v1\/image_studio_images/, () => j(201, [])],
+    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path&storage_path/, (c) => j(200, decodeURIComponent(c.url).match(/storage_path=in\.\(([^)]+)\)/)![1].split(',').map((p, i) => ({ id: `L${i}`, storage_path: p.replace(/"/g, '') })))],
+  ]);
+  const r = await call({ action: 'layers_create', sourceId: SRC, imageUrl: 'https://sb.test-signed.supabase.co/src.png', layers: '3', elements: '角色、帽子', image_size: '2K', aspect_ratio: '3:4', thinking_level: 'medium' }, asUser);
+  assertEquals(r.status, 200);
+  const b = await r.json();
+  assertEquals(b.layers.map((l: any) => [l.index, l.id]), [[0, 'L0'], [1, 'L1'], [2, 'L2']]);
+  assertEquals(b.usd, String(0.0504 * 3));
+  const g = calls.find((c) => c.url.includes('interactions'))!;
+  assertEquals(g.body.response_format, { type: 'image', mime_type: 'image/png', aspect_ratio: '3:4', image_size: '2K' }); // 官方：圖層拆分不設 background
+  assertEquals(g.body.generation_config, { thinking_level: 'medium' });
+  assertEquals(g.body.input[0].type, 'image');
+  assertMatch(g.body.input[1].text, /into 3 separate full-canvas registered layers/);
+  assertMatch(g.body.input[1].text, /EXACT original pixel coordinates/);
+  assertMatch(g.body.input[1].text, /角色/);
+  const rows = historyRows();
+  assertEquals(rows.map((x: any) => [x.kind, x.layer_index, x.source_id, x.provider, x.model]), [0, 1, 2].map((i) => ['layer', i, SRC, 'google', 'google/gemini-nano-banana-3/layers']));
+  const [u] = usageRows();
+  assertEquals([u.provider, u.model, u.images, u.est_usd, u.status], ['google', 'google/gemini-nano-banana-3/layers', 3, 0.0504 * 3, 'completed']);
+});
+
+Deno.test('layers_create：參數驗證（層數 3–6 或自動、解析度 1K／2K、比例）', async () => {
+  reset([...authRoutes()]);
+  for (const bad of [{ layers: '7' }, { image_size: '4K' }, { aspect_ratio: '7:3' }, { thinking_level: 'high' }]) {
+    const r = await call({ action: 'layers_create', dataUrl: `data:image/png;base64,${btoa('x')}`, layers: 'auto', image_size: '1K', aspect_ratio: '1:1', ...bad }, asUser);
+    assertEquals((await r.json()).error.code, 'BAD_PARAM', JSON.stringify(bad));
+  }
+  const r = await call({ action: 'layers_create', imageUrl: 'https://10.0.0.1/a.png', layers: 'auto', image_size: '1K', aspect_ratio: '1:1' }, asUser);
+  assertEquals(r.status, 422);
+});
+
+Deno.test('layers：列出某張原圖的圖層（依層序）；history 不列出圖層；加星號／刪除原圖時一併處理圖層', async () => {
+  reset([
+    ...authRoutes(),
+    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path%2Clayer_index&source_id=eq\./, () => j(200, [{ id: 'L0', storage_path: 'p/0.png', layer_index: 0 }, { id: 'L1', storage_path: 'p/1.png', layer_index: 1 }])],
+    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path&pinned=eq\.false/, () => j(200, [])],
+    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path&id=eq\./, () => j(200, [{ id: SRC, storage_path: 'p/src.png' }])],
+    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=/, () => j(200, [])],
+    [/^PATCH http:\/\/sb\.test\/rest\/v1\/image_studio_images/, () => j(200, [{ id: SRC }])],
+    [/^DELETE http:\/\/sb\.test\/storage\/v1\/object\/image-studio/, () => j(200, [])],
+    [/^DELETE http:\/\/sb\.test\/rest\/v1\/image_studio_images/, () => new Response(null, { status: 204 })],
+  ]);
+  let r = await call({ action: 'layers', sourceId: SRC }, asUser);
+  let b = await r.json();
+  assertEquals(b.layers.map((l: any) => [l.index, l.id]), [[0, 'L0'], [1, 'L1']]);
+  assertMatch(decodeURIComponent(calls.find((c) => c.url.includes('source_id=eq.'))!.url), new RegExp(`user_id=eq\\.${USER}`));
+  calls = [];
+  r = await call({ action: 'history' }, asUser);
+  const list = calls.find((c) => c.method === 'GET' && c.url.includes('image_studio_images?select=') && c.url.includes('order=created_at'))!;
+  assertMatch(decodeURIComponent(list.url), /kind=neq\.layer/);
+  calls = [];
+  r = await call({ action: 'pin', id: SRC, pinned: true }, asUser);
+  const patches = calls.filter((c) => c.method === 'PATCH');
+  assertEquals(patches.length, 2);
+  assertMatch(decodeURIComponent(patches[1].url), new RegExp(`source_id=eq\\.${SRC}`));
+  assertMatch(decodeURIComponent(patches[1].url), /kind=eq\.layer/);
+  calls = [];
+  r = await call({ action: 'delete', id: SRC }, asUser);
+  b = await r.json();
+  assertEquals(b.ok, true);
+  assertEquals(calls.find((c) => c.method === 'DELETE' && c.url.includes('/storage/'))!.body, { prefixes: ['p/src.png', 'p/0.png', 'p/1.png'] });
 });

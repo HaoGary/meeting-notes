@@ -28,7 +28,7 @@ test('AI 圖像工作室：選單進入；文字生圖顯示預估費用、生�
   await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(2);
   await expect(page.getByTestId('is-props')).toContainText('文字生圖');
   await expect(page.getByRole('button', { name: '延伸設計' })).toBeVisible(); // 模式名稱
-  await expect(page.getByRole('button', { name: '圖層', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: '圖層', exact: true })).toBeEnabled();
   // 用此圖延伸：加入角色參考圖並切到角色延伸
   await page.getByRole('button', { name: '延伸', exact: true }).click();
   await expect(page.getByRole('img', { name: '角色參考圖' })).toHaveCount(2);
@@ -313,5 +313,47 @@ test('AI 圖像工作室：只看得到自己的生成紀錄；超過 30 天未�
   await page.reload();
   await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(2); // 自己剛生成的＋加星號的舊圖
   await expect(page.getByLabel('已加星號')).toHaveCount(1);
+  errors.assertNone();
+});
+
+test('AI 圖像工作室：圖層拆分（預估費用、疊合預覽、個別隱藏與下載）；重新整理後圖層仍在；刪除原圖時圖層一併刪除', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, 'image-studio');
+  await page.getByRole('button', { name: '文字生圖' }).click();
+  await page.getByLabel('提示詞').fill('海報');
+  await page.getByRole('button', { name: /^生成/ }).click();
+  await expect(page.getByTestId('is-saved-actions')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('is-layers')).toHaveCount(0);
+  // 設定視窗：預估費用隨層數、解析度變動
+  await page.getByRole('button', { name: '圖層', exact: true }).click();
+  const dlg = page.getByRole('dialog', { name: '拆分圖層' });
+  await expect(dlg.getByTestId('is-layer-estimate')).toHaveText('預估 US$0.101–US$0.202（依實際層數，每層算一張圖）');
+  await dlg.getByLabel('拆成幾層').click(); await page.getByRole('option', { name: '4 層' }).click();
+  await dlg.getByLabel('解析度').click(); await page.getByRole('option', { name: '2K' }).click();
+  await expect(dlg.getByTestId('is-layer-estimate')).toHaveText('預估 US$0.202（每層算一張圖）');
+  await dlg.getByLabel('要分離的元素（選填）').fill('角色、標題文字');
+  await dlg.getByRole('button', { name: '開始拆分' }).click();
+  // 結果：右側 4 層（背景＋3），畫布切到圖層疊合
+  await expect(page.getByTestId('is-layers').locator('img')).toHaveCount(4, { timeout: 10_000 });
+  await expect(page.getByTestId('is-layer-stack')).toBeVisible();
+  await expect(page.getByRole('button', { name: '圖層（4）' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(1); // 圖層不列在生成紀錄格子
+  // 隱藏圖層 2
+  await page.getByRole('button', { name: '隱藏圖層 2' }).click();
+  await expect(page.getByRole('img', { name: '圖層 2' })).toBeHidden();
+  await expect(page.getByRole('button', { name: '顯示圖層 2' })).toBeVisible();
+  // 下載單層
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '下載背景' }).click()]);
+  expect(dl.suggestedFilename()).toMatch(/^layer0-\d{14}\.png$/);
+  // 重新整理：選回原圖時載入已拆好的圖層
+  await page.reload();
+  await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(1);
+  await page.getByTestId('is-history').getByRole('button').first().click();
+  await expect(page.getByTestId('is-layers').locator('img')).toHaveCount(4);
+  // 刪除原圖：圖層一併刪除
+  await page.getByRole('button', { name: '刪除這張圖' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '刪除' }).click();
+  await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('meeting-notes-preview-db-v6')).imageStudioImages.map((x) => `${x.kind}:${x.source_id}:${x.id}`))).toEqual([]);
   errors.assertNone();
 });

@@ -1,7 +1,8 @@
 // AI 圖像工作室：生圖服務代理（Higgsfield、Google Gemini、Recraft）
 // POST /functions/v1/image-studio   JSON { action, ... }
 // action：verify（憑證＋預估）、upload（參考圖上傳）、estimate、submit（送出生成）、status、cancel、remove_bg（去背）、
-//         reconcile（補查尚未完成的請求狀態，平台費用頁同步前呼叫）、history／pin／delete（生成紀錄）
+//         reconcile（補查尚未完成的請求狀態，平台費用頁同步前呼叫）、history／pin／delete（生成紀錄）、
+//         layers_create（圖層拆分，Nano Banana 3）、layers（某張原圖已拆好的圖層）
 //
 // 檔案結構：
 //   lib/http.ts        CORS、錯誤類別、JSON 回應
@@ -13,9 +14,9 @@
 // 金鑰都在 Supabase Secrets（HF_API_KEY_SECRET、GEMINI_API_KEY、RECRAFT_API_TOKEN），只在伺服器端使用，不回傳、不寫入日誌
 import { ApiError, CORS, json } from './lib/http.ts';
 import { authorize } from './lib/supabase.ts';
-import { isGoogle, validateInput } from './lib/specs.ts';
+import { isGoogle, validateInput, validateLayerInput } from './lib/specs.ts';
 import { logUsage, pendingRequestIds, TERMINAL, updateUsage } from './lib/usage.ts';
-import { cleanupExpired, decodeDataUrl, deleteImage, KEEP_DAYS, listHistory, ownImage, saveHiggsfieldResult, saveImages, setPinned, storedInput } from './lib/history.ts';
+import { cleanupExpired, decodeDataUrl, deleteImage, downloadImage, KEEP_DAYS, listHistory, listLayers, ownImage, saveHiggsfieldResult, saveImages, setPinned, storedInput } from './lib/history.ts';
 import * as higgsfield from './providers/higgsfield.ts';
 import * as gemini from './providers/gemini.ts';
 import * as recraft from './providers/recraft.ts';
@@ -75,6 +76,33 @@ async function refreshPending(ids: string[]) {
     } catch { /* 下次再查 */ }
   }));
   return updated;
+}
+
+// 圖層拆分：原圖可為生成紀錄的簽名網址、Higgsfield 網址或上傳的 data URL；每一層都算一張輸出圖的費用
+const LAYER_MODEL = 'google/gemini-nano-banana-3/layers';
+async function createLayers(body: Record<string, unknown>, userId: string | null) {
+  const input = validateLayerInput(body);
+  const imageUrl = String(body.imageUrl || '');
+  const source = imageUrl ? await downloadImage(imageUrl) : decodeDataUrl(String(body.dataUrl || ''));
+  if (!source) throw new ApiError(422, '無法讀取原圖（需為 PNG、JPG、WEBP 的網址或上傳圖片，25 MB 以內）', 'BAD_IMAGE');
+  if (source.bytes.length > 18 * 1024 * 1024) throw new ApiError(422, '原圖超過 18 MB', 'TOO_LARGE');
+  const sid = String(body.sourceId || '');
+  const sourceId = userId && UUID.test(sid) && (await ownImage(userId, sid)) ? sid : null;
+  const unit = Number(gemini.estimate(input).usd);
+  const log = (status: 'completed' | 'failed', images: number, error?: string) => logUsage({ user_id: userId, kind: 'generate', provider: 'google', model: LAYER_MODEL, images,
+    est_usd: status === 'completed' ? unit * images : 0, status, error: error?.slice(0, 300), finished_at: now(), input, mode: null });
+  let out;
+  try { out = await gemini.decompose(source, input); } catch (e) { await log('failed', 1, (e as Error).message); throw e; }
+  if (!out.images.length) {
+    await log('failed', 1, '沒有回傳圖層');
+    throw new ApiError(502, 'Gemini 沒有回傳圖層（可能內容不符規範），請換一張圖或調整要分離的元素', 'GEMINI_NO_IMAGE');
+  }
+  const usageId = await log('completed', out.images.length);
+  const blobs = out.images.map(decodeDataUrl).filter((b) => !!b) as { bytes: Uint8Array; mime: string }[];
+  const { elements, ...params } = input;
+  const saved = await saveImages({ userId, usageId, kind: 'layer', provider: 'google', model: LAYER_MODEL, sourceId, input: { prompt: elements ?? null, ...params } }, blobs);
+  const ok = saved.length === out.images.length;
+  return { ok: true, layers: out.images.map((u, i) => ({ index: i, id: ok ? saved[i].id : null, url: ok ? saved[i].url : u })), usd: String(unit * out.images.length) };
 }
 
 async function handle(action: string, body: Record<string, unknown>, userId: string | null) {
@@ -140,6 +168,14 @@ async function handle(action: string, body: Record<string, unknown>, userId: str
       await setPinned(uid, id, body.pinned === true);
       return { ok: true, id, pinned: body.pinned === true };
     }
+    case 'layers_create':
+      return createLayers(body, userId);
+    case 'layers': {
+      const uid = needUser(userId);
+      const sid = String(body.sourceId || '');
+      if (!UUID.test(sid)) throw new ApiError(422, 'sourceId 格式不正確', 'BAD_ID');
+      return { ok: true, layers: await listLayers(uid, sid) };
+    }
     case 'delete': {
       const uid = needUser(userId);
       const id = String(body.id || '');
@@ -147,7 +183,7 @@ async function handle(action: string, body: Record<string, unknown>, userId: str
       return { ok: true, id };
     }
     default:
-      throw new ApiError(400, '不支援的 action（verify、upload、estimate、submit、status、cancel、remove_bg、reconcile、history、pin、delete）', 'BAD_ACTION');
+      throw new ApiError(400, '不支援的 action（verify、upload、estimate、submit、status、cancel、remove_bg、reconcile、history、pin、delete、layers_create、layers）', 'BAD_ACTION');
   }
 }
 

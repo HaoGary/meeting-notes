@@ -69,3 +69,17 @@ describe('延伸設計：比例與參考圖標示', () => {
     expect(characterPrompt({ refCount: 1, refSyntax: 'at' })).toContain('@image_1 shows the character');
   });
 });
+
+describe('圖層拆分', () => {
+  it('比例取最接近原圖的 Nano Banana 3 比例；預估費用為層數 × 單價（自動為 3–6 層區間）', async () => {
+    const { nearestRatio, layerCost, GEMINI_PRICE } = await import('../../src/features/image-studio/models');
+    expect(nearestRatio(750, 1000)).toBe('3:4');
+    expect(nearestRatio(600, 1000)).toBe('9:16'); // 0.6 最接近 9:16（0.5625）
+    expect(nearestRatio(1920, 1080)).toBe('16:9');
+    expect(nearestRatio(1000, 1000)).toBe('1:1');
+    expect(nearestRatio(2560, 1080)).toBe('21:9');
+    expect(nearestRatio(0, 0)).toBe('1:1');
+    expect(layerCost('4', '2K')).toEqual([GEMINI_PRICE['2K'] * 4, GEMINI_PRICE['2K'] * 4]);
+    expect(layerCost('auto', '1K')).toEqual([GEMINI_PRICE['1K'] * 3, GEMINI_PRICE['1K'] * 6]);
+  });
+});

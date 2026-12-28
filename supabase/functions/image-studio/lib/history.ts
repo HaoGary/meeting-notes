@@ -15,7 +15,7 @@ const COLUMNS = 'id,kind,source_id,provider,model,mode,prompt,params,mime,bytes,
 
 export type ImageBlob = { bytes: Uint8Array; mime: string };
 export type SaveMeta = {
-  userId: string | null; usageId?: string | null; kind: 'generate' | 'remove_bg'; provider: 'higgsfield' | 'google' | 'recraft';
+  userId: string | null; usageId?: string | null; kind: 'generate' | 'remove_bg' | 'layer'; provider: 'higgsfield' | 'google' | 'recraft';
   model: string; mode?: string | null; input?: Record<string, unknown> | null; sourceId?: string | null; pathKey?: string;
 };
 
@@ -68,10 +68,12 @@ export async function saveImages(meta: SaveMeta, images: ImageBlob[]): Promise<{
     const total = items.length;
     const input = meta.input || {};
     const { prompt, ...params } = input;
+    const layer = meta.kind === 'layer'; // 圖層：layer_index 從 0（背景）開始，不算系列
     const rows = items.map((it) => ({
       user_id: meta.userId, usage_id: meta.usageId ?? null, kind: meta.kind, source_id: meta.sourceId ?? null, provider: meta.provider, model: meta.model,
       mode: meta.mode ?? null, prompt: typeof prompt === 'string' ? prompt.slice(0, 5000) : null, params, storage_path: it.path, mime: it.mime, bytes: it.bytes.length,
-      series_index: total > 1 ? it.index : null, series_total: total > 1 ? total : null,
+      series_index: !layer && total > 1 ? it.index : null, series_total: !layer && total > 1 ? total : null,
+      ...(layer ? { layer_index: it.index - 1 } : {}),
     }));
     const { error: insErr } = await admin.from('image_studio_images').upsert(rows, { onConflict: 'storage_path', ignoreDuplicates: true });
     if (insErr) throw insErr;
@@ -124,7 +126,8 @@ export async function cleanupExpired(limit = 100) {
 }
 
 export async function listHistory(userId: string, before: string | null, limit: number) {
-  let q = admin.from('image_studio_images').select(COLUMNS).eq('user_id', userId).order('created_at', { ascending: false }).limit(limit + 1);
+  // 圖層不列在生成紀錄格子裡（選取原圖時再載入）
+  let q = admin.from('image_studio_images').select(COLUMNS).eq('user_id', userId).neq('kind', 'layer').order('created_at', { ascending: false }).limit(limit + 1);
   if (before) q = q.lt('created_at', before);
   const { data, error } = await q;
   if (error) throw new ApiError(500, '讀取生成紀錄失敗', 'DB_ERROR');
@@ -141,16 +144,34 @@ export async function ownImage(userId: string, id: string) {
   return data?.[0] ?? null;
 }
 
+// 某張原圖的圖層（依層序）
+async function layerRows(userId: string, sourceId: string) {
+  const { data, error } = await admin.from('image_studio_images').select('id,storage_path,layer_index').eq('source_id', sourceId).eq('user_id', userId).eq('kind', 'layer').order('layer_index', { ascending: true });
+  if (error) throw new ApiError(500, '讀取圖層失敗', 'DB_ERROR');
+  return data ?? [];
+}
+
+export async function listLayers(userId: string, sourceId: string) {
+  const rows = await layerRows(userId, sourceId);
+  const urls = await signUrls(rows.map((r) => String(r.storage_path)));
+  return rows.map((r) => ({ id: String(r.id), index: Number(r.layer_index), url: urls.get(String(r.storage_path)) ?? null }));
+}
+
+// 加星號：原圖的圖層一起保留
 export async function setPinned(userId: string, id: string, pinned: boolean) {
   const { data, error } = await admin.from('image_studio_images').update({ pinned }).eq('id', id).eq('user_id', userId).select('id');
   if (error) throw new ApiError(500, '更新失敗', 'DB_ERROR');
   if (!data?.length) throw new ApiError(404, '找不到這張圖', 'NOT_FOUND');
+  await admin.from('image_studio_images').update({ pinned }).eq('source_id', id).eq('user_id', userId).eq('kind', 'layer');
 }
 
+// 刪除：原圖的圖層一起刪除（圖檔與紀錄）
 export async function deleteImage(userId: string, id: string) {
   const row = await ownImage(userId, id);
   if (!row) throw new ApiError(404, '找不到這張圖', 'NOT_FOUND');
-  const { error } = await admin.storage.from(BUCKET).remove([String(row.storage_path)]);
+  const layers = await layerRows(userId, id);
+  const { error } = await admin.storage.from(BUCKET).remove([String(row.storage_path), ...layers.map((r) => String(r.storage_path))]);
   if (error) throw new ApiError(502, '刪除圖檔失敗，請稍後再試', 'STORAGE_ERROR');
+  if (layers.length) await admin.from('image_studio_images').delete().eq('source_id', id).eq('user_id', userId).eq('kind', 'layer');
   await admin.from('image_studio_images').delete().eq('id', id).eq('user_id', userId);
 }

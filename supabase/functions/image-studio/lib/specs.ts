@@ -62,3 +62,18 @@ export function validateInput(model: string, i: Record<string, unknown>) {
   if (urls.length) out.image_urls = urls;
   return out;
 }
+
+// 圖層拆分參數：層數 3–6 或自動；解析度 1K／2K（4K 以上與「高」思考可能超過 Edge Function 時限）
+const LAYER_OPTS: Record<string, string[]> = { layers: ['auto', '3', '4', '5', '6'], image_size: ['1K', '2K'], aspect_ratio: NB_AR, thinking_level: ['minimal', 'medium'] };
+export function validateLayerInput(i: Record<string, unknown>) {
+  const out: Record<string, unknown> = { thinking_level: 'medium' };
+  for (const [k, allowed] of Object.entries(LAYER_OPTS)) {
+    if (i[k] === undefined || i[k] === null || i[k] === '') continue;
+    if (!allowed.includes(String(i[k]))) throw new ApiError(422, `圖層拆分不支援 ${k}=${String(i[k])}`, 'BAD_PARAM');
+    out[k] = String(i[k]);
+  }
+  const elements = String(i.elements ?? '').trim();
+  if (elements.length > 300) throw new ApiError(422, '要分離的元素最多 300 字', 'BAD_PARAM');
+  if (elements) out.elements = elements;
+  return out;
+}

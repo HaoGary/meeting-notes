@@ -1,6 +1,6 @@
 // AI工具 › AI 圖像工作室（Higgsfield，經 Edge Function image-studio；金鑰只在伺服器端）
 // 三欄：左＝模式、模型與參數；中＝畫布與後製工具；右＝圖層、圖片屬性與生成紀錄
-// 目前：文字生圖、延伸設計（多參考圖編輯）可實際生成；去背（Recraft，生成結果或上傳的圖片皆可）；拆分圖層即將推出
+// 目前：文字生圖、延伸設計（多參考圖編輯）可實際生成；去背（Recraft）；圖層拆分（Nano Banana 3，3–6 層、可個別顯示與下載）
 // 生成紀錄：生成與去背結果由 Edge Function 存進 Storage，保存 30 天（加星號保留）；只看得到自己的
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -18,10 +18,12 @@ import UploadFileOutlined from '@mui/icons-material/UploadFileOutlined';
 import StarIcon from '@mui/icons-material/Star';
 import StarBorderIcon from '@mui/icons-material/StarBorder';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
+import VisibilityOutlined from '@mui/icons-material/VisibilityOutlined';
+import VisibilityOffOutlined from '@mui/icons-material/VisibilityOffOutlined';
 import PageHeader from '../../components/common/PageHeader';
 import { useToast } from '../../components/common/ui';
 import {
-  MODELS, modelsFor, maxCountOf, defaultOf, buildParams, planRequests, refProblem, ACTIONS, EXPRESSIONS, VIEWS, SCENES, FRAMINGS, STYLES, characterPrompt, textPrompt, prepareImage, shrinkDataUrl, newKey,
+  MODELS, modelsFor, maxCountOf, defaultOf, buildParams, planRequests, refProblem, ACTIONS, EXPRESSIONS, VIEWS, SCENES, FRAMINGS, STYLES, characterPrompt, textPrompt, prepareImage, shrinkDataUrl, newKey, LAYER_COUNTS, LAYER_SIZES, nearestRatio, layerCost,
 } from '../../features/image-studio/models';
 
 const TERMINAL = ['completed', 'failed', 'nsfw', 'canceled'];
@@ -89,6 +91,11 @@ export default function ImageStudioPage({ api }) {
   const replaceJob = (key, fn) => setJobs((x) => x.flatMap((j) => (j.key === key ? fn(j) : [j])));
   const [history, setHistory] = useState({ loading: false, next: null, keepDays: 30, error: '' });
   const [confirmDelete, setConfirmDelete] = useState(null);
+  // 圖層：layers[jobKey] = { loading, items: [{ id, index, url, visible }] }；canvasView：image（原圖）／layers（圖層疊合）
+  const [layers, setLayers] = useState({});
+  const [layerDialog, setLayerDialog] = useState(null); // { layers, elements, image_size }
+  const [layerBusy, setLayerBusy] = useState(false);
+  const [canvasView, setCanvasView] = useState('image');
 
   // 生成紀錄：進入頁面載入最近 30 筆；「載入更多」往前載入（已在畫面上的不重複）
   const loadHistory = async (before = null) => {
@@ -221,17 +228,51 @@ export default function ImageStudioPage({ api }) {
   };
 
   const current = jobs.find((j) => j.key === selected) || jobs.find((j) => j.status === 'completed') || null;
+  const currentLayers = current ? layers[current.key] : null;
+  // 選取已保存的圖時，載入它之前拆好的圖層（每張只載入一次）
+  useEffect(() => {
+    if (!current?.historyId || layers[current.key] || !api.imageStudio.layers) return;
+    const key = current.key;
+    setLayers((x) => ({ ...x, [key]: { loading: true, items: [] } }));
+    api.imageStudio.layers(current.historyId)
+      .then((r) => setLayers((x) => ({ ...x, [key]: { loading: false, items: r.layers.map((l) => ({ ...l, visible: true })) } })))
+      .catch(() => setLayers((x) => ({ ...x, [key]: { loading: false, items: [] } })));
+  }, [current?.key, current?.historyId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setCanvasView(currentLayers?.items?.length ? canvasView : 'image'); }, [current?.key]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 圖層拆分：比例取最接近原圖的；原圖傳網址（已保存的簽名網址、Higgsfield 網址）或 data URL（上傳的圖）
+  const createLayers = async () => {
+    const src = current; const opt = layerDialog;
+    if (!src?.imageUrl || !opt || layerBusy) return;
+    setLayerDialog(null); setLayerBusy(true);
+    try {
+      const img = new Image(); img.src = src.imageUrl; await img.decode().catch(() => {});
+      const r = await api.imageStudio.layersCreate({
+        sourceId: src.historyId || null, ...(src.imageUrl.startsWith('data:') ? { dataUrl: src.imageUrl } : { imageUrl: src.imageUrl }),
+        layers: opt.layers, elements: opt.elements.trim(), image_size: opt.image_size, aspect_ratio: nearestRatio(img.naturalWidth, img.naturalHeight), thinking_level: 'medium',
+      });
+      setLayers((x) => ({ ...x, [src.key]: { loading: false, items: r.layers.map((l) => ({ ...l, visible: true })) } }));
+      setCanvasView('layers');
+      toast(`已拆成 ${r.layers.length} 層（約 ${usd(Number(r.usd))}）`);
+    } catch (e) { toast(e.message, 'error'); } finally { setLayerBusy(false); }
+  };
+  const toggleLayer = (idx) => setLayers((x) => ({ ...x, [current.key]: { ...x[current.key], items: x[current.key].items.map((l) => (l.index === idx ? { ...l, visible: !l.visible } : l)) } }));
   const addAsRef = async (j) => {
     if (!j?.imageUrl) return;
     if (refs.length + (pose ? 1 : 0) >= model.maxRefs) { toast(`參考圖最多 ${model.maxRefs} 張`, 'warning'); return; }
     const id = newKey();
-    const local = j.imageUrl.startsWith('data:'); // 去背結果、上傳的圖片：先上傳到 Higgsfield 取得網址
+    let local = j.imageUrl.startsWith('data:'); // 去背結果、上傳的圖片：先上傳到 Higgsfield 取得網址
+    // 網址圖若是 WEBP（Kling 只收 JPG／PNG）：先抓下來轉成 PNG 再上傳；抓不到時沿用原網址
+    let srcUrl = j.imageUrl;
+    if (!local) {
+      try { const blob = await (await fetch(j.imageUrl)).blob(); if (blob.type === 'image/webp') { srcUrl = (await prepareImage(blob)).dataUrl; local = true; } } catch { /* 沿用原網址 */ }
+    }
     setRefs((x) => [...x, { id, preview: j.imageUrl, url: local ? null : j.imageUrl, uploading: local, error: '' }]);
     setMode('character'); toast('已加入角色參考圖');
     if (local) {
       try {
         // 大圖（Nano Banana 3 成果、去背結果）先縮到長邊 2048，避免超過上傳上限 8 MB
-        const img = await shrinkDataUrl(j.imageUrl);
+        const img = await shrinkDataUrl(srcUrl);
         const r = await api.imageStudio.upload(img.dataUrl, img.type);
         setRefs((x) => x.map((y) => (y.id === id ? { ...y, preview: img.dataUrl, url: r.url, uploading: false, width: img.width, height: img.height } : y)));
       } catch (e) { setRefs((x) => x.map((y) => (y.id === id ? { ...y, uploading: false, error: e.message } : y))); toast(`上傳失敗：${e.message}`, 'error'); }
@@ -285,7 +326,7 @@ export default function ImageStudioPage({ api }) {
     const a = document.createElement('a'); a.href = href; a.download = fileName(j); document.body.appendChild(a); a.click(); a.remove();
     if (revoke) setTimeout(() => URL.revokeObjectURL(href), 10_000);
   };
-  const fileName = (j) => `${j.kind === 'cutout' ? 'cutout' : 'image'}-${new Date(j.createdAt).toISOString().slice(0, 19).replace(/[-:T]/g, '')}.png`;
+  const fileName = (j) => `${j.kind === 'cutout' ? 'cutout' : j.kind === 'layer' ? `layer${j.index}` : 'image'}-${new Date(j.createdAt).toISOString().slice(0, 19).replace(/[-:T]/g, '')}.png`;
   const pendingCount = jobs.filter(isPending).length;
 
   // ── 左欄：模式、模型與參數 ──
@@ -380,13 +421,19 @@ export default function ImageStudioPage({ api }) {
           '& .MuiButton-startIcon': { m: { xs: 0, sm: '0 6px 0 -2px' } } }}>
           <Tooltip describeChild title="上傳圖片到畫布，可直接去背或延伸"><Button size="small" startIcon={<UploadFileOutlined />} onClick={() => uploadInput.current?.click()}>上傳</Button></Tooltip>
           <Tooltip describeChild title={current?.kind === 'cutout' ? '這張已經去背' : 'Recraft 去背・每次 US$0.01'}><span><Button size="small" startIcon={bgBusy ? <CircularProgress size={16} /> : <ContentCutOutlined />} disabled={!current?.imageUrl || current?.kind === 'cutout' || bgBusy} onClick={removeBg}>{bgBusy ? '去背中' : '去背'}</Button></span></Tooltip>
-          <Tooltip describeChild title="拆分圖層（即將推出）"><span><Button size="small" startIcon={<LayersOutlined />} disabled>圖層</Button></span></Tooltip>
+          <Tooltip describeChild title="用 Nano Banana 3 拆成 3–6 層（背景＋各元素）"><span><Button size="small" startIcon={layerBusy ? <CircularProgress size={16} /> : <LayersOutlined />} disabled={!current?.imageUrl || layerBusy} onClick={() => setLayerDialog({ layers: 'auto', elements: '', image_size: '1K' })}>{layerBusy ? '拆分中' : '圖層'}</Button></span></Tooltip>
           <Tooltip describeChild title="加入角色參考圖，繼續延伸設計"><span><Button size="small" startIcon={<ReplayOutlined />} disabled={!current?.imageUrl} onClick={() => addAsRef(current)}>延伸</Button></span></Tooltip>
           <Button size="small" startIcon={<FileDownloadOutlined />} disabled={!current?.imageUrl} onClick={() => download(current)}>下載</Button>
         </Box>
         <input ref={uploadInput} type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={(e) => { uploadToCanvas(e.target.files?.[0]); e.target.value = ''; }} />
       </Stack>
-      {current?.kind === 'cutout' && source?.imageUrl && (
+      {currentLayers?.items?.length > 0 && (
+        <ToggleButtonGroup exclusive size="small" value={canvasView} onChange={(_, v) => v && setCanvasView(v)} aria-label="畫布顯示" sx={{ mb: 1.5, alignSelf: 'flex-start', '& .MuiToggleButton-root': { px: 1.5, py: 0.25, fontSize: 13 } }}>
+          <ToggleButton value="image">原圖</ToggleButton>
+          <ToggleButton value="layers">圖層（{currentLayers.items.length}）</ToggleButton>
+        </ToggleButtonGroup>
+      )}
+      {current?.kind === 'cutout' && source?.imageUrl && canvasView !== 'layers' && (
         <ToggleButtonGroup exclusive size="small" value={view} onChange={(_, v) => v && setView(v)} aria-label="去背檢視方式" sx={{ mb: 1.5, alignSelf: 'flex-start', '& .MuiToggleButton-root': { px: 1.5, py: 0.25, fontSize: 13 } }}>
           <ToggleButton value="result">去背結果</ToggleButton>
           <ToggleButton value="compare">與原圖對照</ToggleButton>
@@ -394,7 +441,15 @@ export default function ImageStudioPage({ api }) {
       )}
       <Box sx={{ flex: 1, borderRadius: 1, bgcolor: 'grey.50', display: 'flex', alignItems: 'center', justifyContent: 'center', p: 2, minHeight: 300,
         backgroundImage: 'linear-gradient(45deg,#eee 25%,transparent 25%),linear-gradient(-45deg,#eee 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#eee 75%),linear-gradient(-45deg,transparent 75%,#eee 75%)', backgroundSize: '20px 20px', backgroundPosition: '0 0,0 10px,10px -10px,-10px 0' }}>
-        {current?.imageUrl && current.kind === 'cutout' && view === 'compare' && source?.imageUrl ? (
+        {canvasView === 'layers' && currentLayers?.items?.length ? (
+          // 圖層疊合：第 0 層（背景）撐出尺寸，其餘圖層全畫布疊在上面；隱藏的圖層不顯示
+          <Box sx={{ position: 'relative', maxWidth: '100%', lineHeight: 0 }} data-testid="is-layer-stack">
+            {currentLayers.items.map((l, i) => (
+              <Box key={l.index} component="img" src={l.url} alt={l.index === 0 ? '背景圖層' : `圖層 ${l.index}`}
+                sx={{ ...(i === 0 ? { position: 'relative' } : { position: 'absolute', inset: 0, width: '100%', height: '100%' }), maxWidth: '100%', maxHeight: { xs: 420, lg: 560 }, objectFit: 'contain', visibility: l.visible ? 'visible' : 'hidden' }} />
+            ))}
+          </Box>
+        ) : current?.imageUrl && current.kind === 'cutout' && view === 'compare' && source?.imageUrl ? (
           <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5, width: '100%', alignItems: 'end' }} data-testid="is-compare">
             {[['原圖', source.imageUrl], ['去背', current.imageUrl]].map(([label, src]) => (
               <Stack key={label} alignItems="center" gap={0.75} minWidth={0}>
@@ -405,8 +460,8 @@ export default function ImageStudioPage({ api }) {
           </Box>
         ) : current?.imageUrl ? (
           <Box component="img" src={current.imageUrl} alt={current.kind === 'cutout' ? '去背結果' : '生成成果'} data-testid="is-canvas-image" sx={{ maxWidth: '100%', maxHeight: { xs: 420, lg: 560 }, objectFit: 'contain', borderRadius: 1, boxShadow: current.kind === 'cutout' ? 0 : 1 }} />
-        ) : bgBusy || pendingCount ? (
-          <Stack alignItems="center" gap={1.5}><CircularProgress /><Typography fontSize={14} color="text.secondary">{bgBusy ? '去背中…' : '生成中，通常需要 10–60 秒'}</Typography></Stack>
+        ) : bgBusy || layerBusy || pendingCount ? (
+          <Stack alignItems="center" gap={1.5}><CircularProgress /><Typography fontSize={14} color="text.secondary">{bgBusy ? '去背中…' : layerBusy ? '拆分圖層中，約需 30 秒到 2 分鐘' : '生成中，通常需要 10–60 秒'}</Typography></Stack>
         ) : (
           <Stack alignItems="center" gap={1} color="text.disabled"><ImageOutlined sx={{ fontSize: 48 }} /><Typography fontSize={14}>生成的圖片會顯示在這裡</Typography></Stack>
         )}
@@ -418,7 +473,23 @@ export default function ImageStudioPage({ api }) {
   const right = (
     <Stack gap={2} component="aside" aria-label="圖層與紀錄">
       <Paper variant="outlined" sx={{ borderRadius: 1.5, p: 2 }}>
-        <Section title="圖層"><Typography fontSize={13} color="text.disabled">拆分圖層後可在這裡顯示、排序與匯出圖層（即將推出）</Typography></Section>
+        <Section title={`圖層${currentLayers?.items?.length ? `（${currentLayers.items.length}）` : ''}`}
+          extra={currentLayers?.items?.length > 1 && <Button size="small" onClick={() => currentLayers.items.forEach((l, i) => setTimeout(() => download({ imageUrl: l.url, kind: 'layer', index: l.index, createdAt: current.createdAt }), i * 400))}>全部下載</Button>}>
+          {layerBusy ? <Stack direction="row" alignItems="center" gap={1}><CircularProgress size={16} /><Typography fontSize={13} color="text.secondary">拆分中…</Typography></Stack>
+            : currentLayers?.loading ? <CircularProgress size={16} />
+              : currentLayers?.items?.length ? (
+                <Stack gap={0.75} data-testid="is-layers">
+                  {[...currentLayers.items].reverse().map((l) => (
+                    <Stack key={l.index} direction="row" alignItems="center" gap={1}>
+                      <Box component="img" src={l.url} alt="" sx={{ width: 40, height: 40, objectFit: 'contain', borderRadius: 0.5, border: 1, borderColor: 'divider', bgcolor: 'grey.100', opacity: l.visible ? 1 : 0.4 }} />
+                      <Typography fontSize={13} sx={{ flex: 1 }} color={l.visible ? 'text.primary' : 'text.disabled'}>{l.index === 0 ? '背景' : `圖層 ${l.index}`}</Typography>
+                      <IconButton size="small" aria-label={`${l.visible ? '隱藏' : '顯示'}${l.index === 0 ? '背景' : `圖層 ${l.index}`}`} onClick={() => { toggleLayer(l.index); setCanvasView('layers'); }}>{l.visible ? <VisibilityOutlined fontSize="small" /> : <VisibilityOffOutlined fontSize="small" />}</IconButton>
+                      <IconButton size="small" aria-label={`下載${l.index === 0 ? '背景' : `圖層 ${l.index}`}`} onClick={() => download({ imageUrl: l.url, kind: 'layer', index: l.index, createdAt: current.createdAt })}><FileDownloadOutlined fontSize="small" /></IconButton>
+                    </Stack>
+                  ))}
+                </Stack>
+              ) : <Typography fontSize={13} color="text.disabled">{current?.imageUrl ? '按「圖層」把這張圖拆成背景與各元素（3–6 層）' : '選擇圖片後可拆分圖層'}</Typography>}
+        </Section>
       </Paper>
       <Paper variant="outlined" sx={{ borderRadius: 1.5, p: 2 }}>
         <Section title="圖片屬性">
@@ -479,9 +550,27 @@ export default function ImageStudioPage({ api }) {
       <Box sx={{ px: { xs: 1.5, sm: 2, md: 3 }, pb: 6, display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', lg: '320px minmax(0, 1fr) 280px' }, alignItems: 'start' }}>
         {left}{center}{right}
       </Box>
+      <Dialog open={!!layerDialog} onClose={() => setLayerDialog(null)} maxWidth="xs" fullWidth>
+        <DialogTitle>拆分圖層</DialogTitle>
+        {layerDialog && (
+          <DialogContent>
+            <Stack gap={2} pt={1}>
+              <Select label="拆成幾層" value={layerDialog.layers} onChange={(v) => setLayerDialog({ ...layerDialog, layers: v })} options={LAYER_COUNTS} />
+              <TextField label="要分離的元素（選填）" placeholder="例：角色、帽子、標題文字" size="small" value={layerDialog.elements} onChange={(e) => setLayerDialog({ ...layerDialog, elements: e.target.value.slice(0, 300) })}
+                helperText="列出元素會拆得比較乾淨；第 0 層固定是補畫後的背景" />
+              <Select label="解析度" value={layerDialog.image_size} onChange={(v) => setLayerDialog({ ...layerDialog, image_size: v })} options={LAYER_SIZES} />
+              <Typography fontSize={13} color="text.secondary" data-testid="is-layer-estimate">
+                {(() => { const [a, b] = layerCost(layerDialog.layers, layerDialog.image_size); return a === b ? `預估 ${usd(a)}（每層算一張圖）` : `預估 ${usd(a)}–${usd(b)}（依實際層數，每層算一張圖）`; })()}
+              </Typography>
+              <Typography fontSize={12} color="text.disabled">使用 Nano Banana 3（Google Gemini）；背景層為重新補畫，文字會變成圖片。</Typography>
+            </Stack>
+          </DialogContent>
+        )}
+        <DialogActions><Button color="inherit" onClick={() => setLayerDialog(null)}>取消</Button><Button variant="contained" onClick={createLayers}>開始拆分</Button></DialogActions>
+      </Dialog>
       <Dialog open={!!confirmDelete} onClose={() => setConfirmDelete(null)} maxWidth="xs" fullWidth>
         <DialogTitle>刪除這張圖？</DialogTitle>
-        <DialogContent><Typography fontSize={14}>圖片與生成紀錄會一併刪除，無法復原。</Typography></DialogContent>
+        <DialogContent><Typography fontSize={14}>圖片、生成紀錄與它的圖層會一併刪除，無法復原。</Typography></DialogContent>
         <DialogActions><Button color="inherit" onClick={() => setConfirmDelete(null)}>取消</Button><Button color="error" variant="contained" onClick={() => removeSaved(confirmDelete)}>刪除</Button></DialogActions>
       </Dialog>
     </Box>

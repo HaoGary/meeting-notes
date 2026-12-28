@@ -34,20 +34,52 @@ async function fetchRefImages(urls: string[]) {
     const buf = new Uint8Array(await res.arrayBuffer());
     total += buf.length;
     if (total > 18 * 1024 * 1024) throw new ApiError(422, '參考圖合計超過 18 MB，請減少張數', 'REF_TOO_LARGE');
-    let bin = ''; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
-    out.push({ type: 'image', mime_type: type, data: btoa(bin) });
+    out.push({ type: 'image', mime_type: type, data: toB64(buf) });
   }
   return out;
 }
 
-export async function generate(input: Record<string, unknown>) {
-  const refs = await fetchRefImages((input.image_urls as string[]) || []);
+const toB64 = (buf: Uint8Array) => { let bin = ''; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000)); return btoa(bin); };
+
+function requestBody(content: unknown[], input: Record<string, unknown>, background = true) {
   const responseFormat: Record<string, unknown> = { type: 'image', mime_type: 'image/png' };
   if (input.aspect_ratio) responseFormat.aspect_ratio = input.aspect_ratio;
   if (input.image_size) responseFormat.image_size = input.image_size;
-  if (input.background) responseFormat.background = input.background;
-  const body: Record<string, unknown> = { model: 'gemini-nano-banana-3', input: [{ type: 'text', text: input.prompt }, ...refs], response_format: responseFormat };
+  if (background && input.background) responseFormat.background = input.background;
+  const body: Record<string, unknown> = { model: 'gemini-nano-banana-3', input: content, response_format: responseFormat };
   if (input.thinking_level) body.generation_config = { thinking_level: input.thinking_level };
+  return body;
+}
+
+export async function generate(input: Record<string, unknown>) {
+  const refs = await fetchRefImages((input.image_urls as string[]) || []);
+  return interact(requestBody([{ type: 'text', text: input.prompt }, ...refs], input));
+}
+
+// 圖層拆分（官方 Layer decomposition）：第 0 層為補畫後的背景，其後為各前景元素（透明背景、位置與原圖相同）
+// 依官方建議：原圖放在前面、比例與原圖相同、明確列出要分離的元素、不設 background（否則背景層也會變透明）
+export function layerPrompt(count: number | null, elements: string[]) {
+  const rule = 'keeping every element at its EXACT original pixel coordinates and scale (do not re-center, enlarge, or crop any layer)';
+  const ISO = 'isolated at its exact original position and size on a transparent background';
+  const bg = '(1) the clean, fully inpainted background with all foreground subjects and text removed';
+  if (count) {
+    const named = elements.slice(0, count - 1).map((e, i) => `(${i + 2}) the ${e} ${ISO}`);
+    const rest = count - 1 - named.length;
+    const tail = rest > 0 ? [`${named.length ? 'and ' : 'then '}the remaining main foreground elements in ${rest} more layer${rest > 1 ? 's' : ''}, one element or group per layer, each ${ISO}`] : [];
+    return `Decompose this image into ${count} separate full-canvas registered layers, ${rule}: ${[bg, ...named, ...tail].join(', ')}.`;
+  }
+  const list = elements.length ? ` Separate these elements into their own layers: ${elements.join(', ')}.` : '';
+  return `Decompose this image into 3 to 6 separate full-canvas registered layers, ${rule}: ${bg}, then one layer per main foreground element or group (characters, props, text), each ${ISO}.${list}`;
+}
+
+export async function decompose(source: { bytes: Uint8Array; mime: string }, input: Record<string, unknown>) {
+  const elements = String(input.elements || '').split(/[、,，;；\n]+/).map((x) => x.trim()).filter(Boolean).slice(0, 5);
+  const count = input.layers && input.layers !== 'auto' ? Number(input.layers) : null;
+  const content = [{ type: 'image', mime_type: source.mime, data: toB64(source.bytes) }, { type: 'text', text: layerPrompt(count, elements) }];
+  return interact(requestBody(content, input, false));
+}
+
+async function interact(body: Record<string, unknown>) {
   let res: Response;
   try {
     res = await fetch(GEMINI_URL, {
