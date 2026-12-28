@@ -1,11 +1,13 @@
 // AI 圖像工作室：Higgsfield API 代理
 // POST /functions/v1/image-studio   JSON { action, ... }
-// action：verify（憑證＋預估）、upload（參考圖上傳）、estimate、submit（送出生成，立即回傳 request_id）、status、cancel、remove_bg（去背，Recraft）
+// action：verify（憑證＋預估）、upload（參考圖上傳）、estimate、submit（送出生成，立即回傳 request_id）、status、cancel、remove_bg（去背，Recraft）、
+//         reconcile（補查尚未完成的請求狀態，平台費用頁同步前呼叫）
 //
 // - 金鑰存在 Supabase Secrets：HF_API_KEY_SECRET（完整金鑰，格式 KEY_ID:KEY_SECRET），只在伺服器端使用，不回傳、不寫入日誌
 // - 依官方文件：Authorization: Key <KEY_ID>:<KEY_SECRET>；Base URL https://api.higgsfield.ai
 //   預估費用 POST /estimate/{model}（與生成相同參數，回傳 USD）；生成為非同步：送出 → request_id → GET /requests/{id}/status
 //   failed、nsfw 不收費；只有 queued 可取消；送出時帶 Idempotency-Key 避免重送造成重複扣費
+// - 使用紀錄：每次生圖、去背寫一筆 image_studio_usage（平台費用自動估算用）；寫入失敗不影響生成，只記錄錯誤名稱
 // - 權限：Supabase 服務金鑰（Dashboard 測試用），或具「權限管理」（system.permissions）的系統管理者
 // - 開放模型：Muse Image 2.0、Grok Imagine 2.0、Seedream 5.0 Pro、Kling Image 4.0（文字生圖與多參考圖編輯；Kling 另有一次 2–10 張的系列模式）、Recraft V4.1／V4.1 Pro（僅文字生圖）；生成紀錄、額度、Storage 待資料庫規劃確認後再加
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -147,6 +149,21 @@ async function authorize(req: Request) {
   return { by: 'user', userId: auth.user.id };
 }
 
+// ── 使用紀錄（image_studio_usage）：失敗不擋生成 ──
+const TERMINAL = ['completed', 'failed', 'nsfw', 'canceled'];
+async function logUsage(row: Record<string, unknown>) {
+  const { error } = await admin.from('image_studio_usage').insert(row);
+  if (error) console.error('image-studio usage insert failed', error.code);
+}
+async function updateUsage(requestId: string, status: string, error?: unknown) {
+  if (!status) return;
+  const patch: Record<string, unknown> = { status };
+  if (TERMINAL.includes(status)) patch.finished_at = new Date().toISOString();
+  if (error) patch.error = String(typeof error === 'string' ? error : JSON.stringify(error)).slice(0, 300);
+  const { error: e } = await admin.from('image_studio_usage').update(patch).eq('request_id', requestId).neq('status', status);
+  if (e) console.error('image-studio usage update failed', e.code);
+}
+
 const estimate = async (model: string, input: Record<string, unknown>) => {
   const d = await hf(`/estimate/${model}`, { method: 'POST', body: input });
   const usd = d?.usd ?? d?.cost ?? d?.price ?? null;
@@ -157,7 +174,8 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   try {
     if (req.method !== 'POST') throw new ApiError(405, '只接受 POST', 'METHOD');
-    await authorize(req);
+    const who = await authorize(req);
+    const userId = (who as { userId?: string }).userId ?? null;
     const body = await req.json().catch(() => ({}));
     const action = String(body.action || 'verify');
 
@@ -197,8 +215,13 @@ Deno.serve(async (req) => {
       const input = validateInput(model, body.input || {});
       const idem = String(body.idempotencyKey || '');
       if (!/^[\w-]{8,64}$/.test(idem)) throw new ApiError(422, '缺少 idempotencyKey', 'BAD_IDEMPOTENCY');
+      // 送出前先取得官方預估金額（不收費），作為平台費用的估算依據
+      const est = await estimate(model, input).catch(() => ({ usd: null }));
       const sub = await hf(`/${model}`, { method: 'POST', body: input, headers: { 'Idempotency-Key': idem } });
       if (!sub?.request_id) throw new ApiError(502, 'Higgsfield 沒有回傳 request_id', 'HF_FORMAT');
+      const usdNum = est.usd == null ? null : Number(est.usd);
+      await logUsage({ user_id: userId, kind: 'generate', provider: 'higgsfield', model, request_id: String(sub.request_id), images: Number(input.series_amount) || 1,
+        est_usd: Number.isFinite(usdNum) ? usdNum : null, status: TERMINAL.includes(sub.status) || sub.status === 'in_progress' ? sub.status : 'queued' });
       return json(200, { ok: true, requestId: sub.request_id, status: sub.status || 'queued', expiresAfter: sub.expires_after ?? null });
     }
 
@@ -210,6 +233,7 @@ Deno.serve(async (req) => {
         if (e instanceof ApiError && e.code === 'HF_INPUT') throw new ApiError(409, '已開始處理，無法取消', 'CANNOT_CANCEL');
         throw e;
       }
+      await updateUsage(id, 'canceled');
       return json(200, { ok: true, requestId: id, status: 'canceled' });
     }
 
@@ -243,6 +267,7 @@ Deno.serve(async (req) => {
       let out: any = null; try { out = JSON.parse(text); } catch { out = null; }
       const b64 = out?.image?.b64_json;
       if (typeof b64 !== 'string' || !b64) throw new ApiError(502, 'Recraft 回傳格式不正確', 'RECRAFT_FORMAT');
+      await logUsage({ user_id: userId, kind: 'remove_bg', provider: 'recraft', model: 'recraft/remove-background', images: 1, est_usd: 0.01, status: 'completed', finished_at: new Date().toISOString() });
       return json(200, { ok: true, dataUrl: `data:image/png;base64,${b64}`, credits: out.credits ?? null, usd: '0.01' });
     }
 
@@ -250,10 +275,27 @@ Deno.serve(async (req) => {
       const id = String(body.requestId || '');
       if (!/^[0-9a-f-]{36}$/i.test(id)) throw new ApiError(422, 'requestId 格式不正確', 'BAD_ID');
       const st = await hf(`/requests/${id}/status`);
+      await updateUsage(id, String(st?.status || ''), st?.error);
       return json(200, { ok: st?.status === 'completed', requestId: id, status: st?.status, imageUrl: st?.images?.[0]?.url ?? null, imageUrls: Array.isArray(st?.images) ? st.images.map((x: any) => x?.url).filter(Boolean) : [], error: st?.error ?? null, expiresAt: st?.expires_at ?? null });
     }
 
-    throw new ApiError(400, '不支援的 action（verify、upload、estimate、submit、status、cancel、remove_bg）', 'BAD_ACTION');
+    // 補查：使用者離開頁面時請求可能停在 queued／in_progress；查 30 秒前、7 天內（Higgsfield 保留期）的未完成請求，每次最多 20 筆
+    if (action === 'reconcile') {
+      const now = Date.now();
+      const { data: rows, error } = await admin.from('image_studio_usage').select('request_id')
+        .in('status', ['queued', 'in_progress']).not('request_id', 'is', null)
+        .lt('created_at', new Date(now - 30_000).toISOString()).gt('created_at', new Date(now - 7 * 864e5).toISOString())
+        .order('created_at').limit(20);
+      if (error) throw new ApiError(500, '讀取使用紀錄失敗', 'DB_ERROR');
+      let updated = 0;
+      for (const r of rows ?? []) {
+        try { const st = await hf(`/requests/${r.request_id}/status`); if (st?.status) { await updateUsage(r.request_id, String(st.status), st.error); updated++; } }
+        catch { /* 單筆查詢失敗，下次再查 */ }
+      }
+      return json(200, { ok: true, checked: rows?.length ?? 0, updated });
+    }
+
+    throw new ApiError(400, '不支援的 action（verify、upload、estimate、submit、status、cancel、remove_bg、reconcile）', 'BAD_ACTION');
   } catch (e) {
     const err = e instanceof ApiError ? e : new ApiError(500, '伺服器錯誤，請稍後再試', 'INTERNAL');
     if (!(e instanceof ApiError)) console.error('image-studio internal error', (e as Error)?.name);

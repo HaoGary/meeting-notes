@@ -128,3 +128,36 @@ test('AI 圖像工作室：Kling 2 張以上改為系列一次生成（預估為
   await expect(page.getByLabel('AI 模型')).toHaveText('Muse Image 2.0');
   errors.assertNone();
 });
+
+test('AI 圖像工作室：生圖與去背會記入平台費用（Higgsfield 依預估金額、去背併入 Recraft）', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, 'image-studio');
+  await page.getByRole('button', { name: '文字生圖' }).click();
+  await page.getByLabel('AI 模型').click(); await page.getByRole('option', { name: 'Kling Image 4.0' }).click();
+  await page.getByLabel('提示詞').fill('海邊咖啡店');
+  await page.getByLabel('生成數量').click(); await page.getByRole('option', { name: '3 張' }).click();
+  await expect(page.getByTestId('is-estimate')).toContainText('US$0.189');
+  await page.getByRole('button', { name: '生成 3 張' }).click();
+  await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(3, { timeout: 15_000 });
+  await page.getByRole('button', { name: '去背', exact: true }).click();
+  await expect(page.getByTestId('is-compare')).toBeVisible();
+  // 平台費用：進入頁面時自動同步
+  await page.locator('[aria-label="主選單"]').getByText('平台費用管理').click();
+  const table = page.locator('table');
+  // 依模型篩選（當天示範資料多，避免分頁）
+  await expect(async () => {
+    await page.getByRole('combobox', { name: 'AI 模型' }).click();
+    await page.getByRole('option', { name: 'kling-image/v4.0/text-to-image/series' }).click({ timeout: 1000 });
+  }).toPass();
+  const hf = table.locator('tr', { hasText: 'AI 圖像工作室生圖' });
+  await expect(hf).toHaveCount(1);
+  await expect(hf).toContainText('Higgsfield');
+  await expect(hf).toContainText('kling-image/v4.0/text-to-image/series');
+  await expect(hf).toContainText('0.189');
+  await expect(async () => {
+    await page.getByRole('combobox', { name: 'AI 模型' }).click();
+    await page.getByRole('option', { name: 'Recraft Remove Background' }).click({ timeout: 1000 });
+  }).toPass();
+  await expect(table.locator('tr', { hasText: 'AI 圖像工作室去背' })).toContainText('Recraft');
+  errors.assertNone();
+});

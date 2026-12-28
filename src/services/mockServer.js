@@ -538,6 +538,10 @@ export function createApi(getToken, { onUnauthorized } = {}) {
           await delay(200); await guard();
           if (!String(input?.prompt || '').trim()) throw new ApiError(422, '提示詞需為 1–4000 字', { code: 'BAD_PROMPT' });
           const requestId = crypto.randomUUID(); jobs.set(requestId, { at: Date.now(), input, canceled: false });
+          // 使用紀錄（與正式版 image_studio_usage 相同概念，平台費用估算用）
+          const est = await this.estimate(model, input);
+          db.imageStudioUsage = [...(db.imageStudioUsage || []), { requestId, kind: 'generate', model, images: Number(input?.series_amount) || 1, usd: Number(est.estimate.usd), status: 'queued', at: Date.now() }];
+          persist();
           return { ok: true, requestId, status: 'queued', preview: true };
         },
         async status(requestId) {
@@ -548,20 +552,27 @@ export function createApi(getToken, { onUnauthorized } = {}) {
           if (t < 800) return { ok: false, requestId, status: 'queued', imageUrl: null };
           if (t < 1800) return { ok: false, requestId, status: 'in_progress', imageUrl: null };
           const urls = Array.from({ length: Number(j.input?.series_amount) || 1 }, (_, i) => demo({ ...j.input, prompt: `${j.input.prompt}#${i}` }));
+          const rec = (db.imageStudioUsage || []).find((x) => x.requestId === requestId);
+          if (rec && rec.status !== 'completed') { rec.status = 'completed'; persist(); }
           return { ok: true, requestId, status: 'completed', imageUrl: urls[0], imageUrls: urls, preview: true };
         },
         // 去背示範：回傳透明背景的示範圖
         async removeBg({ imageUrl, dataUrl }) {
           await delay(600); await guard();
           if (!imageUrl && !dataUrl) throw new ApiError(422, '沒有收到圖片', { code: 'NO_IMAGE' });
+          db.imageStudioUsage = [...(db.imageStudioUsage || []), { kind: 'remove_bg', model: 'recraft/remove-background', images: 1, usd: 0.01, status: 'completed', at: Date.now() }];
+          persist();
           const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><circle cx="256" cy="256" r="128" fill="hsl(250,70%,55%)"/><text x="50%" y="488" font-size="20" text-anchor="middle" fill="#555">預覽模式去背示範</text></svg>';
           return { ok: true, dataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`, usd: '0.01', preview: true };
         },
+        async reconcile() { await delay(50); await guard(); return { ok: true, checked: 0, updated: 0, preview: true }; },
         async cancel(requestId) {
           await delay(100); await guard();
           const j = jobs.get(requestId); if (!j) throw new ApiError(404, '找不到這個請求');
           if (Date.now() - j.at >= 800) throw new ApiError(409, '已開始處理，無法取消', { code: 'CANNOT_CANCEL' });
-          j.canceled = true; return { ok: true, requestId, status: 'canceled' };
+          j.canceled = true;
+          const rec = (db.imageStudioUsage || []).find((x) => x.requestId === requestId); if (rec) { rec.status = 'canceled'; persist(); }
+          return { ok: true, requestId, status: 'canceled' };
         },
       };
     })(),

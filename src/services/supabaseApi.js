@@ -585,6 +585,7 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
         status: (requestId) => call('status', { requestId }),
         cancel: (requestId) => call('cancel', { requestId }),
         removeBg: ({ imageUrl, dataUrl }) => call('remove_bg', imageUrl ? { imageUrl } : { dataUrl }), // 去背（Recraft，每次 US$0.01）
+        reconcile: () => call('reconcile'), // 補查未完成請求的狀態（平台費用同步前）
       };
     })(),
 

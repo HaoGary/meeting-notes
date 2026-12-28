@@ -109,10 +109,12 @@ export default function CostsPage({ api }) {
   const loadMeta = useCallback(() => Promise.all([api.costs.services().then(setServices), api.costs.models().then(setModels)]), [api]);
   const fail = (e) => setError(loadErrorMessage(e, { forbidden: '只有系統管理員可以查看平台費用。', fallback: '讀取費用資料失敗' }));
 
-  // 進入頁面先同步自動計算的費用（Recraft），再讀取總覽
+  // 進入頁面先同步自動計算的費用（Recraft、OpenAI、Serper、Tavily、Higgsfield），再讀取總覽
+  // 圖像工作室：先補查使用者離開頁面時尚未完成的請求（失敗不影響其他費用）
   useEffect(() => {
     let alive = true;
     (async () => {
+      try { await api.imageStudio?.reconcile?.(); } catch { /* 略過 */ }
       try { await api.costs.sync(); } catch (e) { if (e.status === 403) { fail(e); return; } }
       if (!alive) return;
       Promise.all([loadOverview(), loadMeta()]).catch(fail);

@@ -10,6 +10,7 @@ const uid = () => `c${Math.random().toString(36).slice(2, 10)}`;
 export function buildCostSeed(now = Date.now()) {
   const services = [
     { id: 'recraft', name: 'Recraft', category: 'third_party', billing: 'usage', currency: 'USD', unitPrice: 0.01, unitLabel: '次', autoSource: 'recraft_vectorize', note: 'AI 圖片向量化；自動依使用紀錄估算', active: true },
+    { id: 'higgsfield', name: 'Higgsfield', category: 'ai_model', billing: 'usage', currency: 'USD', unitPrice: null, unitLabel: '張', autoSource: 'higgsfield_image', note: 'AI 圖像工作室生圖；依生成紀錄的官方預估金額自動估算', active: true },
     { id: 'supabase', name: 'Supabase', category: 'database', billing: 'subscription', currency: 'USD', unitPrice: null, unitLabel: '月', autoSource: null, note: '資料庫、驗證、Edge Functions；請依帳單登錄', active: true },
     { id: 'github-pages', name: 'GitHub Pages', category: 'hosting', billing: 'subscription', currency: 'USD', unitPrice: null, unitLabel: '月', autoSource: null, note: '網站主機（目前免費）', active: true },
     { id: 'claude-api', name: 'Claude API（示範）', category: 'ai_model', billing: 'usage', currency: 'USD', unitPrice: null, unitLabel: '1M tokens', autoSource: null, note: '示範資料', active: true },
@@ -129,6 +130,18 @@ export function createCostsApi({ getDb, persist, me, delay, ApiError }) {
         }
       }
       c.syncRuns.push({ source: 'recraft_vectorize', ranAt: Date.now(), status: 'success', records: n, message: '依 AI 向量化使用紀錄估算', ranBy: u.id });
+      // AI 圖像工作室：去背併入 Recraft、生圖記在 Higgsfield（只算已完成；規則同正式版 sync_platform_costs）
+      const upsert = (ref, rec) => { const ex = c.records.find((r) => r.sourceRef === ref); if (ex) Object.assign(ex, rec, { updatedAt: Date.now() }); else c.records.push({ id: uid(), sourceRef: ref, tokens: null, status: 'estimated', source: 'auto', updatedAt: Date.now(), ...rec }); n += 1; };
+      const done = (db.imageStudioUsage || []).filter((x) => x.status === 'completed');
+      if (svc) {
+        const bg = {}; for (const x of done.filter((y) => y.kind === 'remove_bg')) { const d = iso(x.at); bg[d] = (bg[d] || 0) + 1; }
+        for (const [date, count] of Object.entries(bg)) upsert(`${svc.id}:bg:${date}`, { date, serviceId: svc.id, item: 'AI 圖像工作室去背', model: 'Recraft Remove Background', count, unitCost: svc.unitPrice, amount: +(count * (svc.unitPrice || 0)).toFixed(4), currency: svc.currency, note: '依圖像工作室使用紀錄估算（完成次數 × 單價），實際金額以 Recraft 帳單為準' });
+      }
+      const hf = c.services.find((s) => s.autoSource === 'higgsfield_image' && s.active);
+      if (hf) {
+        const g = {}; for (const x of done.filter((y) => y.kind === 'generate')) { const k = `${iso(x.at)}|${x.model}`; g[k] = g[k] || { count: 0, amount: 0 }; g[k].count += x.images; g[k].amount += x.usd || 0; }
+        for (const [k, v] of Object.entries(g)) { const [date, model] = k.split('|'); upsert(`${hf.id}:${date}:${model}`, { date, serviceId: hf.id, item: 'AI 圖像工作室生圖', model, count: v.count, unitCost: null, amount: +v.amount.toFixed(6), currency: 'USD', note: '依生成紀錄估算（送出時的官方預估金額，張數為圖片數），實際金額以 Higgsfield 帳單為準' }); }
+      }
       persist();
       return { records: n };
     },
