@@ -233,3 +233,19 @@ test('AI 圖像工作室：大圖加為參考圖前先縮小（長邊 2048）', 
   await expect.poll(() => ref.evaluate(async (img) => { await img.decode(); return [img.naturalWidth, img.naturalHeight]; })).toEqual([2048, 1365]);
   errors.assertNone();
 });
+
+test('AI 圖像工作室：延伸設計比例預設「自動（同參考圖）」、文字生圖預設 1:1；參考圖上傳失敗會提醒不會送出', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, 'image-studio');
+  await expect(page.getByLabel('圖片比例')).toHaveText('自動（同參考圖）');
+  await page.getByLabel('AI 模型').click(); await page.getByRole('option', { name: 'Nano Banana 3' }).click();
+  await expect(page.getByLabel('圖片比例')).toHaveText('自動（同參考圖）');
+  await page.getByRole('button', { name: '文字生圖' }).click();
+  await expect(page.getByLabel('圖片比例')).toHaveText('1:1');
+  await page.getByRole('button', { name: '延伸設計' }).click();
+  await page.evaluate(() => localStorage.setItem('mock.imageStudio.delays', JSON.stringify({ uploadFail: 1 })));
+  await page.locator('input[type=file][multiple]').setInputFiles({ name: 'fox.png', mimeType: 'image/png', buffer: png1 });
+  await expect(page.getByTestId('is-ref-warning')).toHaveText('1 張參考圖上傳失敗，不會送出；請移除後重新上傳');
+  await expect(page.getByRole('button', { name: /^生成/ })).toBeDisabled();
+  errors.assertNone();
+});

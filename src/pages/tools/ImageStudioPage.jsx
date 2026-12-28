@@ -18,7 +18,7 @@ import UploadFileOutlined from '@mui/icons-material/UploadFileOutlined';
 import PageHeader from '../../components/common/PageHeader';
 import { useToast } from '../../components/common/ui';
 import {
-  MODELS, modelsFor, maxCountOf, planRequests, refProblem, ACTIONS, EXPRESSIONS, VIEWS, SCENES, FRAMINGS, STYLES, characterPrompt, textPrompt, prepareImage, shrinkDataUrl, newKey,
+  MODELS, modelsFor, maxCountOf, defaultOf, buildParams, planRequests, refProblem, ACTIONS, EXPRESSIONS, VIEWS, SCENES, FRAMINGS, STYLES, characterPrompt, textPrompt, prepareImage, shrinkDataUrl, newKey,
 } from '../../features/image-studio/models';
 
 const TERMINAL = ['completed', 'failed', 'nsfw', 'canceled'];
@@ -58,7 +58,7 @@ export default function ImageStudioPage({ api }) {
   const [modelId, setModelId] = useState(MODELS[0].id);
   const available = modelsFor(mode); // Recraft 沒有參考圖編輯，只出現在「文字生圖」
   const model = available.find((m) => m.id === modelId) || available[0];
-  const [params, setParams] = useState(() => Object.fromEntries(Object.entries(model.params).map(([k, p]) => [k, p.default])));
+  const [params, setParams] = useState({}); // 使用者選過的值；沒選過的用模型（依模式）的預設值
   const [count, setCount] = useState(1);
   const [refs, setRefs] = useState([]); // { id, preview, url, uploading, error, width, height }
   const [pose, setPose] = useState(null);
@@ -75,15 +75,18 @@ export default function ImageStudioPage({ api }) {
   const replaceJob = (key, fn) => setJobs((x) => x.flatMap((j) => (j.key === key ? fn(j) : [j])));
 
   // 切換模型：只保留新模型支援的值（例如比例 1:1），其他改用該模型的預設值；不支援的參數不會送出
-  const eff = useMemo(() => Object.fromEntries(Object.entries(model.params).map(([k, p]) => [k, p.options.some(([v]) => v === params[k]) ? params[k] : p.default])), [model, params]);
+  // 延伸設計的比例預設「自動（同參考圖）」，文字生圖預設 1:1
+  const eff = useMemo(() => Object.fromEntries(Object.entries(model.params).map(([k, p]) => [k, p.options.some(([v]) => v === params[k]) ? params[k] : defaultOf(p, mode)])), [model, params, mode]);
 
-  const readyRefs = refs.filter((r) => r.url);
-  const imageUrls = [...readyRefs.map((r) => r.url), ...(pose?.url ? [pose.url] : [])].slice(0, model.maxRefs);
-  const prompt = mode === 'character' ? characterPrompt({ ...ch, hasPose: !!pose?.url }) : textPrompt(tx);
+  // 參考圖：角色圖在前、姿勢圖固定最後一張（超過上限時先減角色圖，不會把姿勢圖擠掉）
+  const readyRefs = refs.filter((r) => r.url).slice(0, Math.max(0, model.maxRefs - (pose?.url ? 1 : 0)));
+  const failedRefs = refs.filter((r) => r.error && !r.url).length + (pose?.error && !pose.url ? 1 : 0);
+  const imageUrls = [...readyRefs.map((r) => r.url), ...(pose?.url ? [pose.url] : [])];
+  const prompt = mode === 'character' ? characterPrompt({ ...ch, hasPose: !!pose?.url, refCount: readyRefs.length, refSyntax: model.refSyntax }) : textPrompt(tx);
   const n = Math.min(maxCountOf(model), Math.max(1, count));
   const plan = planRequests(model, mode, n); // Kling 2 張以上：系列模式一次請求；其他模型每張一個請求
   const endpoint = plan.endpoint;
-  const input = useMemo(() => ({ prompt, ...eff, ...(mode === 'character' ? { image_urls: imageUrls } : {}), ...(plan.series ? { series_amount: plan.perRequest } : {}) }), [prompt, eff, mode, imageUrls.join('|'), plan.series, plan.perRequest]); // eslint-disable-line react-hooks/exhaustive-deps
+  const input = useMemo(() => ({ prompt, ...buildParams(model, eff), ...(mode === 'character' ? { image_urls: imageUrls } : {}), ...(plan.series ? { series_amount: plan.perRequest } : {}) }), [prompt, model, eff, mode, imageUrls.join('|'), plan.series, plan.perRequest]); // eslint-disable-line react-hooks/exhaustive-deps
   const refIssue = mode === 'character' ? [...refs, ...(pose ? [pose] : [])].map((r) => refProblem(model, r)).find(Boolean) || '' : '';
   const canGenerate = mode === 'character' ? readyRefs.length > 0 && !refs.some((r) => r.uploading) && !pose?.uploading && !refIssue : tx.prompt.trim().length > 0;
 
@@ -300,6 +303,9 @@ export default function ImageStudioPage({ api }) {
           <Select label="生成數量" value={String(n)} onChange={(v) => setCount(Number(v))} options={Array.from({ length: maxCountOf(model) }, (_, i) => [String(i + 1), `${i + 1} 張`])} />
         </Box>
         <Stack gap={1}>
+          {mode === 'character' && failedRefs > 0 && (
+            <Typography fontSize={13} color="warning.main" data-testid="is-ref-warning">{failedRefs} 張參考圖上傳失敗，不會送出；請移除後重新上傳</Typography>
+          )}
           <Typography fontSize={13} color={est.error ? 'error.main' : 'text.secondary'} aria-live="polite" data-testid="is-estimate">
             {refIssue ? refIssue : !canGenerate ? (mode === 'character' ? '請先上傳角色參考圖' : '請輸入提示詞')
               : est.loading ? '預估費用中…' : est.error ? `無法預估：${est.error}`

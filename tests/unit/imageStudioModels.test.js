@@ -42,3 +42,30 @@ describe('Nano Banana 3 價目', () => {
     expect(modelById('nano-banana-3').params.image_size.options.map(([v]) => v)).toEqual(Object.keys(GEMINI_PRICE));
   });
 });
+
+describe('延伸設計：比例與參考圖標示', () => {
+  it('支援參考圖的模型都有「自動（同參考圖）」比例，延伸設計預設自動、文字生圖預設 1:1', async () => {
+    const { defaultOf, modelsFor: mf } = await import('../../src/features/image-studio/models');
+    for (const m of mf('character')) {
+      const ar = m.params.aspect_ratio;
+      expect(ar.options.map(([v]) => v)).toContain('auto');
+      expect(defaultOf(ar, 'character')).toBe('auto');
+      expect(defaultOf(ar, 'text')).toBe('1:1');
+    }
+  });
+  it('送出參數：Nano Banana 3 選自動時不送比例（官方預設跟參考圖同比例），其他模型送 auto', async () => {
+    const { buildParams } = await import('../../src/features/image-studio/models');
+    expect(buildParams(modelById('nano-banana-3'), { aspect_ratio: 'auto', image_size: '1K' })).toEqual({ image_size: '1K' });
+    expect(buildParams(modelById('kling-image-4.0'), { aspect_ratio: 'auto' })).toEqual({ aspect_ratio: 'auto' });
+  });
+  it('提示詞逐張說明角色圖與姿勢圖；Kling 使用官方 @image_n 寫法', async () => {
+    const { characterPrompt } = await import('../../src/features/image-studio/models');
+    const p = characterPrompt({ refCount: 2, hasPose: true });
+    expect(p).toContain('Images 1-2 show the character');
+    expect(p).toContain('Image 3 is only a pose reference');
+    const k = characterPrompt({ refCount: 2, hasPose: true, refSyntax: 'at' });
+    expect(k).toContain('@image_1 and @image_2 show the character');
+    expect(k).toContain('@image_3 is only a pose reference');
+    expect(characterPrompt({ refCount: 1, refSyntax: 'at' })).toContain('@image_1 shows the character');
+  });
+});

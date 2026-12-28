@@ -3,6 +3,9 @@
 // 新增模型時：在 Edge Function image-studio 的 MODELS 加上同一個 endpoint 的驗證，再在這裡加一筆。
 
 const opts = (list) => list.map((a) => [a, a]);
+// 延伸設計預設「自動」：輸出跟參考圖同比例，避免直式角色被塞進正方形而裁切、變形
+const AUTO_AR = ['auto', '自動（同參考圖）'];
+const arParam = (list) => ({ label: '圖片比例', options: [AUTO_AR, ...opts(list)], default: '1:1', defaults: { character: 'auto', text: '1:1' } });
 const MUSE_AR = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '4:5', '5:4', '21:9'];
 const GROK_AR = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '1:2', '2:1'];
 const SEEDREAM_AR = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '21:9'];
@@ -28,7 +31,7 @@ export const MODELS = [
     perRequest: 1, // 每個請求產生 1 張；生成多張時送出多個請求
     params: {
       resolution: { label: '解析度', options: [['1k', '1K'], ['2k', '2K']], default: '1k' },
-      aspect_ratio: { label: '圖片比例', options: opts(MUSE_AR), default: '1:1' },
+      aspect_ratio: arParam(MUSE_AR),
     },
   },
   {
@@ -41,7 +44,7 @@ export const MODELS = [
     params: {
       quality: { label: '品質', options: [['medium', '標準'], ['low', '快速']], default: 'medium' },
       resolution: { label: '解析度', options: [['1k', '1K'], ['2k', '2K']], default: '1k' },
-      aspect_ratio: { label: '圖片比例', options: opts(GROK_AR), default: '1:1' },
+      aspect_ratio: arParam(GROK_AR),
     },
   },
   {
@@ -53,7 +56,7 @@ export const MODELS = [
     perRequest: 1,
     params: {
       resolution: { label: '解析度', options: [['1k', '1K'], ['1.5k', '1.5K'], ['2k', '2K']], default: '1k' },
-      aspect_ratio: { label: '圖片比例', options: opts(SEEDREAM_AR), default: '1:1' },
+      aspect_ratio: arParam(SEEDREAM_AR),
     },
   },
   {
@@ -61,6 +64,7 @@ export const MODELS = [
     label: 'Kling Image 4.0',
     note: 'Kling・高解析度、細節與文字；每張 2K US$0.063、4K US$0.094、8K US$0.157；2 張以上一次生成系列圖',
     endpoints: { text: 'kling-image/v4.0/text-to-image', character: 'kling-image/v4.0/edit' },
+    refSyntax: 'at', // 官方：提示詞以 @image_1、@image_2… 指定參考圖
     series: { text: 'kling-image/v4.0/text-to-image/series', character: 'kling-image/v4.0/edit/series', min: 2, max: 10 },
     maxRefs: 10,
     maxCount: 10,
@@ -68,7 +72,7 @@ export const MODELS = [
     refRule: { minSide: 300, minRatio: 0.4, maxRatio: 2.5 },
     params: {
       resolution: { label: '解析度', options: [['2k', '2K'], ['4k', '4K'], ['8k', '8K']], default: '2k' },
-      aspect_ratio: { label: '圖片比例', options: opts(KLING_AR), default: '1:1' },
+      aspect_ratio: arParam(KLING_AR),
     },
   },
   {
@@ -104,16 +108,22 @@ export const MODELS = [
     sync: true,
     note: `Google Gemini・可直接生成透明背景；每張 ${Object.entries(GEMINI_PRICE).map(([k, v]) => `${k} ${usd3(v)}`).join('、')}（另有少量思考與輸入費用，Google 帳單）`,
     endpoints: { text: 'google/gemini-nano-banana-3', character: 'google/gemini-nano-banana-3' },
+    omitAuto: ['aspect_ratio'], // 官方：不指定比例時跟參考圖同比例（文字生圖為 1:1）
     maxRefs: 10,
     perRequest: 1,
     params: {
       image_size: { label: '解析度', options: Object.keys(GEMINI_PRICE).map((k) => [k, k]), default: '1K' },
-      aspect_ratio: { label: '圖片比例', options: opts(NB_AR), default: '1:1' },
+      aspect_ratio: arParam(NB_AR),
       background: { label: '背景', options: [['auto', '自動'], ['transparent', '透明'], ['opaque', '不透明']], default: 'auto' },
       thinking_level: { label: '思考程度', options: [['medium', '標準'], ['minimal', '快速']], default: 'medium' },
     },
   },
 ];
+export const defaultOf = (p, mode) => p.defaults?.[mode] ?? p.default;
+// 送出的參數：omitAuto 的參數選「自動」時不送（交給模型預設）
+export function buildParams(m, values) {
+  return Object.fromEntries(Object.entries(values).filter(([k, v]) => !(v === 'auto' && m.omitAuto?.includes(k))));
+}
 export const modelsFor = (mode) => MODELS.filter((m) => m.endpoints[mode]);
 export const maxCountOf = (m) => m.maxCount || 4;
 // 送出計畫：系列模式一次請求 n 張；其他模型每張一個請求
@@ -142,7 +152,19 @@ export const STYLES = [['', '不指定'], ['flat vector illustration', '扁平�
 const pick = (list, v) => list.find(([k]) => k === v)?.[0] || '';
 
 // 角色延伸提示詞：固定「保持同一角色」的指令＋使用者選的變化；角色特徵由使用者填寫（之後可改為 AI 分析）
-export function characterPrompt({ features = '', action = '', expression = '', view = '', scene = '', framing = '', custom = '', hasPose = false }) {
+// 逐張說明參考圖：前 refCount 張是角色、最後一張（hasPose）只參考姿勢；Kling 用官方 @image_n 寫法
+function refLegend(refCount, hasPose, refSyntax) {
+  if (!refCount) return '';
+  const at = refSyntax === 'at';
+  const names = Array.from({ length: refCount }, (_, i) => `@image_${i + 1}`);
+  const chars = at
+    ? `${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)} show` : `${names[0]} shows`} the character`
+    : `${refCount > 1 ? `Images 1-${refCount} show` : 'Image 1 shows'} the character`;
+  const pose = hasPose ? ` ${at ? `@image_${refCount + 1}` : `Image ${refCount + 1}`} is only a pose reference; do not copy its character design.` : '';
+  return `${chars}.${pose}`;
+}
+
+export function characterPrompt({ features = '', action = '', expression = '', view = '', scene = '', framing = '', custom = '', hasPose = false, refCount = 0, refSyntax = '' }) {
   const changes = [
     pick(ACTIONS, action) && `pose: ${pick(ACTIONS, action)}`,
     pick(EXPRESSIONS, expression) && `expression: ${pick(EXPRESSIONS, expression)}`,
@@ -155,7 +177,7 @@ export function characterPrompt({ features = '', action = '', expression = '', v
     'Keep the character identical: same face, facial features, body and head proportions, colors, outfit, accessories, markings, line style and art style.',
     'Do not redesign the character and do not change its colors, proportions or clothing unless explicitly requested.',
     features.trim() && `Character details to preserve: ${features.trim()}`,
-    hasPose && 'Use the last reference image only as a pose reference; do not copy its character design.',
+    refCount ? refLegend(refCount, hasPose, refSyntax) : hasPose && 'Use the last reference image only as a pose reference; do not copy its character design.',
     changes.length && `Change only the following: ${changes.join('; ')}.`,
     custom.trim() && `Additional instructions: ${custom.trim()}`,
   ].filter(Boolean).join('\n');

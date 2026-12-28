@@ -527,7 +527,11 @@ export function createApi(getToken, { onUnauthorized } = {}) {
           await delay(300); await guard();
           return { ok: true, credentials: 'valid', model: 'meta/muse-image-2.0/text-to-image', input: { prompt: 'A cute orange fox mascot with a green scarf, flat illustration, white background', resolution: '1k', aspect_ratio: '1:1' }, estimate: { usd: '0.01' }, preview: true };
         },
-        async upload(dataUrl) { await delay(200); await guard(); return { ok: true, url: dataUrl }; },
+        async upload(dataUrl) {
+          await delay(200); await guard();
+          if (testDelay('uploadFail')) throw new ApiError(502, '上傳到 Higgsfield 失敗（測試）', { code: 'HF_UPLOAD' });
+          return { ok: true, url: dataUrl };
+        },
         async estimate(model, input) {
           await delay(150 + testDelay(`estimate:${input?.resolution || input?.image_size || ''}`)); await guard();
           // 示範價格（依官方價目；Grok、Recraft V4.1 未公布固定價，示範用 0.040）；Kling 系列＝張數 × 單價
