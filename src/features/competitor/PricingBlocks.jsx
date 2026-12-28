@@ -41,7 +41,7 @@ export function PriceRangeChart({ pricing, sites }) {
   const W = Math.min(w, 760);
   const compact = W < 480; // 手機：名稱與中位數在上一行，區間線用滿寬度
   const labelW = compact ? 0 : Math.min(140, Math.max(...rows.map((r) => textW(r.site.name))) + 12);
-  const valueW = compact ? 0 : 92; const rowH = compact ? 46 : 34; const pad = { t: 8, b: 26 }; const side = compact ? 12 : 8; // 左右留白：名稱、中位數與刻度不貼邊
+  const valueW = compact ? 0 : 92; const rowH = compact ? 46 : 34; const pad = { t: 8, b: 26 }; const side = compact ? 8 : 0;
   const iw = Math.max(80, W - labelW - valueW - side * 2);
   const H = pad.t + rows.length * rowH + pad.b;
   const f = (v) => (log ? Math.log10(Math.max(v, 1)) : v);
@@ -50,19 +50,21 @@ export function PriceRangeChart({ pricing, sites }) {
   const { verified, manual, pending } = sourceSummary(pricing);
   const missing = missingSites(pricing, sites);
   return (
-    <Card data-testid="ca-price-range" sx={{ px: { xs: 2, sm: 2.5 } }}>
+    <Card data-testid="ca-price-range">
       <Typography fontSize={15} fontWeight={700}>各品牌價格區間</Typography>
       <Typography fontSize={12.5} color="text.secondary" mt={0.25}>圓點為中位數、粗線為中間一半的價格、細線為最低到最高{log ? '；價格差距大，採對數刻度' : ''}</Typography>
       <Box ref={ref} sx={{ width: '100%', mt: 1 }}>
         <svg width={W} height={H} role="img" aria-label={`各品牌價格區間：${rows.map((r) => `${r.site.name}中位數${fmtNT(r.st.median)}`).join('、')}`} style={{ display: 'block', overflow: 'visible' }}>
-          {ticks.map((t, i) => <g key={i}><line x1={X(t)} x2={X(t)} y1={pad.t} y2={H - pad.b} stroke="#e5e7eb" /><text x={X(t)} y={H - 8} fontSize="11.5" fill="#6b7280" textAnchor={i === 0 ? 'start' : i === ticks.length - 1 ? 'end' : 'middle'}>{fmtNT(Math.round(t))}</text></g>)}
+          {/* 手機：名稱與中位數在區間線上方、靠左右兩端，整條格線會穿過文字 → 只畫底部刻度短線 */}
+          {compact && <line x1={X(lo)} x2={X(hi)} y1={H - pad.b} y2={H - pad.b} stroke="#e5e7eb" />}
+          {ticks.map((t, i) => <g key={i}><line x1={X(t)} x2={X(t)} y1={compact ? H - pad.b - 4 : pad.t} y2={compact ? H - pad.b + 4 : H - pad.b} stroke={compact ? '#d1d5db' : '#e5e7eb'} /><text x={X(t)} y={H - 8} fontSize="11.5" fill="#6b7280" textAnchor={i === 0 ? 'start' : i === ticks.length - 1 ? 'end' : 'middle'}>{fmtNT(Math.round(t))}</text></g>)}
           {rows.map((r, i) => {
             const y = pad.t + i * rowH + rowH / 2 + (compact ? 8 : 0); const c = tones[r.site.id]?.fg || TONE.neutral.fg; const ty = compact ? y - 14 : y + 4;
             return (
               <g key={r.site.id} data-testid="ca-price-row">
                 <title>{`${r.site.name}：中位數 ${fmtNT(r.st.median)}，中間一半 ${fmtNT(r.st.p25)}～${fmtNT(r.st.p75)}，最低 ${fmtNT(r.st.min)}、最高 ${fmtNT(r.st.max)}（${r.st.count} 筆）`}</title>
                 <rect x={0} y={y - rowH / 2 - (compact ? 8 : 0)} width={W} height={rowH} fill="transparent" />
-                <text x={side} y={ty} fontSize="12.5" fill="#111827" fontWeight={r.site.isOwn ? 700 : 400}>{r.site.name}</text>
+                <text x={compact ? side : 0} y={ty} fontSize="12.5" fill="#111827" fontWeight={r.site.isOwn ? 700 : 400}>{r.site.name}</text>
                 <line x1={X(r.st.min)} x2={X(r.st.max)} y1={y} y2={y} stroke={c} strokeOpacity="0.35" strokeWidth="2" />
                 <line x1={X(r.st.p25)} x2={Math.max(X(r.st.p75), X(r.st.p25) + 2)} y1={y} y2={y} stroke={c} strokeWidth="8" strokeLinecap="round" />
                 <circle cx={X(r.st.median)} cy={y} r="5" fill="#fff" stroke={c} strokeWidth="2.5" />

@@ -1,4 +1,4 @@
-// 流程規劃（跨網站）：截圖減量（Token 優化第 2 階段 #7）
+// 流程規劃（跨網站）：截圖減量（Token 優化第 2 階段 #7；折衷為最多 18 張）
 // 實測：旅遊第 24 次、手搖飲第 24 次流程規劃各附 24 張截圖，輸入 3.5–4.2 萬 tokens；功能分析實際引用的頁面每站 3–8 頁
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,24 +20,26 @@ test('功能分析引用的頁面：從結果中找出所有 pageId（去重）'
   assert.equal(citedPageIds({ insufficient: true }).size, 0);
 });
 
-test('截圖減量：只附功能分析引用的頁面，總數最多 12 張；每站平均分配，Desktop 優先', async () => {
+test('截圖減量（折衷）：先附功能分析引用的頁面，配額有剩再補其他頁面；總數最多 18 張、每站平均分配、Desktop 優先', async () => {
   const fnResults = { a: fn(['a3', 'a1', 'a5']), b: fn(['b2', 'b0']), c: fn(['c4']) };
   const spec = await buildFlowplanSpec({ project: { name: 'P', settings: {} }, sites, pages, fnResults, store, model: 'gpt-5.5' });
   const r = refs(spec);
-  assert.ok(imgs(spec) <= 12, `最多 12 張，實際 ${imgs(spec)}`);
+  assert.ok(imgs(spec) <= 18, `最多 18 張，實際 ${imgs(spec)}`);
   assert.equal(spec.meta.tiles, imgs(spec));
   const pagesUsed = new Set(spec.meta.pages);
   for (const id of ['a1', 'a3', 'a5', 'b0', 'b2', 'c4']) assert.ok(pagesUsed.has(id), `引用的頁面 ${id} 要附上`);
-  assert.equal([...pagesUsed].filter((id) => !['a1', 'a3', 'a5', 'b0', 'b2', 'c4'].includes(id)).length, 0, '沒被引用的頁面不附');
-  const firstA = r.findIndex((t) => t.includes('喜鴻')); assert.match(r[firstA], /Desktop/, 'Desktop 優先');
-  assert.ok(r.filter((t) => t.includes('KKday')).length <= 4, '每站最多 4 張（12 ÷ 3）');
+  const a = r.filter((t) => t.includes('喜鴻'));
+  assert.equal(a.length, 6, '每站最多 6 張（18 ÷ 3）');
+  assert.deepEqual(a.slice(0, 3).map((t) => t.match(/（(\/\w+)，/)[1]), ['/search1', '/detail3', '/contact5'], '引用的頁面排在最前面（依頁面類型順序）');
+  assert.ok(a.slice(0, 3).every((t) => /Desktop/.test(t)), 'Desktop 優先');
+  assert.ok(a.slice(3).every((t) => /Desktop/.test(t)), '配額有剩先補其他頁面的 Desktop，不先補 Mobile');
 });
 
 test('功能分析沒有結果的網站：沿用原本的挑選方式（每種頁面類型先取 1 頁），但仍受每站配額限制', async () => {
   const fnResults = { a: fn(['a3']), b: null, c: { insufficient: true } };
   const spec = await buildFlowplanSpec({ project: { name: 'P', settings: {} }, sites, pages, fnResults, store, model: 'gpt-5.5' });
-  assert.ok(imgs(spec) <= 12);
+  assert.ok(imgs(spec) <= 18);
   const b = refs(spec).filter((t) => t.includes('雄獅'));
-  assert.equal(b.length, 4, '雄獅沒有功能分析結果：照原方式補滿配額');
+  assert.equal(b.length, 6, '雄獅沒有功能分析結果：照原方式補滿配額');
   assert.match(b[0], /\/home0/, '首頁優先');
 });
