@@ -58,13 +58,14 @@ export function layerFileNames(names) {
 
 export const exportFileName = (ext, d = new Date()) => `layers-${d.toISOString().slice(0, 19).replace(/[-:T]/g, '')}.${ext}`;
 
-// layers：[{ name, png: Uint8Array, visible, bounds }]（由下到上）
-export async function buildZip({ width, height, layers }) {
+// layers：[{ name, png: Uint8Array, visible, bounds, aiRatio? }]（由下到上）；pixelFaithful：是否已換回原圖像素
+export async function buildZip({ width, height, layers, pixelFaithful }) {
   const { zipSync, strToU8 } = await import('fflate');
   const names = layerFileNames(layers.map((l) => l.name));
   const files = {};
   layers.forEach((l, i) => { files[names[i]] = [l.png, { level: 0 }]; });
-  const meta = { width, height, order: 'bottom-to-top', layers: layers.map((l, i) => ({ order: i + 1, file: names[i], name: l.name, visible: !!l.visible, left: l.bounds?.left ?? 0, top: l.bounds?.top ?? 0, width: l.bounds?.width ?? 0, height: l.bounds?.height ?? 0 })) };
+  const meta = { width, height, order: 'bottom-to-top', ...(pixelFaithful !== undefined ? { pixel_faithful: !!pixelFaithful } : {}),
+    layers: layers.map((l, i) => ({ order: i + 1, file: names[i], name: l.name, visible: !!l.visible, left: l.bounds?.left ?? 0, top: l.bounds?.top ?? 0, width: l.bounds?.width ?? 0, height: l.bounds?.height ?? 0, ...(l.aiRatio != null ? { ai_filled_ratio: Math.round(l.aiRatio * 1000) / 1000 } : {}) })) };
   files['layers.json'] = strToU8(JSON.stringify(meta, null, 2));
   return zipSync(files);
 }
@@ -102,6 +103,13 @@ export async function loadLayer(url, size) {
   return { png, pixels: { data: id.data, width: w, height: h } };
 }
 
+// 長邊超過 maxSide 時等比縮小（像素保真合成的工作尺寸上限，避免超大圖占用過多記憶體）
+export async function fitPixels(pixels, maxSide) {
+  const k = maxSide / Math.max(pixels.width, pixels.height);
+  if (k >= 1) return pixels;
+  return resize(pixels, { width: Math.round(pixels.width * k), height: Math.round(pixels.height * k) });
+}
+
 // 尺寸與文件不同的圖層（少見）：縮放到文件尺寸
 async function resize(pixels, size) {
   const src = document.createElement('canvas'); src.width = pixels.width; src.height = pixels.height;
@@ -113,11 +121,11 @@ async function resize(pixels, size) {
 }
 
 // 匯出目前畫面上的圖層（順序、名稱、顯示狀態照畫面）；kind：zip | psd
-export async function exportLayers(kind, items) {
+export async function exportLayers(kind, items, { pixelFaithful } = {}) {
   const first = await loadLayer(items[0].url);
   const size = { width: first.pixels.width, height: first.pixels.height };
   const loaded = [first, ...(await Promise.all(items.slice(1).map((l) => loadLayer(l.url, size))))];
-  const layers = items.map((l, i) => ({ name: l.name, visible: l.visible, png: loaded[i].png, pixels: loaded[i].pixels, bounds: alphaBounds(loaded[i].pixels) }));
-  const bytes = kind === 'psd' ? await buildPsd({ ...size, layers }) : await buildZip({ ...size, layers });
+  const layers = items.map((l, i) => ({ name: l.name, visible: l.visible, png: loaded[i].png, pixels: loaded[i].pixels, bounds: alphaBounds(loaded[i].pixels), aiRatio: l.aiRatio }));
+  const bytes = kind === 'psd' ? await buildPsd({ ...size, layers }) : await buildZip({ ...size, layers, pixelFaithful });
   return new Blob([bytes], { type: kind === 'psd' ? 'image/vnd.adobe.photoshop' : 'application/zip' });
 }

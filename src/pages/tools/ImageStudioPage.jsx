@@ -2,9 +2,9 @@
 // 版面（參考 Higgsfield）：中間作品牆（生成紀錄）、底部固定輸入列（提示詞、參數小按鈕、生成）、右側檢視面板（大圖、工具、圖層、屬性；平板手機為滑出面板）
 // 目前：文字生圖、延伸設計（多參考圖編輯）可實際生成；去背（Recraft）；圖層拆分（Nano Banana 3，3–6 層、可個別顯示與下載）
 // 生成紀錄：生成與去背結果由 Edge Function 存進 Storage，保存 30 天（加星號保留）；只看得到自己的
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert, Box, Button, Chip, CircularProgress, Collapse, Dialog, DialogActions, DialogContent, DialogTitle, Divider, Drawer, IconButton, InputBase, MenuItem, Paper, Popover, Select as MuiSelect, Stack, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography, useMediaQuery,
+  Alert, Box, Button, Chip, CircularProgress, Collapse, Dialog, DialogActions, DialogContent, DialogTitle, Divider, Drawer, FormControlLabel, IconButton, InputBase, MenuItem, Paper, Popover, Select as MuiSelect, Stack, Switch, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography, useMediaQuery,
 } from '@mui/material';
 import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import AddPhotoAlternateOutlined from '@mui/icons-material/AddPhotoAlternateOutlined';
@@ -27,6 +27,7 @@ import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
 import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown';
 import EditOutlined from '@mui/icons-material/EditOutlined';
+import WarningAmberOutlined from '@mui/icons-material/WarningAmberOutlined';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import { alpha } from '@mui/material/styles';
@@ -379,6 +380,32 @@ export default function ImageStudioPage({ api }) {
   });
   const toggleLayer = (k) => updateLayers((items) => items.map((l) => (layerKey(l) === k ? { ...l, visible: !l.visible } : l)));
   const layerName = (l) => l.name || (l.index === 0 ? '背景' : `圖層 ${l.index}`);
+  // 像素保真合成：每次拆分（run）在背景執行緒計算一次；看得到的部分換回原圖像素，被遮住處保留 AI 補畫並可標示
+  // faithful[`${圖片 key}|${run}`] = { status: running | done | error, byIndex: { [層序]: { url, aiUrl, aiRatio, warn } }, stats, error }
+  const [faithful, setFaithful] = useState({});
+  const [faithfulOn, setFaithfulOn] = useState(true);
+  const [showAi, setShowAi] = useState(false);
+  const blobUrls = useRef([]);
+  useEffect(() => () => blobUrls.current.forEach((u) => URL.revokeObjectURL(u)), []);
+  const runKey = current && currentLayers?.items?.length ? `${current.key}|${currentLayers.items[0].run}` : null;
+  const fr = runKey ? faithful[runKey] : null;
+  useEffect(() => {
+    if (!runKey || faithful[runKey] || !current?.imageUrl) return;
+    const items = [...currentLayers.items].sort((a, b) => a.index - b.index);
+    if (items.some((l) => !l.url)) return;
+    const key = runKey;
+    setFaithful((x) => ({ ...x, [key]: { status: 'running' } }));
+    import('../../features/image-studio/composeClient')
+      .then(({ composeFaithful }) => composeFaithful(current.imageUrl, items.map((l) => l.url)))
+      .then((r) => {
+        blobUrls.current.push(...r.urls, ...r.aiUrls.filter(Boolean));
+        const byIndex = Object.fromEntries(items.map((l, i) => [l.index, { url: r.urls[i], aiUrl: r.aiUrls[i], aiRatio: r.stats.layers[i].aiRatio, warn: r.stats.layers[i].warn }]));
+        setFaithful((x) => ({ ...x, [key]: { status: 'done', byIndex, stats: r.stats } }));
+      })
+      .catch((e) => setFaithful((x) => ({ ...x, [key]: { status: 'error', error: e.message } })));
+  }, [runKey, current?.imageUrl]); // eslint-disable-line react-hooks/exhaustive-deps
+  const faithfulReady = faithfulOn && fr?.status === 'done';
+  const displayUrl = (l) => (faithfulReady && fr.byIndex[l.index]?.url) || l.url;
   // 匯出 ZIP／PSD：照畫面上的順序（由下到上）、名稱與顯示狀態；套件按下時才載入
   const [exporting, setExporting] = useState('');
   const exportAll = async (kind) => {
@@ -387,7 +414,7 @@ export default function ImageStudioPage({ api }) {
     setExporting(kind);
     try {
       const { exportLayers, exportFileName } = await import('../../features/image-studio/layerExport');
-      const blob = await exportLayers(kind, items.map((l) => ({ url: l.url, name: layerName(l), visible: l.visible })));
+      const blob = await exportLayers(kind, items.map((l) => ({ url: displayUrl(l), name: layerName(l), visible: l.visible, aiRatio: faithfulReady ? fr.byIndex[l.index]?.aiRatio ?? null : null })), { pixelFaithful: faithfulReady });
       const href = URL.createObjectURL(blob);
       const a = document.createElement('a'); a.href = href; a.download = exportFileName(kind); document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(href), 10_000);
@@ -683,8 +710,15 @@ export default function ImageStudioPage({ api }) {
           // 圖層疊合：第 0 層（背景）撐出尺寸，其餘圖層全畫布疊在上面；隱藏的圖層不顯示
           <Box sx={{ position: 'relative', maxWidth: '100%', lineHeight: 0 }} data-testid="is-layer-stack">
             {currentLayers.items.map((l, i) => (
-              <Box key={layerKey(l)} component="img" src={l.url} alt={l.index === 0 ? '背景圖層' : layerName(l)}
+              <Fragment key={layerKey(l)}>
+              <Box component="img" src={displayUrl(l)} alt={l.index === 0 ? '背景圖層' : layerName(l)}
                 sx={{ ...(i === 0 ? { position: 'relative' } : { position: 'absolute', inset: 0, width: '100%', height: '100%' }), maxWidth: '100%', maxHeight: { xs: '60vh', lg: '52vh' }, objectFit: 'contain', visibility: l.visible ? 'visible' : 'hidden' }} />
+              {/* AI 補全標示：斜線圖緊接在該層之上，被更上層遮住時一起被遮住 */}
+              {showAi && faithfulReady && fr.byIndex[l.index]?.aiUrl && (
+                <Box component="img" src={fr.byIndex[l.index].aiUrl} alt={`AI 補全標示：${layerName(l)}`}
+                  sx={{ position: 'absolute', inset: 0, width: '100%', height: '100%', maxWidth: '100%', objectFit: 'contain', pointerEvents: 'none', visibility: l.visible ? 'visible' : 'hidden' }} />
+              )}
+              </Fragment>
             ))}
           </Box>
         ) : current?.imageUrl && current.kind === 'cutout' && view === 'compare' && source?.imageUrl ? (
@@ -717,6 +751,26 @@ export default function ImageStudioPage({ api }) {
             : currentLayers?.loading ? <CircularProgress size={16} />
               : currentLayers?.items?.length ? (
                 <Stack gap={1}>
+                  <Box data-testid="is-faithful" sx={{ p: 1.25, borderRadius: 1.5, bgcolor: 'grey.50', border: 1, borderColor: 'divider' }}>
+                    {!fr || fr.status === 'running' ? (
+                      <Stack direction="row" alignItems="center" gap={1}><CircularProgress size={14} /><Typography fontSize={12.5} color="text.secondary">像素保真合成中…（看得到的部分換回原圖像素）</Typography></Stack>
+                    ) : fr.status === 'error' ? (
+                      <Typography fontSize={12.5} color="warning.main">像素保真無法完成：{fr.error}</Typography>
+                    ) : (
+                      <Stack gap={0.75}>
+                        <Stack direction="row" flexWrap="wrap" columnGap={2} rowGap={0} sx={{ '& .MuiFormControlLabel-label': { fontSize: 12.5 } }}>
+                          <FormControlLabel control={<Switch size="small" checked={faithfulOn} onChange={(e) => setFaithfulOn(e.target.checked)} />} label="使用原圖像素" />
+                          <FormControlLabel control={<Switch size="small" checked={showAi && faithfulOn} disabled={!faithfulOn} onChange={(e) => { setShowAi(e.target.checked); if (e.target.checked) setCanvasView('layers'); }} />} label="標示 AI 補全" />
+                        </Stack>
+                        <Typography fontSize={12} color="text.secondary">
+                          {faithfulOn ? `看得到的部分使用原圖像素・AI 補全 ${(fr.stats.aiRatio * 100).toFixed(1)}%・疊回還原度 ${fr.stats.restore}%` : '目前顯示 AI 原始圖層（未換回原圖像素）'}
+                        </Typography>
+                        {faithfulOn && (fr.stats.layers.some((x) => x.warn) || fr.stats.accuracy < 90) && (
+                          <Typography fontSize={12} color="warning.main">標示 ⚠ 的圖層與原圖對不上，可能錯位（對位準確度 {fr.stats.accuracy}%）。可重新拆分或改用 2K。</Typography>
+                        )}
+                      </Stack>
+                    )}
+                  </Box>
                   {currentLayers.runs.length > 1 && (
                     <Select label="拆分紀錄" value={String(currentLayers.active ?? 0)} onChange={(v) => { setLayers((x) => ({ ...x, [current.key]: { ...x[current.key], active: Number(v) } })); setCanvasView('layers'); }}
                       options={currentLayers.runs.map((r, i) => [String(i), `${i === 0 ? '最新' : `前 ${i} 次`}${r.createdAt ? `・${new Date(r.createdAt).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}` : ''}・${r.items.length} 層`])} />
@@ -728,7 +782,7 @@ export default function ImageStudioPage({ api }) {
                       renderItem={(l, handle) => (
                         <Stack direction="row" alignItems="center" gap={0.5} data-testid="is-layer-row">
                           {handle(`拖拉排序：${layerName(l)}`)}
-                          <Box component="img" src={l.url} alt="" sx={{ width: 40, height: 40, objectFit: 'contain', borderRadius: 0.5, border: 1, borderColor: 'divider', bgcolor: 'grey.100', opacity: l.visible ? 1 : 0.4, ml: 0.5 }} />
+                          <Box component="img" src={displayUrl(l)} alt="" sx={{ width: 40, height: 40, objectFit: 'contain', borderRadius: 0.5, border: 1, borderColor: 'divider', bgcolor: 'grey.100', opacity: l.visible ? 1 : 0.4, ml: 0.5 }} />
                           {renaming?.id === l.id ? (
                             <InputBase autoFocus value={renaming.value} onChange={(e) => setRenaming({ ...renaming, value: e.target.value.slice(0, 30) })} onBlur={saveRename}
                               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); saveRename(); } else if (e.key === 'Escape') { e.preventDefault(); setRenaming(null); } e.stopPropagation(); }}
@@ -737,11 +791,17 @@ export default function ImageStudioPage({ api }) {
                             <Typography fontSize={13} sx={{ flex: 1, ml: 0.5, cursor: l.id ? 'text' : 'default' }} color={l.visible ? 'text.primary' : 'text.disabled'} noWrap data-testid="is-layer-name"
                               title={l.id ? '雙擊可重新命名' : undefined} onDoubleClick={() => l.id && setRenaming({ id: l.id, value: layerName(l) })}>{layerName(l)}</Typography>
                           )}
+                          {faithfulReady && fr.byIndex[l.index]?.warn && (
+                            <Tooltip title="這一層看得到的部分與原圖差異大，可能錯位或內容不同"><WarningAmberOutlined fontSize="small" color="warning" aria-label={`${layerName(l)} 可能錯位`} /></Tooltip>
+                          )}
+                          {faithfulReady && fr.byIndex[l.index]?.aiRatio >= 0.005 && renaming?.id !== l.id && (
+                            <Tooltip title="這一層有多少比例是 AI 補畫（被其他圖層遮住的部分）"><Typography fontSize={11} color="text.secondary" sx={{ flexShrink: 0 }}>AI {Math.round(fr.byIndex[l.index].aiRatio * 100)}%</Typography></Tooltip>
+                          )}
                           {l.id && renaming?.id !== l.id && (
                             <IconButton size="small" aria-label={`重新命名${layerName(l)}`} onClick={() => setRenaming({ id: l.id, value: layerName(l) })} sx={{ color: 'text.secondary' }}><EditOutlined fontSize="small" /></IconButton>
                           )}
                           <IconButton size="small" aria-label={`${l.visible ? '隱藏' : '顯示'}${layerName(l)}`} onClick={() => { toggleLayer(l.id); setCanvasView('layers'); }}>{l.visible ? <VisibilityOutlined fontSize="small" /> : <VisibilityOffOutlined fontSize="small" />}</IconButton>
-                          <IconButton size="small" aria-label={`下載${layerName(l)}`} onClick={() => download({ imageUrl: l.url, kind: 'layer', index: l.index, createdAt: current.createdAt })}><FileDownloadOutlined fontSize="small" /></IconButton>
+                          <IconButton size="small" aria-label={`下載${layerName(l)}`} onClick={() => download({ imageUrl: displayUrl(l), kind: 'layer', index: l.index, createdAt: current.createdAt })}><FileDownloadOutlined fontSize="small" /></IconButton>
                         </Stack>
                       )} />
                   </Stack>

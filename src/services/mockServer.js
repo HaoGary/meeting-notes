@@ -578,10 +578,23 @@ export function createApi(getToken, { onUnauthorized } = {}) {
           }
           const n = layers === 'auto' ? 4 : Number(layers);
           const [w, h] = aspect_ratio.split(':').map(Number); const W = 512; const H = Math.round((W * h) / w);
-          // 示範圖層為透明 PNG（與 Nano Banana 3 輸出格式相同）：第 0 層滿版背景，其餘為半透明邊緣的圓
+          // 示範圖層為透明 PNG（與 Nano Banana 3 輸出格式相同），由原圖切出：第 0 層為原圖（圓形範圍「補畫」成灰色），
+          // 其餘各層為原圖中的一個圓（彼此部分重疊），並加上些微色偏模擬 AI 重新生成；knob layersWrong：第 1 層內容故意不對
+          const srcImg = new Image(); srcImg.src = String(imageUrl || dataUrl); await srcImg.decode().catch(() => {});
+          const hasSrc = srcImg.naturalWidth > 0;
+          const circles = Array.from({ length: n - 1 }, (_, k) => ({ cx: (W * (k + 1)) / n, cy: H / 2, r: Math.min(W, H) / 6 }));
           const png = (i) => {
             const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
-            if (i === 0) { g.fillStyle = 'hsl(200,40%,88%)'; g.fillRect(0, 0, W, H); } else { g.fillStyle = `hsl(${i * 70},70%,55%)`; g.beginPath(); g.arc((W * i) / (n + 1), H / 2, Math.min(W, H) / 6, 0, Math.PI * 2); g.fill(); }
+            if (i === 0) {
+              if (hasSrc) g.drawImage(srcImg, 0, 0, W, H); else { g.fillStyle = 'hsl(200,40%,88%)'; g.fillRect(0, 0, W, H); }
+              g.fillStyle = 'rgb(196,198,206)'; circles.forEach((ci) => { g.beginPath(); g.arc(ci.cx, ci.cy, ci.r, 0, Math.PI * 2); g.fill(); });
+            } else {
+              const ci = circles[i - 1]; g.save(); g.beginPath(); g.arc(ci.cx, ci.cy, ci.r, 0, Math.PI * 2); g.clip();
+              if (testDelay('layersWrong') && i === 1) { g.fillStyle = 'rgb(0,255,255)'; g.fillRect(0, 0, W, H); }
+              else if (hasSrc) g.drawImage(srcImg, 0, 0, W, H); else { g.fillStyle = `hsl(${i * 70},70%,55%)`; g.fillRect(0, 0, W, H); }
+              g.restore();
+            }
+            g.globalCompositeOperation = 'source-atop'; g.fillStyle = 'rgba(255,0,0,0.05)'; g.fillRect(0, 0, W, H); // 色偏
             return c.toDataURL('image/png');
           };
           const urls = Array.from({ length: n }, (_, i) => png(i));

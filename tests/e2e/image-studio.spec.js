@@ -765,3 +765,55 @@ test('AI 圖像工作室：生成控制面板固定在畫面底部（圖片少�
   await expect(page.getByRole('button', { name: '原圖', exact: true })).toHaveAttribute('aria-pressed', 'true');
   errors.assertNone();
 });
+
+test('AI 圖像工作室：智慧拆圖層 — 像素保真合成（看得到的部分換回原圖、AI 補全可標示、可切回 AI 原始圖層、匯出記錄 AI 補全比例）', async ({ page }) => {
+  const errors = trackErrors(page);
+  const { unzipSync, strFromU8 } = await import('fflate');
+  const readDownload = async (d) => { const chunks = []; for await (const c of await d.createReadStream()) chunks.push(c); return new Uint8Array(Buffer.concat(chunks)); };
+  await login(page, 'image-studio');
+  await page.getByRole('button', { name: '文字生圖' }).click();
+  await page.getByLabel('提示詞').fill('海報');
+  await page.getByRole('button', { name: /^生成/ }).click();
+  await expect(page.getByTestId('is-saved-actions')).toBeVisible({ timeout: 15_000 });
+  await page.getByRole('button', { name: '圖層', exact: true }).click();
+  await page.getByRole('dialog', { name: '拆分圖層' }).getByRole('button', { name: '開始拆分' }).click();
+  const info = page.getByTestId('is-faithful');
+  await expect(info).toContainText('疊回還原度', { timeout: 20_000 });
+  const restore = Number((await info.textContent()).match(/疊回還原度\s*([\d.]+)%/)[1]);
+  expect(restore).toBeGreaterThanOrEqual(99);
+  expect(Number((await info.textContent()).match(/AI 補全\s*([\d.]+)%/)[1])).toBeGreaterThan(0);
+  await expect(info).not.toContainText('可能錯位');
+  // 疊合畫布顯示保真後的圖層
+  const stackSrcs = () => page.getByTestId('is-layer-stack').locator('img').evaluateAll((els) => els.map((e) => e.getAttribute('src').slice(0, 5)));
+  await expect.poll(stackSrcs).toEqual(['blob:', 'blob:', 'blob:', 'blob:']);
+  // 標示 AI 補全：疊合畫布多出斜線標示圖
+  await page.getByLabel('標示 AI 補全').check();
+  await expect(page.getByTestId('is-layer-stack').getByRole('img', { name: /AI 補全標示/ }).first()).toBeVisible();
+  // 匯出：layers.json 記錄每層 AI 補全比例
+  const [dz] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '下載 ZIP' }).click()]);
+  const meta = JSON.parse(strFromU8(unzipSync(await readDownload(dz))['layers.json']));
+  expect(meta.layers[0].ai_filled_ratio).toBeGreaterThan(0); // 背景被遮住處是 AI 補畫
+  expect(meta.pixel_faithful).toBe(true);
+  // 關閉「使用原圖像素」：改顯示 AI 原始圖層
+  await page.getByLabel('標示 AI 補全').uncheck();
+  await page.getByLabel('使用原圖像素').uncheck();
+  await expect.poll(stackSrcs).toEqual(['data:', 'data:', 'data:', 'data:']);
+  const [dz2] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '下載 ZIP' }).click()]);
+  expect(JSON.parse(strFromU8(unzipSync(await readDownload(dz2))['layers.json'])).pixel_faithful).toBe(false);
+  errors.assertNone();
+});
+
+test('AI 圖像工作室：智慧拆圖層 — 某層內容與原圖對不上時提示可能錯位', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, 'image-studio');
+  await page.evaluate(() => localStorage.setItem('mock.imageStudio.delays', JSON.stringify({ layersWrong: 1 })));
+  await page.getByRole('button', { name: '文字生圖' }).click();
+  await page.getByLabel('提示詞').fill('海報');
+  await page.getByRole('button', { name: /^生成/ }).click();
+  await expect(page.getByTestId('is-saved-actions')).toBeVisible({ timeout: 15_000 });
+  await page.getByRole('button', { name: '圖層', exact: true }).click();
+  await page.getByRole('dialog', { name: '拆分圖層' }).getByRole('button', { name: '開始拆分' }).click();
+  await expect(page.getByTestId('is-faithful')).toContainText('可能錯位', { timeout: 20_000 });
+  await expect(page.getByTestId('is-layers').getByLabel(/可能錯位/).first()).toBeVisible();
+  errors.assertNone();
+});
