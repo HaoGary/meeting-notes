@@ -237,3 +237,11 @@ export function groupLayerRuns(list) {
     .sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')));
 }
 
+
+// 智慧拆圖層・依辨識結果建議拆分設定（與 Edge Function providers/gemini.ts 的 suggestSplit 相同規則；預覽模式使用）
+// 有主角 → 角色拆件（元素不含主角本身）；元素依由後到前、取自動拆分可分離的上限；背景不列入
+export function suggestSplit({ elements = [] } = {}) {
+  const main = elements.find((e) => e.main_character);
+  const max = 6 - (main ? 2 : 1);
+  return { split: main ? 'character' : 'scene', layers: 'auto', elements: elements.filter((e) => e !== main && e.category !== '背景').slice(0, max).map((e) => e.name).join('、') };
+}

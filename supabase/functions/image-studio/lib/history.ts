@@ -146,7 +146,7 @@ export async function ownImage(userId: string, id: string) {
 
 // 某張原圖的圖層（依層序）
 async function layerRows(userId: string, sourceId: string) {
-  const { data, error } = await admin.from('image_studio_images').select('id,storage_path,layer_index,usage_id,created_at').eq('source_id', sourceId).eq('user_id', userId).eq('kind', 'layer').order('created_at', { ascending: false }).order('layer_index', { ascending: true });
+  const { data, error } = await admin.from('image_studio_images').select('id,storage_path,layer_index,usage_id,created_at,params').eq('source_id', sourceId).eq('user_id', userId).eq('kind', 'layer').order('created_at', { ascending: false }).order('layer_index', { ascending: true });
   if (error) throw new ApiError(500, '讀取圖層失敗', 'DB_ERROR');
   return data ?? [];
 }
@@ -155,7 +155,7 @@ export async function listLayers(userId: string, sourceId: string) {
   const rows = await layerRows(userId, sourceId);
   const urls = await signUrls(rows.map((r) => String(r.storage_path)));
   // run：同一次拆分的圖層共用（usage id；舊資料沒有時用建立時間）
-  return rows.map((r) => ({ id: String(r.id), index: Number(r.layer_index), url: urls.get(String(r.storage_path)) ?? null, run: String(r.usage_id ?? r.created_at), createdAt: r.created_at ?? null }));
+  return rows.map((r) => ({ id: String(r.id), index: Number(r.layer_index), url: urls.get(String(r.storage_path)) ?? null, run: String(r.usage_id ?? r.created_at), createdAt: r.created_at ?? null, ...layerLabel(r.params) }));
 }
 
 // 加星號：原圖的圖層一起保留
@@ -185,8 +185,39 @@ export async function findLayerRun(userId: string, model: string, key: string) {
     .eq('input->>dedupe_key', key).gte('created_at', since).order('created_at', { ascending: false }).limit(1);
   if (error || !runs?.length) return null;
   const run = runs[0];
-  const { data: rows, error: e2 } = await admin.from('image_studio_images').select('id,storage_path,layer_index').eq('usage_id', run.id).eq('user_id', userId).eq('kind', 'layer').order('layer_index', { ascending: true });
+  const { data: rows, error: e2 } = await admin.from('image_studio_images').select('id,storage_path,layer_index,params').eq('usage_id', run.id).eq('user_id', userId).eq('kind', 'layer').order('layer_index', { ascending: true });
   if (e2 || !rows?.length) return null;
   const urls = await signUrls(rows.map((r) => String(r.storage_path)));
-  return rows.map((r) => ({ index: Number(r.layer_index), id: String(r.id), url: urls.get(String(r.storage_path)) ?? null, run: String(run.id), createdAt: String(run.created_at) }));
+  return rows.map((r) => ({ index: Number(r.layer_index), id: String(r.id), url: urls.get(String(r.storage_path)) ?? null, run: String(run.id), createdAt: String(run.created_at), ...layerLabel(r.params) }));
+}
+
+// 圖層名稱與分類（智慧拆圖層命名後存在既有的 params 欄位）
+// deno-lint-ignore no-explicit-any
+export const layerLabel = (params: any) => ({ name: typeof params?.name === 'string' ? params.name : null, category: typeof params?.category === 'string' ? params.category : null });
+
+// 某次拆分（usage id）的圖層，只限本人
+export async function runLayers(userId: string, run: string) {
+  const { data, error } = await admin.from('image_studio_images').select('id,storage_path,layer_index,params').eq('usage_id', run).eq('user_id', userId).eq('kind', 'layer').order('layer_index', { ascending: true });
+  if (error) throw new ApiError(500, '讀取圖層失敗', 'DB_ERROR');
+  return data ?? [];
+}
+
+export async function downloadStored(path: string): Promise<ImageBlob | null> {
+  const { data, error } = await admin.storage.from(BUCKET).download(path);
+  if (error || !data) return null;
+  const mime = data.type && EXT[data.type] ? data.type : (Object.entries(EXT).find(([, e]) => path.endsWith(`.${e}`))?.[0] ?? 'image/png');
+  return { bytes: new Uint8Array(await data.arrayBuffer()), mime };
+}
+
+// deno-lint-ignore no-explicit-any
+export async function setLayerLabel(userId: string, id: string, params: any, label: { name: string | null; category: string }) {
+  await admin.from('image_studio_images').update({ params: { ...(params || {}), name: label.name, category: label.category } }).eq('id', id).eq('user_id', userId);
+}
+
+// 同一張圖（內容雜湊）30 天內已完成的結果（例如元素辨識）；查詢失敗回傳 null
+export async function findCachedUsage(userId: string, model: string, sourceSha: string) {
+  const since = new Date(Date.now() - KEEP_DAYS * 864e5).toISOString();
+  const { data, error } = await admin.from('image_studio_usage').select('id,created_at,input').eq('user_id', userId).eq('model', model).eq('status', 'completed')
+    .eq('input->>source_sha256', sourceSha).gte('created_at', since).order('created_at', { ascending: false }).limit(1);
+  return error || !data?.length ? null : data[0];
 }

@@ -16,7 +16,7 @@ import { createCostsApi } from './mockCosts';
 import { createCompetitorApi } from './mockCompetitor';
 import { createMarketApi } from './mockMarket';
 import { createNotionSyncApi } from './mockNotionSync';
-import { GEMINI_PRICE } from '../features/image-studio/models';
+import { GEMINI_PRICE, suggestSplit } from '../features/image-studio/models';
 export { devFlags };
 
 function load() {
@@ -574,7 +574,7 @@ export function createApi(getToken, { onUnauthorized } = {}) {
             const run = prev.reduce((a, b) => (a.created_at > b.created_at ? a : b)).usage_id;
             const rows = prev.filter((x) => x.usage_id === run).sort((a, b) => a.layer_index - b.layer_index);
             const at = rows.reduce((a, b) => (a.created_at < b.created_at ? a : b)).created_at;
-            return { ok: true, cached: true, layers: rows.map((x) => ({ index: x.layer_index, id: x.id, url: x.url, run, createdAt: at })), usd: '0', preview: true };
+            return { ok: true, cached: true, layers: rows.map((x) => ({ index: x.layer_index, id: x.id, url: x.url, run, createdAt: at, name: x.params?.name ?? null, category: x.params?.category ?? null })), usd: '0', preview: true };
           }
           const n = layers === 'auto' ? 4 : Number(layers);
           const [w, h] = aspect_ratio.split(':').map(Number); const W = 512; const H = Math.round((W * h) / w);
@@ -594,7 +594,43 @@ export function createApi(getToken, { onUnauthorized } = {}) {
         async layers(sourceId) {
           await delay(80); const u = await guard();
           const rows = (db.imageStudioImages || []).filter((x) => x.userId === u.id && x.kind === 'layer' && x.source_id === sourceId).sort((a, b) => a.layer_index - b.layer_index);
-          return { ok: true, layers: rows.map((x) => ({ id: x.id, index: x.layer_index, url: x.url, run: x.usage_id ?? x.created_at, createdAt: x.created_at })), preview: true };
+          return { ok: true, layers: rows.map((x) => ({ id: x.id, index: x.layer_index, url: x.url, run: x.usage_id ?? x.created_at, createdAt: x.created_at, name: x.params?.name ?? null, category: x.params?.category ?? null })), preview: true };
+        },
+        // 智慧拆圖層・辨識元素示範（不連線 Gemini）：同一張圖只分析一次
+        async layersAnalyze({ imageUrl, dataUrl } = {}) {
+          await delay(300 + testDelay('analyze')); const u = await guard();
+          const src0 = String(imageUrl || dataUrl); let hsh = 0; for (let i = 0; i < src0.length; i++) hsh = (hsh * 31 + src0.charCodeAt(i)) | 0;
+          const model = 'google/gemini-3.5-flash-lite/layer-analyze';
+          const hit = (db.imageStudioUsage || []).find((x) => x.model === model && x.userId === u.id && x.sourceHash === hsh);
+          if (hit) return { ok: true, cached: true, elements: hit.result.elements, background: hit.result.background, suggestion: suggestSplit(hit.result), usd: '0', preview: true };
+          const result = { background: 'scene', elements: [
+            { name: '背景', category: '背景', box_2d: [0, 0, 1000, 1000], depth: 0, main_character: false },
+            { name: '主角', category: '人物', box_2d: [150, 300, 950, 700], depth: 1, main_character: true },
+            { name: '帽子', category: '裝飾', box_2d: [120, 380, 300, 620], depth: 2, main_character: false },
+            { name: '標題文字', category: '文字', box_2d: [40, 100, 140, 900], depth: 3, main_character: false },
+          ] };
+          db.imageStudioUsage = [...(db.imageStudioUsage || []), { kind: 'generate', provider: 'google', model, images: 1, usd: 0.004, status: 'completed', at: Date.now(), userId: u.id, sourceHash: hsh, result }];
+          persist();
+          return { ok: true, cached: false, elements: result.elements, background: result.background, suggestion: suggestSplit(result), usd: '0.004', preview: true };
+        },
+        // 智慧拆圖層・命名示範：第 0 層背景、角色拆件第 1 層為角色本體，其餘依拆分時的元素名稱；已命名不再命名
+        async layersName(run) {
+          await delay(250 + testDelay('name')); const u = await guard();
+          if (testDelay('nameFail')) throw new ApiError(502, '模擬命名失敗', { code: 'GEMINI_ERROR' });
+          const rows = (db.imageStudioImages || []).filter((x) => x.userId === u.id && x.kind === 'layer' && x.usage_id === run).sort((a, b) => a.layer_index - b.layer_index);
+          if (!rows.length) throw new ApiError(404, '找不到這次拆分的圖層', { code: 'NOT_FOUND' });
+          const out = (x) => ({ id: x.id, index: x.layer_index, name: x.params?.name ?? null, category: x.params?.category ?? null });
+          if (rows.every((x) => x.params?.name)) return { ok: true, layers: rows.map(out), usd: '0', preview: true };
+          const els = String(rows[0].prompt || '').split(/[、,，;；\n]+/).map((x) => x.trim()).filter(Boolean);
+          const character = rows[0].params?.split === 'character';
+          rows.forEach((x) => {
+            const i = x.layer_index; const k = i - (character ? 2 : 1);
+            const [name, category] = i === 0 ? ['背景', '背景'] : character && i === 1 ? ['角色本體', '人物'] : [els[k] || `圖層 ${i}`, els[k] ? '裝飾' : '其他'];
+            if (!x.params?.name) x.params = { ...(x.params || {}), name, category: name === '標題文字' ? '文字' : category };
+          });
+          db.imageStudioUsage = [...(db.imageStudioUsage || []), { kind: 'generate', provider: 'google', model: 'google/gemini-3.5-flash-lite/layer-names', images: rows.length, usd: 0.003, status: 'completed', at: Date.now() }];
+          persist();
+          return { ok: true, layers: rows.map(out), usd: '0.003', preview: true };
         },
         async verify() {
           await delay(300); await guard();

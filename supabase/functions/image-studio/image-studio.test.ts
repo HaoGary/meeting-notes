@@ -358,7 +358,7 @@ Deno.test('layers_create：參數驗證（層數 3–6 或自動、解析度 1K�
 Deno.test('layers：列出某張原圖的圖層（依層序）；history 不列出圖層；加星號／刪除原圖時一併處理圖層', async () => {
   reset([
     ...authRoutes(),
-    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path%2Clayer_index%2Cusage_id%2Ccreated_at&source_id=eq\./, () => j(200, [{ id: 'L0', storage_path: 'p/0.png', layer_index: 0, usage_id: 'U1', created_at: 'T1' }, { id: 'L1', storage_path: 'p/1.png', layer_index: 1, usage_id: 'U1', created_at: 'T1' }])],
+    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path%2Clayer_index%2Cusage_id%2Ccreated_at%2Cparams&source_id=eq\./, () => j(200, [{ id: 'L0', storage_path: 'p/0.png', layer_index: 0, usage_id: 'U1', created_at: 'T1', params: { name: '海邊背景', category: '背景' } }, { id: 'L1', storage_path: 'p/1.png', layer_index: 1, usage_id: 'U1', created_at: 'T1', params: {} }])],
     [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path&pinned=eq\.false/, () => j(200, [])],
     [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path&id=eq\./, () => j(200, [{ id: SRC, storage_path: 'p/src.png' }])],
     [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=/, () => j(200, [])],
@@ -368,7 +368,7 @@ Deno.test('layers：列出某張原圖的圖層（依層序）；history 不列�
   ]);
   let r = await call({ action: 'layers', sourceId: SRC }, asUser);
   let b = await r.json();
-  assertEquals(b.layers.map((l: any) => [l.index, l.id, l.run, l.createdAt]), [[0, 'L0', 'U1', 'T1'], [1, 'L1', 'U1', 'T1']]);
+  assertEquals(b.layers.map((l: any) => [l.index, l.id, l.run, l.createdAt, l.name, l.category]), [[0, 'L0', 'U1', 'T1', '海邊背景', '背景'], [1, 'L1', 'U1', 'T1', null, null]]);
   assertMatch(decodeURIComponent(calls.find((c) => c.url.includes('source_id=eq.'))!.url), new RegExp(`user_id=eq\\.${USER}`));
   calls = [];
   r = await call({ action: 'history' }, asUser);
@@ -424,7 +424,7 @@ Deno.test('layers_create 不重複扣款：同一張圖＋相同參數（含拆�
   reset([
     ...authRoutes(),
     [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_usage\?select=id%2Ccreated_at/, () => j(200, cached)],
-    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path%2Clayer_index&usage_id=eq\.usage-old/, () => j(200, [{ id: 'C0', storage_path: 'p/c0.png', layer_index: 0 }, { id: 'C1', storage_path: 'p/c1.png', layer_index: 1 }])],
+    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path%2Clayer_index%2Cparams&usage_id=eq\.usage-old/, () => j(200, [{ id: 'C0', storage_path: 'p/c0.png', layer_index: 0, params: { name: '背景', category: '背景' } }, { id: 'C1', storage_path: 'p/c1.png', layer_index: 1, params: {} }])],
     [/interactions$/, () => j(200, { steps: [{ type: 'model_output', content: [0, 1, 2].map((i) => ({ type: 'image', mime_type: 'image/png', data: btoa(`L${i}`) })) }] })],
     [/^POST http:\/\/sb\.test\/rest\/v1\/image_studio_usage/, () => j(201, [{ id: 'usage-new' }])],
     [/^POST http:\/\/sb\.test\/rest\/v1\/image_studio_images/, () => j(201, [])],
@@ -465,7 +465,7 @@ Deno.test('layers_create 不重複扣款：同一張圖＋相同參數（含拆�
   assert(key3 !== key1, 'different params → different key');
   // 既有紀錄的圖層已被清除（30 天到期）→ 視為沒有，重新拆
   cached = [{ id: 'usage-gone', created_at: '2026-11-01T00:00:00Z' }];
-  routes.unshift([/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path%2Clayer_index&usage_id=eq\.usage-gone/, () => j(200, [])]);
+  routes.unshift([/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path%2Clayer_index%2Cparams&usage_id=eq\.usage-gone/, () => j(200, [])]);
   calls = [];
   r = await call(params, asUser);
   b = await r.json();
@@ -475,4 +475,116 @@ Deno.test('layers_create 不重複扣款：同一張圖＋相同參數（含拆�
   await call({ ...params, dataUrl: `data:image/png;base64,${btoa('OTHER-PNG')}` }, asUser);
   const key4 = decodeURIComponent(calls.find((c) => c.url.includes('image_studio_usage?select=id%2Ccreated_at'))!.url).match(/dedupe_key=eq\.([0-9a-f]+)/)![1];
   assert(key4 !== key1, 'different image → different key');
+});
+
+// ── 智慧拆圖層第二階段：辨識與命名（gemini-3.5-flash-lite，結構化 JSON） ──
+const textReply = (obj: unknown, usage = { total_input_tokens: 2000, total_output_tokens: 300, total_thought_tokens: 100 }) =>
+  j(200, { steps: [{ type: 'model_output', content: [{ type: 'text', text: JSON.stringify(obj) }] }], usage });
+const FLASH_USD = (2000 * 0.30 + 400 * 2.50) / 1e6;
+
+Deno.test('layers_analyze：Flash-Lite 辨識元素（名稱、分類、外框、前後順序）並建議拆分方式與元素清單；依實際 token 記費用；同一張圖 30 天內不重複分析', async () => {
+  let cached: any[] = [];
+  const result = { background: 'scene', elements: [
+    { name: '長袍', category: '裝飾', box_2d: [100, 200, 900, 800], depth: 2 },
+    { name: '魔導師', category: '人物', box_2d: [50, 250, 950, 750], depth: 1, main_character: true },
+    { name: '法杖', category: '商品', box_2d: [80, 100, 950, 300], depth: 3 },
+    { name: '海浪', category: '背景', box_2d: [0, 0, 1000, 1000], depth: 0 },
+  ] };
+  reset([
+    ...authRoutes(),
+    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_usage\?select=id%2Ccreated_at%2Cinput/, () => j(200, cached)],
+    [/interactions$/, () => textReply(result)],
+    [/^POST http:\/\/sb\.test\/rest\/v1\/image_studio_usage/, () => j(201, [{ id: 'usage-A' }])],
+  ]);
+  const body = { action: 'layers_analyze', dataUrl: `data:image/png;base64,${btoa('PNG-A')}` };
+  let r = await call(body, asUser);
+  let b = await r.json();
+  assertEquals(r.status, 200);
+  const g = calls.find((c) => c.url.includes('interactions'))!;
+  assertEquals(g.body.model, 'gemini-3.5-flash-lite');
+  assertEquals([g.body.response_format.type, g.body.response_format.mime_type], ['text', 'application/json']);
+  assert(g.body.response_format.schema?.properties?.elements, 'json schema');
+  assertEquals(g.body.generation_config, { thinking_level: 'minimal' });
+  assertEquals(g.body.input.map((x: any) => x.type), ['text', 'image']); // 官方建議：文字在圖片前
+  // 依深度由後到前排列；有主角 → 建議「角色拆件」，元素清單不含背景與主角本身
+  assertEquals(b.elements.map((e: any) => [e.name, e.category]), [['海浪', '背景'], ['魔導師', '人物'], ['長袍', '裝飾'], ['法杖', '商品']]);
+  assertEquals(b.suggestion, { split: 'character', layers: 'auto', elements: '長袍、法杖' });
+  assertEquals([b.cached, b.usd], [false, String(FLASH_USD)]);
+  const [u] = usageRows();
+  assertEquals([u.provider, u.model, u.kind, u.status, u.images, u.est_usd], ['google', 'google/gemini-3.5-flash-lite/layer-analyze', 'generate', 'completed', 1, FLASH_USD]);
+  assertEquals([u.input.source_sha256.length, u.input.result.elements.length], [64, 4]);
+  // 第二次：讀回既有結果，不呼叫 Gemini、不記費用
+  cached = [{ id: 'usage-A', created_at: '2026-12-29T00:00:00Z', input: u.input }];
+  calls = [];
+  r = await call(body, asUser);
+  b = await r.json();
+  assertEquals([b.cached, b.usd, b.suggestion.elements], [true, '0', '長袍、法杖']);
+  assertEquals([calls.filter((c) => c.url.includes('interactions')).length, usageRows().length], [0, 0]);
+  const q = decodeURIComponent(calls.find((c) => c.url.includes('image_studio_usage?select=id%2Ccreated_at%2Cinput'))!.url);
+  assertMatch(q, /model=eq\.google\/gemini-3\.5-flash-lite\/layer-analyze/);
+  assertMatch(q, new RegExp(`input->>source_sha256=eq\\.${u.input.source_sha256}`));
+});
+
+Deno.test('layers_analyze：沒有主角時建議「場景」；元素超過可分離上限時只取前面（由後到前）', async () => {
+  const els = ['桌子', '杯子', '盤子', '叉子', '刀子', '餐巾', '花瓶', '蠟燭'].map((n, i) => ({ name: n, category: '商品', box_2d: [0, 0, 100, 100], depth: i + 1 }));
+  reset([...authRoutes(), [/image_studio_usage\?select=id%2Ccreated_at%2Cinput/, () => j(200, [])], [/interactions$/, () => textReply({ background: 'plain', elements: els })], [/^POST http:\/\/sb\.test\/rest\/v1\/image_studio_usage/, () => j(201, [{ id: 'u' }])]]);
+  const b = await (await call({ action: 'layers_analyze', dataUrl: `data:image/png;base64,${btoa('PNG-B')}` }, asUser)).json();
+  assertEquals(b.suggestion, { split: 'scene', layers: 'auto', elements: '桌子、杯子、盤子、叉子、刀子' }); // 自動最多 6 層 = 背景＋5
+});
+
+Deno.test('layers_name：依每層實際內容命名（由下到上送出）並寫入既有 params；已命名的不再呼叫 AI；只能命名自己的圖層', async () => {
+  let rows: any[] = [
+    { id: 'N0', storage_path: `${USER}/202612/a-0.png`, layer_index: 0, params: { split: 'scene' } },
+    { id: 'N1', storage_path: `${USER}/202612/a-1.png`, layer_index: 1, params: { split: 'scene' } },
+    { id: 'N2', storage_path: `${USER}/202612/a-2.png`, layer_index: 2, params: { split: 'scene' } },
+  ];
+  const patches: any[] = [];
+  reset([
+    ...authRoutes(),
+    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path%2Clayer_index%2Cparams&usage_id=eq\.run-1/, () => j(200, rows)],
+    [/^GET http:\/\/sb\.test\/storage\/v1\/object\/image-studio\//, () => new Response(PNG, { headers: { 'Content-Type': 'image/png' } })],
+    [/interactions$/, () => textReply({ layers: [{ index: 0, name: '藍天背景', category: '背景' }, { index: 1, name: '女孩', category: '人物' }, { index: 2, name: '標題文字', category: '文字' }] })],
+    [/^PATCH http:\/\/sb\.test\/rest\/v1\/image_studio_images/, (c) => { patches.push([decodeURIComponent(c.url), c.body]); return j(200, [{}]); }],
+    [/^POST http:\/\/sb\.test\/rest\/v1\/image_studio_usage/, () => j(201, [{ id: 'usage-N' }])],
+  ]);
+  let r = await call({ action: 'layers_name', run: 'run-1' }, asUser);
+  let b = await r.json();
+  assertEquals(r.status, 200);
+  assertEquals(b.layers, [{ id: 'N0', index: 0, name: '藍天背景', category: '背景' }, { id: 'N1', index: 1, name: '女孩', category: '人物' }, { id: 'N2', index: 2, name: '標題文字', category: '文字' }]);
+  assertEquals(b.usd, String(FLASH_USD));
+  const g = calls.find((c) => c.url.includes('interactions'))!;
+  assertEquals(g.body.model, 'gemini-3.5-flash-lite');
+  assertEquals(g.body.input.filter((x: any) => x.type === 'image').length, 3);
+  const q = decodeURIComponent(calls.find((c) => c.url.includes('usage_id=eq.run-1'))!.url);
+  assertMatch(q, new RegExp(`user_id=eq\\.${USER}`));
+  assertEquals(patches.length, 3);
+  assertMatch(patches[1][0], /id=eq\.N1/);
+  assertEquals(patches[1][1], { params: { split: 'scene', name: '女孩', category: '人物' } }); // 保留原有 params
+  const [u] = usageRows();
+  assertEquals([u.model, u.images, u.est_usd], ['google/gemini-3.5-flash-lite/layer-names', 3, FLASH_USD]);
+  // 已命名：直接回傳，不呼叫 AI
+  rows = rows.map((x, i) => ({ ...x, params: { ...x.params, name: ['藍天背景', '女孩', '標題文字'][i], category: ['背景', '人物', '文字'][i] } }));
+  calls = [];
+  b = await (await call({ action: 'layers_name', run: 'run-1' }, asUser)).json();
+  assertEquals([b.usd, b.layers[1].name, calls.filter((c) => c.url.includes('interactions')).length, usageRows().length], ['0', '女孩', 0, 0]);
+  // 找不到（不是自己的）→ 404；未登入（服務金鑰）→ 403
+  rows = [];
+  r = await call({ action: 'layers_name', run: 'run-1' }, asUser);
+  assertEquals(r.status, 404);
+  r = await call({ action: 'layers_name', run: 'run-1' });
+  assertEquals((await r.json()).error.code, 'NEED_USER');
+});
+
+Deno.test('layers_name：AI 回傳的名稱過長或分類不在清單時修正；缺少某層時保留未命名', async () => {
+  const rows = [0, 1].map((i) => ({ id: `M${i}`, storage_path: `${USER}/x-${i}.png`, layer_index: i, params: {} }));
+  reset([
+    ...authRoutes(),
+    [/image_studio_images\?select=id%2Cstorage_path%2Clayer_index%2Cparams&usage_id=eq\.run-2/, () => j(200, rows)],
+    [/^GET http:\/\/sb\.test\/storage\/v1\/object\/image-studio\//, () => new Response(PNG, { headers: { 'Content-Type': 'image/png' } })],
+    [/interactions$/, () => textReply({ layers: [{ index: 0, name: '一個非常非常非常非常長的背景名稱超過限制', category: '風景' }] })],
+    [/^PATCH http:\/\/sb\.test\/rest\/v1\/image_studio_images/, () => j(200, [{}])],
+    [/^POST http:\/\/sb\.test\/rest\/v1\/image_studio_usage/, () => j(201, [{ id: 'u' }])],
+  ]);
+  const b = await (await call({ action: 'layers_name', run: 'run-2' }, asUser)).json();
+  assertEquals(b.layers.map((l: any) => [l.name, l.category]), [['一個非常非常非常非常長的', '其他'], [null, null]]); // 名稱最多 12 字
 });

@@ -592,6 +592,8 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
         deleteImage: (id) => call('delete', { id }),
         // 圖層拆分（Nano Banana 3）：layers 'auto'|'3'–'6'、image_size '1K'|'2K'、aspect_ratio、elements（選填）
         layersCreate: (params) => call('layers_create', params),
+        layersAnalyze: (params) => call('layers_analyze', params),
+        layersName: (run) => call('layers_name', { run }),
         layers: (sourceId) => call('layers', { sourceId }),
       };
     })(),

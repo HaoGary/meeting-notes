@@ -111,3 +111,14 @@ describe('圖層拆分元素數', () => {
     expect(splitElements('外套、法杖，特效\n')).toEqual(['外套', '法杖', '特效']);
   });
 });
+
+describe('智慧拆圖層建議設定', () => {
+  it('與 Edge Function 規則相同：有主角 → 角色拆件；不含背景與主角；最多可分離數量', async () => {
+    const { suggestSplit } = await import('../../src/features/image-studio/models');
+    expect(suggestSplit({ elements: [{ name: '海浪', category: '背景' }, { name: '魔導師', category: '人物', main_character: true }, { name: '長袍', category: '裝飾' }, { name: '法杖', category: '商品' }] }))
+      .toEqual({ split: 'character', layers: 'auto', elements: '長袍、法杖' });
+    const many = ['桌子', '杯子', '盤子', '叉子', '刀子', '餐巾', '花瓶'].map((name) => ({ name, category: '商品' }));
+    expect(suggestSplit({ elements: many })).toEqual({ split: 'scene', layers: 'auto', elements: '桌子、杯子、盤子、叉子、刀子' });
+    expect(suggestSplit({})).toEqual({ split: 'scene', layers: 'auto', elements: '' });
+  });
+});

@@ -16,7 +16,7 @@ import { ApiError, CORS, json } from './lib/http.ts';
 import { authorize } from './lib/supabase.ts';
 import { isGoogle, validateInput, validateLayerInput } from './lib/specs.ts';
 import { logUsage, pendingRequestIds, TERMINAL, updateUsage } from './lib/usage.ts';
-import { cleanupExpired, decodeDataUrl, deleteImage, downloadImage, findLayerRun, KEEP_DAYS, listHistory, listLayers, ownImage, saveHiggsfieldResult, saveImages, setPinned, storedInput } from './lib/history.ts';
+import { cleanupExpired, decodeDataUrl, deleteImage, downloadImage, downloadStored, findCachedUsage, findLayerRun, layerLabel, runLayers, setLayerLabel, KEEP_DAYS, listHistory, listLayers, ownImage, saveHiggsfieldResult, saveImages, setPinned, storedInput } from './lib/history.ts';
 import * as higgsfield from './providers/higgsfield.ts';
 import * as gemini from './providers/gemini.ts';
 import * as recraft from './providers/recraft.ts';
@@ -78,15 +78,66 @@ async function refreshPending(ids: string[]) {
   return updated;
 }
 
+// 原圖：生成紀錄的簽名網址、Higgsfield 網址或上傳的 data URL
+async function readSource(body: Record<string, unknown>) {
+  const imageUrl = String(body.imageUrl || '');
+  const source = imageUrl ? await downloadImage(imageUrl) : decodeDataUrl(String(body.dataUrl || ''));
+  if (!source) throw new ApiError(422, '無法讀取原圖（需為 PNG、JPG、WEBP 的網址或上傳圖片，25 MB 以內）', 'BAD_IMAGE');
+  if (source.bytes.length > 18 * 1024 * 1024) throw new ApiError(422, '原圖超過 18 MB', 'TOO_LARGE');
+  return source;
+}
+
+// 智慧拆圖層・辨識元素：同一張圖 30 天內只分析一次（結果存在使用紀錄的 input.result）
+const ANALYZE_MODEL = `google/${gemini.FLASH_LITE}/layer-analyze`;
+const NAMES_MODEL = `google/${gemini.FLASH_LITE}/layer-names`;
+async function analyzeLayers(body: Record<string, unknown>, userId: string | null) {
+  const source = await readSource(body);
+  const sourceSha = await sha256Hex(source.bytes);
+  const hit = userId ? await findCachedUsage(userId, ANALYZE_MODEL, sourceSha) : null;
+  // deno-lint-ignore no-explicit-any
+  const stored = (hit?.input as any)?.result;
+  if (stored?.elements) return { ok: true, cached: true, elements: stored.elements, background: stored.background ?? null, suggestion: gemini.suggestSplit(stored), usd: '0' };
+  let res;
+  try { res = await gemini.analyzeElements(source); } catch (e) {
+    await logUsage({ user_id: userId, kind: 'generate', provider: 'google', model: ANALYZE_MODEL, images: 1, est_usd: 0, status: 'failed', error: (e as Error).message.slice(0, 300), finished_at: now(), input: { source_sha256: sourceSha }, mode: null });
+    throw e;
+  }
+  await logUsage({ user_id: userId, kind: 'generate', provider: 'google', model: ANALYZE_MODEL, images: 1, est_usd: res.usd, status: 'completed', finished_at: now(), input: { source_sha256: sourceSha, result: res.result }, mode: null });
+  return { ok: true, cached: false, elements: res.result.elements, background: res.result.background, suggestion: gemini.suggestSplit(res.result), usd: String(res.usd) };
+}
+
+// 智慧拆圖層・命名圖層：依每層實際內容命名，寫入既有 params；已命名的不再呼叫 AI
+async function nameRun(body: Record<string, unknown>, userId: string) {
+  const run = String(body.run || '');
+  if (!UUID.test(run) && !/^[\w-]{1,64}$/.test(run)) throw new ApiError(422, '拆分紀錄不正確', 'BAD_PARAM');
+  const rows = await runLayers(userId, run);
+  if (!rows.length) throw new ApiError(404, '找不到這次拆分的圖層', 'NOT_FOUND');
+  const label = (r: Record<string, unknown>) => ({ id: String(r.id), index: Number(r.layer_index), ...layerLabel(r.params) });
+  if (rows.every((r) => layerLabel(r.params).name)) return { ok: true, layers: rows.map(label), usd: '0' };
+  const blobs = await Promise.all(rows.map(async (r) => ({ r, b: await downloadStored(String(r.storage_path)) })));
+  const images = blobs.filter((x) => x.b).map((x) => ({ index: Number(x.r.layer_index), bytes: x.b!.bytes, mime: x.b!.mime }));
+  if (!images.length) throw new ApiError(502, '讀取圖層檔案失敗，請稍後再試', 'STORAGE_ERROR');
+  let res;
+  try { res = await gemini.nameLayers(images); } catch (e) {
+    await logUsage({ user_id: userId, kind: 'generate', provider: 'google', model: NAMES_MODEL, images: images.length, est_usd: 0, status: 'failed', error: (e as Error).message.slice(0, 300), finished_at: now(), input: { run }, mode: null });
+    throw e;
+  }
+  await logUsage({ user_id: userId, kind: 'generate', provider: 'google', model: NAMES_MODEL, images: images.length, est_usd: res.usd, status: 'completed', finished_at: now(), input: { run }, mode: null });
+  const out = [];
+  for (const r of rows) {
+    const got = res.names.get(Number(r.layer_index));
+    if (got?.name && !layerLabel(r.params).name) await setLayerLabel(userId, String(r.id), r.params, got);
+    out.push(got?.name ? { id: String(r.id), index: Number(r.layer_index), name: got.name, category: got.category } : label(r));
+  }
+  return { ok: true, layers: out, usd: String(res.usd) };
+}
+
 // 圖層拆分：原圖可為生成紀錄的簽名網址、Higgsfield 網址或上傳的 data URL；每一層都算一張輸出圖的費用
 const LAYER_MODEL = 'google/gemini-nano-banana-3/layers';
 const sha256Hex = async (bytes: Uint8Array) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(bytes)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 async function createLayers(body: Record<string, unknown>, userId: string | null) {
   const input = validateLayerInput(body);
-  const imageUrl = String(body.imageUrl || '');
-  const source = imageUrl ? await downloadImage(imageUrl) : decodeDataUrl(String(body.dataUrl || ''));
-  if (!source) throw new ApiError(422, '無法讀取原圖（需為 PNG、JPG、WEBP 的網址或上傳圖片，25 MB 以內）', 'BAD_IMAGE');
-  if (source.bytes.length > 18 * 1024 * 1024) throw new ApiError(422, '原圖超過 18 MB', 'TOO_LARGE');
+  const source = await readSource(body);
   const sid = String(body.sourceId || '');
   const sourceId = userId && UUID.test(sid) && (await ownImage(userId, sid)) ? sid : null;
   // 不重複扣款：同一張圖（內容雜湊）＋相同參數與指令，30 天內拆過就直接回傳那次的圖層
@@ -111,7 +162,7 @@ async function createLayers(body: Record<string, unknown>, userId: string | null
   const saved = await saveImages({ userId, usageId, kind: 'layer', provider: 'google', model: LAYER_MODEL, sourceId, input: { prompt: elements ?? null, ...params } }, blobs);
   const ok = saved.length === out.images.length;
   const run = usageId ?? crypto.randomUUID(); const createdAt = new Date().toISOString();
-  return { ok: true, layers: out.images.map((u, i) => ({ index: i, id: ok ? saved[i].id : null, url: ok ? saved[i].url : u, run, createdAt })), usd: String(unit * out.images.length) };
+  return { ok: true, layers: out.images.map((u, i) => ({ index: i, id: ok ? saved[i].id : null, url: ok ? saved[i].url : u, run, createdAt, name: null, category: null })), named: false, usd: String(unit * out.images.length) };
 }
 
 async function handle(action: string, body: Record<string, unknown>, userId: string | null) {
@@ -179,6 +230,10 @@ async function handle(action: string, body: Record<string, unknown>, userId: str
     }
     case 'layers_create':
       return createLayers(body, userId);
+    case 'layers_analyze':
+      return analyzeLayers(body, userId);
+    case 'layers_name':
+      return nameRun(body, needUser(userId));
     case 'layers': {
       const uid = needUser(userId);
       const sid = String(body.sourceId || '');

@@ -92,15 +92,15 @@ export function layerPromptFor(input: Record<string, unknown>) {
 
 export async function decompose(source: { bytes: Uint8Array; mime: string }, input: Record<string, unknown>) {
   const content = [{ type: 'image', mime_type: source.mime, data: toB64(source.bytes) }, { type: 'text', text: layerPromptFor(input) }];
-  return interact(requestBody(content, input, false));
+  return await interact(requestBody(content, input, false));
 }
 
-async function interact(body: Record<string, unknown>) {
+async function post(body: Record<string, unknown>, timeoutMs = 140_000) {
   let res: Response;
   try {
     res = await fetch(GEMINI_URL, {
       method: 'POST', headers: { 'x-goog-api-key': geminiKey(), 'Content-Type': 'application/json', 'Api-Revision': GEMINI_REVISION },
-      body: JSON.stringify(body), signal: AbortSignal.timeout(140_000),
+      body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (e) {
     if (e instanceof ApiError) throw e;
@@ -116,10 +116,102 @@ async function interact(body: Record<string, unknown>) {
     if (res.status === 400) throw new ApiError(422, withDetail('參數不正確或內容不符規範', detail), 'GEMINI_INPUT');
     throw new ApiError(502, withDetail(`Gemini 錯誤（HTTP ${res.status}）`, detail), 'GEMINI_ERROR');
   }
+  return data;
+}
+
+async function interact(body: Record<string, unknown>) {
+  const data = await post(body);
   const images: string[] = [];
   for (const step of data?.steps ?? []) {
     if (step?.type !== 'model_output') continue;
     for (const c of step.content ?? []) if (c?.type === 'image' && typeof c.data === 'string') images.push(`data:${c.mime_type || 'image/png'};base64,${c.data}`);
   }
   return { images, interactionId: typeof data?.id === 'string' ? data.id : null };
+}
+
+// ── 智慧拆圖層：辨識元素與命名圖層（Gemini 3.5 Flash-Lite，結構化 JSON 輸出）──
+// 官方價目（Paid Tier, Standard，每百萬 token）：輸入 US$0.30、輸出（含思考）US$2.50；費用依回應的實際 token 計算
+export const FLASH_LITE = 'gemini-3.5-flash-lite';
+export const FLASH_LITE_PRICE = { input: 0.30, output: 2.50 };
+export const CATEGORIES = ['人物', '商品', '文字', '背景', '裝飾', '其他'];
+const MAX_NAME = 12;
+const MAX_INLINE = 15 * 1024 * 1024; // 單次請求的圖片總量（官方上限 20 MB，含文字）
+// deno-lint-ignore no-explicit-any
+const usdOf = (u: any) => ((Number(u?.total_input_tokens) || 0) * FLASH_LITE_PRICE.input + ((Number(u?.total_output_tokens) || 0) + (Number(u?.total_thought_tokens) || 0)) * FLASH_LITE_PRICE.output) / 1e6;
+const cleanName = (v: unknown) => { const n = Array.from(String(v ?? '').trim()).slice(0, MAX_NAME).join(''); return n || null; };
+const cleanCategory = (v: unknown) => (CATEGORIES.includes(String(v)) ? String(v) : '其他');
+
+async function jsonCall(parts: Record<string, unknown>[], schema: Record<string, unknown>) {
+  const data = await post({ model: FLASH_LITE, input: parts, response_format: { type: 'text', mime_type: 'application/json', schema }, generation_config: { thinking_level: 'minimal' } }, 60_000);
+  let text = '';
+  for (const step of data?.steps ?? []) if (step?.type === 'model_output') for (const c of step.content ?? []) if (c?.type === 'text') text += c.text ?? '';
+  // deno-lint-ignore no-explicit-any
+  let out: any = null; try { out = JSON.parse(text); } catch { throw new ApiError(502, 'Gemini 回傳的辨識結果無法解析，請重試', 'GEMINI_BAD_JSON'); }
+  return { out, usd: usdOf(data?.usage) };
+}
+
+const ANALYZE_PROMPT = 'List the distinct visual elements of this image so it can be split into layers: people or characters, products or objects, text blocks, decorations or effects, and the background. ' +
+  'For each element give a short name in Traditional Chinese (at most 8 characters), a category from the given list, its 2D bounding box as [ymin, xmin, ymax, xmax] normalized to 0-1000, and its depth order (0 = farthest back, larger = closer to the viewer). ' +
+  'Mark the single main person or character, if any, with main_character true. Group tiny repeated details into one element. Also say whether the background is transparent, a plain color, or a scene.';
+const ANALYZE_SCHEMA = {
+  type: 'object', required: ['elements'],
+  properties: {
+    background: { type: 'string', enum: ['transparent', 'plain', 'scene'] },
+    elements: { type: 'array', items: { type: 'object', required: ['name', 'category', 'box_2d', 'depth'], properties: {
+      name: { type: 'string' }, category: { type: 'string', enum: CATEGORIES }, box_2d: { type: 'array', items: { type: 'integer' } }, depth: { type: 'integer' }, main_character: { type: 'boolean' },
+    } } },
+  },
+};
+
+// 辨識元素：回傳整理後的結果（依深度由後到前），費用依 token
+export async function analyzeElements(source: { bytes: Uint8Array; mime: string }) {
+  const { out, usd } = await jsonCall([{ type: 'text', text: ANALYZE_PROMPT }, { type: 'image', mime_type: source.mime, data: toB64(source.bytes) }], ANALYZE_SCHEMA);
+  // deno-lint-ignore no-explicit-any
+  const elements = (Array.isArray(out?.elements) ? out.elements : []).map((e: any, i: number) => ({
+    name: cleanName(e?.name) ?? `元素 ${i + 1}`, category: cleanCategory(e?.category),
+    box_2d: Array.isArray(e?.box_2d) && e.box_2d.length === 4 ? e.box_2d.map((n: unknown) => Math.max(0, Math.min(1000, Math.round(Number(n) || 0)))) : null,
+    depth: Number.isFinite(Number(e?.depth)) ? Number(e.depth) : i, main_character: e?.main_character === true,
+  })).sort((a: { depth: number }, b: { depth: number }) => a.depth - b.depth);
+  return { result: { background: ['transparent', 'plain', 'scene'].includes(out?.background) ? out.background : null, elements }, usd };
+}
+
+// 依辨識結果建議拆分設定：有主角 → 角色拆件（元素不含主角本身）；元素依由後到前、取自動拆分可分離的上限
+// deno-lint-ignore no-explicit-any
+export function suggestSplit(result: { elements: any[] }) {
+  const main = result.elements.find((e) => e.main_character);
+  const split = main ? 'character' : 'scene';
+  const max = 6 - (main ? 2 : 1);
+  const names = result.elements.filter((e) => e !== main && e.category !== '背景').slice(0, max).map((e) => e.name);
+  return { split, layers: 'auto', elements: names.join('、') };
+}
+
+const NAME_PROMPT = 'These images are the layers of one decomposed picture, stacked from the bottom (Layer 0, usually the background) to the top; each is labeled before it. ' +
+  'For every layer, describe only what is visible in that layer: give a short name in Traditional Chinese (at most 8 characters, such as 藍天背景, 女孩, 標題文字, 星星裝飾) and a category from the given list.';
+const NAME_SCHEMA = {
+  type: 'object', required: ['layers'],
+  properties: { layers: { type: 'array', items: { type: 'object', required: ['index', 'name', 'category'], properties: { index: { type: 'integer' }, name: { type: 'string' }, category: { type: 'string', enum: CATEGORIES } } } } },
+};
+
+// 命名圖層：images 依由下到上；圖片總量太大時分批送出（每批都附上層號）
+export async function nameLayers(images: { index: number; bytes: Uint8Array; mime: string }[]) {
+  const batches: (typeof images)[] = [];
+  let cur: typeof images = []; let size = 0;
+  for (const im of images) {
+    if (cur.length && size + im.bytes.length > MAX_INLINE) { batches.push(cur); cur = []; size = 0; }
+    cur.push(im); size += im.bytes.length;
+  }
+  if (cur.length) batches.push(cur);
+  const names = new Map<number, { name: string | null; category: string }>();
+  let usd = 0;
+  for (const b of batches) {
+    const parts: Record<string, unknown>[] = [{ type: 'text', text: NAME_PROMPT }];
+    for (const im of b) parts.push({ type: 'text', text: `Layer ${im.index}` }, { type: 'image', mime_type: im.mime, data: toB64(im.bytes) });
+    const r = await jsonCall(parts, NAME_SCHEMA);
+    usd += r.usd;
+    for (const l of Array.isArray(r.out?.layers) ? r.out.layers : []) {
+      const idx = Number(l?.index);
+      if (b.some((im) => im.index === idx)) names.set(idx, { name: cleanName(l?.name), category: cleanCategory(l?.category) });
+    }
+  }
+  return { names, usd };
 }

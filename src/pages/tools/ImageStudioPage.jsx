@@ -319,7 +319,30 @@ export default function ImageStudioPage({ api }) {
       });
       setCanvasView('layers');
       toast(r.cached ? `相同圖片與設定已拆過，直接載入（未重新扣款）` : `已拆成 ${r.layers.length} 層（約 ${usd(Number(r.usd))}）`);
+      // 拆完自動命名（依每層實際內容）；已命名的伺服器不會再呼叫 AI
+      if (r.layers.some((l) => l.id && !l.name)) nameRun(src.key, r.layers[0].run);
     } catch (e) { toast(e.message, 'error'); } finally { setLayerBusy(false); }
+  };
+  // 命名圖層：結果套用到那次拆分（使用者切換到別張圖也不會套錯）
+  const [naming, setNaming] = useState('');
+  const nameRun = async (key, run) => {
+    if (!api.imageStudio.layersName || !run) return;
+    setNaming(run);
+    try {
+      const r = await api.imageStudio.layersName(run);
+      const byId = new Map(r.layers.map((l) => [l.id, l]));
+      setLayers((x) => (x[key] ? { ...x, [key]: { ...x[key], runs: x[key].runs.map((g) => (g.run !== run ? g : { ...g, items: g.items.map((l) => (byId.get(l.id)?.name ? { ...l, name: byId.get(l.id).name, category: byId.get(l.id).category } : l)) })) } } : x));
+    } catch (e) { toast(`圖層命名失敗：${e.message}（可按「AI 命名圖層」重試）`, 'warning'); } finally { setNaming('') ; }
+  };
+  // 拆分前：AI 辨識元素，帶入拆分方式、層數與元素（由後到前）
+  const analyzeForLayers = async () => {
+    const src = current; const d = layerDialog;
+    if (!src?.imageUrl || !d || d.analysis?.loading) return;
+    setLayerDialog({ ...d, analysis: { loading: true } });
+    try {
+      const r = await api.imageStudio.layersAnalyze(src.imageUrl.startsWith('data:') ? { dataUrl: src.imageUrl } : { imageUrl: src.imageUrl });
+      setLayerDialog((x) => x && { ...x, ...r.suggestion, analysis: { elements: r.elements, cached: r.cached, usd: Number(r.usd) } });
+    } catch (e) { setLayerDialog((x) => x && { ...x, analysis: { error: e.message } }); }
   };
   // 只改目前這次拆分的圖層；以圖層 id 區分（不同次拆分的同名圖層互不影響）
   const layerKey = (l) => l.id || `${l.run}:${l.index}`;
@@ -328,7 +351,7 @@ export default function ImageStudioPage({ api }) {
     return { ...x, [current.key]: { ...st, runs: st.runs.map((r, i) => (i === a ? { ...r, items: fn(r.items) } : r)) } };
   });
   const toggleLayer = (k) => updateLayers((items) => items.map((l) => (layerKey(l) === k ? { ...l, visible: !l.visible } : l)));
-  const layerName = (l) => (l.index === 0 ? '背景' : `圖層 ${l.index}`);
+  const layerName = (l) => l.name || (l.index === 0 ? '背景' : `圖層 ${l.index}`);
   // 匯出 ZIP／PSD：照畫面上的順序（由下到上）、名稱與顯示狀態；套件按下時才載入
   const [exporting, setExporting] = useState('');
   const exportAll = async (kind) => {
@@ -636,7 +659,7 @@ export default function ImageStudioPage({ api }) {
           // 圖層疊合：第 0 層（背景）撐出尺寸，其餘圖層全畫布疊在上面；隱藏的圖層不顯示
           <Box sx={{ position: 'relative', maxWidth: '100%', lineHeight: 0 }} data-testid="is-layer-stack">
             {currentLayers.items.map((l, i) => (
-              <Box key={layerKey(l)} component="img" src={l.url} alt={l.index === 0 ? '背景圖層' : `圖層 ${l.index}`}
+              <Box key={layerKey(l)} component="img" src={l.url} alt={l.index === 0 ? '背景圖層' : layerName(l)}
                 sx={{ ...(i === 0 ? { position: 'relative' } : { position: 'absolute', inset: 0, width: '100%', height: '100%' }), maxWidth: '100%', maxHeight: { xs: '60vh', lg: '52vh' }, objectFit: 'contain', visibility: l.visible ? 'visible' : 'hidden' }} />
             ))}
           </Box>
@@ -670,6 +693,16 @@ export default function ImageStudioPage({ api }) {
             : currentLayers?.loading ? <CircularProgress size={16} />
               : currentLayers?.items?.length ? (
                 <Stack gap={1}>
+                  {(() => {
+                    const run = currentLayers.items[0]?.run;
+                    if (naming && naming === run) return <Stack direction="row" alignItems="center" gap={1}><CircularProgress size={14} /><Typography fontSize={12.5} color="text.secondary">AI 命名圖層中…</Typography></Stack>;
+                    if (!currentLayers.items.some((l) => l.id && !l.name) || !api.imageStudio.layersName) return null;
+                    return (
+                      <Tooltip describeChild title="依每一層的實際內容取名稱與分類（Gemini Flash-Lite，約 US$0.005）">
+                        <Button size="small" variant="outlined" startIcon={<AutoAwesomeOutlined />} disabled={!!naming} onClick={() => nameRun(current.key, run)} sx={{ alignSelf: 'flex-start' }}>AI 命名圖層</Button>
+                      </Tooltip>
+                    );
+                  })()}
                   {currentLayers.runs.length > 1 && (
                     <Select label="拆分紀錄" value={String(currentLayers.active ?? 0)} onChange={(v) => { setLayers((x) => ({ ...x, [current.key]: { ...x[current.key], active: Number(v) } })); setCanvasView('layers'); }}
                       options={currentLayers.runs.map((r, i) => [String(i), `${i === 0 ? '最新' : `前 ${i} 次`}${r.createdAt ? `・${new Date(r.createdAt).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}` : ''}・${r.items.length} 層`])} />
@@ -682,7 +715,8 @@ export default function ImageStudioPage({ api }) {
                         <Stack direction="row" alignItems="center" gap={0.5} data-testid="is-layer-row">
                           {handle(`拖拉排序：${layerName(l)}`)}
                           <Box component="img" src={l.url} alt="" sx={{ width: 40, height: 40, objectFit: 'contain', borderRadius: 0.5, border: 1, borderColor: 'divider', bgcolor: 'grey.100', opacity: l.visible ? 1 : 0.4, ml: 0.5 }} />
-                          <Typography fontSize={13} sx={{ flex: 1, ml: 0.5 }} color={l.visible ? 'text.primary' : 'text.disabled'} data-testid="is-layer-name">{layerName(l)}</Typography>
+                          <Typography fontSize={13} sx={{ flex: 1, ml: 0.5 }} color={l.visible ? 'text.primary' : 'text.disabled'} noWrap data-testid="is-layer-name">{layerName(l)}</Typography>
+                          {l.category && <Chip size="small" label={l.category} sx={{ height: 20, fontSize: 11, bgcolor: 'grey.100', '& .MuiChip-label': { px: 0.75 } }} />}
                           <IconButton size="small" aria-label={`${l.visible ? '隱藏' : '顯示'}${layerName(l)}`} onClick={() => { toggleLayer(l.id); setCanvasView('layers'); }}>{l.visible ? <VisibilityOutlined fontSize="small" /> : <VisibilityOffOutlined fontSize="small" />}</IconButton>
                           <IconButton size="small" aria-label={`下載${layerName(l)}`} onClick={() => download({ imageUrl: l.url, kind: 'layer', index: l.index, createdAt: current.createdAt })}><FileDownloadOutlined fontSize="small" /></IconButton>
                         </Stack>
@@ -734,6 +768,22 @@ export default function ImageStudioPage({ api }) {
         {layerDialog && (
           <DialogContent>
             <Stack gap={2} pt={1}>
+              {api.imageStudio.layersAnalyze && (
+                <Box sx={{ p: 1.5, borderRadius: 1.5, bgcolor: 'grey.50', border: 1, borderColor: 'divider' }}>
+                  <Stack direction="row" alignItems="center" gap={1}>
+                    <Button size="small" variant="outlined" startIcon={layerDialog.analysis?.loading ? <CircularProgress size={14} /> : <AutoAwesomeOutlined />} disabled={!!layerDialog.analysis?.loading} onClick={analyzeForLayers}>
+                      {layerDialog.analysis?.loading ? '辨識中…' : 'AI 辨識元素'}
+                    </Button>
+                    <Typography fontSize={12} color="text.secondary">{layerDialog.analysis?.elements ? (layerDialog.analysis.cached ? '已辨識過，未重新扣款' : `已辨識（約 ${usd(layerDialog.analysis.usd)}）`) : '自動找出人物、商品、文字、背景與裝飾，帶入下方設定（約 US$0.01）'}</Typography>
+                  </Stack>
+                  {layerDialog.analysis?.error && <Typography fontSize={12.5} color="error.main" mt={1}>{layerDialog.analysis.error}</Typography>}
+                  {layerDialog.analysis?.elements && (
+                    <Stack direction="row" gap={0.5} flexWrap="wrap" mt={1} data-testid="is-layer-detected" aria-label="辨識到的元素（由後到前）">
+                      {layerDialog.analysis.elements.map((e, i) => <Chip key={i} size="small" label={`${e.name}・${e.category}`} variant={e.main_character ? 'filled' : 'outlined'} color={e.main_character ? 'primary' : 'default'} sx={{ fontSize: 12 }} />)}
+                    </Stack>
+                  )}
+                </Box>
+              )}
               <Select label="拆分方式" value={layerDialog.split} onChange={(v) => setLayerDialog({ ...layerDialog, split: v })} options={LAYER_SPLITS} />
               <Select label="拆成幾層" value={layerDialog.layers} onChange={(v) => setLayerDialog({ ...layerDialog, layers: v })} options={LAYER_COUNTS} />
               {(() => {
