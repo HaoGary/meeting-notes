@@ -566,14 +566,29 @@ export function createApi(getToken, { onUnauthorized } = {}) {
           if (!['auto', '3', '4', '5', '6'].includes(String(layers)) || !['1K', '2K'].includes(image_size)) throw new ApiError(422, '圖層拆分參數不正確', { code: 'BAD_PARAM' });
           const max = (layers === 'auto' ? 6 : Number(layers)) - (split === 'character' ? 2 : 1);
           if (String(elements).split(/[、,，;；\n]+/).filter((x) => x.trim()).length > max) throw new ApiError(422, `最多可分離 ${max} 個元素`, { code: 'TOO_MANY_ELEMENTS' });
+          // 不重複扣款：同一張圖＋相同設定、30 天內拆過 → 回傳那次的圖層（與 Edge Function 相同規則）
+          const src0 = String(imageUrl || dataUrl); let hsh = 0; for (let i = 0; i < src0.length; i++) hsh = (hsh * 31 + src0.charCodeAt(i)) | 0;
+          const dedupeKey = [hsh, split, layers, String(elements).trim(), image_size, aspect_ratio].join('|');
+          const prev = (db.imageStudioImages || []).filter((x) => x.userId === u.id && x.kind === 'layer' && x.params?.dedupe_key === dedupeKey && Date.parse(x.created_at) >= Date.now() - KEEP_DAYS * 864e5);
+          if (prev.length) {
+            const run = prev.reduce((a, b) => (a.created_at > b.created_at ? a : b)).usage_id;
+            const rows = prev.filter((x) => x.usage_id === run).sort((a, b) => a.layer_index - b.layer_index);
+            const at = rows.reduce((a, b) => (a.created_at < b.created_at ? a : b)).created_at;
+            return { ok: true, cached: true, layers: rows.map((x) => ({ index: x.layer_index, id: x.id, url: x.url, run, createdAt: at })), usd: '0', preview: true };
+          }
           const n = layers === 'auto' ? 4 : Number(layers);
           const [w, h] = aspect_ratio.split(':').map(Number); const W = 512; const H = Math.round((W * h) / w);
-          const svg = (i) => `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${i === 0 ? `<rect width="100%" height="100%" fill="hsl(200,40%,88%)"/>` : `<circle cx="${(W * i) / (n + 1)}" cy="${H / 2}" r="${Math.min(W, H) / 6}" fill="hsl(${i * 70},70%,55%)"/>`}</svg>`;
-          const urls = Array.from({ length: n }, (_, i) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg(i))}`);
+          // 示範圖層為透明 PNG（與 Nano Banana 3 輸出格式相同）：第 0 層滿版背景，其餘為半透明邊緣的圓
+          const png = (i) => {
+            const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+            if (i === 0) { g.fillStyle = 'hsl(200,40%,88%)'; g.fillRect(0, 0, W, H); } else { g.fillStyle = `hsl(${i * 70},70%,55%)`; g.beginPath(); g.arc((W * i) / (n + 1), H / 2, Math.min(W, H) / 6, 0, Math.PI * 2); g.fill(); }
+            return c.toDataURL('image/png');
+          };
+          const urls = Array.from({ length: n }, (_, i) => png(i));
           const unit = GEMINI_PRICE[image_size];
           db.imageStudioUsage = [...(db.imageStudioUsage || []), { kind: 'generate', provider: 'google', model: 'google/gemini-nano-banana-3/layers', images: n, usd: unit * n, status: 'completed', at: Date.now() }];
           const src = (db.imageStudioImages || []).find((x) => x.id === sourceId && x.userId === u.id);
-          const saved = saveImages(u.id, { kind: 'layer', provider: 'google', model: 'google/gemini-nano-banana-3/layers', sourceId: src ? sourceId : null, input: { prompt: elements || null, split, layers, image_size, aspect_ratio } }, urls);
+          const saved = saveImages(u.id, { kind: 'layer', provider: 'google', model: 'google/gemini-nano-banana-3/layers', sourceId: src ? sourceId : null, input: { prompt: elements || null, split, layers, image_size, aspect_ratio, dedupe_key: dedupeKey } }, urls);
           return { ok: true, layers: saved.map((x, i) => ({ index: i, id: x.id, url: x.url, run: x.run, createdAt: x.createdAt })), usd: String(unit * n), preview: true };
         },
         async layers(sourceId) {

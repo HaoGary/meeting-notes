@@ -16,7 +16,7 @@ import { ApiError, CORS, json } from './lib/http.ts';
 import { authorize } from './lib/supabase.ts';
 import { isGoogle, validateInput, validateLayerInput } from './lib/specs.ts';
 import { logUsage, pendingRequestIds, TERMINAL, updateUsage } from './lib/usage.ts';
-import { cleanupExpired, decodeDataUrl, deleteImage, downloadImage, KEEP_DAYS, listHistory, listLayers, ownImage, saveHiggsfieldResult, saveImages, setPinned, storedInput } from './lib/history.ts';
+import { cleanupExpired, decodeDataUrl, deleteImage, downloadImage, findLayerRun, KEEP_DAYS, listHistory, listLayers, ownImage, saveHiggsfieldResult, saveImages, setPinned, storedInput } from './lib/history.ts';
 import * as higgsfield from './providers/higgsfield.ts';
 import * as gemini from './providers/gemini.ts';
 import * as recraft from './providers/recraft.ts';
@@ -80,6 +80,7 @@ async function refreshPending(ids: string[]) {
 
 // 圖層拆分：原圖可為生成紀錄的簽名網址、Higgsfield 網址或上傳的 data URL；每一層都算一張輸出圖的費用
 const LAYER_MODEL = 'google/gemini-nano-banana-3/layers';
+const sha256Hex = async (bytes: Uint8Array) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(bytes)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 async function createLayers(body: Record<string, unknown>, userId: string | null) {
   const input = validateLayerInput(body);
   const imageUrl = String(body.imageUrl || '');
@@ -88,9 +89,16 @@ async function createLayers(body: Record<string, unknown>, userId: string | null
   if (source.bytes.length > 18 * 1024 * 1024) throw new ApiError(422, '原圖超過 18 MB', 'TOO_LARGE');
   const sid = String(body.sourceId || '');
   const sourceId = userId && UUID.test(sid) && (await ownImage(userId, sid)) ? sid : null;
+  // 不重複扣款：同一張圖（內容雜湊）＋相同參數與指令，30 天內拆過就直接回傳那次的圖層
+  const sourceSha = await sha256Hex(source.bytes);
+  const dedupeKey = await sha256Hex(new TextEncoder().encode(JSON.stringify([sourceSha, LAYER_MODEL, input.split ?? 'scene', input.layers ?? 'auto', input.elements ?? '', input.image_size, input.aspect_ratio, input.thinking_level, gemini.layerPromptFor(input)])));
+  if (userId) {
+    const hit = await findLayerRun(userId, LAYER_MODEL, dedupeKey);
+    if (hit) return { ok: true, cached: true, layers: hit, usd: '0' };
+  }
   const unit = Number(gemini.estimate(input).usd);
   const log = (status: 'completed' | 'failed', images: number, error?: string) => logUsage({ user_id: userId, kind: 'generate', provider: 'google', model: LAYER_MODEL, images,
-    est_usd: status === 'completed' ? unit * images : 0, status, error: error?.slice(0, 300), finished_at: now(), input, mode: null });
+    est_usd: status === 'completed' ? unit * images : 0, status, error: error?.slice(0, 300), finished_at: now(), input: { ...input, source_sha256: sourceSha, dedupe_key: dedupeKey }, mode: null });
   let out;
   try { out = await gemini.decompose(source, input); } catch (e) { await log('failed', 1, (e as Error).message); throw e; }
   if (!out.images.length) {

@@ -176,3 +176,17 @@ export async function deleteImage(userId: string, id: string) {
   if (layers.length) await admin.from('image_studio_images').delete().eq('source_id', id).eq('user_id', userId).eq('kind', 'layer');
   await admin.from('image_studio_images').delete().eq('id', id).eq('user_id', userId);
 }
+
+// 不重複扣款：同一使用者、同一比對鍵（原圖雜湊＋參數與指令雜湊）、30 天內完成的拆分 → 回傳那次的圖層
+// 查詢失敗或圖層已被清除時回傳 null（照常重新拆分，不影響使用）
+export async function findLayerRun(userId: string, model: string, key: string) {
+  const since = new Date(Date.now() - KEEP_DAYS * 864e5).toISOString();
+  const { data: runs, error } = await admin.from('image_studio_usage').select('id,created_at').eq('user_id', userId).eq('model', model).eq('status', 'completed')
+    .eq('input->>dedupe_key', key).gte('created_at', since).order('created_at', { ascending: false }).limit(1);
+  if (error || !runs?.length) return null;
+  const run = runs[0];
+  const { data: rows, error: e2 } = await admin.from('image_studio_images').select('id,storage_path,layer_index').eq('usage_id', run.id).eq('user_id', userId).eq('kind', 'layer').order('layer_index', { ascending: true });
+  if (e2 || !rows?.length) return null;
+  const urls = await signUrls(rows.map((r) => String(r.storage_path)));
+  return rows.map((r) => ({ index: Number(r.layer_index), id: String(r.id), url: urls.get(String(r.storage_path)) ?? null, run: String(run.id), createdAt: String(run.created_at) }));
+}

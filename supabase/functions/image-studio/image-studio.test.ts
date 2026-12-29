@@ -418,3 +418,61 @@ Deno.test('圖層拆分：角色拆件指令含角色本體並要求補畫被遮
   r = await call({ action: 'layers_create', dataUrl, split: 'scene', layers: 'auto', elements: 'a、b、c、d、e、f', image_size: '1K', aspect_ratio: '1:1' }, asUser);
   assertEquals((await r.json()).error.code, 'TOO_MANY_ELEMENTS');
 });
+
+Deno.test('layers_create 不重複扣款：同一張圖＋相同參數（含拆分指令）30 天內已拆過 → 直接回傳既有圖層，不呼叫 Gemini、不記費用；參數不同才重新拆', async () => {
+  let cached: any[] = [];
+  reset([
+    ...authRoutes(),
+    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_usage\?select=id%2Ccreated_at/, () => j(200, cached)],
+    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path%2Clayer_index&usage_id=eq\.usage-old/, () => j(200, [{ id: 'C0', storage_path: 'p/c0.png', layer_index: 0 }, { id: 'C1', storage_path: 'p/c1.png', layer_index: 1 }])],
+    [/interactions$/, () => j(200, { steps: [{ type: 'model_output', content: [0, 1, 2].map((i) => ({ type: 'image', mime_type: 'image/png', data: btoa(`L${i}`) })) }] })],
+    [/^POST http:\/\/sb\.test\/rest\/v1\/image_studio_usage/, () => j(201, [{ id: 'usage-new' }])],
+    [/^POST http:\/\/sb\.test\/rest\/v1\/image_studio_images/, () => j(201, [])],
+    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path&storage_path/, () => j(200, [])],
+  ]);
+  const dataUrl = `data:image/png;base64,${btoa('SAME-PNG')}`;
+  const params = { action: 'layers_create', dataUrl, split: 'scene', layers: '3', elements: '', image_size: '1K', aspect_ratio: '1:1' };
+  // 第一次：沒有既有結果 → 呼叫 Gemini，使用紀錄存下比對鍵（原圖雜湊＋參數與指令雜湊）
+  let r = await call(params, asUser);
+  let b = await r.json();
+  assertEquals([r.status, b.cached ?? false], [200, false]);
+  const q1 = decodeURIComponent(calls.find((c) => c.method === 'GET' && c.url.includes('image_studio_usage?select=id%2Ccreated_at'))!.url);
+  assertMatch(q1, new RegExp(`user_id=eq\\.${USER}`));
+  assertMatch(q1, /model=eq\.google\/gemini-nano-banana-3\/layers/);
+  assertMatch(q1, /status=eq\.completed/);
+  assertMatch(q1, /created_at=gte\./);
+  const key1 = q1.match(/input->>dedupe_key=eq\.([0-9a-f]+)/)![1];
+  assertEquals(key1.length, 64);
+  const [u] = usageRows();
+  assertEquals([u.input.dedupe_key, u.input.source_sha256.length], [key1, 64]);
+  assertEquals(calls.filter((c) => c.url.includes('interactions')).length, 1);
+  // 第二次：同一張圖、同參數 → 讀回既有圖層（簽名網址），不呼叫 Gemini、不新增使用紀錄
+  cached = [{ id: 'usage-old', created_at: '2026-12-29T00:00:00Z' }];
+  calls = [];
+  r = await call(params, asUser);
+  b = await r.json();
+  assertEquals([r.status, b.cached, b.usd], [200, true, '0']);
+  assertEquals(b.layers.map((l: any) => [l.index, l.id, l.run, l.createdAt]), [[0, 'C0', 'usage-old', '2026-12-29T00:00:00Z'], [1, 'C1', 'usage-old', '2026-12-29T00:00:00Z']]);
+  assert(b.layers.every((l: any) => /token=t/.test(l.url)));
+  assertEquals(calls.filter((c) => c.url.includes('interactions')).length, 0);
+  assertEquals(usageRows().length, 0);
+  const key2 = decodeURIComponent(calls.find((c) => c.url.includes('image_studio_usage?select=id%2Ccreated_at'))!.url).match(/dedupe_key=eq\.([0-9a-f]+)/)![1];
+  assertEquals(key2, key1);
+  // 參數不同（層數）→ 比對鍵不同
+  cached = []; calls = [];
+  await call({ ...params, layers: '4' }, asUser);
+  const key3 = decodeURIComponent(calls.find((c) => c.url.includes('image_studio_usage?select=id%2Ccreated_at'))!.url).match(/dedupe_key=eq\.([0-9a-f]+)/)![1];
+  assert(key3 !== key1, 'different params → different key');
+  // 既有紀錄的圖層已被清除（30 天到期）→ 視為沒有，重新拆
+  cached = [{ id: 'usage-gone', created_at: '2026-11-01T00:00:00Z' }];
+  routes.unshift([/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path%2Clayer_index&usage_id=eq\.usage-gone/, () => j(200, [])]);
+  calls = [];
+  r = await call(params, asUser);
+  b = await r.json();
+  assertEquals([r.status, b.cached ?? false, calls.filter((c) => c.url.includes('interactions')).length], [200, false, 1]);
+  // 不同原圖 → 比對鍵不同
+  calls = []; cached = [];
+  await call({ ...params, dataUrl: `data:image/png;base64,${btoa('OTHER-PNG')}` }, asUser);
+  const key4 = decodeURIComponent(calls.find((c) => c.url.includes('image_studio_usage?select=id%2Ccreated_at'))!.url).match(/dedupe_key=eq\.([0-9a-f]+)/)![1];
+  assert(key4 !== key1, 'different image → different key');
+});

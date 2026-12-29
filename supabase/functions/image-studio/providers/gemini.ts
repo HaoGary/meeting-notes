@@ -84,10 +84,14 @@ export function layerPrompt(count: number | null, elements: string[], split = 's
   return `Decompose this image into 3 to 6 separate full-canvas registered layers, ${RULE}: ${head.join(', ')}, then one layer per ${character ? 'clothing item, accessory or effect' : 'main foreground element or group (characters, props, text)'}, each complete and ${ISO}.${list} ${COMPLETE}${character ? ` ${GARMENT}` : ''}`;
 }
 
-export async function decompose(source: { bytes: Uint8Array; mime: string }, input: Record<string, unknown>) {
-  const elements = splitElements(input.elements);
+// 依拆分參數產生送出的指令（拆分與「不重複扣款」比對共用同一份，指令改版時舊結果自然不會被沿用）
+export function layerPromptFor(input: Record<string, unknown>) {
   const count = input.layers && input.layers !== 'auto' ? Number(input.layers) : null;
-  const content = [{ type: 'image', mime_type: source.mime, data: toB64(source.bytes) }, { type: 'text', text: layerPrompt(count, elements, String(input.split || 'scene')) }];
+  return layerPrompt(count, splitElements(input.elements), String(input.split || 'scene'));
+}
+
+export async function decompose(source: { bytes: Uint8Array; mime: string }, input: Record<string, unknown>) {
+  const content = [{ type: 'image', mime_type: source.mime, data: toB64(source.bytes) }, { type: 'text', text: layerPromptFor(input) }];
   return interact(requestBody(content, input, false));
 }
 

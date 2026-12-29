@@ -310,9 +310,15 @@ export default function ImageStudioPage({ api }) {
         split: opt.split, layers: opt.layers, elements: opt.elements.trim(), image_size: opt.image_size, aspect_ratio: nearestRatio(img.naturalWidth, img.naturalHeight), thinking_level: 'medium',
       });
       // 新的一次拆分放最前面並切過去；之前拆過的保留在「拆分紀錄」
-      setLayers((x) => ({ ...x, [src.key]: { loading: false, runs: [...groupLayerRuns(r.layers), ...(x[src.key]?.runs || [])], active: 0 } }));
+      // 相同圖片＋相同設定已拆過（伺服器回 cached）：切到那次紀錄，不新增、不扣款
+      setLayers((x) => {
+        const runs = x[src.key]?.runs || [];
+        const [run] = groupLayerRuns(r.layers);
+        const at = runs.findIndex((g) => g.run === run.run);
+        return { ...x, [src.key]: at >= 0 ? { ...x[src.key], loading: false, active: at } : { loading: false, runs: [run, ...runs], active: 0 } };
+      });
       setCanvasView('layers');
-      toast(`已拆成 ${r.layers.length} 層（約 ${usd(Number(r.usd))}）`);
+      toast(r.cached ? `相同圖片與設定已拆過，直接載入（未重新扣款）` : `已拆成 ${r.layers.length} 層（約 ${usd(Number(r.usd))}）`);
     } catch (e) { toast(e.message, 'error'); } finally { setLayerBusy(false); }
   };
   // 只改目前這次拆分的圖層；以圖層 id 區分（不同次拆分的同名圖層互不影響）
@@ -323,6 +329,20 @@ export default function ImageStudioPage({ api }) {
   });
   const toggleLayer = (k) => updateLayers((items) => items.map((l) => (layerKey(l) === k ? { ...l, visible: !l.visible } : l)));
   const layerName = (l) => (l.index === 0 ? '背景' : `圖層 ${l.index}`);
+  // 匯出 ZIP／PSD：照畫面上的順序（由下到上）、名稱與顯示狀態；套件按下時才載入
+  const [exporting, setExporting] = useState('');
+  const exportAll = async (kind) => {
+    const items = currentLayers?.items || [];
+    if (!items.length || exporting) return;
+    setExporting(kind);
+    try {
+      const { exportLayers, exportFileName } = await import('../../features/image-studio/layerExport');
+      const blob = await exportLayers(kind, items.map((l) => ({ url: l.url, name: layerName(l), visible: l.visible })));
+      const href = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = href; a.download = exportFileName(kind); document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(href), 10_000);
+    } catch (e) { toast(`匯出失敗：${e.message}`, 'error'); } finally { setExporting(''); }
+  };
   const addAsRef = async (j) => {
     if (!j?.imageUrl) return;
     if (refs.length + (pose ? 1 : 0) >= model.maxRefs) { toast(`參考圖最多 ${model.maxRefs} 張`, 'warning'); return; }
@@ -583,7 +603,7 @@ export default function ImageStudioPage({ api }) {
 
   // 檢視面板：工具列、大圖（或圖層疊合、去背對照）、圖層、圖片屬性
   const detail = current && (
-    <Paper ref={canvasRef} variant="outlined" component="section" aria-label="成果預覽" sx={{ borderRadius: 2, p: 2, display: 'flex', flexDirection: 'column', gap: 1.5, '& > *': { flexShrink: 0 }, ...(isLg ? { position: 'sticky', top: 16, maxHeight: 'calc(100vh - 32px)', overflowY: 'auto' } : { border: 0, borderRadius: 0, minHeight: '100%' }) }}>
+    <Paper ref={canvasRef} variant="outlined" component="section" aria-label="成果預覽" sx={{ borderRadius: 2, p: 2, display: 'flex', flexDirection: 'column', gap: 1.5, '& > *': { flexShrink: 0 }, ...(isLg ? { position: 'sticky', top: 16, maxHeight: 'calc(100vh - 32px)', overflowY: 'auto', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } } : { border: 0, borderRadius: 0, minHeight: '100%' }) }}>
       <Stack direction="row" alignItems="center" gap={0.25}>
         <Typography fontSize={14} fontWeight={700} noWrap sx={{ mr: 'auto' }}>成果預覽</Typography>
         <IconButton size="small" aria-label="關閉檢視" onClick={() => setDetailOpen(false)}><CloseIcon fontSize="small" /></IconButton>
@@ -639,7 +659,13 @@ export default function ImageStudioPage({ api }) {
       </Box>
       <Divider />
         <Section title={`圖層${currentLayers?.items?.length ? `（${currentLayers.items.length}）` : ''}`}
-          extra={currentLayers?.items?.length > 1 && <Button size="small" onClick={() => currentLayers.items.forEach((l, i) => setTimeout(() => download({ imageUrl: l.url, kind: 'layer', index: l.index, createdAt: current.createdAt }), i * 400))}>全部下載</Button>}>
+          extra={currentLayers?.items?.length > 1 && (
+            <Stack direction="row" gap={0.5}>
+              {[['zip', '下載 ZIP', '全部圖層打包成 ZIP（每層透明 PNG＋圖層資訊）'], ['psd', '下載 PSD', 'Photoshop 多圖層檔（保留名稱、順序、顯示狀態與位置）']].map(([k, label, tip]) => (
+                <Tooltip key={k} describeChild title={tip}><span><Button size="small" disabled={!!exporting} onClick={() => exportAll(k)} startIcon={exporting === k ? <CircularProgress size={14} /> : null} sx={{ minWidth: 0, px: 1 }}>{label}</Button></span></Tooltip>
+              ))}
+            </Stack>
+          )}>
           {layerBusy ? <Stack direction="row" alignItems="center" gap={1}><CircularProgress size={16} /><Typography fontSize={13} color="text.secondary">拆分中…</Typography></Stack>
             : currentLayers?.loading ? <CircularProgress size={16} />
               : currentLayers?.items?.length ? (
@@ -701,7 +727,7 @@ export default function ImageStudioPage({ api }) {
         {isLg && showDetail && detail}
       </Box>
       {/* 平板、手機：檢視面板改為從右側滑出 */}
-      <Drawer anchor="right" open={!isLg && showDetail} onClose={() => setDetailOpen(false)} sx={{ zIndex: (t) => t.zIndex.drawer + 2 }} PaperProps={{ sx: { width: { xs: '100%', sm: 440 } } }}>{!isLg && detail}</Drawer>
+      <Drawer anchor="right" open={!isLg && showDetail} onClose={() => setDetailOpen(false)} sx={{ zIndex: (t) => t.zIndex.drawer + 2 }} PaperProps={{ sx: { width: { xs: '100%', sm: 440 }, scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } } }}>{!isLg && detail}</Drawer>
       <input ref={uploadInput} type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={(e) => { uploadToCanvas(e.target.files?.[0]); e.target.value = ''; }} />
       <Dialog open={!!layerDialog} onClose={() => setLayerDialog(null)} maxWidth="xs" fullWidth>
         <DialogTitle>拆分圖層</DialogTitle>

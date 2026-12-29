@@ -544,6 +544,8 @@ test('AI 圖像工作室：參數放不下時排成一列、可左右捲動（�
   await page.getByRole('button', { name: '文字生圖' }).click();
   await page.getByLabel('提示詞').fill('海報'); await page.getByRole('button', { name: /^生成/ }).click();
   await expect(page.getByTestId('is-saved-actions')).toBeVisible({ timeout: 15_000 }); // 右側檢視面板開著，輸入列較窄
+  // 右側檢視面板內容過長時可捲動，但不顯示捲動條
+  expect(await page.getByRole('region', { name: '成果預覽' }).evaluate((e) => [getComputedStyle(e).overflowY, getComputedStyle(e).scrollbarWidth])).toEqual(['auto', 'none']);
   await page.getByRole('button', { name: '延伸設計' }).click();
   const row = page.getByTestId('is-param-row');
   // 一列：所有參數小按鈕頂端對齊
@@ -561,5 +563,65 @@ test('AI 圖像工作室：參數放不下時排成一列、可左右捲動（�
   // 寬度足夠時（關閉檢視面板）不顯示箭頭
   await page.getByRole('button', { name: '關閉檢視' }).click();
   await expect(page.getByRole('button', { name: /捲動參數/ })).toHaveCount(0);
+  errors.assertNone();
+});
+
+test('AI 圖像工作室：圖層匯出 ZIP／PSD（名稱、由下到上順序、顯示狀態、座標）；同一張圖相同設定再拆不重複扣款', async ({ page }) => {
+  const errors = trackErrors(page);
+  const { unzipSync, strFromU8 } = await import('fflate');
+  const { readPsd, initializeCanvas } = await import('ag-psd');
+  initializeCanvas(() => { throw new Error('no canvas'); }, (width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }));
+  const readDownload = async (d) => { const chunks = []; for await (const c of await d.createReadStream()) chunks.push(c); return new Uint8Array(Buffer.concat(chunks)); };
+  const usageCount = () => page.evaluate(() => (JSON.parse(localStorage.getItem('meeting-notes-preview-db-v6')).imageStudioUsage || []).filter((u) => u.model.endsWith('/layers')).length);
+  await login(page, 'image-studio');
+  await page.getByRole('button', { name: '文字生圖' }).click();
+  await page.getByLabel('提示詞').fill('海報');
+  await page.getByRole('button', { name: /^生成/ }).click();
+  await expect(page.getByTestId('is-saved-actions')).toBeVisible({ timeout: 15_000 });
+  const split = async (n) => {
+    await page.getByRole('button', { name: '圖層', exact: true }).click();
+    const dlg = page.getByRole('dialog', { name: '拆分圖層' });
+    await dlg.getByLabel('拆成幾層').click(); await page.getByRole('option', { name: `${n} 層` }).click();
+    await dlg.getByRole('button', { name: '開始拆分' }).click();
+    await expect(dlg).toBeHidden();
+  };
+  await split(3);
+  await expect(page.getByTestId('is-layers').locator('img')).toHaveCount(3, { timeout: 10_000 });
+  await expect.poll(usageCount).toBe(1);
+  await page.getByRole('button', { name: '隱藏圖層 2' }).click();
+  // ZIP：每層 PNG＋ layers.json
+  const [dz] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '下載 ZIP' }).click()]);
+  expect(dz.suggestedFilename()).toMatch(/^layers-\d{14}\.zip$/);
+  const files = unzipSync(await readDownload(dz));
+  expect(Object.keys(files).sort()).toEqual(['01_背景.png', '02_圖層 1.png', '03_圖層 2.png', 'layers.json']);
+  expect(Array.from(files['02_圖層 1.png'].slice(0, 4))).toEqual([137, 80, 78, 71]);
+  const meta = JSON.parse(strFromU8(files['layers.json']));
+  expect(meta.layers.map((l) => [l.order, l.name, l.visible])).toEqual([[1, '背景', true], [2, '圖層 1', true], [3, '圖層 2', false]]);
+  expect([meta.width, meta.height]).toEqual([512, 512]);
+  expect(meta.layers[1].width).toBeLessThan(512); // 示範圓形只佔一部分：記下內容範圍
+  // PSD：圖層名稱、順序、隱藏狀態、裁切座標
+  const [dp] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '下載 PSD' }).click()]);
+  expect(dp.suggestedFilename()).toMatch(/^layers-\d{14}\.psd$/);
+  const psd = readPsd(await readDownload(dp), { useImageData: true, skipThumbnail: true });
+  expect([psd.width, psd.height]).toEqual([512, 512]);
+  expect(psd.children.map((l) => [l.name, !!l.hidden])).toEqual([['背景', false], ['圖層 1', false], ['圖層 2', true]]);
+  const dot = psd.children[1];
+  expect([dot.left > 0, dot.right - dot.left, dot.bottom - dot.top]).toEqual([true, meta.layers[1].width, meta.layers[1].height]);
+  expect([dot.left, dot.top]).toEqual([meta.layers[1].left, meta.layers[1].top]);
+  // 同一張圖、相同設定再拆：直接載入，不重複扣款、不新增拆分紀錄
+  await split(3);
+  await expect(page.getByText(/已拆過.*未重新扣款/)).toBeVisible();
+  expect(await usageCount()).toBe(1);
+  await expect(page.getByRole('combobox', { name: /^拆分紀錄/ })).toHaveCount(0);
+  // 設定不同（4 層）才重新拆
+  await split(4);
+  await expect(page.getByTestId('is-layers').locator('img')).toHaveCount(4, { timeout: 10_000 });
+  expect(await usageCount()).toBe(2);
+  // 切回 3 層的設定再拆一次：切到既有的那次紀錄
+  await split(3);
+  await expect(page.getByText(/已拆過.*未重新扣款/).last()).toBeVisible();
+  await expect(page.getByTestId('is-layers').locator('img')).toHaveCount(3);
+  expect(await usageCount()).toBe(2);
+  await expect(page.getByRole('combobox', { name: /^拆分紀錄/ })).toContainText('前 1 次');
   errors.assertNone();
 });
