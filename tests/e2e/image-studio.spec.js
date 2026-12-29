@@ -928,6 +928,11 @@ test('AI 圖像工作室：成果預覽版面 — 圖片右上角最愛／刪除
   await expect(page.getByTestId('is-props')).toBeHidden();
   await page.getByRole('button', { name: '詳細資訊' }).click();
   await expect(page.getByTestId('is-props')).toBeVisible();
+  // 底部預留間距：面板底部在視窗內（留 16px），捲到底時最後的內容不貼邊；在面板上捲動不會帶動整頁
+  const fit = await panel.evaluate((e) => { e.scrollTop = e.scrollHeight; const r = e.getBoundingClientRect(); const kids = [...e.children]; const last = kids[kids.length - 1].getBoundingClientRect(); return { bottom: r.bottom, vh: innerHeight, gap: r.bottom - last.bottom, overscroll: getComputedStyle(e).overscrollBehaviorY }; });
+  expect(fit.bottom).toBeLessThanOrEqual(fit.vh - 12);
+  expect(fit.gap).toBeGreaterThanOrEqual(16);
+  expect(fit.overscroll).toBe('contain');
   // 收合輸入列：只顯示提示詞摘要，不顯示「文字生圖・模型」
   await page.getByRole('button', { name: '收合輸入列' }).click();
   const collapsed = page.getByRole('button', { name: '展開輸入列' });

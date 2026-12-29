@@ -37,7 +37,8 @@ import ErrorOutline from '@mui/icons-material/ErrorOutline';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import { alpha } from '@mui/material/styles';
-import { cachedUrl, cacheable, peek, evict } from '../../features/image-studio/imageCache';
+import { cachedUrl, cacheable, peek, evict, smallThumb } from '../../features/image-studio/imageCache';
+import { APPBAR_H } from '../../components/layout/AppShell';
 import SortableList from '../../features/forms/Sortable';
 import PageHeader from '../../components/common/PageHeader';
 import { useToast } from '../../components/common/ui';
@@ -62,6 +63,12 @@ function CachedImg({ cacheId, thumb = 0, src, sx, ...rest }) {
     return () => { alive = false; };
   }, [cacheId, thumb, src, on]);
   return url ? <Box component="img" src={url} sx={sx} {...rest} /> : <Skeleton variant="rectangular" animation="wave" aria-hidden sx={{ width: '100%', height: thumb ? '100%' : 260, borderRadius: 1 }} />;
+}
+// 圖層列表縮圖：用縮小後的圖顯示（大圖縮成 40px 會讓捲動卡頓）；縮好前先顯示原圖
+function LayerThumb({ src, size = 40, sx, ...rest }) {
+  const [url, setUrl] = useState(src);
+  useEffect(() => { let alive = true; setUrl(src); smallThumb(src, size * 2).then((u) => alive && setUrl(u)); return () => { alive = false; }; }, [src, size]);
+  return <Box component="img" src={url} alt="" decoding="async" sx={{ width: size, height: size, flexShrink: 0, ...sx }} {...rest} />;
 }
 // 圖層網址換成本機快取（以圖層 ID）；疊合、像素保真、匯出都會用到，第二次開啟不必重下載
 const cacheLayers = (list) => Promise.all((list || []).map(async (l) => (l.id && cacheable(l.url) ? { ...l, url: await cachedUrl(l.id, l.url) } : l)));
@@ -636,6 +643,18 @@ export default function ImageStudioPage({ api }) {
   // 生成中（送出中、排隊中、生成中，含 Nano Banana 3 等待回應）：鎖住生成鈕與參數選項，全部完成、失敗或取消後才恢復
   const generating = busy || jobs.some((j) => j.status === 'queued' || j.status === 'in_progress');
   const showDetail = !!current && (detailOpen ?? isLg);
+  // 桌機檢視面板高度＝從面板目前的頂端到視窗底部（保留 16px）：頁面未捲動時面板較低也不會被切掉；直接改 style 不觸發重繪
+  const pageRef = useRef(null);
+  useEffect(() => {
+    const page = pageRef.current; const el = canvasRef.current;
+    if (!isLg || !showDetail || !page || !el) return undefined;
+    let raf = 0;
+    const fit = () => { raf = 0; const top = Math.max(el.getBoundingClientRect().top, APPBAR_H + 16); el.style.maxHeight = `${Math.max(240, Math.floor(window.innerHeight - top - 16))}px`; };
+    const queue = () => { if (!raf) raf = requestAnimationFrame(fit); };
+    fit();
+    page.addEventListener('scroll', queue, { passive: true }); window.addEventListener('resize', queue);
+    return () => { page.removeEventListener('scroll', queue); window.removeEventListener('resize', queue); if (raf) cancelAnimationFrame(raf); };
+  }, [isLg, showDetail]);
   const openDetail = (key) => { setSelected(key); setDetailOpen(true); };
   // 輸入框按 Ctrl／⌘ + Enter 直接生成
   const submitKey = (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); generate(); } };
@@ -835,7 +854,7 @@ export default function ImageStudioPage({ api }) {
       ['預估費用', current.estUsd != null ? usd(current.estUsd) : '—'], ['狀態', STATUS_LABEL[current.status] || current.status], ['Request ID', current.requestId || '—']])
     .concat(current.createdAt ? [['建立時間', new Date(current.createdAt).toLocaleString('zh-TW', { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })]] : []) : [];
   const promptText = current?.kind === 'gen' || current?.mode ? (current?.input?.prompt || '').trim() : '';
-  const overlayBtn = { width: 40, height: 40, color: '#fff', bgcolor: 'rgba(17,24,39,.55)', backdropFilter: 'blur(6px)', boxShadow: '0 2px 8px rgba(0,0,0,.18)', transition: 'background-color .15s, transform .15s',
+  const overlayBtn = { width: 40, height: 40, color: '#fff', bgcolor: 'rgba(17,24,39,.62)', boxShadow: '0 2px 8px rgba(0,0,0,.18)', transition: 'background-color .15s, transform .15s',
     '&:hover': { bgcolor: 'rgba(17,24,39,.75)' }, '&:active': { transform: 'scale(.94)' }, '&:focus-visible': { outline: 2, outlineColor: '#fff', outlineOffset: 2 }, '@media (prefers-reduced-motion: reduce)': { transition: 'none', '&:active': { transform: 'none' } } };
   const card = { borderRadius: 1.5, border: 1, borderColor: 'divider', bgcolor: 'background.paper' };
   const cardHead = (icon, title, extra) => (
@@ -845,7 +864,9 @@ export default function ImageStudioPage({ api }) {
   );
   const copyPrompt = async () => { try { await navigator.clipboard.writeText(promptText); toast('已複製提示詞'); } catch { toast('無法複製，請手動選取文字', 'warning'); } };
   const detail = current && (
-    <Paper ref={canvasRef} variant="outlined" component="section" aria-label="成果預覽" sx={{ borderRadius: 2, p: 2, display: 'flex', flexDirection: 'column', gap: 1.5, '& > *': { flexShrink: 0 }, ...(isLg ? { position: 'sticky', top: 16, maxHeight: 'calc(100vh - 32px)', overflowY: 'auto', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } } : { border: 0, borderRadius: 0, minHeight: '100%' }) }}>
+    <Paper ref={canvasRef} variant="outlined" component="section" aria-label="成果預覽" sx={{ borderRadius: 2, p: 2, display: 'flex', flexDirection: 'column', gap: 1.5, '& > *': { flexShrink: 0 }, ...(isLg ? { position: 'sticky', top: 16, maxHeight: `calc(100vh - ${APPBAR_H + 32}px)`, overflowY: 'auto', overscrollBehavior: 'contain', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } } : { border: 0, borderRadius: 0, minHeight: '100%' }),
+      // 底部預留間距（捲動容器的 padding-bottom 在部分瀏覽器會被忽略，改用尾端留白）；版面隔離減少捲動時重繪
+      '&::after': { content: '""', display: 'block', minHeight: 4 }, contain: 'layout paint' }}>
       <Stack direction="row" alignItems="center" gap={1.25}>
         <Box sx={{ width: 36, height: 36, borderRadius: 1.5, flexShrink: 0, display: 'grid', placeItems: 'center', bgcolor: (t) => alpha(t.palette.primary.main, 0.1), color: 'primary.main' }}>
           {current.kind === 'cutout' ? <ContentCutOutlined fontSize="small" /> : current.kind === 'upload' ? <UploadFileOutlined fontSize="small" /> : <AutoAwesomeOutlined fontSize="small" />}
@@ -859,7 +880,7 @@ export default function ImageStudioPage({ api }) {
       {current.kind === 'cutout' && source?.imageUrl && !currentLayers?.items?.length && (
         <Segmented label="去背檢視方式" fullWidth value={view} onChange={setView} options={[['result', '去背結果'], ['compare', '與原圖對照']]} />
       )}
-      <Box data-testid="is-canvas-frame" sx={{ position: 'relative', borderRadius: 1.5, bgcolor: 'grey.50', display: 'flex', alignItems: 'center', justifyContent: 'center', p: 1.5, minHeight: 260,
+      <Box data-testid="is-canvas-frame" sx={{ position: 'relative', contain: 'paint', borderRadius: 1.5, bgcolor: 'grey.50', display: 'flex', alignItems: 'center', justifyContent: 'center', p: 1.5, minHeight: 260,
         backgroundImage: 'linear-gradient(45deg,#eee 25%,transparent 25%),linear-gradient(-45deg,#eee 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#eee 75%),linear-gradient(-45deg,transparent 75%,#eee 75%)', backgroundSize: '20px 20px', backgroundPosition: '0 0,0 10px,10px -10px,-10px 0' }}>
         {currentLayers?.items?.length ? (
           // 圖層疊合：第 0 層（背景）撐出尺寸，其餘圖層全畫布疊在上面；隱藏的圖層不顯示
@@ -873,7 +894,7 @@ export default function ImageStudioPage({ api }) {
               });
               return entries.map((e, i) => (
                 <Fragment key={e.key}>
-                  <Box component="img" src={e.url} alt={e.alt}
+                  <Box component="img" src={e.url} alt={e.alt} decoding="async"
                     sx={{ ...(i === 0 ? { position: 'relative' } : { position: 'absolute', inset: 0, width: '100%', height: '100%' }), maxWidth: '100%', maxHeight: { xs: '60vh', lg: '52vh' }, objectFit: 'contain', visibility: e.visible ? 'visible' : 'hidden' }} />
                   {/* AI 補全標示：斜線圖緊接在該層之上，被更上層遮住時一起被遮住 */}
                   {showAi && e.ai && (
@@ -894,7 +915,7 @@ export default function ImageStudioPage({ api }) {
             ))}
           </Box>
         ) : current?.imageUrl ? (
-          <CachedImg cacheId={current.historyId} src={current.imageUrl} alt={current.kind === 'cutout' ? '去背結果' : '生成成果'} data-testid="is-canvas-image" sx={{ maxWidth: '100%', maxHeight: { xs: '60vh', lg: '52vh' }, objectFit: 'contain', borderRadius: 1, boxShadow: current.kind === 'cutout' ? 0 : 1 }} />
+          <CachedImg cacheId={current.historyId} src={current.imageUrl} alt={current.kind === 'cutout' ? '去背結果' : '生成成果'} data-testid="is-canvas-image" decoding="async" sx={{ maxWidth: '100%', maxHeight: { xs: '60vh', lg: '52vh' }, objectFit: 'contain', borderRadius: 1, boxShadow: current.kind === 'cutout' ? 0 : 1 }} />
         ) : bgBusy || layerBusy || pendingCount ? (
           <Stack alignItems="center" gap={1.5}><CircularProgress /><Typography fontSize={14} color="text.secondary">{bgBusy ? '去背中…' : layerBusy ? '拆分圖層中，約需 30 秒到 2 分鐘' : '生成中，通常需要 10–60 秒'}</Typography></Stack>
         ) : (
@@ -996,7 +1017,7 @@ export default function ImageStudioPage({ api }) {
                                   <ChevronRightIcon fontSize="small" sx={{ transition: 'transform .2s', transform: st?.open ? 'rotate(90deg)' : 'none', '@media (prefers-reduced-motion: reduce)': { transition: 'none' } }} />
                                 </IconButton>
                               ) : anyNested ? <Box sx={{ width: 24, ml: -0.5, flexShrink: 0 }} /> : null}
-                              <Box component="img" src={displayUrl(l)} alt="" sx={{ width: 40, height: 40, objectFit: 'contain', borderRadius: 0.5, border: 1, borderColor: 'divider', bgcolor: 'grey.100', opacity: l.visible ? 1 : 0.4, ml: 0.5 }} />
+                              <LayerThumb src={displayUrl(l)} size={40} sx={{ objectFit: 'contain', borderRadius: 0.5, border: 1, borderColor: 'divider', bgcolor: 'grey.100', opacity: l.visible ? 1 : 0.4, ml: 0.5 }} />
                               {nameCell(l, layerName(l))}
                               {faithfulReady && fr.byIndex[l.index]?.warn && (
                                 <Tooltip title="這一層看得到的部分與原圖差異大，可能錯位或內容不同"><WarningAmberOutlined fontSize="small" color="warning" aria-label={`${layerName(l)} 可能錯位`} /></Tooltip>
@@ -1030,7 +1051,7 @@ export default function ImageStudioPage({ api }) {
                                       const full = `${layerName(l)}／${layerName(c)}`; const sf = subReady(l.id) ? subFr(l.id).byIndex[c.index] : null;
                                       return (
                                         <Stack key={layerKey(c)} direction="row" alignItems="center" gap={0.5} data-testid="is-sublayer-row">
-                                          <Box component="img" src={displaySubUrl(l.id, c)} alt="" sx={{ width: 32, height: 32, objectFit: 'contain', borderRadius: 0.5, border: 1, borderColor: 'divider', bgcolor: 'grey.100', opacity: c.visible ? 1 : 0.4 }} />
+                                          <LayerThumb src={displaySubUrl(l.id, c)} size={32} sx={{ objectFit: 'contain', borderRadius: 0.5, border: 1, borderColor: 'divider', bgcolor: 'grey.100', opacity: c.visible ? 1 : 0.4 }} />
                                           {nameCell(c, layerName(c))}
                                           {sf?.warn && <Tooltip title="這一層與父圖層對不上，可能錯位"><WarningAmberOutlined fontSize="small" color="warning" aria-label={`${full} 可能錯位`} /></Tooltip>}
                                           {sf?.aiRatio >= 0.005 && renaming?.id !== c.id && <Typography fontSize={11} color="text.secondary" sx={{ flexShrink: 0 }}>AI {Math.round(sf.aiRatio * 100)}%</Typography>}
@@ -1057,7 +1078,7 @@ export default function ImageStudioPage({ api }) {
   );
 
   return (
-    <Box sx={{ flex: 1, overflow: 'auto', display: 'flex', flexDirection: 'column' }}>
+    <Box ref={pageRef} sx={{ flex: 1, overflow: 'auto', display: 'flex', flexDirection: 'column' }}>
       <PageHeader crumbs={[{ label: 'AI工具' }, { label: 'AI 圖像工作室' }]} title="AI 圖像工作室" />
       {/* 版面撐滿頁面高度：圖片少時生成控制面板仍在畫面底部，捲動時吸附在底部 */}
       <Box sx={{ flex: '1 0 auto', px: { xs: 1.5, sm: 2, md: 3 }, pb: { xs: 2, md: 3 }, display: 'grid', gap: 2.5, gridTemplateColumns: { xs: '1fr', lg: showDetail ? 'minmax(0, 1fr) 400px' : '1fr' }, alignItems: 'start' }}>

@@ -82,3 +82,22 @@ export async function evict(ids, thumbs = [480]) {
   if (typeof caches === 'undefined') return;
   try { const cache = await open(); await Promise.all(keys.map((k) => cache.delete(reqOf(k)))); } catch { /* 清不掉也不影響使用 */ }
 }
+
+// 小縮圖（圖層列表用）：大圖（2K）縮成最長邊 size 的 WebP，避免捲動時重繪、重新解碼大圖；依網址記住結果
+const smalls = new Map();
+export function smallThumb(url, size = 96) {
+  if (!url) return Promise.resolve(url);
+  const k = `${size}|${url}`;
+  if (!smalls.has(k)) {
+    smalls.set(k, (async () => {
+      try {
+        if (typeof createImageBitmap !== 'function' || typeof document === 'undefined') return url;
+        const blob = await (await fetch(url)).blob();
+        const t = await makeThumb(blob, size);
+        return t && t !== blob ? URL.createObjectURL(t) : url;
+      } catch { return url; }
+    })());
+  }
+  return smalls.get(k);
+}
+export const peekSmall = (url, size = 96) => smalls.get(`${size}|${url}`);

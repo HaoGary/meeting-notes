@@ -70,4 +70,11 @@ describe('imageCache：以紀錄 ID 快取圖片（簽名網址每次不同，�
     expect([...fake.store.keys()].some((k) => k.endsWith('/n5'))).toBe(false);
     expect(mod.peek('n5')).toBe(null);
   });
+
+  it('圖層小縮圖：不支援縮圖的環境回傳原網址；同一網址只處理一次', async () => {
+    const a = mod.smallThumb('data:image/png;base64,AAAA', 80);
+    expect(mod.smallThumb('data:image/png;base64,AAAA', 80)).toBe(a);
+    expect(await a).toBe('data:image/png;base64,AAAA');
+    expect(await mod.smallThumb('', 80)).toBe('');
+  });
 });
