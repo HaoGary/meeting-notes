@@ -26,6 +26,7 @@ import AppsOutlined from '@mui/icons-material/AppsOutlined';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
 import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown';
+import EditOutlined from '@mui/icons-material/EditOutlined';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import { alpha } from '@mui/material/styles';
@@ -319,20 +320,22 @@ export default function ImageStudioPage({ api }) {
       });
       setCanvasView('layers');
       toast(r.cached ? `相同圖片與設定已拆過，直接載入（未重新扣款）` : `已拆成 ${r.layers.length} 層（約 ${usd(Number(r.usd))}）`);
-      // 拆完自動命名（依每層實際內容）；已命名的伺服器不會再呼叫 AI
-      if (r.layers.some((l) => l.id && !l.name)) nameRun(src.key, r.layers[0].run);
     } catch (e) { toast(e.message, 'error'); } finally { setLayerBusy(false); }
   };
-  // 命名圖層：結果套用到那次拆分（使用者切換到別張圖也不會套錯）
-  const [naming, setNaming] = useState('');
-  const nameRun = async (key, run) => {
-    if (!api.imageStudio.layersName || !run) return;
-    setNaming(run);
-    try {
-      const r = await api.imageStudio.layersName(run);
-      const byId = new Map(r.layers.map((l) => [l.id, l]));
-      setLayers((x) => (x[key] ? { ...x, [key]: { ...x[key], runs: x[key].runs.map((g) => (g.run !== run ? g : { ...g, items: g.items.map((l) => (byId.get(l.id)?.name ? { ...l, name: byId.get(l.id).name, category: byId.get(l.id).category } : l)) })) } } : x));
-    } catch (e) { toast(`圖層命名失敗：${e.message}（可按「AI 命名圖層」重試）`, 'warning'); } finally { setNaming('') ; }
+  // 手動重新命名圖層：Enter 或離開輸入框儲存、Esc 取消；清空 = 恢復預設名稱；存到伺服器（重新整理後仍在）
+  const [renaming, setRenamingState] = useState(null); // { id, value }
+  const renameRef = useRef(null); // Enter 與離開輸入框可能同時觸發：只存一次
+  const setRenaming = (v) => { renameRef.current = v; setRenamingState(v); };
+  const saveRename = async () => {
+    const ed = renameRef.current; setRenaming(null);
+    if (!ed) return;
+    const item = currentLayers?.items.find((l) => l.id === ed.id);
+    const name = ed.value.trim() || null;
+    if (!item || (item.name || null) === name || (!item.name && name === layerName(item))) return;
+    const prev = item.name ?? null;
+    updateLayers((items) => items.map((l) => (l.id === ed.id ? { ...l, name } : l)));
+    try { const r = await api.imageStudio.layerRename(ed.id, name ?? ''); updateLayers((items) => items.map((l) => (l.id === ed.id ? { ...l, name: r.name } : l))); }
+    catch (e) { updateLayers((items) => items.map((l) => (l.id === ed.id ? { ...l, name: prev } : l))); toast(`重新命名失敗：${e.message}`, 'error'); }
   };
   // 拆分前：AI 辨識元素，帶入拆分方式、層數與元素（由後到前）
   const analyzeForLayers = async () => {
@@ -693,16 +696,6 @@ export default function ImageStudioPage({ api }) {
             : currentLayers?.loading ? <CircularProgress size={16} />
               : currentLayers?.items?.length ? (
                 <Stack gap={1}>
-                  {(() => {
-                    const run = currentLayers.items[0]?.run;
-                    if (naming && naming === run) return <Stack direction="row" alignItems="center" gap={1}><CircularProgress size={14} /><Typography fontSize={12.5} color="text.secondary">AI 命名圖層中…</Typography></Stack>;
-                    if (!currentLayers.items.some((l) => l.id && !l.name) || !api.imageStudio.layersName) return null;
-                    return (
-                      <Tooltip describeChild title="依每一層的實際內容取名稱與分類（Gemini Flash-Lite，約 US$0.005）">
-                        <Button size="small" variant="outlined" startIcon={<AutoAwesomeOutlined />} disabled={!!naming} onClick={() => nameRun(current.key, run)} sx={{ alignSelf: 'flex-start' }}>AI 命名圖層</Button>
-                      </Tooltip>
-                    );
-                  })()}
                   {currentLayers.runs.length > 1 && (
                     <Select label="拆分紀錄" value={String(currentLayers.active ?? 0)} onChange={(v) => { setLayers((x) => ({ ...x, [current.key]: { ...x[current.key], active: Number(v) } })); setCanvasView('layers'); }}
                       options={currentLayers.runs.map((r, i) => [String(i), `${i === 0 ? '最新' : `前 ${i} 次`}${r.createdAt ? `・${new Date(r.createdAt).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}` : ''}・${r.items.length} 層`])} />
@@ -715,8 +708,17 @@ export default function ImageStudioPage({ api }) {
                         <Stack direction="row" alignItems="center" gap={0.5} data-testid="is-layer-row">
                           {handle(`拖拉排序：${layerName(l)}`)}
                           <Box component="img" src={l.url} alt="" sx={{ width: 40, height: 40, objectFit: 'contain', borderRadius: 0.5, border: 1, borderColor: 'divider', bgcolor: 'grey.100', opacity: l.visible ? 1 : 0.4, ml: 0.5 }} />
-                          <Typography fontSize={13} sx={{ flex: 1, ml: 0.5 }} color={l.visible ? 'text.primary' : 'text.disabled'} noWrap data-testid="is-layer-name">{layerName(l)}</Typography>
-                          {l.category && <Chip size="small" label={l.category} sx={{ height: 20, fontSize: 11, bgcolor: 'grey.100', '& .MuiChip-label': { px: 0.75 } }} />}
+                          {renaming?.id === l.id ? (
+                            <InputBase autoFocus value={renaming.value} onChange={(e) => setRenaming({ ...renaming, value: e.target.value.slice(0, 30) })} onBlur={saveRename}
+                              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); saveRename(); } else if (e.key === 'Escape') { e.preventDefault(); setRenaming(null); } e.stopPropagation(); }}
+                              inputProps={{ 'aria-label': '圖層名稱', onFocus: (e) => e.target.select() }} sx={{ flex: 1, ml: 0.5, fontSize: 13, px: 0.75, borderRadius: 1, border: 1, borderColor: 'primary.main', bgcolor: 'background.paper' }} />
+                          ) : (
+                            <Typography fontSize={13} sx={{ flex: 1, ml: 0.5, cursor: l.id ? 'text' : 'default' }} color={l.visible ? 'text.primary' : 'text.disabled'} noWrap data-testid="is-layer-name"
+                              title={l.id ? '雙擊可重新命名' : undefined} onDoubleClick={() => l.id && setRenaming({ id: l.id, value: layerName(l) })}>{layerName(l)}</Typography>
+                          )}
+                          {l.id && renaming?.id !== l.id && (
+                            <IconButton size="small" aria-label={`重新命名${layerName(l)}`} onClick={() => setRenaming({ id: l.id, value: layerName(l) })} sx={{ color: 'text.secondary' }}><EditOutlined fontSize="small" /></IconButton>
+                          )}
                           <IconButton size="small" aria-label={`${l.visible ? '隱藏' : '顯示'}${layerName(l)}`} onClick={() => { toggleLayer(l.id); setCanvasView('layers'); }}>{l.visible ? <VisibilityOutlined fontSize="small" /> : <VisibilityOffOutlined fontSize="small" />}</IconButton>
                           <IconButton size="small" aria-label={`下載${layerName(l)}`} onClick={() => download({ imageUrl: l.url, kind: 'layer', index: l.index, createdAt: current.createdAt })}><FileDownloadOutlined fontSize="small" /></IconButton>
                         </Stack>

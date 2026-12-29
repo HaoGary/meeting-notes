@@ -613,24 +613,15 @@ export function createApi(getToken, { onUnauthorized } = {}) {
           persist();
           return { ok: true, cached: false, elements: result.elements, background: result.background, suggestion: suggestSplit(result), usd: '0.004', preview: true };
         },
-        // 智慧拆圖層・命名示範：第 0 層背景、角色拆件第 1 層為角色本體，其餘依拆分時的元素名稱；已命名不再命名
-        async layersName(run) {
-          await delay(250 + testDelay('name')); const u = await guard();
-          if (testDelay('nameFail')) throw new ApiError(502, '模擬命名失敗', { code: 'GEMINI_ERROR' });
-          const rows = (db.imageStudioImages || []).filter((x) => x.userId === u.id && x.kind === 'layer' && x.usage_id === run).sort((a, b) => a.layer_index - b.layer_index);
-          if (!rows.length) throw new ApiError(404, '找不到這次拆分的圖層', { code: 'NOT_FOUND' });
-          const out = (x) => ({ id: x.id, index: x.layer_index, name: x.params?.name ?? null, category: x.params?.category ?? null });
-          if (rows.every((x) => x.params?.name)) return { ok: true, layers: rows.map(out), usd: '0', preview: true };
-          const els = String(rows[0].prompt || '').split(/[、,，;；\n]+/).map((x) => x.trim()).filter(Boolean);
-          const character = rows[0].params?.split === 'character';
-          rows.forEach((x) => {
-            const i = x.layer_index; const k = i - (character ? 2 : 1);
-            const [name, category] = i === 0 ? ['背景', '背景'] : character && i === 1 ? ['角色本體', '人物'] : [els[k] || `圖層 ${i}`, els[k] ? '裝飾' : '其他'];
-            if (!x.params?.name) x.params = { ...(x.params || {}), name, category: name === '標題文字' ? '文字' : category };
-          });
-          db.imageStudioUsage = [...(db.imageStudioUsage || []), { kind: 'generate', provider: 'google', model: 'google/gemini-3.5-flash-lite/layer-names', images: rows.length, usd: 0.003, status: 'completed', at: Date.now() }];
+        // 手動重新命名圖層（存在 params.name；空白 = 恢復預設；最多 30 字）
+        async layerRename(id, raw) {
+          await delay(120); const u = await guard();
+          const row = (db.imageStudioImages || []).find((x) => x.id === id && x.userId === u.id && x.kind === 'layer');
+          if (!row) throw new ApiError(404, '找不到這個圖層', { code: 'NOT_FOUND' });
+          const name = Array.from(String(raw ?? '').trim()).slice(0, 30).join('') || null;
+          row.params = { ...(row.params || {}), name };
           persist();
-          return { ok: true, layers: rows.map(out), usd: '0.003', preview: true };
+          return { ok: true, id, name, preview: true };
         },
         async verify() {
           await delay(300); await guard();

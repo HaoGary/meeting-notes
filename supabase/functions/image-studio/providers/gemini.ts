@@ -129,13 +129,12 @@ async function interact(body: Record<string, unknown>) {
   return { images, interactionId: typeof data?.id === 'string' ? data.id : null };
 }
 
-// ── 智慧拆圖層：辨識元素與命名圖層（Gemini 3.5 Flash-Lite，結構化 JSON 輸出）──
+// ── 智慧拆圖層：辨識元素（Gemini 3.5 Flash-Lite，結構化 JSON 輸出）──
 // 官方價目（Paid Tier, Standard，每百萬 token）：輸入 US$0.30、輸出（含思考）US$2.50；費用依回應的實際 token 計算
 export const FLASH_LITE = 'gemini-3.5-flash-lite';
 export const FLASH_LITE_PRICE = { input: 0.30, output: 2.50 };
 export const CATEGORIES = ['人物', '商品', '文字', '背景', '裝飾', '其他'];
 const MAX_NAME = 12;
-const MAX_INLINE = 15 * 1024 * 1024; // 單次請求的圖片總量（官方上限 20 MB，含文字）
 // deno-lint-ignore no-explicit-any
 const usdOf = (u: any) => ((Number(u?.total_input_tokens) || 0) * FLASH_LITE_PRICE.input + ((Number(u?.total_output_tokens) || 0) + (Number(u?.total_thought_tokens) || 0)) * FLASH_LITE_PRICE.output) / 1e6;
 const cleanName = (v: unknown) => { const n = Array.from(String(v ?? '').trim()).slice(0, MAX_NAME).join(''); return n || null; };
@@ -183,35 +182,4 @@ export function suggestSplit(result: { elements: any[] }) {
   const max = 6 - (main ? 2 : 1);
   const names = result.elements.filter((e) => e !== main && e.category !== '背景').slice(0, max).map((e) => e.name);
   return { split, layers: 'auto', elements: names.join('、') };
-}
-
-const NAME_PROMPT = 'These images are the layers of one decomposed picture, stacked from the bottom (Layer 0, usually the background) to the top; each is labeled before it. ' +
-  'For every layer, describe only what is visible in that layer: give a short name in Traditional Chinese (at most 8 characters, such as 藍天背景, 女孩, 標題文字, 星星裝飾) and a category from the given list.';
-const NAME_SCHEMA = {
-  type: 'object', required: ['layers'],
-  properties: { layers: { type: 'array', items: { type: 'object', required: ['index', 'name', 'category'], properties: { index: { type: 'integer' }, name: { type: 'string' }, category: { type: 'string', enum: CATEGORIES } } } } },
-};
-
-// 命名圖層：images 依由下到上；圖片總量太大時分批送出（每批都附上層號）
-export async function nameLayers(images: { index: number; bytes: Uint8Array; mime: string }[]) {
-  const batches: (typeof images)[] = [];
-  let cur: typeof images = []; let size = 0;
-  for (const im of images) {
-    if (cur.length && size + im.bytes.length > MAX_INLINE) { batches.push(cur); cur = []; size = 0; }
-    cur.push(im); size += im.bytes.length;
-  }
-  if (cur.length) batches.push(cur);
-  const names = new Map<number, { name: string | null; category: string }>();
-  let usd = 0;
-  for (const b of batches) {
-    const parts: Record<string, unknown>[] = [{ type: 'text', text: NAME_PROMPT }];
-    for (const im of b) parts.push({ type: 'text', text: `Layer ${im.index}` }, { type: 'image', mime_type: im.mime, data: toB64(im.bytes) });
-    const r = await jsonCall(parts, NAME_SCHEMA);
-    usd += r.usd;
-    for (const l of Array.isArray(r.out?.layers) ? r.out.layers : []) {
-      const idx = Number(l?.index);
-      if (b.some((im) => im.index === idx)) names.set(idx, { name: cleanName(l?.name), category: cleanCategory(l?.category) });
-    }
-  }
-  return { names, usd };
 }

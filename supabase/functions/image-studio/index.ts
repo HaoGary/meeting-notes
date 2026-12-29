@@ -16,7 +16,7 @@ import { ApiError, CORS, json } from './lib/http.ts';
 import { authorize } from './lib/supabase.ts';
 import { isGoogle, validateInput, validateLayerInput } from './lib/specs.ts';
 import { logUsage, pendingRequestIds, TERMINAL, updateUsage } from './lib/usage.ts';
-import { cleanupExpired, decodeDataUrl, deleteImage, downloadImage, downloadStored, findCachedUsage, findLayerRun, layerLabel, runLayers, setLayerLabel, KEEP_DAYS, listHistory, listLayers, ownImage, saveHiggsfieldResult, saveImages, setPinned, storedInput } from './lib/history.ts';
+import { cleanupExpired, decodeDataUrl, deleteImage, downloadImage, findCachedUsage, findLayerRun, renameLayer, KEEP_DAYS, listHistory, listLayers, ownImage, saveHiggsfieldResult, saveImages, setPinned, storedInput } from './lib/history.ts';
 import * as higgsfield from './providers/higgsfield.ts';
 import * as gemini from './providers/gemini.ts';
 import * as recraft from './providers/recraft.ts';
@@ -89,7 +89,6 @@ async function readSource(body: Record<string, unknown>) {
 
 // 智慧拆圖層・辨識元素：同一張圖 30 天內只分析一次（結果存在使用紀錄的 input.result）
 const ANALYZE_MODEL = `google/${gemini.FLASH_LITE}/layer-analyze`;
-const NAMES_MODEL = `google/${gemini.FLASH_LITE}/layer-names`;
 async function analyzeLayers(body: Record<string, unknown>, userId: string | null) {
   const source = await readSource(body);
   const sourceSha = await sha256Hex(source.bytes);
@@ -104,32 +103,6 @@ async function analyzeLayers(body: Record<string, unknown>, userId: string | nul
   }
   await logUsage({ user_id: userId, kind: 'generate', provider: 'google', model: ANALYZE_MODEL, images: 1, est_usd: res.usd, status: 'completed', finished_at: now(), input: { source_sha256: sourceSha, result: res.result }, mode: null });
   return { ok: true, cached: false, elements: res.result.elements, background: res.result.background, suggestion: gemini.suggestSplit(res.result), usd: String(res.usd) };
-}
-
-// 智慧拆圖層・命名圖層：依每層實際內容命名，寫入既有 params；已命名的不再呼叫 AI
-async function nameRun(body: Record<string, unknown>, userId: string) {
-  const run = String(body.run || '');
-  if (!UUID.test(run) && !/^[\w-]{1,64}$/.test(run)) throw new ApiError(422, '拆分紀錄不正確', 'BAD_PARAM');
-  const rows = await runLayers(userId, run);
-  if (!rows.length) throw new ApiError(404, '找不到這次拆分的圖層', 'NOT_FOUND');
-  const label = (r: Record<string, unknown>) => ({ id: String(r.id), index: Number(r.layer_index), ...layerLabel(r.params) });
-  if (rows.every((r) => layerLabel(r.params).name)) return { ok: true, layers: rows.map(label), usd: '0' };
-  const blobs = await Promise.all(rows.map(async (r) => ({ r, b: await downloadStored(String(r.storage_path)) })));
-  const images = blobs.filter((x) => x.b).map((x) => ({ index: Number(x.r.layer_index), bytes: x.b!.bytes, mime: x.b!.mime }));
-  if (!images.length) throw new ApiError(502, '讀取圖層檔案失敗，請稍後再試', 'STORAGE_ERROR');
-  let res;
-  try { res = await gemini.nameLayers(images); } catch (e) {
-    await logUsage({ user_id: userId, kind: 'generate', provider: 'google', model: NAMES_MODEL, images: images.length, est_usd: 0, status: 'failed', error: (e as Error).message.slice(0, 300), finished_at: now(), input: { run }, mode: null });
-    throw e;
-  }
-  await logUsage({ user_id: userId, kind: 'generate', provider: 'google', model: NAMES_MODEL, images: images.length, est_usd: res.usd, status: 'completed', finished_at: now(), input: { run }, mode: null });
-  const out = [];
-  for (const r of rows) {
-    const got = res.names.get(Number(r.layer_index));
-    if (got?.name && !layerLabel(r.params).name) await setLayerLabel(userId, String(r.id), r.params, got);
-    out.push(got?.name ? { id: String(r.id), index: Number(r.layer_index), name: got.name, category: got.category } : label(r));
-  }
-  return { ok: true, layers: out, usd: String(res.usd) };
 }
 
 // 圖層拆分：原圖可為生成紀錄的簽名網址、Higgsfield 網址或上傳的 data URL；每一層都算一張輸出圖的費用
@@ -162,7 +135,7 @@ async function createLayers(body: Record<string, unknown>, userId: string | null
   const saved = await saveImages({ userId, usageId, kind: 'layer', provider: 'google', model: LAYER_MODEL, sourceId, input: { prompt: elements ?? null, ...params } }, blobs);
   const ok = saved.length === out.images.length;
   const run = usageId ?? crypto.randomUUID(); const createdAt = new Date().toISOString();
-  return { ok: true, layers: out.images.map((u, i) => ({ index: i, id: ok ? saved[i].id : null, url: ok ? saved[i].url : u, run, createdAt, name: null, category: null })), named: false, usd: String(unit * out.images.length) };
+  return { ok: true, layers: out.images.map((u, i) => ({ index: i, id: ok ? saved[i].id : null, url: ok ? saved[i].url : u, run, createdAt, name: null, category: null })), usd: String(unit * out.images.length) };
 }
 
 async function handle(action: string, body: Record<string, unknown>, userId: string | null) {
@@ -232,8 +205,12 @@ async function handle(action: string, body: Record<string, unknown>, userId: str
       return createLayers(body, userId);
     case 'layers_analyze':
       return analyzeLayers(body, userId);
-    case 'layers_name':
-      return nameRun(body, needUser(userId));
+    case 'layer_rename': {
+      const uid = needUser(userId);
+      const id = String(body.id || '');
+      if (!UUID.test(id)) throw new ApiError(422, '圖層 id 格式不正確', 'BAD_ID');
+      return { ok: true, id, name: await renameLayer(uid, id, body.name) };
+    }
     case 'layers': {
       const uid = needUser(userId);
       const sid = String(body.sourceId || '');

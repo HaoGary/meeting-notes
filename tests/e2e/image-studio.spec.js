@@ -344,11 +344,10 @@ test('AI 圖像工作室：圖層拆分（預估費用、疊合預覽、個別�
   await expect(page.getByTestId('is-layer-stack')).toBeVisible();
   await expect(page.getByRole('button', { name: '圖層（4）' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(1); // 圖層不列在生成紀錄格子
-  // 拆完自動命名：角色拆件 → 背景、角色本體、外套、法杖；隱藏「外套」
-  await expect.poll(() => page.getByTestId('is-layers').getByTestId('is-layer-name').allTextContents()).toEqual(['法杖', '外套', '角色本體', '背景']);
-  await page.getByRole('button', { name: '隱藏外套' }).click();
-  await expect(page.getByRole('img', { name: '外套' })).toBeHidden();
-  await expect(page.getByRole('button', { name: '顯示外套' })).toBeVisible();
+  // 隱藏圖層 2
+  await page.getByRole('button', { name: '隱藏圖層 2' }).click();
+  await expect(page.getByRole('img', { name: '圖層 2' })).toBeHidden();
+  await expect(page.getByRole('button', { name: '顯示圖層 2' })).toBeVisible();
   // 下載單層
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '下載背景' }).click()]);
   expect(dl.suggestedFilename()).toMatch(/^layer0-\d{14}\.png$/);
@@ -627,7 +626,7 @@ test('AI 圖像工作室：圖層匯出 ZIP／PSD（名稱、由下到上順序�
   errors.assertNone();
 });
 
-test('AI 圖像工作室：智慧拆圖層 — AI 辨識元素並帶入設定（同一張圖不重複分析）；拆完自動命名各圖層，名稱用於列表與匯出', async ({ page }) => {
+test('AI 圖像工作室：智慧拆圖層 — AI 辨識元素並帶入設定（同一張圖不重複分析）；圖層可手動重新命名（Enter 儲存、Esc 取消、清空恢復預設），名稱用於列表、匯出並保存', async ({ page }) => {
   const errors = trackErrors(page);
   const { unzipSync } = await import('fflate');
   const readDownload = async (d) => { const chunks = []; for await (const c of await d.createReadStream()) chunks.push(c); return new Uint8Array(Buffer.concat(chunks)); };
@@ -646,48 +645,41 @@ test('AI 圖像工作室：智慧拆圖層 — AI 辨識元素並帶入設定（
   await expect(dlg.getByLabel('要分離的元素（選填）')).toHaveValue('帽子、標題文字');
   await expect(dlg.getByLabel('拆分方式')).toHaveText('角色拆件（背景＋本體＋配件）');
   expect(await usage('/layer-analyze')).toBe(1);
-  // 再按一次：讀回既有結果，不重複分析
   await dlg.getByRole('button', { name: /AI 辨識元素/ }).click();
   await expect(dlg).toContainText('已辨識過，未重新扣款');
   expect(await usage('/layer-analyze')).toBe(1);
-  // 拆分 → 自動命名
+  // 拆分：不自動命名（預設名稱），不呼叫命名
   await dlg.getByRole('button', { name: '開始拆分' }).click();
   const names = () => page.getByTestId('is-layers').getByTestId('is-layer-name').allTextContents();
-  await expect.poll(names, { timeout: 10_000 }).toEqual(['標題文字', '帽子', '角色本體', '背景']);
-  await expect(page.getByTestId('is-layers')).toContainText('文字');
-  expect(await usage('/layer-names')).toBe(1);
-  await expect(page.getByRole('button', { name: 'AI 命名圖層' })).toHaveCount(0); // 都有名稱就不顯示
+  await expect.poll(names, { timeout: 10_000 }).toEqual(['圖層 3', '圖層 2', '圖層 1', '背景']);
+  await expect(page.getByRole('button', { name: 'AI 命名圖層' })).toHaveCount(0);
+  // 手動重新命名：按鉛筆 → 輸入 → Enter
+  await page.getByRole('button', { name: '重新命名圖層 2' }).click();
+  const box = page.getByRole('textbox', { name: '圖層名稱' });
+  await expect(box).toHaveValue('圖層 2');
+  await box.fill('帽子');
+  await box.press('Enter');
+  await expect.poll(names).toEqual(['圖層 3', '帽子', '圖層 1', '背景']);
   await expect(page.getByRole('button', { name: '隱藏帽子' })).toBeVisible();
-  // 匯出用 AI 名稱
+  // 雙擊名稱也可編輯；Esc 取消
+  await page.getByTestId('is-layers').getByTestId('is-layer-name').first().dblclick();
+  await page.getByRole('textbox', { name: '圖層名稱' }).fill('不要存');
+  await page.getByRole('textbox', { name: '圖層名稱' }).press('Escape');
+  await expect.poll(names).toEqual(['圖層 3', '帽子', '圖層 1', '背景']);
+  // 清空 → 恢復預設名稱
+  await page.getByRole('button', { name: '重新命名圖層 1' }).click();
+  await page.getByRole('textbox', { name: '圖層名稱' }).fill('主角');
+  await page.getByRole('textbox', { name: '圖層名稱' }).press('Enter');
+  await page.getByRole('button', { name: '重新命名主角' }).click();
+  await page.getByRole('textbox', { name: '圖層名稱' }).fill('');
+  await page.getByRole('textbox', { name: '圖層名稱' }).press('Enter');
+  await expect.poll(names).toEqual(['圖層 3', '帽子', '圖層 1', '背景']);
+  // 匯出用手動名稱
   const [dz] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '下載 ZIP' }).click()]);
-  expect(Object.keys(unzipSync(await readDownload(dz))).sort()).toEqual(['01_背景.png', '02_角色本體.png', '03_帽子.png', '04_標題文字.png', 'layers.json']);
-  // 重新整理：名稱從伺服器讀回，不再呼叫命名
+  expect(Object.keys(unzipSync(await readDownload(dz))).sort()).toEqual(['01_背景.png', '02_圖層 1.png', '03_帽子.png', '04_圖層 3.png', 'layers.json']);
+  // 重新整理：名稱從伺服器讀回
   await page.reload();
   await page.getByTestId('is-history').getByRole('button').first().click();
-  await expect.poll(names).toEqual(['標題文字', '帽子', '角色本體', '背景']);
-  expect(await usage('/layer-names')).toBe(1);
-  errors.assertNone();
-});
-
-test('AI 圖像工作室：圖層命名失敗時提示，可按「AI 命名圖層」重試；拆分結果不受影響', async ({ page }) => {
-  const errors = trackErrors(page);
-  await login(page, 'image-studio');
-  await page.evaluate(() => localStorage.setItem('mock.imageStudio.delays', JSON.stringify({ nameFail: 1 })));
-  await page.getByRole('button', { name: '文字生圖' }).click();
-  await page.getByLabel('提示詞').fill('海報');
-  await page.getByRole('button', { name: /^生成/ }).click();
-  await expect(page.getByTestId('is-saved-actions')).toBeVisible({ timeout: 15_000 });
-  await page.getByRole('button', { name: '圖層', exact: true }).click();
-  const dlg = page.getByRole('dialog', { name: '拆分圖層' });
-  await dlg.getByLabel('要分離的元素（選填）').fill('帽子、星星');
-  await dlg.getByRole('button', { name: '開始拆分' }).click();
-  await expect(page.getByTestId('is-layers').locator('img')).toHaveCount(4, { timeout: 10_000 }); // 預覽模式自動＝4 層
-  await expect(page.getByText(/圖層命名失敗.*重試/)).toBeVisible();
-  const names = () => page.getByTestId('is-layers').getByTestId('is-layer-name').allTextContents();
-  expect(await names()).toEqual(['圖層 3', '圖層 2', '圖層 1', '背景']); // 未命名時用預設名稱
-  await page.evaluate(() => localStorage.removeItem('mock.imageStudio.delays'));
-  await page.getByRole('button', { name: 'AI 命名圖層' }).click();
-  await expect.poll(names).toEqual(['圖層 3', '星星', '帽子', '背景']);
-  await expect(page.getByRole('button', { name: 'AI 命名圖層' })).toHaveCount(0);
+  await expect.poll(names).toEqual(['圖層 3', '帽子', '圖層 1', '背景']);
   errors.assertNone();
 });

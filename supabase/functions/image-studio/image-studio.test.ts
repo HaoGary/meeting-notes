@@ -481,6 +481,7 @@ Deno.test('layers_create 不重複扣款：同一張圖＋相同參數（含拆�
 const textReply = (obj: unknown, usage = { total_input_tokens: 2000, total_output_tokens: 300, total_thought_tokens: 100 }) =>
   j(200, { steps: [{ type: 'model_output', content: [{ type: 'text', text: JSON.stringify(obj) }] }], usage });
 const FLASH_USD = (2000 * 0.30 + 400 * 2.50) / 1e6;
+const LAYER = '6666aaaa-0000-4000-8000-000000000001';
 
 Deno.test('layers_analyze：Flash-Lite 辨識元素（名稱、分類、外框、前後順序）並建議拆分方式與元素清單；依實際 token 記費用；同一張圖 30 天內不重複分析', async () => {
   let cached: any[] = [];
@@ -532,59 +533,33 @@ Deno.test('layers_analyze：沒有主角時建議「場景」；元素超過可�
   assertEquals(b.suggestion, { split: 'scene', layers: 'auto', elements: '桌子、杯子、盤子、叉子、刀子' }); // 自動最多 6 層 = 背景＋5
 });
 
-Deno.test('layers_name：依每層實際內容命名（由下到上送出）並寫入既有 params；已命名的不再呼叫 AI；只能命名自己的圖層', async () => {
-  let rows: any[] = [
-    { id: 'N0', storage_path: `${USER}/202612/a-0.png`, layer_index: 0, params: { split: 'scene' } },
-    { id: 'N1', storage_path: `${USER}/202612/a-1.png`, layer_index: 1, params: { split: 'scene' } },
-    { id: 'N2', storage_path: `${USER}/202612/a-2.png`, layer_index: 2, params: { split: 'scene' } },
-  ];
+
+Deno.test('layer_rename：手動重新命名自己的圖層（保留其他 params）；空白恢復預設；只能改自己的；名稱最多 30 字', async () => {
+  let rows: any[] = [{ id: LAYER, params: { split: 'scene', layers: 'auto' } }];
   const patches: any[] = [];
   reset([
     ...authRoutes(),
-    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path%2Clayer_index%2Cparams&usage_id=eq\.run-1/, () => j(200, rows)],
-    [/^GET http:\/\/sb\.test\/storage\/v1\/object\/image-studio\//, () => new Response(PNG, { headers: { 'Content-Type': 'image/png' } })],
-    [/interactions$/, () => textReply({ layers: [{ index: 0, name: '藍天背景', category: '背景' }, { index: 1, name: '女孩', category: '人物' }, { index: 2, name: '標題文字', category: '文字' }] })],
+    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cparams&id=eq\./, () => j(200, rows)],
     [/^PATCH http:\/\/sb\.test\/rest\/v1\/image_studio_images/, (c) => { patches.push([decodeURIComponent(c.url), c.body]); return j(200, [{}]); }],
-    [/^POST http:\/\/sb\.test\/rest\/v1\/image_studio_usage/, () => j(201, [{ id: 'usage-N' }])],
   ]);
-  let r = await call({ action: 'layers_name', run: 'run-1' }, asUser);
+  let r = await call({ action: 'layer_rename', id: LAYER, name: '  藍髮魔導師  ' }, asUser);
   let b = await r.json();
-  assertEquals(r.status, 200);
-  assertEquals(b.layers, [{ id: 'N0', index: 0, name: '藍天背景', category: '背景' }, { id: 'N1', index: 1, name: '女孩', category: '人物' }, { id: 'N2', index: 2, name: '標題文字', category: '文字' }]);
-  assertEquals(b.usd, String(FLASH_USD));
-  const g = calls.find((c) => c.url.includes('interactions'))!;
-  assertEquals(g.body.model, 'gemini-3.5-flash-lite');
-  assertEquals(g.body.input.filter((x: any) => x.type === 'image').length, 3);
-  const q = decodeURIComponent(calls.find((c) => c.url.includes('usage_id=eq.run-1'))!.url);
+  assertEquals([r.status, b.name], [200, '藍髮魔導師']);
+  assertMatch(patches[0][0], new RegExp(`id=eq\\.${LAYER}`));
+  assertMatch(patches[0][0], new RegExp(`user_id=eq\\.${USER}`));
+  assertMatch(patches[0][0], /kind=eq\.layer/);
+  assertEquals(patches[0][1], { params: { split: 'scene', layers: 'auto', name: '藍髮魔導師' } });
+  const q = decodeURIComponent(calls.find((c) => c.method === 'GET' && c.url.includes('select=id%2Cparams'))!.url);
   assertMatch(q, new RegExp(`user_id=eq\\.${USER}`));
-  assertEquals(patches.length, 3);
-  assertMatch(patches[1][0], /id=eq\.N1/);
-  assertEquals(patches[1][1], { params: { split: 'scene', name: '女孩', category: '人物' } }); // 保留原有 params
-  const [u] = usageRows();
-  assertEquals([u.model, u.images, u.est_usd], ['google/gemini-3.5-flash-lite/layer-names', 3, FLASH_USD]);
-  // 已命名：直接回傳，不呼叫 AI
-  rows = rows.map((x, i) => ({ ...x, params: { ...x.params, name: ['藍天背景', '女孩', '標題文字'][i], category: ['背景', '人物', '文字'][i] } }));
-  calls = [];
-  b = await (await call({ action: 'layers_name', run: 'run-1' }, asUser)).json();
-  assertEquals([b.usd, b.layers[1].name, calls.filter((c) => c.url.includes('interactions')).length, usageRows().length], ['0', '女孩', 0, 0]);
-  // 找不到（不是自己的）→ 404；未登入（服務金鑰）→ 403
+  // 空白：恢復預設（名稱設為 null）
+  b = await (await call({ action: 'layer_rename', id: LAYER, name: '   ' }, asUser)).json();
+  assertEquals([b.name, patches[1][1].params.name], [null, null]);
+  // 太長：截斷為 30 字
+  b = await (await call({ action: 'layer_rename', id: LAYER, name: '名'.repeat(40) }, asUser)).json();
+  assertEquals(Array.from(b.name).length, 30);
+  // 不是自己的 → 404；id 格式錯 → 422；服務金鑰 → 403
   rows = [];
-  r = await call({ action: 'layers_name', run: 'run-1' }, asUser);
-  assertEquals(r.status, 404);
-  r = await call({ action: 'layers_name', run: 'run-1' });
-  assertEquals((await r.json()).error.code, 'NEED_USER');
-});
-
-Deno.test('layers_name：AI 回傳的名稱過長或分類不在清單時修正；缺少某層時保留未命名', async () => {
-  const rows = [0, 1].map((i) => ({ id: `M${i}`, storage_path: `${USER}/x-${i}.png`, layer_index: i, params: {} }));
-  reset([
-    ...authRoutes(),
-    [/image_studio_images\?select=id%2Cstorage_path%2Clayer_index%2Cparams&usage_id=eq\.run-2/, () => j(200, rows)],
-    [/^GET http:\/\/sb\.test\/storage\/v1\/object\/image-studio\//, () => new Response(PNG, { headers: { 'Content-Type': 'image/png' } })],
-    [/interactions$/, () => textReply({ layers: [{ index: 0, name: '一個非常非常非常非常長的背景名稱超過限制', category: '風景' }] })],
-    [/^PATCH http:\/\/sb\.test\/rest\/v1\/image_studio_images/, () => j(200, [{}])],
-    [/^POST http:\/\/sb\.test\/rest\/v1\/image_studio_usage/, () => j(201, [{ id: 'u' }])],
-  ]);
-  const b = await (await call({ action: 'layers_name', run: 'run-2' }, asUser)).json();
-  assertEquals(b.layers.map((l: any) => [l.name, l.category]), [['一個非常非常非常非常長的', '其他'], [null, null]]); // 名稱最多 12 字
+  assertEquals((await call({ action: 'layer_rename', id: LAYER, name: 'x' }, asUser)).status, 404);
+  assertEquals((await call({ action: 'layer_rename', id: 'bad', name: 'x' }, asUser)).status, 422);
+  assertEquals((await (await call({ action: 'layer_rename', id: LAYER, name: 'x' })).json()).error.code, 'NEED_USER');
 });

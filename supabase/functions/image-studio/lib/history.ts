@@ -191,27 +191,19 @@ export async function findLayerRun(userId: string, model: string, key: string) {
   return rows.map((r) => ({ index: Number(r.layer_index), id: String(r.id), url: urls.get(String(r.storage_path)) ?? null, run: String(run.id), createdAt: String(run.created_at), ...layerLabel(r.params) }));
 }
 
-// 圖層名稱與分類（智慧拆圖層命名後存在既有的 params 欄位）
+// 圖層名稱（手動命名，存在既有的 params 欄位）
 // deno-lint-ignore no-explicit-any
 export const layerLabel = (params: any) => ({ name: typeof params?.name === 'string' ? params.name : null, category: typeof params?.category === 'string' ? params.category : null });
 
-// 某次拆分（usage id）的圖層，只限本人
-export async function runLayers(userId: string, run: string) {
-  const { data, error } = await admin.from('image_studio_images').select('id,storage_path,layer_index,params').eq('usage_id', run).eq('user_id', userId).eq('kind', 'layer').order('layer_index', { ascending: true });
+// 手動重新命名圖層（只限本人的圖層）：名稱存在既有 params.name；空白 = 恢復預設名稱；最多 30 字
+export async function renameLayer(userId: string, id: string, raw: unknown) {
+  const name = Array.from(String(raw ?? '').trim()).slice(0, 30).join('') || null;
+  const { data, error } = await admin.from('image_studio_images').select('id,params').eq('id', id).eq('user_id', userId).eq('kind', 'layer').limit(1);
   if (error) throw new ApiError(500, '讀取圖層失敗', 'DB_ERROR');
-  return data ?? [];
-}
-
-export async function downloadStored(path: string): Promise<ImageBlob | null> {
-  const { data, error } = await admin.storage.from(BUCKET).download(path);
-  if (error || !data) return null;
-  const mime = data.type && EXT[data.type] ? data.type : (Object.entries(EXT).find(([, e]) => path.endsWith(`.${e}`))?.[0] ?? 'image/png');
-  return { bytes: new Uint8Array(await data.arrayBuffer()), mime };
-}
-
-// deno-lint-ignore no-explicit-any
-export async function setLayerLabel(userId: string, id: string, params: any, label: { name: string | null; category: string }) {
-  await admin.from('image_studio_images').update({ params: { ...(params || {}), name: label.name, category: label.category } }).eq('id', id).eq('user_id', userId);
+  if (!data?.length) throw new ApiError(404, '找不到這個圖層', 'NOT_FOUND');
+  const { error: e2 } = await admin.from('image_studio_images').update({ params: { ...(data[0].params || {}), name } }).eq('id', id).eq('user_id', userId).eq('kind', 'layer');
+  if (e2) throw new ApiError(500, '儲存名稱失敗', 'DB_ERROR');
+  return name;
 }
 
 // 同一張圖（內容雜湊）30 天內已完成的結果（例如元素辨識）；查詢失敗回傳 null
