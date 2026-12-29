@@ -817,3 +817,86 @@ test('AI 圖像工作室：智慧拆圖層 — 某層內容與原圖對不上時
   await expect(page.getByTestId('is-layers').getByLabel(/可能錯位/).first()).toBeVisible();
   errors.assertNone();
 });
+
+test('AI 圖像工作室：智慧拆圖層 — 單一圖層再次拆解：子圖層巢狀顯示、預設顯示父圖層、可「以子圖層取代」、匯出巢狀、重新整理後仍在、刪除原圖連同子圖層', async ({ page }) => {
+  const errors = trackErrors(page);
+  const { unzipSync } = await import('fflate');
+  const readDownload = async (d) => { const chunks = []; for await (const c of await d.createReadStream()) chunks.push(c); return new Uint8Array(Buffer.concat(chunks)); };
+  const db = () => page.evaluate(() => JSON.parse(localStorage.getItem('meeting-notes-preview-db-v6')));
+  await login(page, 'image-studio');
+  await page.getByRole('button', { name: '文字生圖' }).click();
+  await page.getByLabel('提示詞').fill('海報');
+  await page.getByRole('button', { name: /^生成/ }).click();
+  await expect(page.getByTestId('is-saved-actions')).toBeVisible({ timeout: 15_000 });
+  await page.getByRole('button', { name: '圖層', exact: true }).click();
+  await page.getByRole('dialog', { name: '拆分圖層' }).getByRole('button', { name: '開始拆分' }).click();
+  await expect(page.getByTestId('is-faithful')).toContainText('疊回還原度', { timeout: 20_000 });
+  // 再次拆解「圖層 2」
+  await page.getByRole('button', { name: '再次拆解圖層 2' }).click();
+  const dlg = page.getByRole('dialog', { name: '再次拆解「圖層 2」' });
+  await dlg.getByLabel('拆成幾層').click(); await page.getByRole('option', { name: '3 層' }).click();
+  await dlg.getByRole('button', { name: '開始拆分' }).click();
+  const group = page.getByTestId('is-sublayers').first();
+  await expect(group.getByTestId('is-layer-name')).toHaveText(['圖層 2', '圖層 1', '背景'], { timeout: 15_000 }); // 子圖層（由上到下）
+  // 預設顯示父圖層：疊合畫布仍是 4 層
+  const stackImgs = () => page.getByTestId('is-layer-stack').locator('img:not([alt^="AI 補全標示"])').count();
+  await expect.poll(stackImgs).toBe(4);
+  // 以子圖層取代：父圖層換成 3 個子圖層
+  await group.getByLabel('以子圖層取代').check();
+  await expect.poll(stackImgs).toBe(6);
+  await page.getByRole('button', { name: '隱藏圖層 2／圖層 1' }).click();
+  await expect(page.getByRole('button', { name: '顯示圖層 2／圖層 1' })).toBeVisible();
+  // 收合／展開
+  await page.getByRole('button', { name: '收合圖層 2 的子圖層' }).click();
+  await expect(page.getByTestId('is-sublayers')).toHaveCount(0);
+  await page.getByRole('button', { name: '展開圖層 2 的子圖層' }).click();
+  await expect(page.getByTestId('is-sublayers')).toHaveCount(1);
+  // 匯出：子圖層在資料夾內
+  const [dz] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '下載 ZIP' }).click()]);
+  const files = Object.keys(unzipSync(await readDownload(dz))).sort();
+  expect(files).toEqual(['01_背景.png', '02_圖層 1.png', '03_圖層 2/00_圖層 2（未拆）.png', '03_圖層 2/01_背景.png', '03_圖層 2/02_圖層 1.png', '03_圖層 2/03_圖層 2.png', '04_圖層 3.png', 'layers.json']);
+  // 同一層相同設定再拆：不重複扣款
+  const layerRuns = async () => (await db()).imageStudioUsage.filter((u) => u.model.endsWith('/layers')).length;
+  expect(await layerRuns()).toBe(2);
+  await page.getByRole('button', { name: '再次拆解圖層 2' }).click();
+  await page.getByRole('dialog', { name: '再次拆解「圖層 2」' }).getByLabel('拆成幾層').click(); await page.getByRole('option', { name: '3 層' }).click();
+  await page.getByRole('dialog', { name: '再次拆解「圖層 2」' }).getByRole('button', { name: '開始拆分' }).click();
+  await expect(page.getByText(/已拆過.*未重新扣款/)).toBeVisible();
+  expect(await layerRuns()).toBe(2);
+  // 重新整理：父圖層標示有子圖層，展開後讀回
+  await page.reload();
+  await page.getByTestId('is-history').getByRole('button').first().click();
+  await page.getByRole('button', { name: '展開圖層 2 的子圖層' }).click();
+  await expect(page.getByTestId('is-sublayers').first().getByTestId('is-layer-name')).toHaveText(['圖層 2', '圖層 1', '背景']);
+  // 刪除原圖：連同圖層與子圖層
+  await page.getByRole('button', { name: '刪除這張圖' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '刪除' }).click();
+  await expect.poll(async () => (await db()).imageStudioImages.length).toBe(0);
+  errors.assertNone();
+});
+
+test('AI 圖像工作室：智慧拆圖層 — 處理進度分階段顯示（拆層、合成）；失敗時顯示原因並可重試（沿用設定）', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, 'image-studio');
+  await page.getByRole('button', { name: '文字生圖' }).click();
+  await page.getByLabel('提示詞').fill('海報');
+  await page.getByRole('button', { name: /^生成/ }).click();
+  await expect(page.getByTestId('is-saved-actions')).toBeVisible({ timeout: 15_000 });
+  await page.evaluate(() => localStorage.setItem('mock.imageStudio.delays', JSON.stringify({ layersFail: 1, layers: 1500 })));
+  await page.getByRole('button', { name: '圖層', exact: true }).click();
+  const dlg = page.getByRole('dialog', { name: '拆分圖層' });
+  await dlg.getByLabel('拆成幾層').click(); await page.getByRole('option', { name: '5 層' }).click();
+  await dlg.getByRole('button', { name: '開始拆分' }).click();
+  const job = page.getByTestId('is-layer-job');
+  await expect(job).toContainText('拆層'); // 進行中
+  await expect(job.getByTestId('job-stage-decompose')).toHaveAttribute('data-status', 'running');
+  await expect(job).toContainText('模擬拆分失敗', { timeout: 10_000 });
+  await expect(job.getByTestId('job-stage-decompose')).toHaveAttribute('data-status', 'error');
+  await page.evaluate(() => localStorage.setItem('mock.imageStudio.delays', JSON.stringify({ layers: 800 })));
+  await job.getByRole('button', { name: '重試' }).click();
+  await expect(job.getByTestId('job-stage-decompose')).toHaveAttribute('data-status', 'running');
+  await expect(page.getByTestId('is-layers').locator('img')).toHaveCount(5, { timeout: 15_000 }); // 沿用 5 層的設定
+  await expect(page.getByTestId('is-faithful')).toContainText('疊回還原度', { timeout: 20_000 });
+  await expect(page.getByTestId('is-layer-job')).toHaveCount(0); // 全部完成後收起
+  errors.assertNone();
+});

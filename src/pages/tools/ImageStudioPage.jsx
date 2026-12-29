@@ -28,6 +28,9 @@ import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
 import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown';
 import EditOutlined from '@mui/icons-material/EditOutlined';
 import WarningAmberOutlined from '@mui/icons-material/WarningAmberOutlined';
+import CallSplitOutlined from '@mui/icons-material/CallSplitOutlined';
+import CheckIcon from '@mui/icons-material/Check';
+import ErrorOutline from '@mui/icons-material/ErrorOutline';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import { alpha } from '@mui/material/styles';
@@ -318,27 +321,46 @@ export default function ImageStudioPage({ api }) {
   useEffect(() => { setCanvasView(currentLayers?.items?.length ? canvasView : 'image'); }, [current?.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 圖層拆分：比例取最接近原圖的；原圖傳網址（已保存的簽名網址、Higgsfield 網址）或 data URL（上傳的圖）
-  const createLayers = async () => {
-    const src = current; const opt = layerDialog;
-    if (!src?.imageUrl || !opt || layerBusy) return;
+  // 拆分（或對某一圖層再次拆解）：分階段顯示進度（辨識 → 拆層 → 合成），失敗可重試並沿用設定
+  // opt.target = { parentId, name, url }：再次拆解的父圖層（url 為顯示中的版本，通常是像素保真後的 blob）
+  const [layerJob, setLayerJob] = useState(null); // { label, opt, analyzed, stage: decompose | compose | error, error, runKey }
+  const toPayload = async (url) => {
+    if (url.startsWith('data:')) return { dataUrl: url };
+    if (!url.startsWith('blob:')) return { imageUrl: url };
+    const blob = await (await fetch(url)).blob(); // 伺服器讀不到 blob 網址：轉成 data URL 送出
+    return { dataUrl: await new Promise((res, rej) => { const fr2 = new FileReader(); fr2.onload = () => res(fr2.result); fr2.onerror = rej; fr2.readAsDataURL(blob); }) };
+  };
+  const createLayers = async (retryOpt) => {
+    const src = current; const opt = retryOpt || layerDialog; const target = opt?.target;
+    const srcUrl = target ? target.url : src?.imageUrl;
+    if (!src || !srcUrl || !opt || layerBusy) return;
     setLayerDialog(null); setLayerBusy(true);
+    setLayerJob({ label: target ? `再次拆解「${target.name}」` : '拆分圖層', opt, analyzed: !!opt.analysis?.elements, stage: 'decompose', error: '' });
     try {
-      const img = new Image(); img.src = src.imageUrl; await img.decode().catch(() => {});
+      const img = new Image(); img.src = srcUrl; await img.decode().catch(() => {});
       const r = await api.imageStudio.layersCreate({
-        sourceId: src.historyId || null, ...(src.imageUrl.startsWith('data:') ? { dataUrl: src.imageUrl } : { imageUrl: src.imageUrl }),
+        sourceId: target ? target.parentId : src.historyId || null, ...(await toPayload(srcUrl)),
         split: opt.split, layers: opt.layers, elements: opt.elements.trim(), image_size: opt.image_size, aspect_ratio: nearestRatio(img.naturalWidth, img.naturalHeight), thinking_level: 'medium',
       });
-      // 新的一次拆分放最前面並切過去；之前拆過的保留在「拆分紀錄」
-      // 相同圖片＋相同設定已拆過（伺服器回 cached）：切到那次紀錄，不新增、不扣款
-      setLayers((x) => {
-        const runs = x[src.key]?.runs || [];
-        const [run] = groupLayerRuns(r.layers);
-        const at = runs.findIndex((g) => g.run === run.run);
-        return { ...x, [src.key]: at >= 0 ? { ...x[src.key], loading: false, active: at } : { loading: false, runs: [run, ...runs], active: 0 } };
-      });
+      const [run] = groupLayerRuns(r.layers);
+      if (target) {
+        // 子圖層：從伺服器讀回全部拆分紀錄並切到這一次；讀不到（未保存）時直接加在最前面
+        await fetchSubRuns(target.parentId);
+        patchSub(target.parentId, (st) => { const at = st.runs.findIndex((g) => g.run === run.run); return at >= 0 ? { ...st, open: true, active: at } : { ...st, open: true, runs: [run, ...st.runs], active: 0 }; });
+        patchLayer(target.parentId, (l) => ({ ...l, hasChildren: true }));
+        setLayerJob((j) => j && { ...j, stage: 'compose', runKey: `sub:${target.parentId}|${run.run}` });
+      } else {
+        // 新的一次拆分放最前面並切過去；相同圖片＋相同設定已拆過（cached）：切到那次紀錄，不新增、不扣款
+        setLayers((x) => {
+          const runs = x[src.key]?.runs || [];
+          const at = runs.findIndex((g) => g.run === run.run);
+          return { ...x, [src.key]: at >= 0 ? { ...x[src.key], loading: false, active: at } : { loading: false, runs: [run, ...runs], active: 0 } };
+        });
+        setLayerJob((j) => j && { ...j, stage: 'compose', runKey: `${src.key}|${run.run}` });
+      }
       setCanvasView('layers');
       toast(r.cached ? `相同圖片與設定已拆過，直接載入（未重新扣款）` : `已拆成 ${r.layers.length} 層（約 ${usd(Number(r.usd))}）`);
-    } catch (e) { toast(e.message, 'error'); } finally { setLayerBusy(false); }
+    } catch (e) { setLayerJob((j) => j && { ...j, stage: 'error', error: e.message }); } finally { setLayerBusy(false); }
   };
   // 手動重新命名圖層：Enter 或離開輸入框儲存、Esc 取消；清空 = 恢復預設名稱；存到伺服器（重新整理後仍在）
   const [renaming, setRenamingState] = useState(null); // { id, value }
@@ -348,27 +370,36 @@ export default function ImageStudioPage({ api }) {
   const saveRename = async () => {
     const ed = renameRef.current; setRenaming(null);
     if (!ed) return;
-    const item = currentLayers?.items.find((l) => l.id === ed.id);
+    const item = findLayer(ed.id);
     const name = ed.value.trim() || null;
     if (!item || (item.name || null) === name || (!item.name && name === layerName(item))) return;
     const prev = item.name ?? null;
     // 連續改名時，只採用最後一次的伺服器回應（較慢回來的舊回應不覆蓋）
     const seq = (renameSeq.current[ed.id] || 0) + 1; renameSeq.current[ed.id] = seq;
     const latest = () => renameSeq.current[ed.id] === seq;
-    updateLayers((items) => items.map((l) => (l.id === ed.id ? { ...l, name } : l)));
+    patchLayer(ed.id, (l) => ({ ...l, name }));
     // 同一圖層的改名依序送出，伺服器最後存的一定是最後一次的名稱
     const req = (renameChain.current[ed.id] || Promise.resolve()).catch(() => {}).then(() => api.imageStudio.layerRename(ed.id, name ?? ''));
     renameChain.current[ed.id] = req;
-    try { const r = await req; if (latest()) updateLayers((items) => items.map((l) => (l.id === ed.id ? { ...l, name: r.name } : l))); }
-    catch (e) { if (latest()) updateLayers((items) => items.map((l) => (l.id === ed.id ? { ...l, name: prev } : l))); toast(`重新命名失敗：${e.message}`, 'error'); }
+    try { const r = await req; if (latest()) patchLayer(ed.id, (l) => ({ ...l, name: r.name })); }
+    catch (e) { if (latest()) patchLayer(ed.id, (l) => ({ ...l, name: prev })); toast(`重新命名失敗：${e.message}`, 'error'); }
   };
+  // 圖層名稱（第一層與子圖層共用）：雙擊或按鉛筆就地編輯
+  const nameCell = (l, name) => (renaming?.id === l.id ? (
+    <InputBase autoFocus value={renaming.value} onChange={(e) => setRenaming({ ...renaming, value: e.target.value.slice(0, 30) })} onBlur={saveRename}
+      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); saveRename(); } else if (e.key === 'Escape') { e.preventDefault(); setRenaming(null); } e.stopPropagation(); }}
+      inputProps={{ 'aria-label': '圖層名稱', onFocus: (e) => e.target.select() }} sx={{ flex: 1, ml: 0.5, fontSize: 13, px: 0.75, borderRadius: 1, border: 1, borderColor: 'primary.main', bgcolor: 'background.paper' }} />
+  ) : (
+    <Typography fontSize={13} sx={{ flex: 1, ml: 0.5, minWidth: 0, cursor: l.id ? 'text' : 'default' }} color={l.visible ? 'text.primary' : 'text.disabled'} noWrap data-testid="is-layer-name"
+      title={l.id ? '雙擊可重新命名' : undefined} onDoubleClick={() => l.id && setRenaming({ id: l.id, value: name })}>{name}</Typography>
+  ));
   // 拆分前：AI 辨識元素，帶入拆分方式、層數與元素（由後到前）
   const analyzeForLayers = async () => {
-    const src = current; const d = layerDialog;
-    if (!src?.imageUrl || !d || d.analysis?.loading) return;
+    const d = layerDialog; const srcUrl = d?.target ? d.target.url : current?.imageUrl;
+    if (!srcUrl || !d || d.analysis?.loading) return;
     setLayerDialog({ ...d, analysis: { loading: true } });
     try {
-      const r = await api.imageStudio.layersAnalyze(src.imageUrl.startsWith('data:') ? { dataUrl: src.imageUrl } : { imageUrl: src.imageUrl });
+      const r = await api.imageStudio.layersAnalyze(await toPayload(srcUrl));
       setLayerDialog((x) => x && { ...x, ...r.suggestion, analysis: { elements: r.elements, cached: r.cached, usd: Number(r.usd) } });
     } catch (e) { setLayerDialog((x) => x && { ...x, analysis: { error: e.message } }); }
   };
@@ -389,23 +420,96 @@ export default function ImageStudioPage({ api }) {
   useEffect(() => () => blobUrls.current.forEach((u) => URL.revokeObjectURL(u)), []);
   const runKey = current && currentLayers?.items?.length ? `${current.key}|${currentLayers.items[0].run}` : null;
   const fr = runKey ? faithful[runKey] : null;
-  useEffect(() => {
-    if (!runKey || faithful[runKey] || !current?.imageUrl) return;
-    const items = [...currentLayers.items].sort((a, b) => a.index - b.index);
-    if (items.some((l) => !l.url)) return;
-    const key = runKey;
+  // 計算一次拆分（key）的像素保真結果：originalUrl 為原圖（再次拆解時為父圖層），items 為該次的圖層
+  const startFaithful = (key, originalUrl, list) => {
+    const items = [...list].sort((a, b) => a.index - b.index);
+    if (!originalUrl || items.some((l) => !l.url)) return;
     setFaithful((x) => ({ ...x, [key]: { status: 'running' } }));
     import('../../features/image-studio/composeClient')
-      .then(({ composeFaithful }) => composeFaithful(current.imageUrl, items.map((l) => l.url)))
+      .then(({ composeFaithful }) => composeFaithful(originalUrl, items.map((l) => l.url)))
       .then((r) => {
         blobUrls.current.push(...r.urls, ...r.aiUrls.filter(Boolean));
         const byIndex = Object.fromEntries(items.map((l, i) => [l.index, { url: r.urls[i], aiUrl: r.aiUrls[i], aiRatio: r.stats.layers[i].aiRatio, warn: r.stats.layers[i].warn }]));
         setFaithful((x) => ({ ...x, [key]: { status: 'done', byIndex, stats: r.stats } }));
       })
       .catch((e) => setFaithful((x) => ({ ...x, [key]: { status: 'error', error: e.message } })));
+  };
+  useEffect(() => {
+    if (!runKey || faithful[runKey] || !current?.imageUrl) return;
+    startFaithful(runKey, current.imageUrl, currentLayers.items);
   }, [runKey, current?.imageUrl]); // eslint-disable-line react-hooks/exhaustive-deps
   const faithfulReady = faithfulOn && fr?.status === 'done';
   const displayUrl = (l) => (faithfulReady && fr.byIndex[l.index]?.url) || l.url;
+
+  // ── 再次拆解：子圖層 sub[父圖層 id] = { loading, runs, active, open, replace }（預設顯示父圖層，replace＝以子圖層取代）──
+  const [sub, setSub] = useState({});
+  const blankSub = { loading: false, runs: [], active: 0, open: true, replace: false };
+  const patchSub = (pid, fn) => setSub((x) => ({ ...x, [pid]: fn(x[pid] || blankSub) }));
+  const subRun = (pid) => sub[pid]?.runs?.[sub[pid].active ?? 0];
+  const subItems = (pid) => subRun(pid)?.items ?? [];
+  const subKey = (pid) => (subRun(pid) ? `sub:${pid}|${subRun(pid).run}` : null);
+  const subFr = (pid) => (subKey(pid) ? faithful[subKey(pid)] : null);
+  const subReady = (pid) => faithfulOn && subFr(pid)?.status === 'done';
+  const displaySubUrl = (pid, c) => (subReady(pid) && subFr(pid).byIndex[c.index]?.url) || c.url;
+  // 從伺服器讀回某圖層的子圖層（所有拆分紀錄）
+  const fetchSubRuns = async (pid, open = true) => {
+    patchSub(pid, (st) => ({ ...st, loading: true, open: open || st.open }));
+    try {
+      const r = await api.imageStudio.layers(pid);
+      const runs = groupLayerRuns(r.layers);
+      patchSub(pid, (st) => ({ ...st, loading: false, runs, active: Math.min(st.active ?? 0, Math.max(0, runs.length - 1)) }));
+      return runs;
+    } catch (e) { patchSub(pid, (st) => ({ ...st, loading: false })); toast(`讀取子圖層失敗：${e.message}`, 'error'); return []; }
+  };
+  const toggleSub = (l) => { if (!sub[l.id]?.runs?.length && !sub[l.id]?.loading) fetchSubRuns(l.id); else patchSub(l.id, (st) => ({ ...st, open: !st.open })); };
+  // 子圖層的像素保真：以父圖層（顯示中的版本）為原圖；等父圖層合成完成後才開始
+  useEffect(() => {
+    if (fr?.status === 'running') return;
+    for (const l of currentLayers?.items || []) {
+      const st = sub[l.id]; const key = subKey(l.id);
+      if (!st?.open || !key || faithful[key]) continue;
+      startFaithful(key, displayUrl(l), subItems(l.id));
+      break; // 一次一個，避免同時佔用太多資源
+    }
+  }); // 每次重繪檢查（子圖層、父圖層合成狀態都會影響）
+  // 依 id 修改任一圖層（第一層或子圖層）：重新命名、顯示／隱藏
+  const patchLayer = (id, fn) => {
+    const mapSt = (st) => (st?.runs ? { ...st, runs: st.runs.map((r) => (r.items.some((l) => l.id === id) ? { ...r, items: r.items.map((l) => (l.id === id ? fn(l) : l)) } : r)) } : st);
+    setLayers((x) => Object.fromEntries(Object.entries(x).map(([k, st]) => [k, mapSt(st)])));
+    setSub((x) => Object.fromEntries(Object.entries(x).map(([k, st]) => [k, mapSt(st)])));
+  };
+  const findLayer = (id) => [...(currentLayers?.items || []), ...Object.values(sub).flatMap((st) => st?.runs?.flatMap((r) => r.items) || [])].find((l) => l.id === id);
+  // 合成階段：該次拆分的像素保真完成（或失敗）後收起進度
+  const jobCompose = layerJob?.stage === 'compose' ? (faithfulOn ? faithful[layerJob.runKey]?.status || 'running' : 'done') : null;
+  useEffect(() => { if (jobCompose === 'done' || jobCompose === 'error') setLayerJob(null); }, [jobCompose]);
+  // 處理進度：辨識（若使用）→ 拆層 → 合成；失敗顯示原因與重試（沿用設定）
+  const stageChip = (key, label, status) => (
+    <Box key={key} data-testid={`job-stage-${key}`} data-status={status} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, px: 1, height: 24, borderRadius: 999, fontSize: 12,
+      bgcolor: status === 'error' ? (t) => alpha(t.palette.warning.main, 0.12) : status === 'running' ? (t) => alpha(t.palette.primary.main, 0.08) : 'grey.100',
+      color: status === 'error' ? 'warning.dark' : status === 'pending' ? 'text.disabled' : 'text.primary' }}>
+      {status === 'running' ? <CircularProgress size={11} /> : status === 'done' ? <CheckIcon sx={{ fontSize: 14 }} color="success" /> : status === 'error' ? <ErrorOutline sx={{ fontSize: 14 }} /> : null}{label}
+    </Box>
+  );
+  const jobBox = layerJob && (
+    <Box data-testid="is-layer-job" sx={{ p: 1.25, borderRadius: 1.5, border: 1, borderColor: layerJob.stage === 'error' ? 'warning.light' : 'divider', bgcolor: 'background.paper' }} aria-live="polite">
+      <Stack direction="row" alignItems="center" gap={1}>
+        <Typography fontSize={12.5} fontWeight={600} sx={{ flex: 1 }}>{layerJob.label}</Typography>
+        {layerJob.stage === 'error' && <IconButton size="small" aria-label="關閉進度" onClick={() => setLayerJob(null)}><CloseIcon fontSize="small" /></IconButton>}
+      </Stack>
+      <Stack direction="row" gap={0.75} mt={0.75} flexWrap="wrap">
+        {layerJob.analyzed && stageChip('analyze', '辨識', 'done')}
+        {stageChip('decompose', '拆層', layerJob.stage === 'decompose' ? 'running' : layerJob.stage === 'error' ? 'error' : 'done')}
+        {stageChip('compose', '合成', layerJob.stage === 'compose' ? (jobCompose === 'done' ? 'done' : 'running') : 'pending')}
+      </Stack>
+      {layerJob.stage === 'decompose' && <Typography fontSize={12} color="text.secondary" mt={0.75}>約需 30 秒到 2 分鐘</Typography>}
+      {layerJob.stage === 'error' && (
+        <Stack direction="row" alignItems="center" gap={1} mt={1}>
+          <Typography fontSize={12.5} color="warning.dark" sx={{ flex: 1 }}>{layerJob.error}</Typography>
+          <Button size="small" variant="outlined" startIcon={<ReplayOutlined />} disabled={layerBusy} onClick={() => createLayers(layerJob.opt)}>重試</Button>
+        </Stack>
+      )}
+    </Box>
+  );
   // 匯出 ZIP／PSD：照畫面上的順序（由下到上）、名稱與顯示狀態；套件按下時才載入
   const [exporting, setExporting] = useState('');
   const exportAll = async (kind) => {
@@ -414,7 +518,16 @@ export default function ImageStudioPage({ api }) {
     setExporting(kind);
     try {
       const { exportLayers, exportFileName } = await import('../../features/image-studio/layerExport');
-      const blob = await exportLayers(kind, items.map((l) => ({ url: displayUrl(l), name: layerName(l), visible: l.visible, aiRatio: faithfulReady ? fr.byIndex[l.index]?.aiRatio ?? null : null })), { pixelFaithful: faithfulReady });
+      // 有子圖層的圖層：子圖層放進群組／資料夾；顯示狀態照畫面（以子圖層取代時父圖層隱藏、子圖層顯示）
+      const list = await Promise.all(items.map(async (l) => {
+        let kids = subItems(l.id);
+        if (!kids.length && l.hasChildren) kids = (await fetchSubRuns(l.id, false))[0]?.items || [];
+        const replace = !!sub[l.id]?.replace && kids.length > 0;
+        const sr = subReady(l.id) ? subFr(l.id) : null;
+        return { url: displayUrl(l), name: layerName(l), visible: l.visible && !replace, aiRatio: faithfulReady ? fr.byIndex[l.index]?.aiRatio ?? null : null,
+          ...(kids.length ? { children: kids.map((c) => ({ url: displaySubUrl(l.id, c), name: layerName(c), visible: l.visible && replace && c.visible, aiRatio: sr ? sr.byIndex[c.index]?.aiRatio ?? null : null })) } : {}) };
+      }));
+      const blob = await exportLayers(kind, list, { pixelFaithful: faithfulReady });
       const href = URL.createObjectURL(blob);
       const a = document.createElement('a'); a.href = href; a.download = exportFileName(kind); document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(href), 10_000);
@@ -709,17 +822,25 @@ export default function ImageStudioPage({ api }) {
         {canvasView === 'layers' && currentLayers?.items?.length ? (
           // 圖層疊合：第 0 層（背景）撐出尺寸，其餘圖層全畫布疊在上面；隱藏的圖層不顯示
           <Box sx={{ position: 'relative', maxWidth: '100%', lineHeight: 0 }} data-testid="is-layer-stack">
-            {currentLayers.items.map((l, i) => (
-              <Fragment key={layerKey(l)}>
-              <Box component="img" src={displayUrl(l)} alt={l.index === 0 ? '背景圖層' : layerName(l)}
-                sx={{ ...(i === 0 ? { position: 'relative' } : { position: 'absolute', inset: 0, width: '100%', height: '100%' }), maxWidth: '100%', maxHeight: { xs: '60vh', lg: '52vh' }, objectFit: 'contain', visibility: l.visible ? 'visible' : 'hidden' }} />
-              {/* AI 補全標示：斜線圖緊接在該層之上，被更上層遮住時一起被遮住 */}
-              {showAi && faithfulReady && fr.byIndex[l.index]?.aiUrl && (
-                <Box component="img" src={fr.byIndex[l.index].aiUrl} alt={`AI 補全標示：${layerName(l)}`}
-                  sx={{ position: 'absolute', inset: 0, width: '100%', height: '100%', maxWidth: '100%', objectFit: 'contain', pointerEvents: 'none', visibility: l.visible ? 'visible' : 'hidden' }} />
-              )}
-              </Fragment>
-            ))}
+            {(() => {
+              // 疊合項目：父圖層打開「以子圖層取代」時，改疊它的子圖層（父圖層隱藏則子圖層一起隱藏）
+              const entries = currentLayers.items.flatMap((l) => {
+                const kids = sub[l.id]?.replace ? subItems(l.id) : [];
+                if (kids.length) return kids.map((c) => ({ key: `${layerKey(l)}>${layerKey(c)}`, url: displaySubUrl(l.id, c), alt: `${layerName(l)}／${layerName(c)}`, visible: l.visible && c.visible, ai: subReady(l.id) ? subFr(l.id).byIndex[c.index]?.aiUrl : null }));
+                return [{ key: layerKey(l), url: displayUrl(l), alt: l.index === 0 ? '背景圖層' : layerName(l), visible: l.visible, ai: faithfulReady ? fr.byIndex[l.index]?.aiUrl : null }];
+              });
+              return entries.map((e, i) => (
+                <Fragment key={e.key}>
+                  <Box component="img" src={e.url} alt={e.alt}
+                    sx={{ ...(i === 0 ? { position: 'relative' } : { position: 'absolute', inset: 0, width: '100%', height: '100%' }), maxWidth: '100%', maxHeight: { xs: '60vh', lg: '52vh' }, objectFit: 'contain', visibility: e.visible ? 'visible' : 'hidden' }} />
+                  {/* AI 補全標示：斜線圖緊接在該層之上，被更上層遮住時一起被遮住 */}
+                  {showAi && e.ai && (
+                    <Box component="img" src={e.ai} alt={`AI 補全標示：${e.alt}`}
+                      sx={{ position: 'absolute', inset: 0, width: '100%', height: '100%', maxWidth: '100%', objectFit: 'contain', pointerEvents: 'none', visibility: e.visible ? 'visible' : 'hidden' }} />
+                  )}
+                </Fragment>
+              ));
+            })()}
           </Box>
         ) : current?.imageUrl && current.kind === 'cutout' && view === 'compare' && source?.imageUrl ? (
           <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5, width: '100%', alignItems: 'end' }} data-testid="is-compare">
@@ -747,8 +868,8 @@ export default function ImageStudioPage({ api }) {
               ))}
             </Stack>
           )}>
-          {layerBusy ? <Stack direction="row" alignItems="center" gap={1}><CircularProgress size={16} /><Typography fontSize={13} color="text.secondary">拆分中…</Typography></Stack>
-            : currentLayers?.loading ? <CircularProgress size={16} />
+          {layerJob && jobBox}
+          {currentLayers?.loading ? <CircularProgress size={16} />
               : currentLayers?.items?.length ? (
                 <Stack gap={1}>
                   <Box data-testid="is-faithful" sx={{ p: 1.25, borderRadius: 1.5, bgcolor: 'grey.50', border: 1, borderColor: 'divider' }}>
@@ -779,34 +900,74 @@ export default function ImageStudioPage({ api }) {
                   <Stack gap={0.75} data-testid="is-layers">
                     <SortableList items={[...currentLayers.items].reverse().map((l) => ({ ...l, id: layerKey(l) }))}
                       onReorder={(list) => { updateLayers(() => [...list].reverse()); setCanvasView('layers'); }}
-                      renderItem={(l, handle) => (
-                        <Stack direction="row" alignItems="center" gap={0.5} data-testid="is-layer-row">
-                          {handle(`拖拉排序：${layerName(l)}`)}
-                          <Box component="img" src={displayUrl(l)} alt="" sx={{ width: 40, height: 40, objectFit: 'contain', borderRadius: 0.5, border: 1, borderColor: 'divider', bgcolor: 'grey.100', opacity: l.visible ? 1 : 0.4, ml: 0.5 }} />
-                          {renaming?.id === l.id ? (
-                            <InputBase autoFocus value={renaming.value} onChange={(e) => setRenaming({ ...renaming, value: e.target.value.slice(0, 30) })} onBlur={saveRename}
-                              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); saveRename(); } else if (e.key === 'Escape') { e.preventDefault(); setRenaming(null); } e.stopPropagation(); }}
-                              inputProps={{ 'aria-label': '圖層名稱', onFocus: (e) => e.target.select() }} sx={{ flex: 1, ml: 0.5, fontSize: 13, px: 0.75, borderRadius: 1, border: 1, borderColor: 'primary.main', bgcolor: 'background.paper' }} />
-                          ) : (
-                            <Typography fontSize={13} sx={{ flex: 1, ml: 0.5, cursor: l.id ? 'text' : 'default' }} color={l.visible ? 'text.primary' : 'text.disabled'} noWrap data-testid="is-layer-name"
-                              title={l.id ? '雙擊可重新命名' : undefined} onDoubleClick={() => l.id && setRenaming({ id: l.id, value: layerName(l) })}>{layerName(l)}</Typography>
-                          )}
-                          {faithfulReady && fr.byIndex[l.index]?.warn && (
-                            <Tooltip title="這一層看得到的部分與原圖差異大，可能錯位或內容不同"><WarningAmberOutlined fontSize="small" color="warning" aria-label={`${layerName(l)} 可能錯位`} /></Tooltip>
-                          )}
-                          {faithfulReady && fr.byIndex[l.index]?.aiRatio >= 0.005 && renaming?.id !== l.id && (
-                            <Tooltip title="這一層有多少比例是 AI 補畫（被其他圖層遮住的部分）"><Typography fontSize={11} color="text.secondary" sx={{ flexShrink: 0 }}>AI {Math.round(fr.byIndex[l.index].aiRatio * 100)}%</Typography></Tooltip>
-                          )}
-                          {l.id && renaming?.id !== l.id && (
-                            <IconButton size="small" aria-label={`重新命名${layerName(l)}`} onClick={() => setRenaming({ id: l.id, value: layerName(l) })} sx={{ color: 'text.secondary' }}><EditOutlined fontSize="small" /></IconButton>
-                          )}
-                          <IconButton size="small" aria-label={`${l.visible ? '隱藏' : '顯示'}${layerName(l)}`} onClick={() => { toggleLayer(l.id); setCanvasView('layers'); }}>{l.visible ? <VisibilityOutlined fontSize="small" /> : <VisibilityOffOutlined fontSize="small" />}</IconButton>
-                          <IconButton size="small" aria-label={`下載${layerName(l)}`} onClick={() => download({ imageUrl: displayUrl(l), kind: 'layer', index: l.index, createdAt: current.createdAt })}><FileDownloadOutlined fontSize="small" /></IconButton>
-                        </Stack>
-                      )} />
+                      renderItem={(l, handle) => {
+                        const st = sub[l.id]; const kids = subItems(l.id); const canExpand = l.hasChildren || st?.runs?.length;
+                        const anyNested = currentLayers.items.some((x) => x.hasChildren || sub[x.id]?.runs?.length); // 有任一層可展開時，其他層保留箭頭位置讓縮圖對齊
+                        return (
+                          <Box>
+                            <Stack direction="row" alignItems="center" gap={0.5} data-testid="is-layer-row">
+                              {handle(`拖拉排序：${layerName(l)}`)}
+                              {canExpand ? (
+                                <IconButton size="small" aria-label={`${st?.open ? '收合' : '展開'}${layerName(l)} 的子圖層`} onClick={() => toggleSub(l)} sx={{ p: 0.25, ml: -0.5, width: 24, height: 24 }}>
+                                  <ChevronRightIcon fontSize="small" sx={{ transition: 'transform .2s', transform: st?.open ? 'rotate(90deg)' : 'none', '@media (prefers-reduced-motion: reduce)': { transition: 'none' } }} />
+                                </IconButton>
+                              ) : anyNested ? <Box sx={{ width: 24, ml: -0.5, flexShrink: 0 }} /> : null}
+                              <Box component="img" src={displayUrl(l)} alt="" sx={{ width: 40, height: 40, objectFit: 'contain', borderRadius: 0.5, border: 1, borderColor: 'divider', bgcolor: 'grey.100', opacity: l.visible ? 1 : 0.4, ml: 0.5 }} />
+                              {nameCell(l, layerName(l))}
+                              {faithfulReady && fr.byIndex[l.index]?.warn && (
+                                <Tooltip title="這一層看得到的部分與原圖差異大，可能錯位或內容不同"><WarningAmberOutlined fontSize="small" color="warning" aria-label={`${layerName(l)} 可能錯位`} /></Tooltip>
+                              )}
+                              {faithfulReady && fr.byIndex[l.index]?.aiRatio >= 0.005 && renaming?.id !== l.id && (
+                                <Tooltip title="這一層有多少比例是 AI 補畫（被其他圖層遮住的部分）"><Typography fontSize={11} color="text.secondary" sx={{ flexShrink: 0 }}>AI {Math.round(fr.byIndex[l.index].aiRatio * 100)}%</Typography></Tooltip>
+                              )}
+                              {l.id && renaming?.id !== l.id && (
+                                <IconButton size="small" aria-label={`重新命名${layerName(l)}`} onClick={() => setRenaming({ id: l.id, value: layerName(l) })} sx={{ color: 'text.secondary' }}><EditOutlined fontSize="small" /></IconButton>
+                              )}
+                              {l.id && renaming?.id !== l.id && (
+                                <Tooltip describeChild title="把這一層再拆成更細的圖層"><span><IconButton size="small" aria-label={`再次拆解${layerName(l)}`} disabled={layerBusy} sx={{ color: 'text.secondary' }}
+                                  onClick={() => setLayerDialog({ split: 'scene', layers: 'auto', elements: '', image_size: '1K', target: { parentId: l.id, name: layerName(l), url: displayUrl(l) } })}><CallSplitOutlined fontSize="small" /></IconButton></span></Tooltip>
+                              )}
+                              <IconButton size="small" aria-label={`${l.visible ? '隱藏' : '顯示'}${layerName(l)}`} onClick={() => { toggleLayer(l.id); setCanvasView('layers'); }}>{l.visible ? <VisibilityOutlined fontSize="small" /> : <VisibilityOffOutlined fontSize="small" />}</IconButton>
+                              <IconButton size="small" aria-label={`下載${layerName(l)}`} onClick={() => download({ imageUrl: displayUrl(l), kind: 'layer', index: l.index, createdAt: current.createdAt })}><FileDownloadOutlined fontSize="small" /></IconButton>
+                            </Stack>
+                            {st?.open && (
+                              <Box data-testid="is-sublayers" sx={{ ml: 5, mt: 0.5, mb: 0.5, pl: 1, borderLeft: 2, borderColor: 'divider' }}>
+                                {st.loading ? <CircularProgress size={14} /> : kids.length ? (
+                                  <Stack gap={0.5}>
+                                    <Stack direction="row" alignItems="center" columnGap={1} flexWrap="wrap" sx={{ '& .MuiFormControlLabel-label': { fontSize: 12 } }}>
+                                      <FormControlLabel control={<Switch size="small" checked={!!st.replace} onChange={(e) => { patchSub(l.id, (x) => ({ ...x, replace: e.target.checked })); setCanvasView('layers'); }} />} label="以子圖層取代" />
+                                      {subFr(l.id)?.status === 'running' && <Stack direction="row" alignItems="center" gap={0.5}><CircularProgress size={12} /><Typography fontSize={11.5} color="text.secondary">合成中</Typography></Stack>}
+                                      {st.runs.length > 1 && (
+                                        <Box sx={{ minWidth: 150, flex: 1 }}><Select label="子圖層拆分紀錄" value={String(st.active ?? 0)} onChange={(v) => patchSub(l.id, (x) => ({ ...x, active: Number(v) }))}
+                                          options={st.runs.map((r, i) => [String(i), `${i === 0 ? '最新' : `前 ${i} 次`}・${r.items.length} 層`])} /></Box>
+                                      )}
+                                    </Stack>
+                                    {[...kids].reverse().map((c) => {
+                                      const full = `${layerName(l)}／${layerName(c)}`; const sf = subReady(l.id) ? subFr(l.id).byIndex[c.index] : null;
+                                      return (
+                                        <Stack key={layerKey(c)} direction="row" alignItems="center" gap={0.5} data-testid="is-sublayer-row">
+                                          <Box component="img" src={displaySubUrl(l.id, c)} alt="" sx={{ width: 32, height: 32, objectFit: 'contain', borderRadius: 0.5, border: 1, borderColor: 'divider', bgcolor: 'grey.100', opacity: c.visible ? 1 : 0.4 }} />
+                                          {nameCell(c, layerName(c))}
+                                          {sf?.warn && <Tooltip title="這一層與父圖層對不上，可能錯位"><WarningAmberOutlined fontSize="small" color="warning" aria-label={`${full} 可能錯位`} /></Tooltip>}
+                                          {sf?.aiRatio >= 0.005 && renaming?.id !== c.id && <Typography fontSize={11} color="text.secondary" sx={{ flexShrink: 0 }}>AI {Math.round(sf.aiRatio * 100)}%</Typography>}
+                                          {c.id && renaming?.id !== c.id && (
+                                            <IconButton size="small" aria-label={`重新命名${full}`} onClick={() => setRenaming({ id: c.id, value: layerName(c) })} sx={{ color: 'text.secondary' }}><EditOutlined fontSize="small" /></IconButton>
+                                          )}
+                                          <IconButton size="small" aria-label={`${c.visible ? '隱藏' : '顯示'}${full}`} onClick={() => { patchLayer(c.id, (x) => ({ ...x, visible: !x.visible })); setCanvasView('layers'); }}>{c.visible ? <VisibilityOutlined fontSize="small" /> : <VisibilityOffOutlined fontSize="small" />}</IconButton>
+                                          <IconButton size="small" aria-label={`下載${full}`} onClick={() => download({ imageUrl: displaySubUrl(l.id, c), kind: 'layer', index: c.index, createdAt: current.createdAt })}><FileDownloadOutlined fontSize="small" /></IconButton>
+                                        </Stack>
+                                      );
+                                    })}
+                                  </Stack>
+                                ) : <Typography fontSize={12} color="text.disabled">沒有子圖層</Typography>}
+                              </Box>
+                            )}
+                          </Box>
+                        );
+                      }} />
                   </Stack>
                 </Stack>
-              ) : <Typography fontSize={13} color="text.disabled">{current?.imageUrl ? '按「圖層」把這張圖拆成背景與各元素（3–6 層）' : '選擇圖片後可拆分圖層'}</Typography>}
+              ) : !layerJob && <Typography fontSize={13} color="text.disabled">{current?.imageUrl ? '按「圖層」把這張圖拆成背景與各元素（3–6 層）' : '選擇圖片後可拆分圖層'}</Typography>}
         </Section>
       <Divider />
         <Section title="圖片屬性">
@@ -848,7 +1009,7 @@ export default function ImageStudioPage({ api }) {
       <Drawer anchor="right" open={!isLg && showDetail} onClose={() => setDetailOpen(false)} sx={{ zIndex: (t) => t.zIndex.drawer + 2 }} PaperProps={{ sx: { width: { xs: '100%', sm: 440 }, scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } } }}>{!isLg && detail}</Drawer>
       <input ref={uploadInput} type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={(e) => { uploadToCanvas(e.target.files?.[0]); e.target.value = ''; }} />
       <Dialog open={!!layerDialog} onClose={() => setLayerDialog(null)} maxWidth="xs" fullWidth>
-        <DialogTitle>拆分圖層</DialogTitle>
+        <DialogTitle>{layerDialog?.target ? `再次拆解「${layerDialog.target.name}」` : '拆分圖層'}</DialogTitle>
         {layerDialog && (
           <DialogContent>
             <Stack gap={2} pt={1}>
@@ -887,7 +1048,7 @@ export default function ImageStudioPage({ api }) {
             </Stack>
           </DialogContent>
         )}
-        <DialogActions><Button color="inherit" onClick={() => setLayerDialog(null)}>取消</Button><Button variant="contained" onClick={createLayers} disabled={!layerDialog || splitElements(layerDialog.elements).length > maxLayerElements(layerDialog.split, layerDialog.layers)}>開始拆分</Button></DialogActions>
+        <DialogActions><Button color="inherit" onClick={() => setLayerDialog(null)}>取消</Button><Button variant="contained" onClick={() => createLayers()} disabled={!layerDialog || splitElements(layerDialog.elements).length > maxLayerElements(layerDialog.split, layerDialog.layers)}>開始拆分</Button></DialogActions>
       </Dialog>
       <Dialog open={!!confirmDelete} onClose={() => setConfirmDelete(null)} maxWidth="xs" fullWidth>
         <DialogTitle>刪除這張圖？</DialogTitle>

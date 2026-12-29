@@ -536,6 +536,15 @@ export function createApi(getToken, { onUnauthorized } = {}) {
         return rows.map((r) => ({ id: r.id, url: r.url, run: usageId, createdAt: new Date(at).toISOString() }));
       };
       const toItem = ({ userId: _u, ...r }) => r;
+      // 所有子孫圖層（原圖 → 圖層 → 再次拆解的子圖層…）
+      const descendants = (userId, rootId) => {
+        const out = []; let frontier = [rootId];
+        while (frontier.length) {
+          const next = (db.imageStudioImages || []).filter((x) => x.userId === userId && x.kind === 'layer' && frontier.includes(x.source_id));
+          out.push(...next); frontier = next.map((x) => x.id);
+        }
+        return out;
+      };
       return {
         async history({ before = null, limit = 30 } = {}) {
           await delay(120); const u = await guard();
@@ -549,19 +558,21 @@ export function createApi(getToken, { onUnauthorized } = {}) {
           await delay(80); const u = await guard();
           const r = (db.imageStudioImages || []).find((x) => x.id === id && x.userId === u.id); if (!r) throw new ApiError(404, '找不到這張圖', { code: 'NOT_FOUND' });
           r.pinned = !!pinned;
-          for (const l of db.imageStudioImages) if (l.source_id === id && l.kind === 'layer' && l.userId === u.id) l.pinned = r.pinned; // 圖層一起保留
+          descendants(u.id, id).forEach((l) => { l.pinned = r.pinned; }); // 圖層與子圖層一起保留
           persist(); return { ok: true, id, pinned: r.pinned };
         },
         async deleteImage(id) {
           await delay(80); const u = await guard();
           const before = (db.imageStudioImages || []).length;
-          db.imageStudioImages = (db.imageStudioImages || []).filter((x) => !(x.userId === u.id && (x.id === id || (x.source_id === id && x.kind === 'layer'))));
+          const gone = new Set(descendants(u.id, id)); // 圖層與子圖層一起刪除
+          db.imageStudioImages = (db.imageStudioImages || []).filter((x) => !(x.userId === u.id && (x.id === id || gone.has(x))));
           if (db.imageStudioImages.length === before) throw new ApiError(404, '找不到這張圖', { code: 'NOT_FOUND' });
           persist(); return { ok: true, id };
         },
         // 圖層拆分示範：第 0 層為背景、其後為透明背景上的圓形（不連線 Gemini）
         async layersCreate({ sourceId, imageUrl, dataUrl, split = 'scene', layers = 'auto', image_size = '1K', aspect_ratio = '1:1', elements = '' } = {}) {
           await delay(700 + testDelay('layers')); const u = await guard();
+          if (testDelay('layersFail')) throw new ApiError(502, '模擬拆分失敗', { code: 'GEMINI_ERROR' });
           if (!imageUrl && !dataUrl) throw new ApiError(422, '無法讀取原圖', { code: 'BAD_IMAGE' });
           if (!['auto', '3', '4', '5', '6'].includes(String(layers)) || !['1K', '2K'].includes(image_size)) throw new ApiError(422, '圖層拆分參數不正確', { code: 'BAD_PARAM' });
           const max = (layers === 'auto' ? 6 : Number(layers)) - (split === 'character' ? 2 : 1);
@@ -607,7 +618,8 @@ export function createApi(getToken, { onUnauthorized } = {}) {
         async layers(sourceId) {
           await delay(80); const u = await guard();
           const rows = (db.imageStudioImages || []).filter((x) => x.userId === u.id && x.kind === 'layer' && x.source_id === sourceId).sort((a, b) => a.layer_index - b.layer_index);
-          return { ok: true, layers: rows.map((x) => ({ id: x.id, index: x.layer_index, url: x.url, run: x.usage_id ?? x.created_at, createdAt: x.created_at, name: x.params?.name ?? null, category: x.params?.category ?? null })), preview: true };
+          const all = db.imageStudioImages || [];
+          return { ok: true, layers: rows.map((x) => ({ id: x.id, index: x.layer_index, url: x.url, run: x.usage_id ?? x.created_at, createdAt: x.created_at, name: x.params?.name ?? null, category: x.params?.category ?? null, hasChildren: all.some((y) => y.kind === 'layer' && y.source_id === x.id) })), preview: true };
         },
         // 智慧拆圖層・辨識元素示範（不連線 Gemini）：同一張圖只分析一次
         async layersAnalyze({ imageUrl, dataUrl } = {}) {

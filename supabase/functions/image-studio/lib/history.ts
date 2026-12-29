@@ -151,29 +151,52 @@ async function layerRows(userId: string, sourceId: string) {
   return data ?? [];
 }
 
+// 所有子孫圖層（原圖 → 圖層 → 再次拆解的子圖層…），只限本人；最多 4 代
+async function descendantLayers(userId: string, rootId: string) {
+  const out: { id: string; storage_path: string }[] = [];
+  let frontier = [rootId];
+  for (let depth = 0; depth < 4 && frontier.length; depth++) {
+    const { data, error } = await admin.from('image_studio_images').select('id,storage_path,source_id').in('source_id', frontier).eq('user_id', userId).eq('kind', 'layer');
+    if (error) throw new ApiError(500, '讀取圖層失敗', 'DB_ERROR');
+    const rows = (data ?? []).map((r) => ({ id: String(r.id), storage_path: String(r.storage_path) }));
+    out.push(...rows);
+    frontier = rows.map((r) => r.id);
+  }
+  return out;
+}
+
 export async function listLayers(userId: string, sourceId: string) {
   const rows = await layerRows(userId, sourceId);
   const urls = await signUrls(rows.map((r) => String(r.storage_path)));
+  // 哪些圖層已再次拆解（有子圖層）
+  const ids = rows.map((r) => String(r.id));
+  const parents = new Set<string>();
+  if (ids.length) {
+    const { data } = await admin.from('image_studio_images').select('source_id').in('source_id', ids).eq('user_id', userId).eq('kind', 'layer');
+    for (const r of data ?? []) parents.add(String(r.source_id));
+  }
   // run：同一次拆分的圖層共用（usage id；舊資料沒有時用建立時間）
-  return rows.map((r) => ({ id: String(r.id), index: Number(r.layer_index), url: urls.get(String(r.storage_path)) ?? null, run: String(r.usage_id ?? r.created_at), createdAt: r.created_at ?? null, ...layerLabel(r.params) }));
+  return rows.map((r) => ({ id: String(r.id), index: Number(r.layer_index), url: urls.get(String(r.storage_path)) ?? null, run: String(r.usage_id ?? r.created_at), createdAt: r.created_at ?? null, ...layerLabel(r.params), hasChildren: parents.has(String(r.id)) }));
 }
 
-// 加星號：原圖的圖層一起保留
+// 加星號：原圖的圖層與再次拆解的子圖層（所有子孫）一起保留
 export async function setPinned(userId: string, id: string, pinned: boolean) {
   const { data, error } = await admin.from('image_studio_images').update({ pinned }).eq('id', id).eq('user_id', userId).select('id');
   if (error) throw new ApiError(500, '更新失敗', 'DB_ERROR');
   if (!data?.length) throw new ApiError(404, '找不到這張圖', 'NOT_FOUND');
-  await admin.from('image_studio_images').update({ pinned }).eq('source_id', id).eq('user_id', userId).eq('kind', 'layer');
+  const ids = (await descendantLayers(userId, id)).map((r) => r.id);
+  if (ids.length) await admin.from('image_studio_images').update({ pinned }).in('id', ids).eq('user_id', userId).eq('kind', 'layer');
 }
 
-// 刪除：原圖的圖層一起刪除（圖檔與紀錄）
+// 刪除：原圖的圖層與子孫圖層一起刪除（圖檔與紀錄）
 export async function deleteImage(userId: string, id: string) {
   const row = await ownImage(userId, id);
   if (!row) throw new ApiError(404, '找不到這張圖', 'NOT_FOUND');
-  const layers = await layerRows(userId, id);
-  const { error } = await admin.storage.from(BUCKET).remove([String(row.storage_path), ...layers.map((r) => String(r.storage_path))]);
+  // 連同所有子孫圖層（外鍵為 ON DELETE SET NULL，不會自動刪除）
+  const layers = await descendantLayers(userId, id);
+  const { error } = await admin.storage.from(BUCKET).remove([String(row.storage_path), ...layers.map((r) => r.storage_path)]);
   if (error) throw new ApiError(502, '刪除圖檔失敗，請稍後再試', 'STORAGE_ERROR');
-  if (layers.length) await admin.from('image_studio_images').delete().eq('source_id', id).eq('user_id', userId).eq('kind', 'layer');
+  if (layers.length) await admin.from('image_studio_images').delete().in('id', layers.map((r) => r.id)).eq('user_id', userId).eq('kind', 'layer');
   await admin.from('image_studio_images').delete().eq('id', id).eq('user_id', userId);
 }
 

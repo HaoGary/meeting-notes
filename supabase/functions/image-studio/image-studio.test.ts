@@ -281,7 +281,7 @@ Deno.test('pin／delete：只能改自己的紀錄；刪除時一併刪除 Stora
     [/^PATCH http:\/\/sb\.test\/rest\/v1\/image_studio_images/, () => j(200, [{ id: 'a' }])],
     [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path&id=eq\.a/, () => j(200, [{ id: 'a', storage_path: `${USER}/202612/a.png` }])],
     [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path&id=eq\.zzz/, () => j(200, [])],
-    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path%2Clayer_index/, () => j(200, [])],
+    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path%2Csource_id/, () => j(200, [])], // 沒有子孫圖層
     [/^DELETE http:\/\/sb\.test\/storage\/v1\/object\/image-studio/, () => j(200, [])],
     [/^DELETE http:\/\/sb\.test\/rest\/v1\/image_studio_images/, () => new Response(null, { status: 204 })],
   ]);
@@ -355,12 +355,20 @@ Deno.test('layers_create：參數驗證（層數 3–6 或自動、解析度 1K�
   assertEquals(r.status, 422);
 });
 
-Deno.test('layers：列出某張原圖的圖層（依層序）；history 不列出圖層；加星號／刪除原圖時一併處理圖層', async () => {
+Deno.test('layers：列出某張原圖的圖層（依層序、是否已再次拆解）；history 不列出圖層；加星號／刪除時連同所有子孫圖層一併處理', async () => {
   reset([
     ...authRoutes(),
     [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path%2Clayer_index%2Cusage_id%2Ccreated_at%2Cparams&source_id=eq\./, () => j(200, [{ id: 'L0', storage_path: 'p/0.png', layer_index: 0, usage_id: 'U1', created_at: 'T1', params: { name: '海邊背景', category: '背景' } }, { id: 'L1', storage_path: 'p/1.png', layer_index: 1, usage_id: 'U1', created_at: 'T1', params: {} }])],
     [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path&pinned=eq\.false/, () => j(200, [])],
     [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path&id=eq\./, () => j(200, [{ id: SRC, storage_path: 'p/src.png' }])],
+    // 子孫圖層：原圖 → L0、L1；L1 再拆 → S0、S1（第二層）
+    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path%2Csource_id&source_id=in\./, (c) => {
+      const ids = decodeURIComponent(c.url).match(/source_id=in\.\(([^)]*)\)/)![1].split(',').map((x) => x.replace(/"/g, ''));
+      const tree: Record<string, any[]> = { [SRC]: [{ id: 'L0', storage_path: 'p/0.png', source_id: SRC }, { id: 'L1', storage_path: 'p/1.png', source_id: SRC }], L1: [{ id: 'S0', storage_path: 'p/s0.png', source_id: 'L1' }, { id: 'S1', storage_path: 'p/s1.png', source_id: 'L1' }] };
+      return j(200, ids.flatMap((id) => tree[id] ?? []));
+    }],
+    // 哪些圖層已再次拆解（有子圖層）
+    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=source_id&source_id=in\./, () => j(200, [{ source_id: 'L1' }, { source_id: 'L1' }])],
     [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=/, () => j(200, [])],
     [/^PATCH http:\/\/sb\.test\/rest\/v1\/image_studio_images/, () => j(200, [{ id: SRC }])],
     [/^DELETE http:\/\/sb\.test\/storage\/v1\/object\/image-studio/, () => j(200, [])],
@@ -368,23 +376,30 @@ Deno.test('layers：列出某張原圖的圖層（依層序）；history 不列�
   ]);
   let r = await call({ action: 'layers', sourceId: SRC }, asUser);
   let b = await r.json();
-  assertEquals(b.layers.map((l: any) => [l.index, l.id, l.run, l.createdAt, l.name, l.category]), [[0, 'L0', 'U1', 'T1', '海邊背景', '背景'], [1, 'L1', 'U1', 'T1', null, null]]);
+  assertEquals(b.layers.map((l: any) => [l.index, l.id, l.run, l.createdAt, l.name, l.category, l.hasChildren]), [[0, 'L0', 'U1', 'T1', '海邊背景', '背景', false], [1, 'L1', 'U1', 'T1', null, null, true]]);
   assertMatch(decodeURIComponent(calls.find((c) => c.url.includes('source_id=eq.'))!.url), new RegExp(`user_id=eq\\.${USER}`));
   calls = [];
   r = await call({ action: 'history' }, asUser);
   const list = calls.find((c) => c.method === 'GET' && c.url.includes('image_studio_images?select=') && c.url.includes('order=created_at'))!;
   assertMatch(decodeURIComponent(list.url), /kind=neq\.layer/);
   calls = [];
+  // 加星號：原圖、圖層與再次拆解的子圖層（所有子孫）一起保留
   r = await call({ action: 'pin', id: SRC, pinned: true }, asUser);
   const patches = calls.filter((c) => c.method === 'PATCH');
   assertEquals(patches.length, 2);
-  assertMatch(decodeURIComponent(patches[1].url), new RegExp(`source_id=eq\\.${SRC}`));
-  assertMatch(decodeURIComponent(patches[1].url), /kind=eq\.layer/);
+  const pinUrl = decodeURIComponent(patches[1].url);
+  assertMatch(pinUrl, /id=in\.\(L0,L1,S0,S1\)/);
+  assertMatch(pinUrl, new RegExp(`user_id=eq\\.${USER}`));
+  assertMatch(pinUrl, /kind=eq\.layer/);
+  // 刪除：圖檔與紀錄連同所有子孫圖層一起刪除（外鍵為 SET NULL，不會自動刪）
   calls = [];
   r = await call({ action: 'delete', id: SRC }, asUser);
   b = await r.json();
   assertEquals(b.ok, true);
-  assertEquals(calls.find((c) => c.method === 'DELETE' && c.url.includes('/storage/'))!.body, { prefixes: ['p/src.png', 'p/0.png', 'p/1.png'] });
+  assertEquals(calls.find((c) => c.method === 'DELETE' && c.url.includes('/storage/'))!.body, { prefixes: ['p/src.png', 'p/0.png', 'p/1.png', 'p/s0.png', 'p/s1.png'] });
+  const dels = calls.filter((c) => c.method === 'DELETE' && c.url.includes('/rest/v1/image_studio_images')).map((c) => decodeURIComponent(c.url));
+  assert(dels.some((u) => /id=in\.\(L0,L1,S0,S1\)/.test(u) && /kind=eq\.layer/.test(u)), 'descendants deleted');
+  assert(dels.some((u) => new RegExp(`id=eq\\.${SRC}`).test(u)), 'source deleted');
 });
 
 Deno.test('圖層拆分：角色拆件指令含角色本體並要求補畫被遮住的部分；元素超過可用層數時擋下（不呼叫 Gemini）', async () => {

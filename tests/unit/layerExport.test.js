@@ -99,3 +99,39 @@ describe('loadLayer（PNG）', () => {
     expect(Array.from(r.pixels.data)).toEqual(Array.from(rgba));
   });
 });
+
+describe('巢狀匯出（再次拆解的子圖層）', () => {
+  const solid = (w, h, c, box) => px(w, h, (x, y) => (!box || (x >= box[0] && x < box[2] && y >= box[1] && y < box[3]) ? c : [0, 0, 0, 0]));
+  it('ZIP：子圖層放在以父圖層命名的資料夾（含父圖層本身「（未拆）」），layers.json 記錄 children', async () => {
+    const png = (n) => new Uint8Array([137, 80, 78, 71, n]);
+    const zip = await buildZip({ width: 4, height: 4, layers: [
+      { name: '背景', png: png(1), visible: true, bounds: { left: 0, top: 0, width: 4, height: 4 } },
+      { name: '人物', png: png(2), visible: false, bounds: { left: 1, top: 1, width: 2, height: 2 }, children: [
+        { name: '背景', png: png(3), visible: true, bounds: { left: 1, top: 1, width: 2, height: 2 } },
+        { name: '帽子', png: png(4), visible: true, bounds: { left: 1, top: 1, width: 1, height: 1 } },
+      ] },
+    ] });
+    const files = unzipSync(zip);
+    expect(Object.keys(files).sort()).toEqual(['01_背景.png', '02_人物/00_人物（未拆）.png', '02_人物/01_背景.png', '02_人物/02_帽子.png', 'layers.json']);
+    const meta = JSON.parse(strFromU8(files['layers.json']));
+    expect(meta.layers[1].children.map((c) => [c.order, c.file, c.name, c.visible])).toEqual([[1, '02_人物/01_背景.png', '背景', true], [2, '02_人物/02_帽子.png', '帽子', true]]);
+    expect([meta.layers[1].file, meta.layers[1].visible]).toEqual(['02_人物/00_人物（未拆）.png', false]);
+  });
+  it('PSD：群組資料夾（父圖層名稱）內含父圖層與子圖層；合成圖依顯示狀態（以子圖層取代時用子圖層）', async () => {
+    const buf = await buildPsd({ width: 6, height: 6, layers: [
+      { name: '背景', pixels: solid(6, 6, [200, 200, 200, 255]), visible: true },
+      { name: '人物', pixels: solid(6, 6, [255, 0, 0, 255], [1, 1, 5, 5]), visible: false, children: [
+        { name: '身體', pixels: solid(6, 6, [0, 0, 255, 255], [1, 1, 5, 5]), visible: true },
+        { name: '帽子', pixels: solid(6, 6, [0, 255, 0, 255], [2, 1, 4, 2]), visible: true },
+      ] },
+    ] });
+    const psd = readPsd(buf, { useImageData: true, skipThumbnail: true });
+    expect(psd.children.map((l) => l.name)).toEqual(['背景', '人物']);
+    const g = psd.children[1];
+    expect(g.children.map((l) => [l.name, !!l.hidden])).toEqual([['人物（未拆）', true], ['身體', false], ['帽子', false]]);
+    const c = (x, y) => Array.from(psd.imageData.data.slice((y * 6 + x) * 4, (y * 6 + x) * 4 + 4));
+    expect(c(3, 1)).toEqual([0, 255, 0, 255]); // 帽子在最上面
+    expect(c(1, 4)).toEqual([0, 0, 255, 255]); // 身體（不是隱藏的父圖層紅色）
+    expect(c(0, 0)).toEqual([200, 200, 200, 255]);
+  });
+});
