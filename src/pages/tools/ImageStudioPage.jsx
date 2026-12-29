@@ -4,7 +4,7 @@
 // 生成紀錄：生成與去背結果由 Edge Function 存進 Storage，保存 30 天（加星號保留）；只看得到自己的
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Divider, Drawer, IconButton, InputBase, MenuItem, Paper, Popover, Select as MuiSelect, Stack, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography, useMediaQuery,
+  Alert, Box, Button, Chip, CircularProgress, Collapse, Dialog, DialogActions, DialogContent, DialogTitle, Divider, Drawer, IconButton, InputBase, MenuItem, Paper, Popover, Select as MuiSelect, Stack, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography, useMediaQuery,
 } from '@mui/material';
 import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import AddPhotoAlternateOutlined from '@mui/icons-material/AddPhotoAlternateOutlined';
@@ -58,13 +58,29 @@ const Select = ({ label, value, onChange, options }) => (
     {options.map(([k, l]) => <MenuItem key={k || 'none'} value={k}>{l}</MenuItem>)}
   </TextField>
 );
+// 分段切換（灰底膠囊、選中項白底）：各項等寬；白底指示塊以 transform 滑動（系統設定減少動態效果時不動畫）
+// fullWidth：滿版均分；保留 ToggleButton 的按鈕語意（aria-pressed）
+function Segmented({ label, value, onChange, options, fullWidth, disabled }) {
+  const idx = Math.max(0, options.findIndex(([v]) => v === value));
+  return (
+    <ToggleButtonGroup exclusive size="small" value={value} onChange={(_, v) => v != null && onChange(v)} disabled={disabled} aria-label={label}
+      sx={{ position: 'relative', display: fullWidth ? 'grid' : 'inline-grid', gridTemplateColumns: `repeat(${options.length}, 1fr)`, width: fullWidth ? '100%' : 'auto', bgcolor: 'grey.100', borderRadius: 999, p: '3px',
+        '& .MuiToggleButton-root': { position: 'relative', zIndex: 1, border: 0, borderRadius: '999px !important', px: 1.75, height: 30, fontSize: 13, color: 'text.secondary', m: '0 !important', whiteSpace: 'nowrap', bgcolor: 'transparent !important', transition: 'color .2s' },
+        '& .MuiToggleButton-root.Mui-selected': { color: 'text.primary', fontWeight: 600 }, '& .MuiToggleButton-root:hover:not(.Mui-selected)': { color: 'text.primary' } }}>
+      <Box data-testid="seg-thumb" aria-hidden sx={{ position: 'absolute', zIndex: 0, top: 3, bottom: 3, left: 3, width: `calc((100% - 6px) / ${options.length})`, borderRadius: 999, bgcolor: 'background.paper', boxShadow: '0 1px 2px rgba(0,0,0,.12)', opacity: disabled ? 0.6 : 1,
+        transform: `translateX(${idx * 100}%)`, transition: 'transform .22s cubic-bezier(.2,.8,.2,1)', '@media (prefers-reduced-motion: reduce)': { transition: 'none' } }} />
+      {options.map(([v, l]) => <ToggleButton key={v} value={v}>{l}</ToggleButton>)}
+    </ToggleButtonGroup>
+  );
+}
+
 // 輸入列的參數小按鈕（膠囊樣式的下拉選單）：顯示目前的值；未選（空值）時顯示名稱、較淡；滑過顯示名稱與說明
 const pillSx = (muted) => ({ height: 32, minHeight: 32, py: 0, lineHeight: 1, borderRadius: 999, bgcolor: 'grey.100', color: muted ? 'text.secondary' : 'text.primary', fontSize: 13, fontWeight: muted ? 400 : 500, px: 1.5, whiteSpace: 'nowrap', '&:hover': { bgcolor: 'grey.200' } });
-function ChipSelect({ label, value, onChange, options, hint, strong }) {
+function ChipSelect({ label, value, onChange, options, hint, strong, disabled }) {
   const empty = value === '' || value == null;
   return (
     <Tooltip describeChild placement="top" disableInteractive title={hint ? `${label}：${hint}` : label}>
-      <MuiSelect size="small" value={value ?? ''} onChange={(e) => onChange(e.target.value)} displayEmpty inputProps={{ 'aria-label': label }}
+      <MuiSelect size="small" value={value ?? ''} onChange={(e) => onChange(e.target.value)} displayEmpty disabled={disabled} inputProps={{ 'aria-label': label }}
         renderValue={(v) => (v === '' || v == null ? label : options.find(([k]) => k === v)?.[1] ?? v)}
         sx={{ ...pillSx(empty), px: 0, flexShrink: 0, ...(strong ? { bgcolor: (t) => alpha(t.palette.primary.main, 0.08), color: 'primary.main', fontWeight: 600, '&:hover': { bgcolor: (t) => alpha(t.palette.primary.main, 0.14) } } : {}),
           '& .MuiOutlinedInput-notchedOutline': { border: 0 }, '& .MuiSelect-select': { py: 0, pl: 1.5, pr: '28px !important', height: '32px !important', minHeight: 'auto', boxSizing: 'border-box', display: 'flex', alignItems: 'center' }, '& .MuiSelect-icon': { right: 4, fontSize: 20, color: 'inherit' },
@@ -154,6 +170,7 @@ export default function ImageStudioPage({ api }) {
   };
   const galleryRef = useRef(null);
   const isLg = useMediaQuery((t) => t.breakpoints.up('lg'));
+  const motionMs = useMediaQuery('(prefers-reduced-motion: reduce)') ? 0 : 220;
 
   // 生成紀錄：進入頁面載入最近 30 筆；「載入更多」往前載入（已在畫面上的不重複）
   const loadHistory = async (before = null) => {
@@ -211,7 +228,7 @@ export default function ImageStudioPage({ api }) {
   };
 
   const generate = async () => {
-    if (!canGenerate || busy) return;
+    if (!canGenerate || generating) return;
     setBusy(true);
     // 平板、手機：送出後捲到作品牆，看得到生成中的作品
     if (!isLg) galleryRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -325,6 +342,7 @@ export default function ImageStudioPage({ api }) {
   // 手動重新命名圖層：Enter 或離開輸入框儲存、Esc 取消；清空 = 恢復預設名稱；存到伺服器（重新整理後仍在）
   const [renaming, setRenamingState] = useState(null); // { id, value }
   const renameRef = useRef(null); // Enter 與離開輸入框可能同時觸發：只存一次
+  const renameSeq = useRef({}); const renameChain = useRef({});
   const setRenaming = (v) => { renameRef.current = v; setRenamingState(v); };
   const saveRename = async () => {
     const ed = renameRef.current; setRenaming(null);
@@ -333,9 +351,15 @@ export default function ImageStudioPage({ api }) {
     const name = ed.value.trim() || null;
     if (!item || (item.name || null) === name || (!item.name && name === layerName(item))) return;
     const prev = item.name ?? null;
+    // 連續改名時，只採用最後一次的伺服器回應（較慢回來的舊回應不覆蓋）
+    const seq = (renameSeq.current[ed.id] || 0) + 1; renameSeq.current[ed.id] = seq;
+    const latest = () => renameSeq.current[ed.id] === seq;
     updateLayers((items) => items.map((l) => (l.id === ed.id ? { ...l, name } : l)));
-    try { const r = await api.imageStudio.layerRename(ed.id, name ?? ''); updateLayers((items) => items.map((l) => (l.id === ed.id ? { ...l, name: r.name } : l))); }
-    catch (e) { updateLayers((items) => items.map((l) => (l.id === ed.id ? { ...l, name: prev } : l))); toast(`重新命名失敗：${e.message}`, 'error'); }
+    // 同一圖層的改名依序送出，伺服器最後存的一定是最後一次的名稱
+    const req = (renameChain.current[ed.id] || Promise.resolve()).catch(() => {}).then(() => api.imageStudio.layerRename(ed.id, name ?? ''));
+    renameChain.current[ed.id] = req;
+    try { const r = await req; if (latest()) updateLayers((items) => items.map((l) => (l.id === ed.id ? { ...l, name: r.name } : l))); }
+    catch (e) { if (latest()) updateLayers((items) => items.map((l) => (l.id === ed.id ? { ...l, name: prev } : l))); toast(`重新命名失敗：${e.message}`, 'error'); }
   };
   // 拆分前：AI 辨識元素，帶入拆分方式、層數與元素（由後到前）
   const analyzeForLayers = async () => {
@@ -440,6 +464,8 @@ export default function ImageStudioPage({ api }) {
   };
   const fileName = (j) => `${j.kind === 'cutout' ? 'cutout' : j.kind === 'layer' ? `layer${j.index}` : 'image'}-${new Date(j.createdAt).toISOString().slice(0, 19).replace(/[-:T]/g, '')}.png`;
   const pendingCount = jobs.filter(isPending).length;
+  // 生成中（送出中、排隊中、生成中，含 Nano Banana 3 等待回應）：鎖住生成鈕與參數選項，全部完成、失敗或取消後才恢復
+  const generating = busy || jobs.some((j) => j.status === 'queued' || j.status === 'in_progress');
   const showDetail = !!current && (detailOpen ?? isLg);
   const openDetail = (key) => { setSelected(key); setDetailOpen(true); };
   // 輸入框按 Ctrl／⌘ + Enter 直接生成
@@ -451,7 +477,7 @@ export default function ImageStudioPage({ api }) {
     <Box key={r.id} sx={{ position: 'relative', width: 52, height: 52, flexShrink: 0, borderRadius: 1.5, overflow: 'hidden', border: 1, borderColor: r.error ? 'error.main' : 'divider', bgcolor: 'grey.50' }}>
       <Box component="img" src={r.preview} alt={alt} sx={{ width: '100%', height: '100%', objectFit: 'contain', opacity: r.uploading ? 0.5 : 1 }} />
       {r.uploading && <CircularProgress size={18} sx={{ position: 'absolute', top: 'calc(50% - 9px)', left: 'calc(50% - 9px)' }} />}
-      <IconButton size="small" aria-label={alt === '參考姿勢圖' ? '移除姿勢圖' : '移除參考圖'} onClick={onRemove} sx={{ position: 'absolute', top: 1, right: 1, bgcolor: 'rgba(255,255,255,.9)', p: 0.125, '&:hover': { bgcolor: '#fff' } }}><CloseIcon sx={{ fontSize: 14 }} /></IconButton>
+      <IconButton size="small" aria-label={alt === '參考姿勢圖' ? '移除姿勢圖' : '移除參考圖'} onClick={onRemove} disabled={generating} sx={{ position: 'absolute', top: 1, right: 1, bgcolor: 'rgba(255,255,255,.9)', p: 0.125, '&:hover': { bgcolor: '#fff' } }}><CloseIcon sx={{ fontSize: 14 }} /></IconButton>
     </Box>
   );
   const chCount = ['action', 'expression', 'view', 'framing', 'scene'].filter((k) => ch[k]).length + (ch.custom.trim() ? 1 : 0);
@@ -473,8 +499,11 @@ export default function ImageStudioPage({ api }) {
     </Popover>
   );
   const summary = mode === 'text' ? tx.prompt.trim() : [ch.features.trim(), refs.length ? `參考圖 ${refs.length} 張` : ''].filter(Boolean).join('・');
-  const composer = collapsed ? (
-    <Paper elevation={6} component="section" aria-label="生成設定" sx={{ position: 'sticky', bottom: { xs: 8, md: 16 }, zIndex: 5, borderRadius: 3, p: 1, pl: 2, border: 1, borderColor: 'divider', display: 'flex', alignItems: 'center', gap: 1 }}>
+  // 收合／展開：同一個面板，內容以高度過渡切換（系統設定減少動態效果時不做動畫）
+  const composer = (
+    <Paper elevation={6} component="section" aria-label="生成設定" sx={{ position: 'sticky', bottom: { xs: 8, md: 16 }, zIndex: 5, borderRadius: 3, border: 1, borderColor: 'divider', overflow: 'hidden' }}>
+      <Collapse in={collapsed} timeout={motionMs} unmountOnExit data-testid="is-composer-collapsed">
+        <Box sx={{ p: 1, pl: 2, display: 'flex', alignItems: 'center', gap: 1 }}>
       <Box component="button" type="button" aria-label="展開輸入列" onClick={() => setComposer(false)}
         sx={{ flex: 1, minWidth: 0, textAlign: 'left', border: 0, bgcolor: 'transparent', cursor: 'text', font: 'inherit', fontSize: 15, py: 1, color: summary ? 'text.primary' : 'text.disabled', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', borderRadius: 1, '&:focus-visible': { outline: 2, outlineColor: (t) => t.palette.primary.main } }}>
         <Typography component="span" fontSize={12.5} color="text.secondary" sx={{ mr: 1 }}>{mode === 'text' ? '文字生圖' : '延伸設計'}・{model.label}</Typography>
@@ -482,33 +511,29 @@ export default function ImageStudioPage({ api }) {
       </Box>
       <IconButton size="small" aria-hidden tabIndex={-1} onClick={() => setComposer(false)}><KeyboardArrowUpIcon fontSize="small" /></IconButton>
       <Tooltip describeChild title={refIssue || (!canGenerate ? (mode === 'character' ? '請先上傳角色參考圖' : '請輸入提示詞') : est.usd != null ? `預估 ${usd(plan.series ? est.usd : est.usd * n)}` : '生成')}>
-        <span><Button variant="contained" aria-label={`生成${n > 1 ? ` ${n} 張` : ''}`} disabled={!canGenerate || busy} onClick={generate} sx={{ minWidth: 0, width: 48, height: 48, borderRadius: 2.5 }}>
-          {busy ? <CircularProgress size={20} color="inherit" /> : <AutoAwesomeOutlined />}
+        <span><Button variant="contained" aria-label={generating ? '生成中' : `生成${n > 1 ? ` ${n} 張` : ''}`} disabled={!canGenerate || generating} onClick={generate} sx={{ minWidth: 0, width: 48, height: 48, borderRadius: 2.5 }}>
+          {generating ? <CircularProgress size={20} color="inherit" /> : <AutoAwesomeOutlined />}
         </Button></span>
       </Tooltip>
-    </Paper>
-  ) : (
-    <Paper elevation={6} component="section" aria-label="生成設定" sx={{ position: 'sticky', bottom: { xs: 8, md: 16 }, zIndex: 5, borderRadius: 3, p: { xs: 1.25, sm: 1.75 }, border: 1, borderColor: 'divider' }}>
+        </Box>
+      </Collapse>
+      <Collapse in={!collapsed} timeout={motionMs} unmountOnExit data-testid="is-composer-body">
+        <Box sx={{ p: { xs: 1.25, sm: 1.75 } }}>
       <Stack gap={1.5}>
         <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap">
-          <ToggleButtonGroup exclusive size="small" value={mode} onChange={(_, v) => v && setMode(v)} aria-label="生成模式"
-            sx={{ bgcolor: 'grey.100', borderRadius: 999, p: 0.375, gap: 0.25, '& .MuiToggleButton-root': { border: 0, borderRadius: '999px !important', px: 1.75, height: 30, fontSize: 13, color: 'text.secondary', m: '0 !important' },
-              '& .MuiToggleButton-root.Mui-selected, & .MuiToggleButton-root.Mui-selected:hover': { bgcolor: '#fff', color: 'text.primary', fontWeight: 600, boxShadow: '0 1px 2px rgba(0,0,0,.12)' } }}>
-            <ToggleButton value="character">延伸設計</ToggleButton>
-            <ToggleButton value="text">文字生圖</ToggleButton>
-          </ToggleButtonGroup>
+          <Segmented label="生成模式" value={mode} onChange={setMode} disabled={generating} options={[['character', '延伸設計'], ['text', '文字生圖']]} />
           {mode === 'character' && (
             <Stack direction="row" alignItems="center" gap={0.75} sx={{ overflowX: 'auto', py: 0.25, minWidth: 0, flex: 1 }} aria-label={`角色參考圖（${refs.length}／${model.maxRefs - (pose ? 1 : 0)}）`} role="group">
               {refs.map((r) => thumb(r, '角色參考圖', () => setRefs((x) => x.filter((y) => y.id !== r.id))))}
               {refs.length + (pose ? 1 : 0) < model.maxRefs && (
-                <Tooltip describeChild title={`角色參考圖（${refs.length}／${model.maxRefs - (pose ? 1 : 0)}）`}>
-                  <Button variant="outlined" onClick={() => refInput.current?.click()} aria-label="新增角色參考圖" sx={{ width: 52, height: 52, minWidth: 0, flexShrink: 0, borderStyle: 'dashed', borderColor: 'grey.400', borderRadius: 1.5, flexDirection: 'column', gap: 0.25, p: 0, fontSize: 11, whiteSpace: 'nowrap', color: 'text.secondary', lineHeight: 1.2, '&:hover': { borderColor: 'primary.main', color: 'primary.main' } }}>
+                <Tooltip describeChild title={`角色參考圖（${refs.length}／${model.maxRefs - (pose ? 1 : 0)}）`}><span>
+                  <Button variant="outlined" onClick={() => refInput.current?.click()} disabled={generating} aria-label="新增角色參考圖" sx={{ width: 52, height: 52, minWidth: 0, flexShrink: 0, borderStyle: 'dashed', borderColor: 'grey.400', borderRadius: 1.5, flexDirection: 'column', gap: 0.25, p: 0, fontSize: 11, whiteSpace: 'nowrap', color: 'text.secondary', lineHeight: 1.2, '&:hover': { borderColor: 'primary.main', color: 'primary.main' } }}>
                     <AddPhotoAlternateOutlined fontSize="small" />角色
                   </Button>
-                </Tooltip>
+                </span></Tooltip>
               )}
               {pose ? thumb(pose, '參考姿勢圖', () => setPose(null)) : (
-                <Tooltip describeChild title="參考姿勢圖（選填）"><span><Button variant="outlined" onClick={() => poseInput.current?.click()} disabled={refs.length >= model.maxRefs} aria-label="上傳姿勢圖"
+                <Tooltip describeChild title="參考姿勢圖（選填）"><span><Button variant="outlined" onClick={() => poseInput.current?.click()} disabled={generating || refs.length >= model.maxRefs} aria-label="上傳姿勢圖"
                   sx={{ width: 52, height: 52, minWidth: 0, flexShrink: 0, borderStyle: 'dashed', borderColor: 'grey.400', borderRadius: 1.5, flexDirection: 'column', gap: 0.25, p: 0, fontSize: 11, whiteSpace: 'nowrap', color: 'text.secondary', lineHeight: 1.2, '&:hover': { borderColor: 'primary.main', color: 'primary.main' } }}><AccessibilityNewOutlined fontSize="small" />姿勢</Button></span></Tooltip>
               )}
             </Stack>
@@ -531,18 +556,18 @@ export default function ImageStudioPage({ api }) {
           <Box sx={{ position: 'relative', flex: 1, minWidth: 0 }}>
           <Stack ref={paramRow} onScroll={updateParamArrows} direction="row" alignItems="center" gap={1} data-testid="is-param-row"
             sx={{ flexWrap: 'nowrap', overflowX: 'auto', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' }, scrollBehavior: 'smooth', '@media (prefers-reduced-motion: reduce)': { scrollBehavior: 'auto' } }}>
-            <ChipSelect label="AI 模型" value={model.id} onChange={setModelId} options={available.map((m) => [m.id, m.label])} hint={model.note} strong />
-            {Object.entries(model.params).map(([k, p]) => <ChipSelect key={k} label={p.label} value={eff[k]} onChange={(v) => setParams({ ...params, [k]: v })} options={p.options} />)}
-            <ChipSelect label="生成數量" value={String(n)} onChange={(v) => setCount(Number(v))} options={Array.from({ length: maxCountOf(model), }, (_, i) => [String(i + 1), `${i + 1} 張`])} />
+            <ChipSelect label="AI 模型" value={model.id} onChange={setModelId} options={available.map((m) => [m.id, m.label])} hint={model.note} strong disabled={generating} />
+            {Object.entries(model.params).map(([k, p]) => <ChipSelect key={k} label={p.label} value={eff[k]} onChange={(v) => setParams({ ...params, [k]: v })} options={p.options} disabled={generating} />)}
+            <ChipSelect label="生成數量" value={String(n)} onChange={(v) => setCount(Number(v))} options={Array.from({ length: maxCountOf(model), }, (_, i) => [String(i + 1), `${i + 1} 張`])} disabled={generating} />
             {mode === 'character' ? (
               <>
-                <Button size="small" onClick={(e) => setChAnchor(e.currentTarget)} aria-haspopup="dialog" aria-expanded={!!chAnchor} endIcon={<ArrowDropDownIcon sx={{ fontSize: '20px !important' }} />}
+                <Button size="small" onClick={(e) => setChAnchor(e.currentTarget)} disabled={generating} aria-haspopup="dialog" aria-expanded={!!chAnchor} endIcon={<ArrowDropDownIcon sx={{ fontSize: '20px !important' }} />}
                   sx={{ ...pillSx(!chCount), flexShrink: 0, pr: 1, '& .MuiButton-endIcon': { ml: 0.25 } }}>{`角色設定${chCount ? `（${chCount}）` : ''}`}</Button>
               </>
             ) : (
               <>
-                <ChipSelect label="藝術風格" value={tx.style} onChange={(v) => setTx({ ...tx, style: v })} options={STYLES} />
-                <ChipSelect label="構圖" value={tx.framing} onChange={(v) => setTx({ ...tx, framing: v })} options={FRAMINGS} />
+                <ChipSelect label="藝術風格" value={tx.style} onChange={(v) => setTx({ ...tx, style: v })} options={STYLES} disabled={generating} />
+                <ChipSelect label="構圖" value={tx.framing} onChange={(v) => setTx({ ...tx, framing: v })} options={FRAMINGS} disabled={generating} />
               </>
             )}
           </Stack>
@@ -568,13 +593,15 @@ export default function ImageStudioPage({ api }) {
                   : est.usd != null ? (plan.series ? `預估 ${usd(est.usd)}（系列 ${n} 張，一次生成）` : `預估 ${usd(est.usd)}${n > 1 ? ` × ${n} = ${usd(est.usd * n)}` : ''}`) : '—'}
             </Typography>
             <Tooltip describeChild disableTouchListener title="Ctrl／⌘ + Enter 也可生成">
-              <span><Button variant="contained" size="large" fullWidth startIcon={busy ? <CircularProgress size={18} color="inherit" /> : <AutoAwesomeOutlined />} disabled={!canGenerate || busy} onClick={generate} sx={{ borderRadius: 2.5, px: 3, py: 1.1, fontWeight: 700 }}>
-                {busy ? '送出中…' : `生成${n > 1 ? ` ${n} 張` : ''}`}
+              <span><Button variant="contained" size="large" fullWidth startIcon={generating ? <CircularProgress size={18} color="inherit" /> : <AutoAwesomeOutlined />} disabled={!canGenerate || generating} onClick={generate} sx={{ borderRadius: 2.5, px: 3, py: 1.1, fontWeight: 700 }}>
+                {busy ? '送出中…' : generating ? '生成中…' : `生成${n > 1 ? ` ${n} 張` : ''}`}
               </Button></span>
             </Tooltip>
           </Stack>
         </Stack>
       </Stack>
+        </Box>
+      </Collapse>
     </Paper>
   );
 
@@ -641,18 +668,12 @@ export default function ImageStudioPage({ api }) {
         <Button size="small" startIcon={<FileDownloadOutlined />} disabled={!current.imageUrl} onClick={() => download(current)}>下載</Button>
       </Box>
       {(currentLayers?.items?.length > 0 || (current.kind === 'cutout' && source?.imageUrl && canvasView !== 'layers')) && (
-        <Stack direction="row" gap={1} flexWrap="wrap">
+        <Stack gap={1}>
           {currentLayers?.items?.length > 0 && (
-            <ToggleButtonGroup exclusive size="small" value={canvasView} onChange={(_, v) => v && setCanvasView(v)} aria-label="畫布顯示" sx={{ '& .MuiToggleButton-root': { px: 1.5, py: 0.25, fontSize: 13 } }}>
-              <ToggleButton value="image">原圖</ToggleButton>
-              <ToggleButton value="layers">圖層（{currentLayers.items.length}）</ToggleButton>
-            </ToggleButtonGroup>
+            <Segmented label="畫布顯示" fullWidth value={canvasView} onChange={setCanvasView} options={[['image', '原圖'], ['layers', `圖層（${currentLayers.items.length}）`]]} />
           )}
           {current.kind === 'cutout' && source?.imageUrl && canvasView !== 'layers' && (
-            <ToggleButtonGroup exclusive size="small" value={view} onChange={(_, v) => v && setView(v)} aria-label="去背檢視方式" sx={{ '& .MuiToggleButton-root': { px: 1.5, py: 0.25, fontSize: 13 } }}>
-              <ToggleButton value="result">去背結果</ToggleButton>
-              <ToggleButton value="compare">與原圖對照</ToggleButton>
-            </ToggleButtonGroup>
+            <Segmented label="去背檢視方式" fullWidth value={view} onChange={setView} options={[['result', '去背結果'], ['compare', '與原圖對照']]} />
           )}
         </Stack>
       )}
@@ -753,10 +774,11 @@ export default function ImageStudioPage({ api }) {
   );
 
   return (
-    <Box sx={{ flex: 1, overflow: 'auto' }}>
+    <Box sx={{ flex: 1, overflow: 'auto', display: 'flex', flexDirection: 'column' }}>
       <PageHeader crumbs={[{ label: 'AI工具' }, { label: 'AI 圖像工作室' }]} title="AI 圖像工作室" subtitle="以 Higgsfield 生成圖片與延伸角色設計；圖片會傳送到 Higgsfield 處理。" />
-      <Box sx={{ px: { xs: 1.5, sm: 2, md: 3 }, pb: { xs: 2, md: 3 }, display: 'grid', gap: 2.5, gridTemplateColumns: { xs: '1fr', lg: showDetail ? 'minmax(0, 1fr) 400px' : '1fr' }, alignItems: 'start' }}>
-        <Stack gap={2} sx={{ minWidth: 0, minHeight: { lg: 'calc(100vh - 180px)' } }}>
+      {/* 版面撐滿頁面高度：圖片少時生成控制面板仍在畫面底部，捲動時吸附在底部 */}
+      <Box sx={{ flex: '1 0 auto', px: { xs: 1.5, sm: 2, md: 3 }, pb: { xs: 2, md: 3 }, display: 'grid', gap: 2.5, gridTemplateColumns: { xs: '1fr', lg: showDetail ? 'minmax(0, 1fr) 400px' : '1fr' }, alignItems: 'start' }}>
+        <Stack gap={2} sx={{ minWidth: 0, alignSelf: 'stretch' }}>
           <Box sx={{ flex: 1 }}>{wall}</Box>
           {composer}{chPopover}
         </Stack>

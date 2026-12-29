@@ -683,3 +683,85 @@ test('AI 圖像工作室：智慧拆圖層 — AI 辨識元素並帶入設定（
   await expect.poll(names).toEqual(['圖層 3', '帽子', '圖層 1', '背景']);
   errors.assertNone();
 });
+
+test('AI 圖像工作室：生成過程中不能再按「生成」、參數選項不能點；完成後恢復（非同步與 Nano Banana 3 皆同）', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, 'image-studio');
+  await page.evaluate(() => localStorage.setItem('mock.imageStudio.delays', JSON.stringify({ status: 2500 })));
+  await page.getByRole('button', { name: '文字生圖' }).click();
+  await page.getByLabel('提示詞').fill('海報');
+  const gen = page.getByRole('button', { name: /^生成/ });
+  await expect(gen).toBeEnabled({ timeout: 5000 });
+  await gen.click();
+  // 生成中：生成鈕停用並顯示「生成中」；模式、模型、參數、張數、風格都不能改
+  await expect(gen).toBeDisabled();
+  await expect(gen).toHaveText(/生成中/);
+  for (const label of ['AI 模型', '解析度', '圖片比例', '生成數量', '藝術風格', '構圖']) await expect(page.getByRole('combobox', { name: label })).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.getByRole('button', { name: '延伸設計' })).toBeDisabled();
+  // Ctrl+Enter 也不會再送出
+  const subs = () => page.evaluate(() => (JSON.parse(localStorage.getItem('meeting-notes-preview-db-v6')).imageStudioUsage || []).length);
+  await page.getByLabel('提示詞').press('Control+Enter');
+  // 完成後恢復
+  await expect(page.getByTestId('is-saved-actions')).toBeVisible({ timeout: 20_000 });
+  await expect(gen).toBeEnabled();
+  await expect(gen).toHaveText(/^生成/);
+  await expect(page.getByRole('combobox', { name: 'AI 模型' })).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(1); // Ctrl+Enter 沒有多生成一張
+  expect(await subs()).toBe(1);
+  // Nano Banana 3（同步）：等待回應期間同樣鎖住
+  await page.evaluate(() => localStorage.removeItem('mock.imageStudio.delays'));
+  await page.getByRole('combobox', { name: 'AI 模型' }).click(); await page.getByRole('option', { name: 'Nano Banana 3' }).click();
+  await expect(gen).toBeEnabled({ timeout: 5000 });
+  await gen.click();
+  await expect(gen).toBeDisabled();
+  await expect(page.getByRole('combobox', { name: 'AI 模型' })).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(2, { timeout: 15_000 });
+  await expect(gen).toBeEnabled();
+  errors.assertNone();
+});
+
+test('AI 圖像工作室：生成控制面板固定在畫面底部（圖片少時也不浮在中間）；收合／展開有高度過渡；原圖／圖層切換為滿版均分的分段樣式並有滑動指示', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await login(page, 'image-studio');
+  const bar = page.getByRole('region', { name: '生成設定' });
+  const vh = 1000;
+  const bottomGap = async () => vh - (await bar.boundingBox()).y - (await bar.boundingBox()).height;
+  // 沒有圖片：面板仍貼在畫面底部（距底 ≤ 40px）；寬螢幕與 1100px 寬（未達桌機斷點）皆同
+  await expect.poll(bottomGap).toBeLessThanOrEqual(40);
+  await expect.poll(bottomGap).toBeGreaterThanOrEqual(0);
+  await page.setViewportSize({ width: 1100, height: 1000 });
+  await expect.poll(bottomGap).toBeLessThanOrEqual(40);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  // 收合／展開：高度有過渡動畫
+  await page.getByRole('button', { name: '收合輸入列' }).click();
+  expect(await page.getByTestId('is-composer-collapsed').evaluate((e) => parseFloat(getComputedStyle(e).transitionDuration) > 0 && /height/.test(getComputedStyle(e).transitionProperty))).toBe(true);
+  await expect(page.getByLabel('AI 模型')).toHaveCount(0);
+  await expect.poll(bottomGap).toBeLessThanOrEqual(40); // 收合後仍貼底
+  await page.getByRole('button', { name: '展開輸入列' }).click();
+  await expect(page.getByLabel('AI 模型')).toBeVisible();
+  // 模式切換：分段樣式＋滑動指示
+  const modeThumb = page.getByRole('group', { name: '生成模式' }).getByTestId('seg-thumb');
+  const x0 = await modeThumb.evaluate((e) => e.getBoundingClientRect().x);
+  await page.getByRole('button', { name: '文字生圖' }).click();
+  await expect.poll(() => modeThumb.evaluate((e) => e.getBoundingClientRect().x)).toBeGreaterThan(x0 + 20);
+  expect(await modeThumb.evaluate((e) => parseFloat(getComputedStyle(e).transitionDuration) > 0)).toBe(true);
+  // 拆圖層後：原圖／圖層切換滿版均分
+  await page.getByLabel('提示詞').fill('海報');
+  await page.getByRole('button', { name: /^生成/ }).click();
+  await expect(page.getByTestId('is-saved-actions')).toBeVisible({ timeout: 15_000 });
+  await page.getByRole('button', { name: '圖層', exact: true }).click();
+  await page.getByRole('dialog', { name: '拆分圖層' }).getByRole('button', { name: '開始拆分' }).click();
+  const seg = page.getByRole('group', { name: '畫布顯示' });
+  await expect(seg).toBeVisible({ timeout: 10_000 });
+  const [g, a, b] = await Promise.all([seg.boundingBox(), page.getByRole('button', { name: '原圖', exact: true }).boundingBox(), page.getByRole('button', { name: /^圖層（\d）$/ }).boundingBox()]);
+  const panel = await page.getByRole('region', { name: '成果預覽' }).boundingBox();
+  expect(g.width).toBeGreaterThan(panel.width - 40); // 滿版
+  expect(Math.abs(a.width - b.width)).toBeLessThanOrEqual(1); // 均分
+  const thumb = seg.getByTestId('seg-thumb');
+  const t1 = await thumb.evaluate((e) => e.getBoundingClientRect().x);
+  await page.getByRole('button', { name: '原圖', exact: true }).click();
+  await expect.poll(() => thumb.evaluate((e) => e.getBoundingClientRect().x)).toBeLessThan(t1 - 20);
+  await expect(page.getByRole('button', { name: '原圖', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  errors.assertNone();
+});
