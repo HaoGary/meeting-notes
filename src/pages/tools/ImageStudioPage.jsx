@@ -52,16 +52,18 @@ const STATUS_COLOR = { completed: 'success', failed: 'error', nsfw: 'warning', c
 const POLL_MS = 3000; const MAX_WAIT_MS = 5 * 60 * 1000;
 const usd = (n) => `US$${Number(n).toFixed(3)}`;
 // 已保存的圖：以紀錄 ID 從本機快取讀取（簽名網址每次不同，瀏覽器快取用不上）；thumb＝縮圖最長邊；讀取中顯示骨架
-function CachedImg({ cacheId, thumb = 0, src, sx, ...rest }) {
+// placeholderThumb：原圖還沒好時先顯示作品牆已有的縮圖（不會出現空白骨架）
+function CachedImg({ cacheId, thumb = 0, placeholderThumb = 0, src, sx, ...rest }) {
   const on = !!cacheId && cacheable(src);
-  const [url, setUrl] = useState(() => (on ? peek(cacheId, thumb) : src));
+  const first = () => peek(cacheId, thumb) || (placeholderThumb ? peek(cacheId, placeholderThumb) : null);
+  const [url, setUrl] = useState(() => (on ? first() : src));
   useEffect(() => {
     if (!on) { setUrl(src); return undefined; }
     let alive = true;
-    setUrl(peek(cacheId, thumb));
+    setUrl(first());
     cachedUrl(cacheId, src, { thumb }).then((u) => alive && setUrl(u));
     return () => { alive = false; };
-  }, [cacheId, thumb, src, on]);
+  }, [cacheId, thumb, src, on]); // eslint-disable-line react-hooks/exhaustive-deps
   return url ? <Box component="img" src={url} sx={sx} {...rest} /> : <Skeleton variant="rectangular" animation="wave" aria-hidden sx={{ width: '100%', height: thumb ? '100%' : 260, borderRadius: 1 }} />;
 }
 // 圖層列表縮圖：用縮小後的圖顯示（大圖縮成 40px 會讓捲動卡頓）；縮好前先顯示原圖
@@ -451,6 +453,7 @@ export default function ImageStudioPage({ api }) {
   // faithful[`${圖片 key}|${run}`] = { status: running | done | error, byIndex: { [層序]: { url, aiUrl, aiRatio, warn } }, stats, error }
   const [faithful, setFaithful] = useState({});
   const [faithfulOn, setFaithfulOn] = useState(true);
+  const decodedRef = useRef(new Set()); const decodingRef = useRef(new Set()); const shownRef = useRef({ key: null, entries: null }); const [, setDecodeTick] = useState(0); // 疊合圖解碼狀態
   const [propsOpen, setPropsOpen] = useState(true); // 成果預覽：詳細資訊展開
   const [showAi, setShowAi] = useState(false);
   const blobUrls = useRef([]);
@@ -846,6 +849,28 @@ export default function ImageStudioPage({ api }) {
     </Box>
   );
 
+  // 圖層疊合不閃爍：等全部圖層（與像素保真結果）都解碼好才一次換上，期間繼續顯示原圖（兩者看起來相同，切換時看不出來）
+  // 之後的變更（隱藏、換拆分紀錄、以子圖層取代）也是新圖解碼好才換，解碼前保留目前的畫面
+  const stackEntries = currentLayers?.items?.length ? currentLayers.items.flatMap((l) => {
+    const kids = sub[l.id]?.replace ? subItems(l.id) : []; // 父圖層打開「以子圖層取代」時，改疊它的子圖層（父圖層隱藏則子圖層一起隱藏）
+    if (kids.length) return kids.map((c) => ({ key: `${layerKey(l)}>${layerKey(c)}`, url: displaySubUrl(l.id, c), alt: `${layerName(l)}／${layerName(c)}`, visible: l.visible && c.visible, ai: subReady(l.id) ? subFr(l.id).byIndex[c.index]?.aiUrl : null }));
+    return [{ key: layerKey(l), url: displayUrl(l), alt: l.index === 0 ? '背景圖層' : layerName(l), visible: l.visible, ai: faithfulReady ? fr.byIndex[l.index]?.aiUrl : null }];
+  }) : [];
+  const stackWait = faithfulOn && stackEntries.length > 0 && (!fr || fr.status === 'running'
+    || currentLayers.items.some((l) => sub[l.id]?.replace && subItems(l.id).length && (!subFr(l.id) || subFr(l.id).status === 'running')));
+  const stackUrls = stackEntries.flatMap((e) => [e.url, showAi && e.ai].filter(Boolean));
+  const stackUrlKey = stackUrls.join('|');
+  useEffect(() => {
+    for (const u of stackUrls) {
+      if (decodedRef.current.has(u) || decodingRef.current.has(u)) continue;
+      decodingRef.current.add(u);
+      const im = new Image(); im.decoding = 'async'; im.src = u;
+      (im.decode ? im.decode() : Promise.resolve()).catch(() => {}).finally(() => { decodingRef.current.delete(u); decodedRef.current.add(u); setDecodeTick((t) => t + 1); });
+    }
+  }, [stackUrlKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (current && stackEntries.length && !stackWait && stackUrls.every((u) => decodedRef.current.has(u))) shownRef.current = { key: current.key, entries: stackEntries };
+  const shownStack = current && stackEntries.length && shownRef.current.key === current.key ? shownRef.current.entries : null;
+
   // 檢視面板（參考 Higgsfield 作品檢視）：標題列 → 大圖（右上角最愛／刪除）→ 操作 → 提示詞 → 詳細資訊 → 圖層
   const kindLabel = current ? (current.kind === 'cutout' ? '去背結果' : current.kind === 'upload' ? '上傳的圖片' : current.mode === 'character' ? '延伸設計' : '文字生圖') : '';
   const props = current ? (current.kind === 'cutout' || current.kind === 'upload'
@@ -864,9 +889,10 @@ export default function ImageStudioPage({ api }) {
   );
   const copyPrompt = async () => { try { await navigator.clipboard.writeText(promptText); toast('已複製提示詞'); } catch { toast('無法複製，請手動選取文字', 'warning'); } };
   const detail = current && (
-    <Paper ref={canvasRef} variant="outlined" component="section" aria-label="成果預覽" sx={{ borderRadius: 2, p: 2, display: 'flex', flexDirection: 'column', gap: 1.5, '& > *': { flexShrink: 0 }, ...(isLg ? { position: 'sticky', top: 16, maxHeight: `calc(100vh - ${APPBAR_H + 32}px)`, overflowY: 'auto', overscrollBehavior: 'contain', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } } : { border: 0, borderRadius: 0, minHeight: '100%' }),
+    <Paper ref={canvasRef} variant="outlined" component="section" aria-label="成果預覽" sx={{ borderRadius: 2, p: 2, display: 'flex', flexDirection: 'column', gap: 1.5, '& > *': { flexShrink: 0 }, ...(isLg ? { position: 'sticky', top: 16, maxHeight: `calc(100vh - ${APPBAR_H + 32}px)`, overflowY: 'auto', overscrollBehavior: 'contain', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } } : { border: 0, borderRadius: 0, minHeight: '100%', flexShrink: 0 }),
       // 底部預留間距（捲動容器的 padding-bottom 在部分瀏覽器會被忽略，改用尾端留白）；版面隔離減少捲動時重繪
-      '&::after': { content: '""', display: 'block', minHeight: 4 }, contain: 'layout paint' }}>
+      // 手機（滑出面板）由外層捲動：不可加 paint containment，否則超出的內容被裁掉、無法捲動
+      '&::after': { content: '""', display: 'block', minHeight: 4 }, ...(isLg ? { contain: 'layout paint' } : {}) }}>
       <Stack direction="row" alignItems="center" gap={1.25}>
         <Box sx={{ width: 36, height: 36, borderRadius: 1.5, flexShrink: 0, display: 'grid', placeItems: 'center', bgcolor: (t) => alpha(t.palette.primary.main, 0.1), color: 'primary.main' }}>
           {current.kind === 'cutout' ? <ContentCutOutlined fontSize="small" /> : current.kind === 'upload' ? <UploadFileOutlined fontSize="small" /> : <AutoAwesomeOutlined fontSize="small" />}
@@ -882,30 +908,22 @@ export default function ImageStudioPage({ api }) {
       )}
       <Box data-testid="is-canvas-frame" sx={{ position: 'relative', contain: 'paint', borderRadius: 1.5, bgcolor: 'grey.50', display: 'flex', alignItems: 'center', justifyContent: 'center', p: 1.5, minHeight: 260,
         backgroundImage: 'linear-gradient(45deg,#eee 25%,transparent 25%),linear-gradient(-45deg,#eee 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#eee 75%),linear-gradient(-45deg,transparent 75%,#eee 75%)', backgroundSize: '20px 20px', backgroundPosition: '0 0,0 10px,10px -10px,-10px 0' }}>
-        {currentLayers?.items?.length ? (
+        {shownStack ? (
           // 圖層疊合：第 0 層（背景）撐出尺寸，其餘圖層全畫布疊在上面；隱藏的圖層不顯示
           <Box sx={{ position: 'relative', maxWidth: '100%', lineHeight: 0 }} data-testid="is-layer-stack">
-            {(() => {
-              // 疊合項目：父圖層打開「以子圖層取代」時，改疊它的子圖層（父圖層隱藏則子圖層一起隱藏）
-              const entries = currentLayers.items.flatMap((l) => {
-                const kids = sub[l.id]?.replace ? subItems(l.id) : [];
-                if (kids.length) return kids.map((c) => ({ key: `${layerKey(l)}>${layerKey(c)}`, url: displaySubUrl(l.id, c), alt: `${layerName(l)}／${layerName(c)}`, visible: l.visible && c.visible, ai: subReady(l.id) ? subFr(l.id).byIndex[c.index]?.aiUrl : null }));
-                return [{ key: layerKey(l), url: displayUrl(l), alt: l.index === 0 ? '背景圖層' : layerName(l), visible: l.visible, ai: faithfulReady ? fr.byIndex[l.index]?.aiUrl : null }];
-              });
-              return entries.map((e, i) => (
-                <Fragment key={e.key}>
-                  <Box component="img" src={e.url} alt={e.alt} decoding="async"
-                    sx={{ ...(i === 0 ? { position: 'relative' } : { position: 'absolute', inset: 0, width: '100%', height: '100%' }), maxWidth: '100%', maxHeight: { xs: '60vh', lg: '52vh' }, objectFit: 'contain', visibility: e.visible ? 'visible' : 'hidden' }} />
-                  {/* AI 補全標示：斜線圖緊接在該層之上，被更上層遮住時一起被遮住 */}
-                  {showAi && e.ai && (
-                    <Box component="img" src={e.ai} alt={`AI 補全標示：${e.alt}`}
-                      sx={{ position: 'absolute', inset: 0, width: '100%', height: '100%', maxWidth: '100%', objectFit: 'contain', pointerEvents: 'none', visibility: e.visible ? 'visible' : 'hidden' }} />
-                  )}
-                </Fragment>
-              ));
-            })()}
+            {shownStack.map((e, i) => (
+              <Fragment key={e.key}>
+                <Box component="img" src={e.url} alt={e.alt} decoding="async"
+                  sx={{ ...(i === 0 ? { position: 'relative' } : { position: 'absolute', inset: 0, width: '100%', height: '100%' }), maxWidth: '100%', maxHeight: { xs: '60vh', lg: '52vh' }, objectFit: 'contain', visibility: e.visible ? 'visible' : 'hidden' }} />
+                {/* AI 補全標示：斜線圖緊接在該層之上，被更上層遮住時一起被遮住 */}
+                {showAi && e.ai && (
+                  <Box component="img" src={e.ai} alt={`AI 補全標示：${e.alt}`}
+                    sx={{ position: 'absolute', inset: 0, width: '100%', height: '100%', maxWidth: '100%', objectFit: 'contain', pointerEvents: 'none', visibility: e.visible ? 'visible' : 'hidden' }} />
+                )}
+              </Fragment>
+            ))}
           </Box>
-        ) : current?.imageUrl && current.kind === 'cutout' && view === 'compare' && source?.imageUrl ? (
+        ) : !stackEntries.length && current?.imageUrl && current.kind === 'cutout' && view === 'compare' && source?.imageUrl ? (
           <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5, width: '100%', alignItems: 'end' }} data-testid="is-compare">
             {[['原圖', source.imageUrl], ['去背', current.imageUrl]].map(([label, src]) => (
               <Stack key={label} alignItems="center" gap={0.75} minWidth={0}>
@@ -915,11 +933,16 @@ export default function ImageStudioPage({ api }) {
             ))}
           </Box>
         ) : current?.imageUrl ? (
-          <CachedImg cacheId={current.historyId} src={current.imageUrl} alt={current.kind === 'cutout' ? '去背結果' : '生成成果'} data-testid="is-canvas-image" decoding="async" sx={{ maxWidth: '100%', maxHeight: { xs: '60vh', lg: '52vh' }, objectFit: 'contain', borderRadius: 1, boxShadow: current.kind === 'cutout' ? 0 : 1 }} />
+          <CachedImg cacheId={current.historyId} placeholderThumb={480} src={current.imageUrl} alt={current.kind === 'cutout' ? '去背結果' : '生成成果'} data-testid="is-canvas-image" decoding="async" sx={{ maxWidth: '100%', maxHeight: { xs: '60vh', lg: '52vh' }, objectFit: 'contain', borderRadius: 1, boxShadow: current.kind === 'cutout' ? 0 : 1 }} />
         ) : bgBusy || layerBusy || pendingCount ? (
           <Stack alignItems="center" gap={1.5}><CircularProgress /><Typography fontSize={14} color="text.secondary">{bgBusy ? '去背中…' : layerBusy ? '拆分圖層中，約需 30 秒到 2 分鐘' : '生成中，通常需要 10–60 秒'}</Typography></Stack>
         ) : (
           <Stack alignItems="center" gap={1} color="text.disabled"><ImageOutlined sx={{ fontSize: 48 }} /><Typography fontSize={14}>生成的圖片會顯示在這裡</Typography></Stack>
+        )}
+        {stackEntries.length > 0 && !shownStack && (
+          <Stack direction="row" alignItems="center" gap={0.75} data-testid="is-stack-loading" sx={{ position: 'absolute', left: 10, bottom: 10, px: 1, py: 0.25, borderRadius: 999, bgcolor: 'rgba(255,255,255,.92)', boxShadow: 1, fontSize: 12, color: 'text.secondary' }}>
+            <CircularProgress size={12} />載入圖層中
+          </Stack>
         )}
         {current.historyId && (
           // 右上角：加入最愛、刪除（深色半透明圓鈕，任何底色都看得清楚）
@@ -998,8 +1021,9 @@ export default function ImageStudioPage({ api }) {
                     )}
                   </Box>
                   {currentLayers.runs.length > 1 && (
-                    <Select label="拆分紀錄" value={String(currentLayers.active ?? 0)} onChange={(v) => { setLayers((x) => ({ ...x, [current.key]: { ...x[current.key], active: Number(v) } })); }}
-                      options={currentLayers.runs.map((r, i) => [String(i), `${i === 0 ? '最新' : `前 ${i} 次`}${r.createdAt ? `・${new Date(r.createdAt).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}` : ''}・${r.items.length} 層`])} />
+                    // 上下多留間距：與上方像素保真設定、下方圖層列表分開
+                    <Box sx={{ my: 1 }} data-testid="is-run-select"><Select label="拆分紀錄" value={String(currentLayers.active ?? 0)} onChange={(v) => { setLayers((x) => ({ ...x, [current.key]: { ...x[current.key], active: Number(v) } })); }}
+                      options={currentLayers.runs.map((r, i) => [String(i), `${i === 0 ? '最新' : `前 ${i} 次`}${r.createdAt ? `・${new Date(r.createdAt).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}` : ''}・${r.items.length} 層`])} /></Box>
                   )}
                   {/* 面板由上到下＝最上層到最下層（與 items 相反）；拖拉把手或鍵盤（空白鍵拿起、↑↓ 移動、空白鍵放下）調整順序 */}
                   <Stack gap={0.75} data-testid="is-layers">
@@ -1043,7 +1067,7 @@ export default function ImageStudioPage({ api }) {
                                       <FormControlLabel control={<Switch size="small" checked={!!st.replace} onChange={(e) => { patchSub(l.id, (x) => ({ ...x, replace: e.target.checked })); }} />} label="以子圖層取代" />
                                       {subFr(l.id)?.status === 'running' && <Stack direction="row" alignItems="center" gap={0.5}><CircularProgress size={12} /><Typography fontSize={11.5} color="text.secondary">合成中</Typography></Stack>}
                                       {st.runs.length > 1 && (
-                                        <Box sx={{ minWidth: 150, flex: 1 }}><Select label="子圖層拆分紀錄" value={String(st.active ?? 0)} onChange={(v) => patchSub(l.id, (x) => ({ ...x, active: Number(v) }))}
+                                        <Box sx={{ minWidth: 150, flex: 1, my: 0.75 }}><Select label="子圖層拆分紀錄" value={String(st.active ?? 0)} onChange={(v) => patchSub(l.id, (x) => ({ ...x, active: Number(v) }))}
                                           options={st.runs.map((r, i) => [String(i), `${i === 0 ? '最新' : `前 ${i} 次`}・${r.items.length} 層`])} /></Box>
                                       )}
                                     </Stack>

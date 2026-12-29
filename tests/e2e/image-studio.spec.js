@@ -941,3 +941,41 @@ test('AI 圖像工作室：成果預覽版面 — 圖片右上角最愛／刪除
   await expect(collapsed).not.toContainText('Muse Image');
   errors.assertNone();
 });
+
+test('AI 圖像工作室：開啟有圖層的圖不閃爍 — 先顯示原圖，全部圖層與像素保真結果解碼好才一次換成疊合（不會先出現 AI 原始圖層或空白）', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, 'image-studio');
+  await page.getByRole('button', { name: '文字生圖' }).click();
+  await page.getByLabel('提示詞').fill('海報');
+  await page.getByRole('button', { name: /^生成/ }).click();
+  await expect(page.getByTestId('is-saved-actions')).toBeVisible({ timeout: 15_000 });
+  await page.getByRole('button', { name: '圖層', exact: true }).click();
+  await page.getByRole('dialog', { name: '拆分圖層' }).getByRole('button', { name: '開始拆分' }).click();
+  await expect(page.getByTestId('is-faithful')).toHaveAttribute('data-status', 'done', { timeout: 20_000 });
+  // 重新整理後從作品牆開啟：每個畫面記錄畫布顯示什麼
+  await page.reload();
+  await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(1);
+  await page.evaluate(() => {
+    window.__states = [];
+    const sig = () => {
+      const f = document.querySelector('[data-testid=is-canvas-frame]');
+      if (!f) return 'none';
+      const stack = f.querySelector('[data-testid=is-layer-stack]');
+      if (stack) return `stack:${[...stack.querySelectorAll('img')].map((i) => i.getAttribute('src').slice(0, 5)).join(',')}`;
+      if (f.querySelector('[data-testid=is-canvas-image]')) return 'image';
+      if (f.querySelector('.MuiSkeleton-root')) return 'skeleton';
+      return 'empty';
+    };
+    const tick = () => { const s = sig(); if (window.__states[window.__states.length - 1] !== s) window.__states.push(s); if (window.__states.length < 50) requestAnimationFrame(tick); };
+    tick();
+  });
+  await page.getByTestId('is-history').getByRole('button').first().click();
+  await expect(page.getByTestId('is-layer-stack')).toBeVisible({ timeout: 20_000 });
+  await page.waitForTimeout(300);
+  const states = (await page.evaluate(() => window.__states)).filter((s) => s !== 'none');
+  expect(states).toEqual(['image', 'stack:blob:,blob:,blob:,blob:']);
+  // 隱藏圖層：立即反映（不必重新等待）
+  await page.getByRole('button', { name: '隱藏圖層 2' }).click();
+  await expect(page.getByRole('img', { name: '圖層 2' })).toBeHidden();
+  errors.assertNone();
+});
