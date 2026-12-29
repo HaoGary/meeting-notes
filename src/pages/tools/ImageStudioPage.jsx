@@ -4,7 +4,7 @@
 // 生成紀錄：生成與去背結果由 Edge Function 存進 Storage，保存 30 天（加星號保留）；只看得到自己的
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert, Box, Button, Chip, CircularProgress, Collapse, Dialog, DialogActions, DialogContent, DialogTitle, Divider, Drawer, FormControlLabel, IconButton, InputBase, MenuItem, Paper, Popover, Select as MuiSelect, Stack, Switch, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography, useMediaQuery,
+  Alert, Box, Button, Chip, CircularProgress, Collapse, Dialog, DialogActions, DialogContent, DialogTitle, Divider, Drawer, FormControlLabel, IconButton, InputBase, MenuItem, Paper, Popover, Select as MuiSelect, Skeleton, Stack, Switch, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography, useMediaQuery,
 } from '@mui/material';
 import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import AddPhotoAlternateOutlined from '@mui/icons-material/AddPhotoAlternateOutlined';
@@ -15,8 +15,11 @@ import LayersOutlined from '@mui/icons-material/LayersOutlined';
 import ReplayOutlined from '@mui/icons-material/ReplayOutlined';
 import ImageOutlined from '@mui/icons-material/ImageOutlined';
 import UploadFileOutlined from '@mui/icons-material/UploadFileOutlined';
-import StarIcon from '@mui/icons-material/Star';
-import StarBorderIcon from '@mui/icons-material/StarBorder';
+import FavoriteIcon from '@mui/icons-material/Favorite';
+import FavoriteBorderIcon from '@mui/icons-material/FavoriteBorder';
+import NotesOutlined from '@mui/icons-material/NotesOutlined';
+import ContentCopyOutlined from '@mui/icons-material/ContentCopyOutlined';
+import InfoOutlined from '@mui/icons-material/InfoOutlined';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
 import VisibilityOutlined from '@mui/icons-material/VisibilityOutlined';
 import VisibilityOffOutlined from '@mui/icons-material/VisibilityOffOutlined';
@@ -34,6 +37,7 @@ import ErrorOutline from '@mui/icons-material/ErrorOutline';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import { alpha } from '@mui/material/styles';
+import { cachedUrl, cacheable, peek, evict } from '../../features/image-studio/imageCache';
 import SortableList from '../../features/forms/Sortable';
 import PageHeader from '../../components/common/PageHeader';
 import { useToast } from '../../components/common/ui';
@@ -46,6 +50,21 @@ const STATUS_LABEL = { queued: '排隊中', in_progress: '生成中', completed:
 const STATUS_COLOR = { completed: 'success', failed: 'error', nsfw: 'warning', canceled: 'default', error: 'error' };
 const POLL_MS = 3000; const MAX_WAIT_MS = 5 * 60 * 1000;
 const usd = (n) => `US$${Number(n).toFixed(3)}`;
+// 已保存的圖：以紀錄 ID 從本機快取讀取（簽名網址每次不同，瀏覽器快取用不上）；thumb＝縮圖最長邊；讀取中顯示骨架
+function CachedImg({ cacheId, thumb = 0, src, sx, ...rest }) {
+  const on = !!cacheId && cacheable(src);
+  const [url, setUrl] = useState(() => (on ? peek(cacheId, thumb) : src));
+  useEffect(() => {
+    if (!on) { setUrl(src); return undefined; }
+    let alive = true;
+    setUrl(peek(cacheId, thumb));
+    cachedUrl(cacheId, src, { thumb }).then((u) => alive && setUrl(u));
+    return () => { alive = false; };
+  }, [cacheId, thumb, src, on]);
+  return url ? <Box component="img" src={url} sx={sx} {...rest} /> : <Skeleton variant="rectangular" animation="wave" aria-hidden sx={{ width: '100%', height: thumb ? '100%' : 260, borderRadius: 1 }} />;
+}
+// 圖層網址換成本機快取（以圖層 ID）；疊合、像素保真、匯出都會用到，第二次開啟不必重下載
+const cacheLayers = (list) => Promise.all((list || []).map(async (l) => (l.id && cacheable(l.url) ? { ...l, url: await cachedUrl(l.id, l.url) } : l)));
 
 function Section({ title, extra, children }) {
   return (
@@ -139,11 +158,9 @@ export default function ImageStudioPage({ api }) {
   const [history, setHistory] = useState({ loading: false, next: null, keepDays: 30, error: '' });
   const [confirmDelete, setConfirmDelete] = useState(null);
   // 圖層：layers[jobKey] = { loading, runs: [{ run, createdAt, items: [{ id, index, url, visible }] }], active }（同一張圖可拆多次，最新的在前；items 由下到上）
-  // canvasView：image（原圖）／layers（圖層疊合）
   const [layers, setLayers] = useState({});
   const [layerDialog, setLayerDialog] = useState(null); // { layers, elements, image_size }
   const [layerBusy, setLayerBusy] = useState(false);
-  const [canvasView, setCanvasView] = useState('image');
   // 版面：作品牆篩選（全部／已加星號）、大小圖；檢視面板開關（null＝桌機預設開、平板手機預設關）；角色設定彈出框
   const [filter, setFilter] = useState('all');
   const [density, setDensity] = useState('lg');
@@ -307,6 +324,19 @@ export default function ImageStudioPage({ api }) {
   };
 
   const current = jobs.find((j) => j.key === selected) || jobs.find((j) => j.status === 'completed') || null;
+  const [promptOpen, setPromptOpen] = useState(false); // 成果預覽：提示詞展開全部
+  useEffect(() => { setPromptOpen(false); }, [current?.key]);
+  // 提示詞超過 4 行才顯示「展開全部」（依實際排版量測）
+  const promptBox = useRef(null);
+  const [promptClamped, setPromptClamped] = useState(false);
+  useEffect(() => {
+    const el = promptBox.current; if (!el || promptOpen) return undefined;
+    const check = () => setPromptClamped(el.scrollHeight > el.clientHeight + 1);
+    check();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(check); ro.observe(el);
+    return () => ro.disconnect();
+  }, [current?.key, current?.input?.prompt, promptOpen, detailOpen, isLg]);
   const layerState = current ? layers[current.key] : null;
   const currentLayers = layerState ? { ...layerState, items: layerState.runs?.[layerState.active ?? 0]?.items ?? [] } : null;
   // 選取已保存的圖時，載入它之前拆好的圖層（每張只載入一次）
@@ -315,10 +345,9 @@ export default function ImageStudioPage({ api }) {
     const key = current.key;
     setLayers((x) => ({ ...x, [key]: { loading: true, runs: [], active: 0 } }));
     api.imageStudio.layers(current.historyId)
-      .then((r) => setLayers((x) => ({ ...x, [key]: { loading: false, runs: groupLayerRuns(r.layers), active: 0 } })))
+      .then(async (r) => { const list = await cacheLayers(r.layers); setLayers((x) => ({ ...x, [key]: { loading: false, runs: groupLayerRuns(list), active: 0 } })); })
       .catch(() => setLayers((x) => ({ ...x, [key]: { loading: false, runs: [], active: 0 } })));
   }, [current?.key, current?.historyId]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setCanvasView(currentLayers?.items?.length ? canvasView : 'image'); }, [current?.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 圖層拆分：比例取最接近原圖的；原圖傳網址（已保存的簽名網址、Higgsfield 網址）或 data URL（上傳的圖）
   // 拆分（或對某一圖層再次拆解）：分階段顯示進度（辨識 → 拆層 → 合成），失敗可重試並沿用設定
@@ -358,7 +387,7 @@ export default function ImageStudioPage({ api }) {
         });
         setLayerJob((j) => j && { ...j, stage: 'compose', runKey: `${src.key}|${run.run}` });
       }
-      setCanvasView('layers');
+     
       toast(r.cached ? `相同圖片與設定已拆過，直接載入（未重新扣款）` : `已拆成 ${r.layers.length} 層（約 ${usd(Number(r.usd))}）`);
     } catch (e) { setLayerJob((j) => j && { ...j, stage: 'error', error: e.message }); } finally { setLayerBusy(false); }
   };
@@ -415,6 +444,7 @@ export default function ImageStudioPage({ api }) {
   // faithful[`${圖片 key}|${run}`] = { status: running | done | error, byIndex: { [層序]: { url, aiUrl, aiRatio, warn } }, stats, error }
   const [faithful, setFaithful] = useState({});
   const [faithfulOn, setFaithfulOn] = useState(true);
+  const [propsOpen, setPropsOpen] = useState(true); // 成果預覽：詳細資訊展開
   const [showAi, setShowAi] = useState(false);
   const blobUrls = useRef([]);
   useEffect(() => () => blobUrls.current.forEach((u) => URL.revokeObjectURL(u)), []);
@@ -456,7 +486,7 @@ export default function ImageStudioPage({ api }) {
     patchSub(pid, (st) => ({ ...st, loading: true, open: open || st.open }));
     try {
       const r = await api.imageStudio.layers(pid);
-      const runs = groupLayerRuns(r.layers);
+      const runs = groupLayerRuns(await cacheLayers(r.layers));
       patchSub(pid, (st) => ({ ...st, loading: false, runs, active: Math.min(st.active ?? 0, Math.max(0, runs.length - 1)) }));
       return runs;
     } catch (e) { patchSub(pid, (st) => ({ ...st, loading: false })); toast(`讀取子圖層失敗：${e.message}`, 'error'); return []; }
@@ -581,17 +611,16 @@ export default function ImageStudioPage({ api }) {
   };
   const source = current?.kind === 'cutout' ? jobs.find((j) => j.key === current.sourceKey) : null;
 
-  // 加星號保留／刪除（只對已保存的紀錄）
+  // 加入最愛／刪除（只對已保存的紀錄）
   const togglePin = async (j) => {
-    try { const r = await api.imageStudio.pin(j.historyId, !j.pinned); patchJob(j.key, { pinned: r.pinned }); toast(r.pinned ? '已加星號，不會自動刪除' : `已取消星號，${history.keepDays} 天後自動刪除`); }
+    try { const r = await api.imageStudio.pin(j.historyId, !j.pinned); patchJob(j.key, { pinned: r.pinned }); toast(r.pinned ? '已加入最愛，不會自動刪除' : `已移除最愛，${history.keepDays} 天後自動刪除`); }
     catch (e) { toast(e.message, 'error'); }
   };
   const removeSaved = async (j) => {
     setConfirmDelete(null);
-    try { await api.imageStudio.deleteImage(j.historyId); setJobs((x) => x.filter((y) => y.key !== j.key)); if (selected === j.key) setSelected(null); toast('已刪除'); }
+    try { await api.imageStudio.deleteImage(j.historyId); evict([j.historyId]); setJobs((x) => x.filter((y) => y.key !== j.key)); if (selected === j.key) setSelected(null); toast('已刪除'); }
     catch (e) { toast(e.message, 'error'); }
   };
-  const daysLeft = (j) => Math.max(0, Math.ceil((j.createdAt + history.keepDays * 864e5 - Date.now()) / 864e5));
   // 下載：先抓成檔案再存（簽名網址、Higgsfield 網址在不同網域，直接下載不會套用檔名）
   const download = async (j) => {
     if (!j?.imageUrl) return;
@@ -646,7 +675,6 @@ export default function ImageStudioPage({ api }) {
         <Box sx={{ p: 1, pl: 2, display: 'flex', alignItems: 'center', gap: 1 }}>
       <Box component="button" type="button" aria-label="展開輸入列" onClick={() => setComposer(false)}
         sx={{ flex: 1, minWidth: 0, textAlign: 'left', border: 0, bgcolor: 'transparent', cursor: 'text', font: 'inherit', fontSize: 15, py: 1, color: summary ? 'text.primary' : 'text.disabled', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', borderRadius: 1, '&:focus-visible': { outline: 2, outlineColor: (t) => t.palette.primary.main } }}>
-        <Typography component="span" fontSize={12.5} color="text.secondary" sx={{ mr: 1 }}>{mode === 'text' ? '文字生圖' : '延伸設計'}・{model.label}</Typography>
         {summary || (mode === 'text' ? '描述想要的畫面…' : '上傳角色參考圖並描述角色特徵…')}
       </Box>
       <IconButton size="small" aria-hidden tabIndex={-1} onClick={() => setComposer(false)}><KeyboardArrowUpIcon fontSize="small" /></IconButton>
@@ -752,7 +780,7 @@ export default function ImageStudioPage({ api }) {
         <Typography fontSize={15} fontWeight={700} sx={{ mr: 'auto' }}>生成紀錄{jobs.length ? `（${jobs.length}）` : ''}</Typography>
         <ToggleButtonGroup exclusive size="small" value={filter} onChange={(_, v) => v && setFilter(v)} aria-label="篩選" sx={{ '& .MuiToggleButton-root': { px: 1.25, py: 0.25, fontSize: 13 } }}>
           <ToggleButton value="all">全部</ToggleButton>
-          <ToggleButton value="pinned">已加星號</ToggleButton>
+          <ToggleButton value="pinned">最愛</ToggleButton>
         </ToggleButtonGroup>
         <ToggleButtonGroup exclusive size="small" value={density} onChange={(_, v) => v && setDensity(v)} aria-label="檢視大小" sx={{ '& .MuiToggleButton-root': { px: 0.75, py: 0.25 } }}>
           <ToggleButton value="lg" aria-label="大圖"><GridViewOutlined fontSize="small" /></ToggleButton>
@@ -767,12 +795,12 @@ export default function ImageStudioPage({ api }) {
               onClick={() => openDetail(j.key)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDetail(j.key); } }}
               sx={{ position: 'relative', aspectRatio: '1', borderRadius: 1.5, overflow: 'hidden', cursor: 'pointer', outline: 2, outlineOffset: -2, outlineColor: current?.key === j.key && showDetail ? (t) => t.palette.primary.main : 'transparent', bgcolor: 'grey.100', display: 'flex', alignItems: 'center', justifyContent: 'center',
                 '&:hover .is-tile-meta, &:focus-visible .is-tile-meta': { opacity: 1 }, '&:focus-visible': { outlineColor: (t) => t.palette.primary.main } }}>
-              {j.imageUrl ? <Box component="img" src={j.imageUrl} alt="" loading="lazy" sx={{ width: '100%', height: '100%', objectFit: j.kind === 'cutout' ? 'contain' : 'cover', transition: 'transform .2s', '@media (prefers-reduced-motion: no-preference)': { '[role=button]:hover > &': { transform: 'scale(1.03)' } } }} />
+              {j.imageUrl ? <CachedImg cacheId={j.historyId} thumb={480} src={j.imageUrl} alt="" loading="lazy" decoding="async" sx={{ width: '100%', height: '100%', objectFit: j.kind === 'cutout' ? 'contain' : 'cover', transition: 'transform .2s', '@media (prefers-reduced-motion: no-preference)': { '[role=button]:hover > &': { transform: 'scale(1.03)' } } }} />
                 : TERMINAL.includes(j.status) || j.status === 'error' ? <ImageOutlined sx={{ color: 'text.disabled' }} /> : <Stack alignItems="center" gap={0.75}><CircularProgress size={22} /><Typography fontSize={12} color="text.secondary">{STATUS_LABEL[j.status] || '生成中'}</Typography></Stack>}
               {j.imageUrl && (
                 <Box className="is-tile-meta" sx={{ position: 'absolute', left: 0, right: 0, bottom: 0, px: 1, pt: 3, pb: 0.75, color: '#fff', fontSize: 12, background: 'linear-gradient(transparent, rgba(0,0,0,.6))', opacity: 0, transition: 'opacity .15s', pointerEvents: 'none', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{j.model}</Box>
               )}
-              {j.pinned && <StarIcon aria-label="已加星號" sx={{ position: 'absolute', top: 4, right: 4, fontSize: 18, color: 'warning.main', filter: 'drop-shadow(0 0 2px #fff)' }} />}
+              {j.pinned && <FavoriteIcon aria-label="最愛" sx={{ position: 'absolute', top: 6, right: 6, fontSize: 18, color: '#fff', filter: 'drop-shadow(0 1px 2px rgba(0,0,0,.5))' }} />}
               {j.kind && j.kind !== 'gen' && <Chip size="small" label={j.kind === 'cutout' ? '去背' : '上傳'} sx={{ position: 'absolute', top: 5, left: 5, height: 19, fontSize: 11, bgcolor: 'rgba(255,255,255,.92)', '& .MuiChip-label': { px: 0.75 } }} />}
               {j.status !== 'completed' && (TERMINAL.includes(j.status) || j.status === 'error' || j.requestId) && (
                 <Chip size="small" label={STATUS_LABEL[j.status] || j.status} color={STATUS_COLOR[j.status] || 'default'}
@@ -782,10 +810,15 @@ export default function ImageStudioPage({ api }) {
             </Box>
           ))}
         </Box>
+      ) : history.loading && !jobs.length ? (
+        // 首次載入：先畫出格子骨架，避免空白
+        <Box aria-busy="true" aria-label="載入生成紀錄" data-testid="is-history-loading" sx={{ display: 'grid', gridTemplateColumns: { xs: `repeat(auto-fill, minmax(${density === 'lg' ? 150 : 96}px, 1fr))`, sm: `repeat(auto-fill, minmax(${density === 'lg' ? 200 : 128}px, 1fr))` }, gap: 1 }}>
+          {Array.from({ length: 8 }, (_, i) => <Skeleton key={i} variant="rectangular" animation="wave" sx={{ aspectRatio: '1', height: 'auto', borderRadius: 1.5 }} />)}
+        </Box>
       ) : (
         <Stack alignItems="center" justifyContent="center" gap={1} color="text.disabled" sx={{ minHeight: 280, border: 1, borderStyle: 'dashed', borderColor: 'divider', borderRadius: 2 }}>
           <ImageOutlined sx={{ fontSize: 48 }} />
-          <Typography fontSize={14}>{filter === 'pinned' && jobs.length ? '沒有加星號的圖' : history.loading ? '載入中…' : '生成的圖片會顯示在這裡'}</Typography>
+          <Typography fontSize={14}>{filter === 'pinned' && jobs.length ? '無圖片資料' : '生成的圖片會顯示在這裡'}</Typography>
         </Stack>
       )}
       {jobs.some((j) => j.error) && <Alert severity="warning" sx={{ mt: 1.5, py: 0, fontSize: 12.5 }}>{jobs.find((j) => j.error).error}</Alert>}
@@ -794,32 +827,41 @@ export default function ImageStudioPage({ api }) {
     </Box>
   );
 
-  // 檢視面板：工具列、大圖（或圖層疊合、去背對照）、圖層、圖片屬性
+  // 檢視面板（參考 Higgsfield 作品檢視）：標題列 → 大圖（右上角最愛／刪除）→ 操作 → 提示詞 → 詳細資訊 → 圖層
+  const kindLabel = current ? (current.kind === 'cutout' ? '去背結果' : current.kind === 'upload' ? '上傳的圖片' : current.mode === 'character' ? '延伸設計' : '文字生圖') : '';
+  const props = current ? (current.kind === 'cutout' || current.kind === 'upload'
+    ? [['類型', current.kind === 'cutout' ? '去背結果（透明 PNG）' : '使用者上傳'], ['處理', current.model], ...(current.input?.size ? [['尺寸', current.input.size]] : []), ['費用', current.estUsd != null ? usd(current.estUsd) : '—']]
+    : [['模式', current.mode === 'character' ? '延伸設計' : '文字生圖'], ['模型', current.model], ['比例', current.input.aspect_ratio || '預設'], ['解析度', current.input.resolution ? String(current.input.resolution).toUpperCase() : '預設'],
+      ['預估費用', current.estUsd != null ? usd(current.estUsd) : '—'], ['狀態', STATUS_LABEL[current.status] || current.status], ['Request ID', current.requestId || '—']])
+    .concat(current.createdAt ? [['建立時間', new Date(current.createdAt).toLocaleString('zh-TW', { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })]] : []) : [];
+  const promptText = current?.kind === 'gen' || current?.mode ? (current?.input?.prompt || '').trim() : '';
+  const overlayBtn = { width: 40, height: 40, color: '#fff', bgcolor: 'rgba(17,24,39,.55)', backdropFilter: 'blur(6px)', boxShadow: '0 2px 8px rgba(0,0,0,.18)', transition: 'background-color .15s, transform .15s',
+    '&:hover': { bgcolor: 'rgba(17,24,39,.75)' }, '&:active': { transform: 'scale(.94)' }, '&:focus-visible': { outline: 2, outlineColor: '#fff', outlineOffset: 2 }, '@media (prefers-reduced-motion: reduce)': { transition: 'none', '&:active': { transform: 'none' } } };
+  const card = { borderRadius: 1.5, border: 1, borderColor: 'divider', bgcolor: 'background.paper' };
+  const cardHead = (icon, title, extra) => (
+    <Stack direction="row" alignItems="center" gap={0.75} sx={{ px: 1.5, pt: 1.25, pb: 0.75, color: 'text.secondary' }}>
+      {icon}<Typography fontSize={12} fontWeight={700} letterSpacing=".04em" sx={{ flex: 1 }}>{title}</Typography>{extra}
+    </Stack>
+  );
+  const copyPrompt = async () => { try { await navigator.clipboard.writeText(promptText); toast('已複製提示詞'); } catch { toast('無法複製，請手動選取文字', 'warning'); } };
   const detail = current && (
     <Paper ref={canvasRef} variant="outlined" component="section" aria-label="成果預覽" sx={{ borderRadius: 2, p: 2, display: 'flex', flexDirection: 'column', gap: 1.5, '& > *': { flexShrink: 0 }, ...(isLg ? { position: 'sticky', top: 16, maxHeight: 'calc(100vh - 32px)', overflowY: 'auto', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } } : { border: 0, borderRadius: 0, minHeight: '100%' }) }}>
-      <Stack direction="row" alignItems="center" gap={0.25}>
-        <Typography fontSize={14} fontWeight={700} noWrap sx={{ mr: 'auto' }}>成果預覽</Typography>
-        <IconButton size="small" aria-label="關閉檢視" onClick={() => setDetailOpen(false)}><CloseIcon fontSize="small" /></IconButton>
+      <Stack direction="row" alignItems="center" gap={1.25}>
+        <Box sx={{ width: 36, height: 36, borderRadius: 1.5, flexShrink: 0, display: 'grid', placeItems: 'center', bgcolor: (t) => alpha(t.palette.primary.main, 0.1), color: 'primary.main' }}>
+          {current.kind === 'cutout' ? <ContentCutOutlined fontSize="small" /> : current.kind === 'upload' ? <UploadFileOutlined fontSize="small" /> : <AutoAwesomeOutlined fontSize="small" />}
+        </Box>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography fontSize={14} fontWeight={700} noWrap>成果預覽</Typography>
+          <Typography fontSize={12} color="text.secondary" noWrap>{kindLabel}{current.model ? `・${current.model}` : ''}</Typography>
+        </Box>
+        <IconButton size="small" aria-label="關閉檢視" onClick={() => setDetailOpen(false)} sx={{ bgcolor: 'grey.100', '&:hover': { bgcolor: 'grey.200' } }}><CloseIcon fontSize="small" /></IconButton>
       </Stack>
-      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 0.5, '& > span, & > button': { minWidth: 0 }, '& .MuiButton-root': { width: '100%', minWidth: 0, flexDirection: 'column', gap: 0.25, py: 0.75, fontSize: 12.5, bgcolor: 'grey.50', '&:hover': { bgcolor: 'grey.100' } }, '& .MuiButton-startIcon': { m: 0 } }}>
-        <Tooltip describeChild title={current.kind === 'cutout' ? '這張已經去背' : 'Recraft 去背・每次 US$0.01'}><span><Button size="small" startIcon={bgBusy ? <CircularProgress size={16} /> : <ContentCutOutlined />} disabled={!current.imageUrl || current.kind === 'cutout' || bgBusy} onClick={removeBg}>{bgBusy ? '去背中' : '去背'}</Button></span></Tooltip>
-        <Tooltip describeChild title="用 Nano Banana 3 拆成 3–6 層（背景＋各元素）"><span><Button size="small" startIcon={layerBusy ? <CircularProgress size={16} /> : <LayersOutlined />} disabled={!current.imageUrl || layerBusy} onClick={() => setLayerDialog({ split: 'scene', layers: 'auto', elements: '', image_size: '1K' })}>{layerBusy ? '拆分中' : '圖層'}</Button></span></Tooltip>
-        <Tooltip describeChild title="加入角色參考圖，繼續延伸設計"><span><Button size="small" startIcon={<ReplayOutlined />} disabled={!current.imageUrl} onClick={() => addAsRef(current)}>延伸</Button></span></Tooltip>
-        <Button size="small" startIcon={<FileDownloadOutlined />} disabled={!current.imageUrl} onClick={() => download(current)}>下載</Button>
-      </Box>
-      {(currentLayers?.items?.length > 0 || (current.kind === 'cutout' && source?.imageUrl && canvasView !== 'layers')) && (
-        <Stack gap={1}>
-          {currentLayers?.items?.length > 0 && (
-            <Segmented label="畫布顯示" fullWidth value={canvasView} onChange={setCanvasView} options={[['image', '原圖'], ['layers', `圖層（${currentLayers.items.length}）`]]} />
-          )}
-          {current.kind === 'cutout' && source?.imageUrl && canvasView !== 'layers' && (
-            <Segmented label="去背檢視方式" fullWidth value={view} onChange={setView} options={[['result', '去背結果'], ['compare', '與原圖對照']]} />
-          )}
-        </Stack>
+      {current.kind === 'cutout' && source?.imageUrl && !currentLayers?.items?.length && (
+        <Segmented label="去背檢視方式" fullWidth value={view} onChange={setView} options={[['result', '去背結果'], ['compare', '與原圖對照']]} />
       )}
-      <Box data-testid="is-canvas-frame" sx={{ borderRadius: 1.5, bgcolor: 'grey.50', display: 'flex', alignItems: 'center', justifyContent: 'center', p: 1.5, minHeight: 260,
+      <Box data-testid="is-canvas-frame" sx={{ position: 'relative', borderRadius: 1.5, bgcolor: 'grey.50', display: 'flex', alignItems: 'center', justifyContent: 'center', p: 1.5, minHeight: 260,
         backgroundImage: 'linear-gradient(45deg,#eee 25%,transparent 25%),linear-gradient(-45deg,#eee 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#eee 75%),linear-gradient(-45deg,transparent 75%,#eee 75%)', backgroundSize: '20px 20px', backgroundPosition: '0 0,0 10px,10px -10px,-10px 0' }}>
-        {canvasView === 'layers' && currentLayers?.items?.length ? (
+        {currentLayers?.items?.length ? (
           // 圖層疊合：第 0 層（背景）撐出尺寸，其餘圖層全畫布疊在上面；隱藏的圖層不顯示
           <Box sx={{ position: 'relative', maxWidth: '100%', lineHeight: 0 }} data-testid="is-layer-stack">
             {(() => {
@@ -852,12 +894,57 @@ export default function ImageStudioPage({ api }) {
             ))}
           </Box>
         ) : current?.imageUrl ? (
-          <Box component="img" src={current.imageUrl} alt={current.kind === 'cutout' ? '去背結果' : '生成成果'} data-testid="is-canvas-image" sx={{ maxWidth: '100%', maxHeight: { xs: '60vh', lg: '52vh' }, objectFit: 'contain', borderRadius: 1, boxShadow: current.kind === 'cutout' ? 0 : 1 }} />
+          <CachedImg cacheId={current.historyId} src={current.imageUrl} alt={current.kind === 'cutout' ? '去背結果' : '生成成果'} data-testid="is-canvas-image" sx={{ maxWidth: '100%', maxHeight: { xs: '60vh', lg: '52vh' }, objectFit: 'contain', borderRadius: 1, boxShadow: current.kind === 'cutout' ? 0 : 1 }} />
         ) : bgBusy || layerBusy || pendingCount ? (
           <Stack alignItems="center" gap={1.5}><CircularProgress /><Typography fontSize={14} color="text.secondary">{bgBusy ? '去背中…' : layerBusy ? '拆分圖層中，約需 30 秒到 2 分鐘' : '生成中，通常需要 10–60 秒'}</Typography></Stack>
         ) : (
           <Stack alignItems="center" gap={1} color="text.disabled"><ImageOutlined sx={{ fontSize: 48 }} /><Typography fontSize={14}>生成的圖片會顯示在這裡</Typography></Stack>
         )}
+        {current.historyId && (
+          // 右上角：加入最愛、刪除（深色半透明圓鈕，任何底色都看得清楚）
+          <Stack gap={1} data-testid="is-saved-actions" sx={{ position: 'absolute', top: 10, right: 10, zIndex: 2 }}>
+            <Tooltip placement="left" title={current.pinned ? '移除最愛' : `加入最愛（不會在 ${history.keepDays} 天後自動刪除）`}>
+              <IconButton aria-label={current.pinned ? '移除最愛' : '加入最愛'} aria-pressed={!!current.pinned} onClick={() => togglePin(current)} sx={overlayBtn}>
+                {current.pinned ? <FavoriteIcon sx={{ fontSize: 20, color: '#ff5a7a' }} /> : <FavoriteBorderIcon sx={{ fontSize: 20 }} />}
+              </IconButton>
+            </Tooltip>
+            <Tooltip placement="left" title="刪除這張圖"><IconButton aria-label="刪除這張圖" onClick={() => setConfirmDelete(current)} sx={overlayBtn}><DeleteOutline sx={{ fontSize: 20 }} /></IconButton></Tooltip>
+          </Stack>
+        )}
+      </Box>
+      <Stack gap={1}>
+        <Tooltip describeChild title="加入角色參考圖，繼續延伸設計"><span><Button fullWidth variant="contained" size="large" startIcon={<ReplayOutlined />} disabled={!current.imageUrl} onClick={() => addAsRef(current)} sx={{ borderRadius: 2, py: 1 }}>延伸</Button></span></Tooltip>
+        <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1, '& > span': { minWidth: 0 }, '& .MuiButton-root': { width: '100%', minWidth: 0, borderRadius: 2, borderColor: 'divider', color: 'text.primary', '&:hover': { borderColor: 'text.secondary', bgcolor: 'grey.50' } } }}>
+          <Tooltip describeChild title={current.kind === 'cutout' ? '這張已經去背' : 'Recraft 去背・每次 US$0.01'}><span><Button variant="outlined" startIcon={bgBusy ? <CircularProgress size={16} /> : <ContentCutOutlined />} disabled={!current.imageUrl || current.kind === 'cutout' || bgBusy} onClick={removeBg}>{bgBusy ? '去背中' : '去背'}</Button></span></Tooltip>
+          <Tooltip describeChild title="用 Nano Banana 3 拆成 3–6 層（背景＋各元素）"><span><Button variant="outlined" startIcon={layerBusy ? <CircularProgress size={16} /> : <LayersOutlined />} disabled={!current.imageUrl || layerBusy} onClick={() => setLayerDialog({ split: 'scene', layers: 'auto', elements: '', image_size: '1K' })}>{layerBusy ? '拆分中' : '圖層'}</Button></span></Tooltip>
+          <span><Button variant="outlined" startIcon={<FileDownloadOutlined />} disabled={!current.imageUrl} onClick={() => download(current)}>下載</Button></span>
+        </Box>
+      </Stack>
+      {promptText && (
+        <Box sx={card} data-testid="is-prompt">
+          {cardHead(<NotesOutlined sx={{ fontSize: 16 }} />, '提示詞', <Button size="small" variant="outlined" color="inherit" startIcon={<ContentCopyOutlined sx={{ fontSize: '14px !important' }} />} onClick={copyPrompt} sx={{ py: 0, minHeight: 26, fontSize: 12, borderColor: 'divider', color: 'text.primary' }}>複製</Button>)}
+          <Box sx={{ mx: 1, mb: 1, px: 1, py: 0.75, borderRadius: 1, bgcolor: 'grey.50' }}>
+            <Typography ref={promptBox} fontSize={13} lineHeight={1.6} sx={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', ...(promptOpen ? {} : { display: '-webkit-box', WebkitLineClamp: 4, WebkitBoxOrient: 'vertical', overflow: 'hidden' }) }}>{promptText}</Typography>
+            {(promptClamped || promptOpen) && (
+              <Button size="small" color="inherit" onClick={() => setPromptOpen((v) => !v)} endIcon={<KeyboardArrowDownIcon sx={{ transform: promptOpen ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />} sx={{ mt: 0.25, px: 0.5, minWidth: 0, fontSize: 12, color: 'text.secondary' }}>{promptOpen ? '收合' : '展開全部'}</Button>
+            )}
+          </Box>
+        </Box>
+      )}
+      <Box sx={card}>
+        <Box component="button" type="button" aria-expanded={propsOpen} onClick={() => setPropsOpen((v) => !v)} sx={{ width: '100%', border: 0, bgcolor: 'transparent', p: 0, font: 'inherit', cursor: 'pointer', textAlign: 'left', borderRadius: 1.5, '&:focus-visible': { outline: 2, outlineColor: (t) => t.palette.primary.main } }}>
+          {cardHead(<InfoOutlined sx={{ fontSize: 16 }} />, '詳細資訊', <KeyboardArrowDownIcon fontSize="small" sx={{ transform: propsOpen ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />)}
+        </Box>
+        <Collapse in={propsOpen} timeout={motionMs}>
+          <Box component="dl" m={0} data-testid="is-props" sx={{ mx: 1, mb: 1, px: 1, py: 0.5, borderRadius: 1, bgcolor: 'grey.50', fontSize: 13 }}>
+            {props.map(([k, v]) => (
+              <Stack key={k} direction="row" gap={1.5} sx={{ py: 0.625, '& + &': { borderTop: 1, borderColor: 'divider' } }}>
+                <Box component="dt" sx={{ color: 'text.secondary', flexShrink: 0 }}>{k}</Box>
+                <Box component="dd" m={0} sx={{ flex: 1, textAlign: 'right', fontWeight: 500, wordBreak: 'break-all' }}>{v}</Box>
+              </Stack>
+            ))}
+          </Box>
+        </Collapse>
       </Box>
       <Divider />
         <Section title={`圖層${currentLayers?.items?.length ? `（${currentLayers.items.length}）` : ''}`}
@@ -872,7 +959,7 @@ export default function ImageStudioPage({ api }) {
           {currentLayers?.loading ? <CircularProgress size={16} />
               : currentLayers?.items?.length ? (
                 <Stack gap={1}>
-                  <Box data-testid="is-faithful" sx={{ p: 1.25, borderRadius: 1.5, bgcolor: 'grey.50', border: 1, borderColor: 'divider' }}>
+                  <Box data-testid="is-faithful" data-status={fr?.status || 'running'} data-restore={fr?.status === 'done' ? fr.stats.restore : undefined} data-ai-ratio={fr?.status === 'done' ? fr.stats.aiRatio : undefined} sx={{ p: 1.25, borderRadius: 1.5, bgcolor: 'grey.50', border: 1, borderColor: 'divider' }}>
                     {!fr || fr.status === 'running' ? (
                       <Stack direction="row" alignItems="center" gap={1}><CircularProgress size={14} /><Typography fontSize={12.5} color="text.secondary">像素保真合成中…（看得到的部分換回原圖像素）</Typography></Stack>
                     ) : fr.status === 'error' ? (
@@ -881,11 +968,8 @@ export default function ImageStudioPage({ api }) {
                       <Stack gap={0.75}>
                         <Stack direction="row" flexWrap="wrap" columnGap={2} rowGap={0} sx={{ '& .MuiFormControlLabel-label': { fontSize: 12.5 } }}>
                           <FormControlLabel control={<Switch size="small" checked={faithfulOn} onChange={(e) => setFaithfulOn(e.target.checked)} />} label="使用原圖像素" />
-                          <FormControlLabel control={<Switch size="small" checked={showAi && faithfulOn} disabled={!faithfulOn} onChange={(e) => { setShowAi(e.target.checked); if (e.target.checked) setCanvasView('layers'); }} />} label="標示 AI 補全" />
+                          <FormControlLabel control={<Switch size="small" checked={showAi && faithfulOn} disabled={!faithfulOn} onChange={(e) => { setShowAi(e.target.checked); }} />} label="標示 AI 補全" />
                         </Stack>
-                        <Typography fontSize={12} color="text.secondary">
-                          {faithfulOn ? `看得到的部分使用原圖像素・AI 補全 ${(fr.stats.aiRatio * 100).toFixed(1)}%・疊回還原度 ${fr.stats.restore}%` : '目前顯示 AI 原始圖層（未換回原圖像素）'}
-                        </Typography>
                         {faithfulOn && (fr.stats.layers.some((x) => x.warn) || fr.stats.accuracy < 90) && (
                           <Typography fontSize={12} color="warning.main">標示 ⚠ 的圖層與原圖對不上，可能錯位（對位準確度 {fr.stats.accuracy}%）。可重新拆分或改用 2K。</Typography>
                         )}
@@ -893,13 +977,13 @@ export default function ImageStudioPage({ api }) {
                     )}
                   </Box>
                   {currentLayers.runs.length > 1 && (
-                    <Select label="拆分紀錄" value={String(currentLayers.active ?? 0)} onChange={(v) => { setLayers((x) => ({ ...x, [current.key]: { ...x[current.key], active: Number(v) } })); setCanvasView('layers'); }}
+                    <Select label="拆分紀錄" value={String(currentLayers.active ?? 0)} onChange={(v) => { setLayers((x) => ({ ...x, [current.key]: { ...x[current.key], active: Number(v) } })); }}
                       options={currentLayers.runs.map((r, i) => [String(i), `${i === 0 ? '最新' : `前 ${i} 次`}${r.createdAt ? `・${new Date(r.createdAt).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}` : ''}・${r.items.length} 層`])} />
                   )}
                   {/* 面板由上到下＝最上層到最下層（與 items 相反）；拖拉把手或鍵盤（空白鍵拿起、↑↓ 移動、空白鍵放下）調整順序 */}
                   <Stack gap={0.75} data-testid="is-layers">
                     <SortableList items={[...currentLayers.items].reverse().map((l) => ({ ...l, id: layerKey(l) }))}
-                      onReorder={(list) => { updateLayers(() => [...list].reverse()); setCanvasView('layers'); }}
+                      onReorder={(list) => { updateLayers(() => [...list].reverse()); }}
                       renderItem={(l, handle) => {
                         const st = sub[l.id]; const kids = subItems(l.id); const canExpand = l.hasChildren || st?.runs?.length;
                         const anyNested = currentLayers.items.some((x) => x.hasChildren || sub[x.id]?.runs?.length); // 有任一層可展開時，其他層保留箭頭位置讓縮圖對齊
@@ -927,7 +1011,7 @@ export default function ImageStudioPage({ api }) {
                                 <Tooltip describeChild title="把這一層再拆成更細的圖層"><span><IconButton size="small" aria-label={`再次拆解${layerName(l)}`} disabled={layerBusy} sx={{ color: 'text.secondary' }}
                                   onClick={() => setLayerDialog({ split: 'scene', layers: 'auto', elements: '', image_size: '1K', target: { parentId: l.id, name: layerName(l), url: displayUrl(l) } })}><CallSplitOutlined fontSize="small" /></IconButton></span></Tooltip>
                               )}
-                              <IconButton size="small" aria-label={`${l.visible ? '隱藏' : '顯示'}${layerName(l)}`} onClick={() => { toggleLayer(l.id); setCanvasView('layers'); }}>{l.visible ? <VisibilityOutlined fontSize="small" /> : <VisibilityOffOutlined fontSize="small" />}</IconButton>
+                              <IconButton size="small" aria-label={`${l.visible ? '隱藏' : '顯示'}${layerName(l)}`} onClick={() => { toggleLayer(l.id); }}>{l.visible ? <VisibilityOutlined fontSize="small" /> : <VisibilityOffOutlined fontSize="small" />}</IconButton>
                               <IconButton size="small" aria-label={`下載${layerName(l)}`} onClick={() => download({ imageUrl: displayUrl(l), kind: 'layer', index: l.index, createdAt: current.createdAt })}><FileDownloadOutlined fontSize="small" /></IconButton>
                             </Stack>
                             {st?.open && (
@@ -935,7 +1019,7 @@ export default function ImageStudioPage({ api }) {
                                 {st.loading ? <CircularProgress size={14} /> : kids.length ? (
                                   <Stack gap={0.5}>
                                     <Stack direction="row" alignItems="center" columnGap={1} flexWrap="wrap" sx={{ '& .MuiFormControlLabel-label': { fontSize: 12 } }}>
-                                      <FormControlLabel control={<Switch size="small" checked={!!st.replace} onChange={(e) => { patchSub(l.id, (x) => ({ ...x, replace: e.target.checked })); setCanvasView('layers'); }} />} label="以子圖層取代" />
+                                      <FormControlLabel control={<Switch size="small" checked={!!st.replace} onChange={(e) => { patchSub(l.id, (x) => ({ ...x, replace: e.target.checked })); }} />} label="以子圖層取代" />
                                       {subFr(l.id)?.status === 'running' && <Stack direction="row" alignItems="center" gap={0.5}><CircularProgress size={12} /><Typography fontSize={11.5} color="text.secondary">合成中</Typography></Stack>}
                                       {st.runs.length > 1 && (
                                         <Box sx={{ minWidth: 150, flex: 1 }}><Select label="子圖層拆分紀錄" value={String(st.active ?? 0)} onChange={(v) => patchSub(l.id, (x) => ({ ...x, active: Number(v) }))}
@@ -953,7 +1037,7 @@ export default function ImageStudioPage({ api }) {
                                           {c.id && renaming?.id !== c.id && (
                                             <IconButton size="small" aria-label={`重新命名${full}`} onClick={() => setRenaming({ id: c.id, value: layerName(c) })} sx={{ color: 'text.secondary' }}><EditOutlined fontSize="small" /></IconButton>
                                           )}
-                                          <IconButton size="small" aria-label={`${c.visible ? '隱藏' : '顯示'}${full}`} onClick={() => { patchLayer(c.id, (x) => ({ ...x, visible: !x.visible })); setCanvasView('layers'); }}>{c.visible ? <VisibilityOutlined fontSize="small" /> : <VisibilityOffOutlined fontSize="small" />}</IconButton>
+                                          <IconButton size="small" aria-label={`${c.visible ? '隱藏' : '顯示'}${full}`} onClick={() => { patchLayer(c.id, (x) => ({ ...x, visible: !x.visible })); }}>{c.visible ? <VisibilityOutlined fontSize="small" /> : <VisibilityOffOutlined fontSize="small" />}</IconButton>
                                           <IconButton size="small" aria-label={`下載${full}`} onClick={() => download({ imageUrl: displaySubUrl(l.id, c), kind: 'layer', index: c.index, createdAt: current.createdAt })}><FileDownloadOutlined fontSize="small" /></IconButton>
                                         </Stack>
                                       );
@@ -969,34 +1053,12 @@ export default function ImageStudioPage({ api }) {
                 </Stack>
               ) : !layerJob && <Typography fontSize={13} color="text.disabled">{current?.imageUrl ? '按「圖層」把這張圖拆成背景與各元素（3–6 層）' : '選擇圖片後可拆分圖層'}</Typography>}
         </Section>
-      <Divider />
-        <Section title="圖片屬性">
-          {current ? (
-            <Stack gap={0.75} sx={{ fontSize: 13, '& dt': { color: 'text.secondary' } }} component="dl" m={0} data-testid="is-props">
-              {(current.kind === 'cutout' || current.kind === 'upload'
-                ? [['類型', current.kind === 'cutout' ? '去背結果（透明 PNG）' : '使用者上傳'], ['處理', current.model], ...(current.input?.size ? [['尺寸', current.input.size]] : []), ['費用', current.estUsd != null ? usd(current.estUsd) : '—']]
-                : [['模式', current.mode === 'character' ? '延伸設計' : '文字生圖'], ['模型', current.model], ['比例', current.input.aspect_ratio || '預設'], ['解析度', current.input.resolution ? String(current.input.resolution).toUpperCase() : '預設'],
-                  ['預估費用', current.estUsd != null ? usd(current.estUsd) : '—'], ['狀態', STATUS_LABEL[current.status] || current.status], ['Request ID', current.requestId || '—']]).map(([k, v]) => (
-                <Stack key={k} direction="row" gap={1}><Box component="dt" sx={{ width: 72, flexShrink: 0 }}>{k}</Box><Box component="dd" m={0} sx={{ wordBreak: 'break-all' }}>{v}</Box></Stack>
-              ))}
-            </Stack>
-          ) : <Typography fontSize={13} color="text.disabled">尚未選擇圖片</Typography>}
-          {current?.historyId && (
-            <Stack direction="row" alignItems="center" gap={1} mt={1.5} data-testid="is-saved-actions">
-              <Typography fontSize={12.5} color="text.secondary" sx={{ flex: 1 }}>{current.pinned ? '已加星號保留' : `保存中・剩 ${daysLeft(current)} 天`}</Typography>
-              <Tooltip title={current.pinned ? '取消星號' : `加星號保留（不會在 ${history.keepDays} 天後刪除）`}>
-                <IconButton size="small" aria-label={current.pinned ? '取消星號' : '加星號保留'} onClick={() => togglePin(current)} color={current.pinned ? 'warning' : 'default'}>{current.pinned ? <StarIcon fontSize="small" /> : <StarBorderIcon fontSize="small" />}</IconButton>
-              </Tooltip>
-              <Tooltip title="刪除這張圖"><IconButton size="small" aria-label="刪除這張圖" onClick={() => setConfirmDelete(current)}><DeleteOutline fontSize="small" /></IconButton></Tooltip>
-            </Stack>
-          )}
-        </Section>
     </Paper>
   );
 
   return (
     <Box sx={{ flex: 1, overflow: 'auto', display: 'flex', flexDirection: 'column' }}>
-      <PageHeader crumbs={[{ label: 'AI工具' }, { label: 'AI 圖像工作室' }]} title="AI 圖像工作室" subtitle="以 Higgsfield 生成圖片與延伸角色設計；圖片會傳送到 Higgsfield 處理。" />
+      <PageHeader crumbs={[{ label: 'AI工具' }, { label: 'AI 圖像工作室' }]} title="AI 圖像工作室" />
       {/* 版面撐滿頁面高度：圖片少時生成控制面板仍在畫面底部，捲動時吸附在底部 */}
       <Box sx={{ flex: '1 0 auto', px: { xs: 1.5, sm: 2, md: 3 }, pb: { xs: 2, md: 3 }, display: 'grid', gap: 2.5, gridTemplateColumns: { xs: '1fr', lg: showDetail ? 'minmax(0, 1fr) 400px' : '1fr' }, alignItems: 'start' }}>
         <Stack gap={2} sx={{ minWidth: 0, alignSelf: 'stretch' }}>

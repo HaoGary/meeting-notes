@@ -260,7 +260,7 @@ test('AI 圖像工作室：生成紀錄重新整理後仍在；可加星號保�
   await page.getByRole('button', { name: '生成 2 張' }).click();
   await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(2, { timeout: 15_000 });
   await expect(page.getByTestId('is-history').getByText(/排隊中|生成中/)).toHaveCount(0, { timeout: 15_000 }); // 完成後才會存進紀錄
-  await expect(page.getByTestId('is-saved-actions')).toContainText('保存中・剩 30 天');
+  await expect(page.getByRole('button', { name: '加入最愛' })).toBeVisible(); // 已保存：圖片右上角有最愛、刪除
   await page.getByRole('button', { name: '去背', exact: true }).click();
   await expect(page.getByTestId('is-compare')).toBeVisible();
   await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(3);
@@ -271,13 +271,13 @@ test('AI 圖像工作室：生成紀錄重新整理後仍在；可加星號保�
   await expect(page.getByTestId('is-props')).toContainText('去背結果');
   await page.getByRole('button', { name: '與原圖對照' }).click();
   await expect(page.getByTestId('is-compare')).toBeVisible();
-  // 加星號保留 → 重新整理後仍是保留
+  // 加入最愛 → 重新整理後仍是最愛
   await page.getByTestId('is-history').getByRole('button').nth(1).click();
   await expect(page.getByTestId('is-props')).toContainText('Muse Image 2.0');
-  await page.getByRole('button', { name: '加星號保留' }).click();
-  await expect(page.getByTestId('is-saved-actions')).toContainText('已加星號保留');
+  await page.getByRole('button', { name: '加入最愛' }).click();
+  await expect(page.getByRole('button', { name: '移除最愛' })).toHaveAttribute('aria-pressed', 'true');
   await page.reload();
-  await expect(page.getByLabel('已加星號')).toHaveCount(1);
+  await expect(page.getByTestId('is-history').getByLabel('最愛')).toHaveCount(1);
   // 刪除：先確認，取消不刪
   await page.getByTestId('is-history').getByRole('button').last().click();
   await page.getByRole('button', { name: '刪除這張圖' }).click();
@@ -312,7 +312,7 @@ test('AI 圖像工作室：只看得到自己的生成紀錄；超過 30 天未�
   });
   await page.reload();
   await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(2); // 自己剛生成的＋加星號的舊圖
-  await expect(page.getByLabel('已加星號')).toHaveCount(1);
+  await expect(page.getByTestId('is-history').getByLabel('最愛')).toHaveCount(1);
   errors.assertNone();
 });
 
@@ -342,7 +342,7 @@ test('AI 圖像工作室：圖層拆分（預估費用、疊合預覽、個別�
   // 結果：右側 4 層（背景＋3），畫布切到圖層疊合
   await expect(page.getByTestId('is-layers').locator('img')).toHaveCount(4, { timeout: 10_000 });
   await expect(page.getByTestId('is-layer-stack')).toBeVisible();
-  await expect(page.getByRole('button', { name: '圖層（4）' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('group', { name: '畫布顯示' })).toHaveCount(0); // 不需要原圖／圖層切換：有圖層就顯示疊合
   await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(1); // 圖層不列在生成紀錄格子
   // 隱藏圖層 2
   await page.getByRole('button', { name: '隱藏圖層 2' }).click();
@@ -384,7 +384,6 @@ test('AI 圖像工作室：同一張圖拆多次時只顯示一次的圖層（�
   // 只顯示最新一次的 4 層，不會累積成 7 層
   const panel = page.getByTestId('is-layers');
   await expect(panel.locator('img')).toHaveCount(4, { timeout: 10_000 });
-  await expect(page.getByRole('button', { name: '圖層（4）' })).toBeVisible();
   // 切換到上一次拆分
   const runSel = page.getByRole('combobox', { name: /^拆分紀錄/ });
   await runSel.click();
@@ -407,7 +406,8 @@ test('AI 圖像工作室：同一張圖拆多次時只顯示一次的圖層（�
   await page.getByRole('button', { name: '拖拉排序：圖層 1' }).focus();
   for (const k of ['Space', 'ArrowUp', 'Space']) { await page.keyboard.press(k); await page.waitForTimeout(250); }
   await expect.poll(names).toEqual(['圖層 3', '圖層 1', '圖層 2', '背景']);
-  // 滑鼠拖拉：背景拖到最上面
+  // 滑鼠拖拉：背景拖到最上面（面板較長，先把圖層清單捲到畫面中）
+  await page.getByRole('button', { name: '拖拉排序：背景' }).scrollIntoViewIfNeeded();
   const a = await page.getByRole('button', { name: '拖拉排序：背景' }).boundingBox();
   const b = await page.getByRole('button', { name: '拖拉排序：圖層 3' }).boundingBox();
   await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2); await page.mouse.down();
@@ -437,11 +437,14 @@ test('AI 圖像工作室（新版面）：底部輸入列可 Ctrl+Enter 生成�
   const tiles = page.getByTestId('is-history').getByRole('button');
   await expect(tiles).toHaveCount(2);
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('meeting-notes-preview-db-v6')).imageStudioImages.length), { timeout: 15_000 }).toBe(2);
-  // 加星號後篩選
-  await page.getByRole('button', { name: '加星號保留' }).click();
-  await expect(page.getByRole('button', { name: '取消星號' })).toBeVisible();
-  await page.getByRole('button', { name: '已加星號', exact: true }).click();
+  // 加入最愛後篩選
+  await page.getByRole('button', { name: '加入最愛' }).click();
+  await expect(page.getByRole('button', { name: '移除最愛' })).toBeVisible();
+  await page.getByRole('button', { name: '最愛', exact: true }).click();
   await expect(tiles).toHaveCount(1);
+  await page.getByRole('button', { name: '移除最愛' }).click();
+  await expect(tiles).toHaveCount(0);
+  await expect(page.getByText('無圖片資料')).toBeVisible(); // 最愛沒有圖時的文案
   await page.getByRole('button', { name: '全部', exact: true }).click();
   await expect(tiles).toHaveCount(2);
   // 大小圖
@@ -522,18 +525,15 @@ test('AI 圖像工作室：角色設定收在一個按鈕（動作、表情、�
   const tops = await page.getByRole('region', { name: '生成設定' }).locator('[aria-label="AI 模型"], [aria-label="生成數量"]').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
   const chipTop = Math.round((await chip.boundingBox()).y);
   expect(Math.max(...tops, chipTop) - Math.min(...tops, chipTop)).toBeLessThan(12);
-  // 直式圖拆圖層後：原圖／圖層切換按鈕沒有被圖片蓋住，可來回切換
+  // 直式圖拆圖層後：圖層疊合不會蓋住右上角按鈕與下方操作
   const tall = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 800; c.height = 1400; const g = c.getContext('2d'); g.fillStyle = '#39f'; g.fillRect(0, 0, 800, 1400); return c.toDataURL('image/png'); });
   await page.locator('input[type=file]:not([multiple])').last().setInputFiles({ name: 't.png', mimeType: 'image/png', buffer: Buffer.from(tall.split(',')[1], 'base64') });
   await page.getByRole('button', { name: '圖層', exact: true }).click();
   await page.getByRole('dialog', { name: '拆分圖層' }).getByRole('button', { name: '開始拆分' }).click();
   await expect(page.getByTestId('is-layer-stack')).toBeVisible({ timeout: 10_000 });
-  for (let k = 0; k < 2; k++) {
-    await page.getByRole('button', { name: '原圖', exact: true }).click({ trial: false, timeout: 3000 });
-    await expect(page.getByTestId('is-canvas-image')).toBeVisible();
-    await page.getByRole('button', { name: /^圖層（\d）$/ }).click({ timeout: 3000 });
-    await expect(page.getByTestId('is-layer-stack')).toBeVisible();
-  }
+  await page.getByRole('button', { name: '下載', exact: true }).click({ trial: true, timeout: 3000 }); // trial：確認按得到（沒有被圖片蓋住）
+  const frame = await page.getByTestId('is-canvas-frame').boundingBox(); const stack = await page.getByTestId('is-layer-stack').boundingBox();
+  expect(stack.y + stack.height).toBeLessThanOrEqual(frame.y + frame.height + 1);
   errors.assertNone();
 });
 
@@ -677,7 +677,8 @@ test('AI 圖像工作室：智慧拆圖層 — AI 辨識元素並帶入設定（
   // 匯出用手動名稱
   const [dz] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '下載 ZIP' }).click()]);
   expect(Object.keys(unzipSync(await readDownload(dz))).sort()).toEqual(['01_背景.png', '02_圖層 1.png', '03_帽子.png', '04_圖層 3.png', 'layers.json']);
-  // 重新整理：名稱從伺服器讀回
+  // 重新整理：名稱從伺服器讀回（先等最後一次改名存進伺服器：改名依序送出，每次約 0.1 秒）
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('meeting-notes-preview-db-v6')).imageStudioImages.filter((x) => x.kind === 'layer').map((x) => x.params?.name ?? null).filter(Boolean))).toEqual(['帽子']);
   await page.reload();
   await page.getByTestId('is-history').getByRole('button').first().click();
   await expect.poll(names).toEqual(['圖層 3', '帽子', '圖層 1', '背景']);
@@ -746,23 +747,15 @@ test('AI 圖像工作室：生成控制面板固定在畫面底部（圖片少�
   await page.getByRole('button', { name: '文字生圖' }).click();
   await expect.poll(() => modeThumb.evaluate((e) => e.getBoundingClientRect().x)).toBeGreaterThan(x0 + 20);
   expect(await modeThumb.evaluate((e) => parseFloat(getComputedStyle(e).transitionDuration) > 0)).toBe(true);
-  // 拆圖層後：原圖／圖層切換滿版均分
+  // 拆圖層後：不需要原圖／圖層切換，畫布直接顯示圖層疊合
   await page.getByLabel('提示詞').fill('海報');
   await page.getByRole('button', { name: /^生成/ }).click();
   await expect(page.getByTestId('is-saved-actions')).toBeVisible({ timeout: 15_000 });
   await page.getByRole('button', { name: '圖層', exact: true }).click();
   await page.getByRole('dialog', { name: '拆分圖層' }).getByRole('button', { name: '開始拆分' }).click();
-  const seg = page.getByRole('group', { name: '畫布顯示' });
-  await expect(seg).toBeVisible({ timeout: 10_000 });
-  const [g, a, b] = await Promise.all([seg.boundingBox(), page.getByRole('button', { name: '原圖', exact: true }).boundingBox(), page.getByRole('button', { name: /^圖層（\d）$/ }).boundingBox()]);
-  const panel = await page.getByRole('region', { name: '成果預覽' }).boundingBox();
-  expect(g.width).toBeGreaterThan(panel.width - 40); // 滿版
-  expect(Math.abs(a.width - b.width)).toBeLessThanOrEqual(1); // 均分
-  const thumb = seg.getByTestId('seg-thumb');
-  const t1 = await thumb.evaluate((e) => e.getBoundingClientRect().x);
-  await page.getByRole('button', { name: '原圖', exact: true }).click();
-  await expect.poll(() => thumb.evaluate((e) => e.getBoundingClientRect().x)).toBeLessThan(t1 - 20);
-  await expect(page.getByRole('button', { name: '原圖', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('is-layer-stack')).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole('group', { name: '畫布顯示' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '原圖', exact: true })).toHaveCount(0);
   errors.assertNone();
 });
 
@@ -778,10 +771,10 @@ test('AI 圖像工作室：智慧拆圖層 — 像素保真合成（看得到的
   await page.getByRole('button', { name: '圖層', exact: true }).click();
   await page.getByRole('dialog', { name: '拆分圖層' }).getByRole('button', { name: '開始拆分' }).click();
   const info = page.getByTestId('is-faithful');
-  await expect(info).toContainText('疊回還原度', { timeout: 20_000 });
-  const restore = Number((await info.textContent()).match(/疊回還原度\s*([\d.]+)%/)[1]);
-  expect(restore).toBeGreaterThanOrEqual(99);
-  expect(Number((await info.textContent()).match(/AI 補全\s*([\d.]+)%/)[1])).toBeGreaterThan(0);
+  await expect(info).toHaveAttribute('data-status', 'done', { timeout: 20_000 });
+  expect(Number(await info.getAttribute('data-restore'))).toBeGreaterThanOrEqual(99);
+  expect(Number(await info.getAttribute('data-ai-ratio'))).toBeGreaterThan(0);
+  await expect(info).not.toContainText('疊回還原度'); // 不顯示統計文字（數值只作檢查用）
   await expect(info).not.toContainText('可能錯位');
   // 疊合畫布顯示保真後的圖層
   const stackSrcs = () => page.getByTestId('is-layer-stack').locator('img').evaluateAll((els) => els.map((e) => e.getAttribute('src').slice(0, 5)));
@@ -830,7 +823,7 @@ test('AI 圖像工作室：智慧拆圖層 — 單一圖層再次拆解：子圖
   await expect(page.getByTestId('is-saved-actions')).toBeVisible({ timeout: 15_000 });
   await page.getByRole('button', { name: '圖層', exact: true }).click();
   await page.getByRole('dialog', { name: '拆分圖層' }).getByRole('button', { name: '開始拆分' }).click();
-  await expect(page.getByTestId('is-faithful')).toContainText('疊回還原度', { timeout: 20_000 });
+  await expect(page.getByTestId('is-faithful')).toHaveAttribute('data-status', 'done', { timeout: 20_000 });
   // 再次拆解「圖層 2」
   await page.getByRole('button', { name: '再次拆解圖層 2' }).click();
   const dlg = page.getByRole('dialog', { name: '再次拆解「圖層 2」' });
@@ -896,7 +889,50 @@ test('AI 圖像工作室：智慧拆圖層 — 處理進度分階段顯示（拆
   await job.getByRole('button', { name: '重試' }).click();
   await expect(job.getByTestId('job-stage-decompose')).toHaveAttribute('data-status', 'running');
   await expect(page.getByTestId('is-layers').locator('img')).toHaveCount(5, { timeout: 15_000 }); // 沿用 5 層的設定
-  await expect(page.getByTestId('is-faithful')).toContainText('疊回還原度', { timeout: 20_000 });
+  await expect(page.getByTestId('is-faithful')).toHaveAttribute('data-status', 'done', { timeout: 20_000 });
   await expect(page.getByTestId('is-layer-job')).toHaveCount(0); // 全部完成後收起
+  errors.assertNone();
+});
+
+test('AI 圖像工作室：成果預覽版面 — 圖片右上角最愛／刪除、提示詞可複製與展開、詳細資訊可收合；移除說明文字與保存天數；收合輸入列不顯示模式與模型', async ({ page, context }) => {
+  const errors = trackErrors(page);
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await login(page, 'image-studio');
+  await expect(page.getByText('圖片會傳送到 Higgsfield 處理')).toHaveCount(0); // 頁首說明已移除
+  await page.getByRole('button', { name: '文字生圖' }).click();
+  const longPrompt = '超廣角電影感鏡頭，極低角度仰拍。黃昏的沙漠中，一顆巨大的裂開月亮懸在低空，金色鷹架包覆著裂縫，數千名工人在繩索平台上縫補，前景是提燈的旅人與長長的隊伍，電影感超廣角鏡頭，霧氣與塵土，暖金與青綠對比，細緻材質、體積光、薄霧層次、地平線微微彎曲、旅人披風隨風飄動、沙丘上留下長長的腳印與燈光反射';
+  await page.getByLabel('提示詞').fill(longPrompt);
+  await page.getByRole('button', { name: /^生成/ }).click();
+  await expect(page.getByTestId('is-saved-actions')).toBeVisible({ timeout: 15_000 });
+  const panel = page.getByRole('region', { name: '成果預覽' });
+  await expect(panel).not.toContainText('保存中');
+  // 最愛、刪除在圖片框右上角
+  const frame = await page.getByTestId('is-canvas-frame').boundingBox();
+  const fav = await page.getByRole('button', { name: '加入最愛' }).boundingBox();
+  const del = await page.getByRole('button', { name: '刪除這張圖' }).boundingBox();
+  expect(fav.x + fav.width).toBeGreaterThan(frame.x + frame.width - 24);
+  expect(fav.y).toBeLessThan(frame.y + 24);
+  expect(del.y).toBeGreaterThan(fav.y + fav.height - 1); // 垂直排列
+  expect(fav.width).toBeGreaterThanOrEqual(40);
+  // 提示詞：預設收成 4 行，可展開、複製
+  const prompt = page.getByTestId('is-prompt');
+  await expect(prompt).toContainText('裂開月亮');
+  await prompt.getByRole('button', { name: '展開全部' }).click();
+  await expect(prompt.getByRole('button', { name: '收合' })).toBeVisible();
+  await prompt.getByRole('button', { name: '複製' }).click();
+  await expect(page.getByText('已複製提示詞')).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('裂開月亮');
+  // 詳細資訊：可收合
+  await expect(page.getByTestId('is-props')).toContainText('建立時間');
+  await page.getByRole('button', { name: '詳細資訊' }).click();
+  await expect(page.getByTestId('is-props')).toBeHidden();
+  await page.getByRole('button', { name: '詳細資訊' }).click();
+  await expect(page.getByTestId('is-props')).toBeVisible();
+  // 收合輸入列：只顯示提示詞摘要，不顯示「文字生圖・模型」
+  await page.getByRole('button', { name: '收合輸入列' }).click();
+  const collapsed = page.getByRole('button', { name: '展開輸入列' });
+  await expect(collapsed).toBeVisible();
+  await expect(collapsed).not.toContainText('文字生圖');
+  await expect(collapsed).not.toContainText('Muse Image');
   errors.assertNone();
 });

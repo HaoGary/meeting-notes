@@ -270,6 +270,7 @@ Deno.test('history：只列出自己的紀錄並附簽名網址；同時清除 3
   assertEquals(b.keepDays, 30);
   const list = calls.find((c) => c.method === 'GET' && c.url.includes('image_studio_images?select=') && c.url.includes('user_id'))!;
   assertMatch(decodeURIComponent(list.url), new RegExp(`user_id=eq\\.${USER}`));
+  assertMatch(decodeURIComponent(list.url), /or=\(pinned\.eq\.true,created_at\.gte\.\d{4}-/); // 與清除同時進行：不列出已過期的圖
   const rm = calls.find((c) => c.method === 'DELETE' && c.url.includes('/storage/'))!;
   assertEquals(rm.body, { prefixes: ['old/1.png'] });
   assertMatch(decodeURIComponent(calls.find((c) => c.method === 'GET' && c.url.includes('pinned=eq.false'))!.url), /created_at=lt\./);

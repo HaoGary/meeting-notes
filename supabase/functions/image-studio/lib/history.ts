@@ -127,7 +127,9 @@ export async function cleanupExpired(limit = 100) {
 
 export async function listHistory(userId: string, before: string | null, limit: number) {
   // 圖層不列在生成紀錄格子裡（選取原圖時再載入）
-  let q = admin.from('image_studio_images').select(COLUMNS).eq('user_id', userId).neq('kind', 'layer').order('created_at', { ascending: false }).limit(limit + 1);
+  // 排除已過期（未加星號且超過保存天數）的圖：清除與列表同時進行時不會列出正要刪除的檔案
+  const cutoff = new Date(Date.now() - KEEP_DAYS * 864e5).toISOString();
+  let q = admin.from('image_studio_images').select(COLUMNS).eq('user_id', userId).neq('kind', 'layer').or(`pinned.eq.true,created_at.gte.${cutoff}`).order('created_at', { ascending: false }).limit(limit + 1);
   if (before) q = q.lt('created_at', before);
   const { data, error } = await q;
   if (error) throw new ApiError(500, '讀取生成紀錄失敗', 'DB_ERROR');

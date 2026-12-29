@@ -188,12 +188,12 @@ async function handle(action: string, body: Record<string, unknown>, userId: str
     }
     case 'history': { // 自己的生成紀錄（新到舊）；順便清除過期的圖、補回自己未完成的請求（重新整理頁面時）
       const uid = needUser(userId);
-      await cleanupExpired(100);
-      const mine = await pendingRequestIds(5, uid);
-      const recovered = mine ? await refreshPending(mine) : 0;
       const limit = Math.min(60, Math.max(1, Number(body.limit) || 30));
       const before = typeof body.before === 'string' && !Number.isNaN(Date.parse(body.before)) ? body.before : null;
-      return { ok: true, keepDays: KEEP_DAYS, recovered, ...(await listHistory(uid, before, limit)) };
+      // 加快載入：清除過期、查未完成請求、列出紀錄三件事同時進行（列表本身已排除過期的圖）；有補回的請求才重新列一次
+      const [, mine, listed] = await Promise.all([cleanupExpired(100), pendingRequestIds(5, uid), listHistory(uid, before, limit)]);
+      const recovered = mine?.length ? await refreshPending(mine) : 0;
+      return { ok: true, keepDays: KEEP_DAYS, recovered, ...(recovered ? await listHistory(uid, before, limit) : listed) };
     }
     case 'pin': {
       const uid = needUser(userId);
