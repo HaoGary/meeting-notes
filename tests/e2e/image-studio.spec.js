@@ -71,7 +71,7 @@ test('AI 圖像工作室：模型選單有 Muse、Grok、Seedream、Kling、Recr
 test('AI 圖像工作室：去背（生成結果與上傳的圖片皆可）、與原圖對照、下載透明 PNG', async ({ page }) => {
   const errors = trackErrors(page);
   await login(page, 'image-studio');
-  await expect(page.getByRole('button', { name: '去背', exact: true })).toBeDisabled(); // 還沒有圖片
+  await expect(page.getByRole('button', { name: '去背', exact: true })).toHaveCount(0); // 還沒有圖片：檢視面板（含工具列）不出現
   // 上傳外部圖片到畫布 → 去背
   await page.locator('input[type=file]:not([multiple])').last().setInputFiles('tests/fixtures/logo.png');
   await expect(page.getByTestId('is-canvas-image')).toBeVisible();
@@ -419,5 +419,51 @@ test('AI 圖像工作室：同一張圖拆多次時只顯示一次的圖層（�
   await expect.poll(() => page.getByTestId('is-layer-stack').locator('img').evaluateAll((els) => els.map((e) => e.alt))).toEqual(['圖層 2', '圖層 1', '圖層 3', '背景圖層']);
   // 背景移到最上層時仍完整顯示（不因第一張改變而跑版）
   await expect(page.getByRole('img', { name: '背景圖層' })).toBeVisible();
+  errors.assertNone();
+});
+
+test('AI 圖像工作室（新版面）：底部輸入列可 Ctrl+Enter 生成；作品牆可篩選星號、切換大小圖；檢視面板可關閉、點作品再開啟；手機改為滑出面板', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, 'image-studio');
+  await expect(page.getByRole('region', { name: '成果預覽' })).toHaveCount(0); // 沒有圖片時不顯示檢視面板
+  await page.getByRole('button', { name: '文字生圖' }).click();
+  await page.getByLabel('提示詞').fill('海報');
+  await expect(page.getByLabel('AI 模型')).toHaveText('Muse Image 2.0'); // 參數小按鈕顯示目前的值
+  await expect(page.getByLabel('藝術風格')).toHaveText('藝術風格'); // 未選時顯示名稱
+  await page.getByLabel('提示詞').press('Control+Enter');
+  await expect(page.getByTestId('is-saved-actions')).toBeVisible({ timeout: 15_000 });
+  await page.getByLabel('提示詞').fill('吉祥物');
+  await page.getByRole('button', { name: /^生成/ }).click();
+  const tiles = page.getByTestId('is-history').getByRole('button');
+  await expect(tiles).toHaveCount(2);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('meeting-notes-preview-db-v6')).imageStudioImages.length), { timeout: 15_000 }).toBe(2);
+  // 加星號後篩選
+  await page.getByRole('button', { name: '加星號保留' }).click();
+  await expect(page.getByRole('button', { name: '取消星號' })).toBeVisible();
+  await page.getByRole('button', { name: '已加星號', exact: true }).click();
+  await expect(tiles).toHaveCount(1);
+  await page.getByRole('button', { name: '全部', exact: true }).click();
+  await expect(tiles).toHaveCount(2);
+  // 大小圖
+  const w = () => tiles.first().evaluate((e) => e.getBoundingClientRect().width);
+  const big = await w();
+  await page.getByRole('button', { name: '小圖' }).click();
+  await expect.poll(w).toBeLessThan(big);
+  // 關閉檢視面板 → 點作品再開啟
+  await page.getByRole('button', { name: '關閉檢視' }).click();
+  await expect(page.getByRole('region', { name: '成果預覽' })).toHaveCount(0);
+  await tiles.last().click();
+  await expect(page.getByRole('region', { name: '成果預覽' })).toBeVisible();
+  await expect(tiles.last()).toHaveAttribute('aria-pressed', 'true');
+  // 手機：一開始不自動開面板；點作品從右側滑出，可關閉
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await expect(tiles).toHaveCount(2);
+  await expect(page.getByRole('region', { name: '成果預覽' })).toHaveCount(0);
+  await tiles.first().click();
+  await expect(page.getByRole('region', { name: '成果預覽' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '關閉檢視' })).toBeInViewport();
+  await page.getByRole('button', { name: '關閉檢視' }).click();
+  await expect(page.getByRole('region', { name: '成果預覽' })).toHaveCount(0);
   errors.assertNone();
 });

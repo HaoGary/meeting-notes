@@ -1,10 +1,10 @@
 // AI工具 › AI 圖像工作室（Higgsfield，經 Edge Function image-studio；金鑰只在伺服器端）
-// 三欄：左＝模式、模型與參數；中＝畫布與後製工具；右＝圖層、圖片屬性與生成紀錄
+// 版面（參考 Higgsfield）：中間作品牆（生成紀錄）、底部固定輸入列（提示詞、參數小按鈕、生成）、右側檢視面板（大圖、工具、圖層、屬性；平板手機為滑出面板）
 // 目前：文字生圖、延伸設計（多參考圖編輯）可實際生成；去背（Recraft）；圖層拆分（Nano Banana 3，3–6 層、可個別顯示與下載）
 // 生成紀錄：生成與去背結果由 Edge Function 存進 Storage，保存 30 天（加星號保留）；只看得到自己的
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Divider, IconButton, MenuItem, Paper, Stack, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography,
+  Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, Divider, Drawer, IconButton, InputBase, MenuItem, Paper, Select as MuiSelect, Stack, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography, useMediaQuery,
 } from '@mui/material';
 import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import AddPhotoAlternateOutlined from '@mui/icons-material/AddPhotoAlternateOutlined';
@@ -20,6 +20,10 @@ import StarBorderIcon from '@mui/icons-material/StarBorder';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
 import VisibilityOutlined from '@mui/icons-material/VisibilityOutlined';
 import VisibilityOffOutlined from '@mui/icons-material/VisibilityOffOutlined';
+import AccessibilityNewOutlined from '@mui/icons-material/AccessibilityNewOutlined';
+import GridViewOutlined from '@mui/icons-material/GridViewOutlined';
+import AppsOutlined from '@mui/icons-material/AppsOutlined';
+import { alpha } from '@mui/material/styles';
 import SortableList from '../../features/forms/Sortable';
 import PageHeader from '../../components/common/PageHeader';
 import { useToast } from '../../components/common/ui';
@@ -48,6 +52,22 @@ const Select = ({ label, value, onChange, options }) => (
     {options.map(([k, l]) => <MenuItem key={k || 'none'} value={k}>{l}</MenuItem>)}
   </TextField>
 );
+// 輸入列的參數小按鈕（膠囊樣式的下拉選單）：顯示目前的值；未選（空值）時顯示名稱、較淡；滑過顯示名稱與說明
+const pillSx = (muted) => ({ height: 32, borderRadius: 999, bgcolor: 'grey.100', color: muted ? 'text.secondary' : 'text.primary', fontSize: 13, fontWeight: muted ? 400 : 500, px: 1.5, whiteSpace: 'nowrap', '&:hover': { bgcolor: 'grey.200' } });
+function ChipSelect({ label, value, onChange, options, hint, strong }) {
+  const empty = value === '' || value == null;
+  return (
+    <Tooltip describeChild placement="top" disableInteractive title={hint ? `${label}：${hint}` : label}>
+      <MuiSelect size="small" value={value ?? ''} onChange={(e) => onChange(e.target.value)} displayEmpty inputProps={{ 'aria-label': label }}
+        renderValue={(v) => (v === '' || v == null ? label : options.find(([k]) => k === v)?.[1] ?? v)}
+        sx={{ ...pillSx(empty), px: 0, flexShrink: 0, ...(strong ? { bgcolor: (t) => alpha(t.palette.primary.main, 0.08), color: 'primary.main', fontWeight: 600, '&:hover': { bgcolor: (t) => alpha(t.palette.primary.main, 0.14) } } : {}),
+          '& .MuiOutlinedInput-notchedOutline': { border: 0 }, '& .MuiSelect-select': { py: 0.5, pl: 1.5, pr: '28px !important', minHeight: 'auto' }, '& .MuiSelect-icon': { right: 4, fontSize: 20, color: 'inherit' },
+          '&.Mui-focused': { outline: 2, outlineColor: (t) => t.palette.primary.main, outlineOffset: 1 } }}>
+        {options.map(([k, l]) => <MenuItem key={k || 'none'} value={k} sx={{ fontSize: 14 }}>{l}</MenuItem>)}
+      </MuiSelect>
+    </Tooltip>
+  );
+}
 
 // 一個請求回傳的圖片拆成多筆紀錄（系列模式、多張回傳）；費用平均分攤；沒有圖片時標示失敗
 // saved：已存進生成紀錄的 [{ id, url }]（張數相同時改用保存後的網址，並記下紀錄 ID）
@@ -98,6 +118,13 @@ export default function ImageStudioPage({ api }) {
   const [layerDialog, setLayerDialog] = useState(null); // { layers, elements, image_size }
   const [layerBusy, setLayerBusy] = useState(false);
   const [canvasView, setCanvasView] = useState('image');
+  // 版面：作品牆篩選（全部／已加星號）、大小圖；檢視面板開關（null＝桌機預設開、平板手機預設關）；自訂提示詞欄位
+  const [filter, setFilter] = useState('all');
+  const [density, setDensity] = useState('lg');
+  const [detailOpen, setDetailOpen] = useState(null);
+  const [showCustom, setShowCustom] = useState(false);
+  const galleryRef = useRef(null);
+  const isLg = useMediaQuery((t) => t.breakpoints.up('lg'));
 
   // 生成紀錄：進入頁面載入最近 30 筆；「載入更多」往前載入（已在畫面上的不重複）
   const loadHistory = async (before = null) => {
@@ -157,8 +184,8 @@ export default function ImageStudioPage({ api }) {
   const generate = async () => {
     if (!canGenerate || busy) return;
     setBusy(true);
-    // 單欄版面（手機、平板）：送出後捲到成果預覽
-    if (window.innerWidth < 1200) canvasRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    // 平板、手機：送出後捲到作品牆，看得到生成中的作品
+    if (!isLg) galleryRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     const snapshot = { model: model.label, endpoint, input, mode };
     // 同步回應的模型（Nano Banana 3）：每張一個請求、同時送出，回應即為成果，不需輪詢
     if (model.sync) {
@@ -339,151 +366,209 @@ export default function ImageStudioPage({ api }) {
   };
   const fileName = (j) => `${j.kind === 'cutout' ? 'cutout' : j.kind === 'layer' ? `layer${j.index}` : 'image'}-${new Date(j.createdAt).toISOString().slice(0, 19).replace(/[-:T]/g, '')}.png`;
   const pendingCount = jobs.filter(isPending).length;
+  const showDetail = !!current && (detailOpen ?? isLg);
+  const openDetail = (key) => { setSelected(key); setDetailOpen(true); };
+  // 輸入框按 Ctrl／⌘ + Enter 直接生成
+  const submitKey = (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); generate(); } };
 
-  // ── 左欄：模式、模型與參數 ──
-  const left = (
-    <Paper variant="outlined" sx={{ borderRadius: 1.5, p: 2 }} component="section" aria-label="生成設定">
-      <Stack gap={2.25}>
-        <ToggleButtonGroup exclusive fullWidth size="small" value={mode} onChange={(_, v) => v && setMode(v)} aria-label="生成模式">
-          <ToggleButton value="character">延伸設計</ToggleButton>
-          <ToggleButton value="text">文字生圖</ToggleButton>
-        </ToggleButtonGroup>
-        <Select label="AI 模型" value={model.id} onChange={setModelId} options={available.map((m) => [m.id, m.label])} />
-        <Typography fontSize={12} color="text.disabled" mt={-1.5}>{model.note}</Typography>
-
+  // ── 版面（參考 Higgsfield）：中間作品牆、底部固定輸入列（提示詞＋參數小按鈕＋生成）、點作品在右側檢視（大圖、工具、圖層、屬性）──
+  const gallery = filter === 'pinned' ? jobs.filter((j) => j.pinned) : jobs;
+  const thumb = (r, alt, onRemove) => (
+    <Box key={r.id} sx={{ position: 'relative', width: 52, height: 52, flexShrink: 0, borderRadius: 1, overflow: 'hidden', border: 1, borderColor: r.error ? 'error.main' : 'divider', bgcolor: 'grey.50' }}>
+      <Box component="img" src={r.preview} alt={alt} sx={{ width: '100%', height: '100%', objectFit: 'contain', opacity: r.uploading ? 0.5 : 1 }} />
+      {r.uploading && <CircularProgress size={18} sx={{ position: 'absolute', top: 'calc(50% - 9px)', left: 'calc(50% - 9px)' }} />}
+      <IconButton size="small" aria-label={alt === '參考姿勢圖' ? '移除姿勢圖' : '移除參考圖'} onClick={onRemove} sx={{ position: 'absolute', top: 1, right: 1, bgcolor: 'rgba(255,255,255,.9)', p: 0.125, '&:hover': { bgcolor: '#fff' } }}><CloseIcon sx={{ fontSize: 14 }} /></IconButton>
+    </Box>
+  );
+  const composer = (
+    <Paper elevation={6} component="section" aria-label="生成設定" sx={{ position: 'sticky', bottom: { xs: 8, md: 16 }, zIndex: 5, borderRadius: 3, p: { xs: 1.25, sm: 1.75 }, border: 1, borderColor: 'divider' }}>
+      <Stack gap={1.25}>
+        <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap">
+          <ToggleButtonGroup exclusive size="small" value={mode} onChange={(_, v) => v && setMode(v)} aria-label="生成模式" sx={{ '& .MuiToggleButton-root': { px: 1.5, py: 0.25, fontSize: 13, borderRadius: 999 } }}>
+            <ToggleButton value="character">延伸設計</ToggleButton>
+            <ToggleButton value="text">文字生圖</ToggleButton>
+          </ToggleButtonGroup>
+          {mode === 'character' && (
+            <Stack direction="row" alignItems="center" gap={0.75} sx={{ overflowX: 'auto', py: 0.25, minWidth: 0, flex: 1 }} aria-label={`角色參考圖（${refs.length}／${model.maxRefs - (pose ? 1 : 0)}）`} role="group">
+              {refs.map((r) => thumb(r, '角色參考圖', () => setRefs((x) => x.filter((y) => y.id !== r.id))))}
+              {refs.length + (pose ? 1 : 0) < model.maxRefs && (
+                <Tooltip describeChild title={`角色參考圖（${refs.length}／${model.maxRefs - (pose ? 1 : 0)}）`}>
+                  <Button variant="outlined" onClick={() => refInput.current?.click()} aria-label="新增角色參考圖" sx={{ width: 52, height: 52, minWidth: 0, flexShrink: 0, borderStyle: 'dashed', flexDirection: 'column', gap: 0, p: 0, fontSize: 11, whiteSpace: 'nowrap', color: 'text.secondary', lineHeight: 1.2 }}>
+                    <AddPhotoAlternateOutlined fontSize="small" />角色
+                  </Button>
+                </Tooltip>
+              )}
+              {pose ? thumb(pose, '參考姿勢圖', () => setPose(null)) : (
+                <Tooltip describeChild title="參考姿勢圖（選填）"><span><Button variant="outlined" onClick={() => poseInput.current?.click()} disabled={refs.length >= model.maxRefs} aria-label="上傳姿勢圖"
+                  sx={{ width: 52, height: 52, minWidth: 0, flexShrink: 0, borderStyle: 'dashed', flexDirection: 'column', gap: 0, p: 0, fontSize: 11, whiteSpace: 'nowrap', color: 'text.secondary', lineHeight: 1.2 }}><AccessibilityNewOutlined fontSize="small" />姿勢</Button></span></Tooltip>
+              )}
+            </Stack>
+          )}
+          <input ref={refInput} type="file" hidden multiple accept="image/png,image/jpeg,image/webp" onChange={(e) => { addRefFiles(e.target.files); e.target.value = ''; }} />
+          <input ref={poseInput} type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={(e) => { addRefFiles(e.target.files, true); e.target.value = ''; }} />
+        </Stack>
         {mode === 'character' ? (
           <>
-            <Section title={`角色參考圖（${refs.length}／${model.maxRefs - (pose ? 1 : 0)}）`}>
-              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1 }}>
-                {refs.map((r) => (
-                  <Box key={r.id} sx={{ position: 'relative', aspectRatio: '1', borderRadius: 1, overflow: 'hidden', border: 1, borderColor: r.error ? 'error.main' : 'divider', bgcolor: 'grey.50' }}>
-                    <Box component="img" src={r.preview} alt="角色參考圖" sx={{ width: '100%', height: '100%', objectFit: 'contain', opacity: r.uploading ? 0.5 : 1 }} />
-                    {r.uploading && <CircularProgress size={20} sx={{ position: 'absolute', top: 'calc(50% - 10px)', left: 'calc(50% - 10px)' }} />}
-                    <IconButton size="small" aria-label="移除參考圖" onClick={() => setRefs((x) => x.filter((y) => y.id !== r.id))} sx={{ position: 'absolute', top: 2, right: 2, bgcolor: 'rgba(255,255,255,.85)', p: 0.25, '&:hover': { bgcolor: '#fff' } }}><CloseIcon sx={{ fontSize: 16 }} /></IconButton>
-                  </Box>
-                ))}
-                {refs.length + (pose ? 1 : 0) < model.maxRefs && (
-                  <Button variant="outlined" onClick={() => refInput.current?.click()} aria-label="新增角色參考圖" sx={{ aspectRatio: '1', minWidth: 0, borderStyle: 'dashed', flexDirection: 'column', gap: 0.5, fontSize: 12, color: 'text.secondary' }}>
-                    <AddPhotoAlternateOutlined fontSize="small" />新增
-                  </Button>
-                )}
-              </Box>
-              <input ref={refInput} type="file" hidden multiple accept="image/png,image/jpeg,image/webp" onChange={(e) => { addRefFiles(e.target.files); e.target.value = ''; }} />
-            </Section>
-            <TextField label="角色特徵（選填）" placeholder="例：橘色狐狸、綠色圍巾、大頭短身、扁平插畫" multiline minRows={2} size="small" value={ch.features} onChange={(e) => setCh({ ...ch, features: e.target.value.slice(0, 500) })} />
-            <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
-              <Select label="動作" value={ch.action} onChange={(v) => setCh({ ...ch, action: v })} options={ACTIONS} />
-              <Select label="表情" value={ch.expression} onChange={(v) => setCh({ ...ch, expression: v })} options={EXPRESSIONS} />
-              <Select label="視角" value={ch.view} onChange={(v) => setCh({ ...ch, view: v })} options={VIEWS} />
-              <Select label="構圖" value={ch.framing} onChange={(v) => setCh({ ...ch, framing: v })} options={FRAMINGS} />
-            </Box>
-            <Select label="場景" value={ch.scene} onChange={(v) => setCh({ ...ch, scene: v })} options={SCENES} />
-            <TextField label="自訂提示詞（選填）" multiline minRows={2} size="small" value={ch.custom} onChange={(e) => setCh({ ...ch, custom: e.target.value.slice(0, 1000) })} />
-            <Section title="參考姿勢圖（選填）" extra={pose && <Button size="small" color="inherit" onClick={() => setPose(null)}>移除</Button>}>
-              {pose ? (
-                <Box component="img" src={pose.preview} alt="參考姿勢圖" sx={{ width: 96, height: 96, objectFit: 'contain', borderRadius: 1, border: 1, borderColor: pose.error ? 'error.main' : 'divider', opacity: pose.uploading ? 0.5 : 1 }} />
-              ) : (
-                <Button size="small" variant="outlined" startIcon={<AddPhotoAlternateOutlined />} onClick={() => poseInput.current?.click()} disabled={refs.length >= model.maxRefs}>上傳姿勢圖</Button>
-              )}
-              <input ref={poseInput} type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={(e) => { addRefFiles(e.target.files, true); e.target.value = ''; }} />
-            </Section>
+            <InputBase multiline minRows={1} maxRows={6} fullWidth placeholder="描述角色特徵（選填），例：橘色狐狸、綠色圍巾、大頭短身、扁平插畫" value={ch.features} onKeyDown={submitKey}
+              onChange={(e) => setCh({ ...ch, features: e.target.value.slice(0, 500) })} inputProps={{ 'aria-label': '角色特徵（選填）' }} sx={{ fontSize: 15, px: 0.5 }} />
+            {showCustom && (
+              <InputBase multiline minRows={1} maxRows={4} fullWidth placeholder="自訂提示詞（選填）" value={ch.custom} onKeyDown={submitKey}
+                onChange={(e) => setCh({ ...ch, custom: e.target.value.slice(0, 1000) })} inputProps={{ 'aria-label': '自訂提示詞（選填）' }} sx={{ fontSize: 14, px: 0.5, color: 'text.secondary' }} />
+            )}
           </>
         ) : (
-          <>
-            <TextField label="提示詞" placeholder="描述想要的畫面，中英文皆可" multiline minRows={4} size="small" value={tx.prompt} onChange={(e) => setTx({ ...tx, prompt: e.target.value.slice(0, 3000) })} />
-            <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
-              <Select label="藝術風格" value={tx.style} onChange={(v) => setTx({ ...tx, style: v })} options={STYLES} />
-              <Select label="構圖" value={tx.framing} onChange={(v) => setTx({ ...tx, framing: v })} options={FRAMINGS} />
-            </Box>
-          </>
+          <InputBase multiline minRows={2} maxRows={8} fullWidth placeholder="描述想要的畫面，中英文皆可" value={tx.prompt} onKeyDown={submitKey}
+            onChange={(e) => setTx({ ...tx, prompt: e.target.value.slice(0, 3000) })} inputProps={{ 'aria-label': '提示詞' }} sx={{ fontSize: 15, px: 0.5 }} />
         )}
-
-        <Divider />
-        <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
-          {Object.entries(model.params).map(([k, p]) => <Select key={k} label={p.label} value={eff[k]} onChange={(v) => setParams({ ...params, [k]: v })} options={p.options} />)}
-          <Select label="生成數量" value={String(n)} onChange={(v) => setCount(Number(v))} options={Array.from({ length: maxCountOf(model) }, (_, i) => [String(i + 1), `${i + 1} 張`])} />
-        </Box>
-        <Stack gap={1}>
-          {mode === 'character' && failedRefs > 0 && (
-            <Typography fontSize={13} color="warning.main" data-testid="is-ref-warning">{failedRefs} 張參考圖上傳失敗，不會送出；請移除後重新上傳</Typography>
-          )}
-          <Typography fontSize={13} color={est.error ? 'error.main' : 'text.secondary'} aria-live="polite" data-testid="is-estimate">
-            {refIssue ? refIssue : !canGenerate ? (mode === 'character' ? '請先上傳角色參考圖' : '請輸入提示詞')
-              : est.loading ? '預估費用中…' : est.error ? `無法預估：${est.error}`
-                : est.usd != null ? (plan.series ? `預估 ${usd(est.usd)}（系列 ${n} 張，一次生成）` : `預估 ${usd(est.usd)}${n > 1 ? ` × ${n} = ${usd(est.usd * n)}` : ''}`) : '—'}
-          </Typography>
-          <Button variant="contained" size="large" startIcon={busy ? <CircularProgress size={18} color="inherit" /> : <AutoAwesomeOutlined />} disabled={!canGenerate || busy} onClick={generate}>
-            {busy ? '送出中…' : `生成${n > 1 ? ` ${n} 張` : ''}`}
-          </Button>
+        <Stack direction={{ xs: 'column', md: 'row' }} alignItems={{ xs: 'stretch', md: 'flex-end' }} gap={1.25}>
+          {/* 參數小按鈕：一列放不下時換行（手機橫向捲動） */}
+          <Stack direction="row" alignItems="center" gap={0.75} sx={{ flex: 1, minWidth: 0, flexWrap: { xs: 'nowrap', md: 'wrap' }, overflowX: { xs: 'auto', md: 'visible' }, pb: { xs: 0.5, md: 0 } }}>
+            <ChipSelect label="AI 模型" value={model.id} onChange={setModelId} options={available.map((m) => [m.id, m.label])} hint={model.note} strong />
+            {Object.entries(model.params).map(([k, p]) => <ChipSelect key={k} label={p.label} value={eff[k]} onChange={(v) => setParams({ ...params, [k]: v })} options={p.options} />)}
+            <ChipSelect label="生成數量" value={String(n)} onChange={(v) => setCount(Number(v))} options={Array.from({ length: maxCountOf(model), }, (_, i) => [String(i + 1), `${i + 1} 張`])} />
+            {mode === 'character' ? (
+              <>
+                <ChipSelect label="動作" value={ch.action} onChange={(v) => setCh({ ...ch, action: v })} options={ACTIONS} />
+                <ChipSelect label="表情" value={ch.expression} onChange={(v) => setCh({ ...ch, expression: v })} options={EXPRESSIONS} />
+                <ChipSelect label="視角" value={ch.view} onChange={(v) => setCh({ ...ch, view: v })} options={VIEWS} />
+                <ChipSelect label="構圖" value={ch.framing} onChange={(v) => setCh({ ...ch, framing: v })} options={FRAMINGS} />
+                <ChipSelect label="場景" value={ch.scene} onChange={(v) => setCh({ ...ch, scene: v })} options={SCENES} />
+                <Button size="small" onClick={() => setShowCustom((v) => !v)} aria-pressed={showCustom} sx={{ ...pillSx(!showCustom && !ch.custom), flexShrink: 0 }}>{showCustom ? '收起自訂提示詞' : `自訂提示詞${ch.custom ? '（已填）' : ''}`}</Button>
+              </>
+            ) : (
+              <>
+                <ChipSelect label="藝術風格" value={tx.style} onChange={(v) => setTx({ ...tx, style: v })} options={STYLES} />
+                <ChipSelect label="構圖" value={tx.framing} onChange={(v) => setTx({ ...tx, framing: v })} options={FRAMINGS} />
+              </>
+            )}
+          </Stack>
+          <Stack alignItems={{ xs: 'stretch', md: 'flex-end' }} gap={0.5} sx={{ flexShrink: 0, minWidth: { md: 200 } }}>
+            {mode === 'character' && failedRefs > 0 && (
+              <Typography fontSize={12.5} color="warning.main" data-testid="is-ref-warning">{failedRefs} 張參考圖上傳失敗，不會送出；請移除後重新上傳</Typography>
+            )}
+            <Typography fontSize={12.5} color={est.error || refIssue ? 'error.main' : 'text.secondary'} aria-live="polite" data-testid="is-estimate" textAlign={{ md: 'right' }}>
+              {refIssue ? refIssue : !canGenerate ? (mode === 'character' ? '請先上傳角色參考圖' : '請輸入提示詞')
+                : est.loading ? '預估費用中…' : est.error ? `無法預估：${est.error}`
+                  : est.usd != null ? (plan.series ? `預估 ${usd(est.usd)}（系列 ${n} 張，一次生成）` : `預估 ${usd(est.usd)}${n > 1 ? ` × ${n} = ${usd(est.usd * n)}` : ''}`) : '—'}
+            </Typography>
+            <Tooltip describeChild disableTouchListener title="Ctrl／⌘ + Enter 也可生成">
+              <span><Button variant="contained" size="large" fullWidth startIcon={busy ? <CircularProgress size={18} color="inherit" /> : <AutoAwesomeOutlined />} disabled={!canGenerate || busy} onClick={generate} sx={{ borderRadius: 2.5, px: 3, py: 1.1, fontWeight: 700 }}>
+                {busy ? '送出中…' : `生成${n > 1 ? ` ${n} 張` : ''}`}
+              </Button></span>
+            </Tooltip>
+          </Stack>
         </Stack>
       </Stack>
     </Paper>
   );
 
-  // ── 中欄：畫布與後製工具 ──
-  const center = (
-    <Paper ref={canvasRef} variant="outlined" sx={{ borderRadius: 1.5, p: 2, display: 'flex', flexDirection: 'column', minHeight: { xs: 360, lg: 620 }, scrollMarginTop: 72 }} component="section" aria-label="成果預覽">
-      {/* 標題不換行；寬度不夠時工具列整排移到標題下方（不把標題擠成直排） */}
-      <Stack direction="row" alignItems="center" columnGap={1} rowGap={0.5} flexWrap="wrap" mb={1.5}>
-        <Typography fontSize={14} fontWeight={600} noWrap sx={{ flex: '1 0 auto', mr: 'auto' }}>成果預覽</Typography>
-        {/* 手機：4 個工具等寬一列、圖示在上文字在下 */}
-        <Box sx={{ display: { xs: 'grid', sm: 'flex' }, gridTemplateColumns: 'repeat(5, 1fr)', width: { xs: '100%', sm: 'auto' }, alignItems: 'center', gap: 0.25,
-          '& > span, & > a, & > button': { minWidth: 0 }, '& .MuiButton-root': { whiteSpace: 'nowrap', minWidth: 0, px: 1, width: { xs: '100%', sm: 'auto' }, flexDirection: { xs: 'column', sm: 'row' }, gap: { xs: 0.25, sm: 0 }, fontSize: { xs: 12, sm: 13 } },
-          '& .MuiButton-startIcon': { m: { xs: 0, sm: '0 6px 0 -2px' } } }}>
-          <Tooltip describeChild title="上傳圖片到畫布，可直接去背或延伸"><Button size="small" startIcon={<UploadFileOutlined />} onClick={() => uploadInput.current?.click()}>上傳</Button></Tooltip>
-          <Tooltip describeChild title={current?.kind === 'cutout' ? '這張已經去背' : 'Recraft 去背・每次 US$0.01'}><span><Button size="small" startIcon={bgBusy ? <CircularProgress size={16} /> : <ContentCutOutlined />} disabled={!current?.imageUrl || current?.kind === 'cutout' || bgBusy} onClick={removeBg}>{bgBusy ? '去背中' : '去背'}</Button></span></Tooltip>
-          <Tooltip describeChild title="用 Nano Banana 3 拆成 3–6 層（背景＋各元素）"><span><Button size="small" startIcon={layerBusy ? <CircularProgress size={16} /> : <LayersOutlined />} disabled={!current?.imageUrl || layerBusy} onClick={() => setLayerDialog({ split: 'scene', layers: 'auto', elements: '', image_size: '1K' })}>{layerBusy ? '拆分中' : '圖層'}</Button></span></Tooltip>
-          <Tooltip describeChild title="加入角色參考圖，繼續延伸設計"><span><Button size="small" startIcon={<ReplayOutlined />} disabled={!current?.imageUrl} onClick={() => addAsRef(current)}>延伸</Button></span></Tooltip>
-          <Button size="small" startIcon={<FileDownloadOutlined />} disabled={!current?.imageUrl} onClick={() => download(current)}>下載</Button>
-        </Box>
-        <input ref={uploadInput} type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={(e) => { uploadToCanvas(e.target.files?.[0]); e.target.value = ''; }} />
+  // 作品牆：生成紀錄放大成主畫面（篩選、大小圖切換）；點作品開啟右側檢視
+  const wall = (
+    <Box component="section" aria-label="作品" ref={galleryRef} sx={{ scrollMarginTop: 16 }}>
+      <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap" mb={1.5}>
+        <Typography fontSize={15} fontWeight={700} sx={{ mr: 'auto' }}>生成紀錄{jobs.length ? `（${jobs.length}）` : ''}</Typography>
+        <ToggleButtonGroup exclusive size="small" value={filter} onChange={(_, v) => v && setFilter(v)} aria-label="篩選" sx={{ '& .MuiToggleButton-root': { px: 1.25, py: 0.25, fontSize: 13 } }}>
+          <ToggleButton value="all">全部</ToggleButton>
+          <ToggleButton value="pinned">已加星號</ToggleButton>
+        </ToggleButtonGroup>
+        <ToggleButtonGroup exclusive size="small" value={density} onChange={(_, v) => v && setDensity(v)} aria-label="檢視大小" sx={{ '& .MuiToggleButton-root': { px: 0.75, py: 0.25 } }}>
+          <ToggleButton value="lg" aria-label="大圖"><GridViewOutlined fontSize="small" /></ToggleButton>
+          <ToggleButton value="sm" aria-label="小圖"><AppsOutlined fontSize="small" /></ToggleButton>
+        </ToggleButtonGroup>
+        <Tooltip describeChild title="上傳圖片到畫布，可直接去背或延伸"><Button size="small" variant="outlined" startIcon={<UploadFileOutlined />} onClick={() => uploadInput.current?.click()}>上傳</Button></Tooltip>
       </Stack>
-      {currentLayers?.items?.length > 0 && (
-        <ToggleButtonGroup exclusive size="small" value={canvasView} onChange={(_, v) => v && setCanvasView(v)} aria-label="畫布顯示" sx={{ mb: 1.5, alignSelf: 'flex-start', '& .MuiToggleButton-root': { px: 1.5, py: 0.25, fontSize: 13 } }}>
-          <ToggleButton value="image">原圖</ToggleButton>
-          <ToggleButton value="layers">圖層（{currentLayers.items.length}）</ToggleButton>
-        </ToggleButtonGroup>
+      {gallery.length ? (
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: `repeat(auto-fill, minmax(${density === 'lg' ? 150 : 96}px, 1fr))`, sm: `repeat(auto-fill, minmax(${density === 'lg' ? 200 : 128}px, 1fr))` }, gap: 1 }} data-testid="is-history">
+          {gallery.map((j) => (
+            <Box key={j.key} role="button" tabIndex={0} aria-label={`第 ${jobs.length - jobs.indexOf(j)} 張：${j.kind === 'cutout' ? '去背結果' : j.kind === 'upload' ? '上傳的圖片' : STATUS_LABEL[j.status] || j.status}`} aria-pressed={current?.key === j.key && showDetail}
+              onClick={() => openDetail(j.key)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDetail(j.key); } }}
+              sx={{ position: 'relative', aspectRatio: '1', borderRadius: 1.5, overflow: 'hidden', cursor: 'pointer', outline: 2, outlineOffset: -2, outlineColor: current?.key === j.key && showDetail ? (t) => t.palette.primary.main : 'transparent', bgcolor: 'grey.100', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                '&:hover .is-tile-meta, &:focus-visible .is-tile-meta': { opacity: 1 }, '&:focus-visible': { outlineColor: (t) => t.palette.primary.main } }}>
+              {j.imageUrl ? <Box component="img" src={j.imageUrl} alt="" loading="lazy" sx={{ width: '100%', height: '100%', objectFit: j.kind === 'cutout' ? 'contain' : 'cover', transition: 'transform .2s', '@media (prefers-reduced-motion: no-preference)': { '[role=button]:hover > &': { transform: 'scale(1.03)' } } }} />
+                : TERMINAL.includes(j.status) || j.status === 'error' ? <ImageOutlined sx={{ color: 'text.disabled' }} /> : <Stack alignItems="center" gap={0.75}><CircularProgress size={22} /><Typography fontSize={12} color="text.secondary">{STATUS_LABEL[j.status] || '生成中'}</Typography></Stack>}
+              {j.imageUrl && (
+                <Box className="is-tile-meta" sx={{ position: 'absolute', left: 0, right: 0, bottom: 0, px: 1, pt: 3, pb: 0.75, color: '#fff', fontSize: 12, background: 'linear-gradient(transparent, rgba(0,0,0,.6))', opacity: 0, transition: 'opacity .15s', pointerEvents: 'none', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{j.model}</Box>
+              )}
+              {j.pinned && <StarIcon aria-label="已加星號" sx={{ position: 'absolute', top: 4, right: 4, fontSize: 18, color: 'warning.main', filter: 'drop-shadow(0 0 2px #fff)' }} />}
+              {j.kind && j.kind !== 'gen' && <Chip size="small" label={j.kind === 'cutout' ? '去背' : '上傳'} sx={{ position: 'absolute', top: 5, left: 5, height: 19, fontSize: 11, bgcolor: 'rgba(255,255,255,.92)', '& .MuiChip-label': { px: 0.75 } }} />}
+              {j.status !== 'completed' && (TERMINAL.includes(j.status) || j.status === 'error' || j.requestId) && (
+                <Chip size="small" label={STATUS_LABEL[j.status] || j.status} color={STATUS_COLOR[j.status] || 'default'}
+                  onDelete={j.status === 'queued' && j.requestId ? () => cancel(j) : undefined} deleteIcon={<Tooltip title="取消"><CloseIcon /></Tooltip>}
+                  sx={{ position: 'absolute', bottom: 5, left: 5, right: 5, height: 20, fontSize: 11, '& .MuiChip-label': { px: 0.75 } }} />
+              )}
+            </Box>
+          ))}
+        </Box>
+      ) : (
+        <Stack alignItems="center" justifyContent="center" gap={1} color="text.disabled" sx={{ minHeight: 280, border: 1, borderStyle: 'dashed', borderColor: 'divider', borderRadius: 2 }}>
+          <ImageOutlined sx={{ fontSize: 48 }} />
+          <Typography fontSize={14}>{filter === 'pinned' && jobs.length ? '沒有加星號的圖' : history.loading ? '載入中…' : '生成的圖片會顯示在這裡'}</Typography>
+        </Stack>
       )}
-      {current?.kind === 'cutout' && source?.imageUrl && canvasView !== 'layers' && (
-        <ToggleButtonGroup exclusive size="small" value={view} onChange={(_, v) => v && setView(v)} aria-label="去背檢視方式" sx={{ mb: 1.5, alignSelf: 'flex-start', '& .MuiToggleButton-root': { px: 1.5, py: 0.25, fontSize: 13 } }}>
-          <ToggleButton value="result">去背結果</ToggleButton>
-          <ToggleButton value="compare">與原圖對照</ToggleButton>
-        </ToggleButtonGroup>
+      {jobs.some((j) => j.error) && <Alert severity="warning" sx={{ mt: 1.5, py: 0, fontSize: 12.5 }}>{jobs.find((j) => j.error).error}</Alert>}
+      {history.next && <Button size="small" fullWidth sx={{ mt: 1 }} disabled={history.loading} onClick={() => loadHistory(history.next)}>{history.loading ? '載入中…' : '載入更多'}</Button>}
+      {history.error && <Typography fontSize={12} color="error.main" mt={1}>無法載入生成紀錄：{history.error}</Typography>}
+      <Typography fontSize={12} color="text.disabled" mt={1.5}>生成與去背結果保存 {history.keepDays} 天，加星號可保留；上傳到畫布的圖不保存。</Typography>
+    </Box>
+  );
+
+  // 檢視面板：工具列、大圖（或圖層疊合、去背對照）、圖層、圖片屬性
+  const detail = current && (
+    <Paper ref={canvasRef} variant="outlined" component="section" aria-label="成果預覽" sx={{ borderRadius: 2, p: 2, display: 'flex', flexDirection: 'column', gap: 1.5, ...(isLg ? { position: 'sticky', top: 16, maxHeight: 'calc(100vh - 32px)', overflowY: 'auto' } : { border: 0, borderRadius: 0, minHeight: '100%' }) }}>
+      <Stack direction="row" alignItems="center" gap={0.25}>
+        <Typography fontSize={14} fontWeight={700} noWrap sx={{ mr: 'auto' }}>成果預覽</Typography>
+        <IconButton size="small" aria-label="關閉檢視" onClick={() => setDetailOpen(false)}><CloseIcon fontSize="small" /></IconButton>
+      </Stack>
+      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 0.5, '& > span, & > button': { minWidth: 0 }, '& .MuiButton-root': { width: '100%', minWidth: 0, flexDirection: 'column', gap: 0.25, py: 0.75, fontSize: 12.5, bgcolor: 'grey.50', '&:hover': { bgcolor: 'grey.100' } }, '& .MuiButton-startIcon': { m: 0 } }}>
+        <Tooltip describeChild title={current.kind === 'cutout' ? '這張已經去背' : 'Recraft 去背・每次 US$0.01'}><span><Button size="small" startIcon={bgBusy ? <CircularProgress size={16} /> : <ContentCutOutlined />} disabled={!current.imageUrl || current.kind === 'cutout' || bgBusy} onClick={removeBg}>{bgBusy ? '去背中' : '去背'}</Button></span></Tooltip>
+        <Tooltip describeChild title="用 Nano Banana 3 拆成 3–6 層（背景＋各元素）"><span><Button size="small" startIcon={layerBusy ? <CircularProgress size={16} /> : <LayersOutlined />} disabled={!current.imageUrl || layerBusy} onClick={() => setLayerDialog({ split: 'scene', layers: 'auto', elements: '', image_size: '1K' })}>{layerBusy ? '拆分中' : '圖層'}</Button></span></Tooltip>
+        <Tooltip describeChild title="加入角色參考圖，繼續延伸設計"><span><Button size="small" startIcon={<ReplayOutlined />} disabled={!current.imageUrl} onClick={() => addAsRef(current)}>延伸</Button></span></Tooltip>
+        <Button size="small" startIcon={<FileDownloadOutlined />} disabled={!current.imageUrl} onClick={() => download(current)}>下載</Button>
+      </Box>
+      {(currentLayers?.items?.length > 0 || (current.kind === 'cutout' && source?.imageUrl && canvasView !== 'layers')) && (
+        <Stack direction="row" gap={1} flexWrap="wrap">
+          {currentLayers?.items?.length > 0 && (
+            <ToggleButtonGroup exclusive size="small" value={canvasView} onChange={(_, v) => v && setCanvasView(v)} aria-label="畫布顯示" sx={{ '& .MuiToggleButton-root': { px: 1.5, py: 0.25, fontSize: 13 } }}>
+              <ToggleButton value="image">原圖</ToggleButton>
+              <ToggleButton value="layers">圖層（{currentLayers.items.length}）</ToggleButton>
+            </ToggleButtonGroup>
+          )}
+          {current.kind === 'cutout' && source?.imageUrl && canvasView !== 'layers' && (
+            <ToggleButtonGroup exclusive size="small" value={view} onChange={(_, v) => v && setView(v)} aria-label="去背檢視方式" sx={{ '& .MuiToggleButton-root': { px: 1.5, py: 0.25, fontSize: 13 } }}>
+              <ToggleButton value="result">去背結果</ToggleButton>
+              <ToggleButton value="compare">與原圖對照</ToggleButton>
+            </ToggleButtonGroup>
+          )}
+        </Stack>
       )}
-      <Box sx={{ flex: 1, borderRadius: 1, bgcolor: 'grey.50', display: 'flex', alignItems: 'center', justifyContent: 'center', p: 2, minHeight: 300,
+      <Box sx={{ borderRadius: 1.5, bgcolor: 'grey.50', display: 'flex', alignItems: 'center', justifyContent: 'center', p: 1.5, minHeight: 260,
         backgroundImage: 'linear-gradient(45deg,#eee 25%,transparent 25%),linear-gradient(-45deg,#eee 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#eee 75%),linear-gradient(-45deg,transparent 75%,#eee 75%)', backgroundSize: '20px 20px', backgroundPosition: '0 0,0 10px,10px -10px,-10px 0' }}>
         {canvasView === 'layers' && currentLayers?.items?.length ? (
           // 圖層疊合：第 0 層（背景）撐出尺寸，其餘圖層全畫布疊在上面；隱藏的圖層不顯示
           <Box sx={{ position: 'relative', maxWidth: '100%', lineHeight: 0 }} data-testid="is-layer-stack">
             {currentLayers.items.map((l, i) => (
               <Box key={layerKey(l)} component="img" src={l.url} alt={l.index === 0 ? '背景圖層' : `圖層 ${l.index}`}
-                sx={{ ...(i === 0 ? { position: 'relative' } : { position: 'absolute', inset: 0, width: '100%', height: '100%' }), maxWidth: '100%', maxHeight: { xs: 420, lg: 560 }, objectFit: 'contain', visibility: l.visible ? 'visible' : 'hidden' }} />
+                sx={{ ...(i === 0 ? { position: 'relative' } : { position: 'absolute', inset: 0, width: '100%', height: '100%' }), maxWidth: '100%', maxHeight: { xs: '60vh', lg: '52vh' }, objectFit: 'contain', visibility: l.visible ? 'visible' : 'hidden' }} />
             ))}
           </Box>
         ) : current?.imageUrl && current.kind === 'cutout' && view === 'compare' && source?.imageUrl ? (
           <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5, width: '100%', alignItems: 'end' }} data-testid="is-compare">
             {[['原圖', source.imageUrl], ['去背', current.imageUrl]].map(([label, src]) => (
               <Stack key={label} alignItems="center" gap={0.75} minWidth={0}>
-                <Box component="img" src={src} alt={label} sx={{ maxWidth: '100%', maxHeight: { xs: 260, lg: 520 }, objectFit: 'contain', borderRadius: 1 }} />
+                <Box component="img" src={src} alt={label} sx={{ maxWidth: '100%', maxHeight: { xs: '40vh', lg: '44vh' }, objectFit: 'contain', borderRadius: 1 }} />
                 <Typography fontSize={12.5} color="text.secondary">{label}</Typography>
               </Stack>
             ))}
           </Box>
         ) : current?.imageUrl ? (
-          <Box component="img" src={current.imageUrl} alt={current.kind === 'cutout' ? '去背結果' : '生成成果'} data-testid="is-canvas-image" sx={{ maxWidth: '100%', maxHeight: { xs: 420, lg: 560 }, objectFit: 'contain', borderRadius: 1, boxShadow: current.kind === 'cutout' ? 0 : 1 }} />
+          <Box component="img" src={current.imageUrl} alt={current.kind === 'cutout' ? '去背結果' : '生成成果'} data-testid="is-canvas-image" sx={{ maxWidth: '100%', maxHeight: { xs: '60vh', lg: '52vh' }, objectFit: 'contain', borderRadius: 1, boxShadow: current.kind === 'cutout' ? 0 : 1 }} />
         ) : bgBusy || layerBusy || pendingCount ? (
           <Stack alignItems="center" gap={1.5}><CircularProgress /><Typography fontSize={14} color="text.secondary">{bgBusy ? '去背中…' : layerBusy ? '拆分圖層中，約需 30 秒到 2 分鐘' : '生成中，通常需要 10–60 秒'}</Typography></Stack>
         ) : (
           <Stack alignItems="center" gap={1} color="text.disabled"><ImageOutlined sx={{ fontSize: 48 }} /><Typography fontSize={14}>生成的圖片會顯示在這裡</Typography></Stack>
         )}
       </Box>
-    </Paper>
-  );
-
-  // ── 右欄：圖層、屬性、生成紀錄 ──
-  const right = (
-    <Stack gap={2} component="aside" aria-label="圖層與紀錄">
-      <Paper variant="outlined" sx={{ borderRadius: 1.5, p: 2 }}>
+      <Divider />
         <Section title={`圖層${currentLayers?.items?.length ? `（${currentLayers.items.length}）` : ''}`}
           extra={currentLayers?.items?.length > 1 && <Button size="small" onClick={() => currentLayers.items.forEach((l, i) => setTimeout(() => download({ imageUrl: l.url, kind: 'layer', index: l.index, createdAt: current.createdAt }), i * 400))}>全部下載</Button>}>
           {layerBusy ? <Stack direction="row" alignItems="center" gap={1}><CircularProgress size={16} /><Typography fontSize={13} color="text.secondary">拆分中…</Typography></Stack>
@@ -511,8 +596,7 @@ export default function ImageStudioPage({ api }) {
                 </Stack>
               ) : <Typography fontSize={13} color="text.disabled">{current?.imageUrl ? '按「圖層」把這張圖拆成背景與各元素（3–6 層）' : '選擇圖片後可拆分圖層'}</Typography>}
         </Section>
-      </Paper>
-      <Paper variant="outlined" sx={{ borderRadius: 1.5, p: 2 }}>
+      <Divider />
         <Section title="圖片屬性">
           {current ? (
             <Stack gap={0.75} sx={{ fontSize: 13, '& dt': { color: 'text.secondary' } }} component="dl" m={0} data-testid="is-props">
@@ -534,43 +618,22 @@ export default function ImageStudioPage({ api }) {
             </Stack>
           )}
         </Section>
-      </Paper>
-      <Paper variant="outlined" sx={{ borderRadius: 1.5, p: 2 }}>
-        <Section title={`生成紀錄${jobs.length ? `（${jobs.length}）` : ''}`}>
-          {jobs.length ? (
-            <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1 }} data-testid="is-history">
-              {jobs.map((j) => (
-                <Box key={j.key} role="button" tabIndex={0} aria-label={`第 ${jobs.length - jobs.indexOf(j)} 張：${j.kind === 'cutout' ? '去背結果' : j.kind === 'upload' ? '上傳的圖片' : STATUS_LABEL[j.status] || j.status}`} onClick={() => setSelected(j.key)}
-                  onKeyDown={(e) => { if (e.key === 'Enter') setSelected(j.key); }}
-                  sx={{ position: 'relative', aspectRatio: '1', borderRadius: 1, overflow: 'hidden', cursor: 'pointer', border: 2, borderColor: current?.key === j.key ? 'primary.main' : 'transparent', bgcolor: 'grey.100', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  {j.imageUrl ? <Box component="img" src={j.imageUrl} alt="" loading="lazy" sx={{ width: '100%', height: '100%', objectFit: j.kind === 'cutout' ? 'contain' : 'cover' }} />
-                    : TERMINAL.includes(j.status) || j.status === 'error' ? null : <CircularProgress size={18} />}
-                  {j.pinned && <StarIcon aria-label="已加星號" sx={{ position: 'absolute', top: 3, right: 3, fontSize: 16, color: 'warning.main', filter: 'drop-shadow(0 0 2px #fff)' }} />}
-                  {j.kind && j.kind !== 'gen' && <Chip size="small" label={j.kind === 'cutout' ? '去背' : '上傳'} sx={{ position: 'absolute', top: 4, left: 4, height: 18, fontSize: 10.5, bgcolor: 'rgba(255,255,255,.9)', '& .MuiChip-label': { px: 0.75 } }} />}
-                  {j.status !== 'completed' && (
-                    <Chip size="small" label={STATUS_LABEL[j.status] || j.status} color={STATUS_COLOR[j.status] || 'default'}
-                      onDelete={j.status === 'queued' && j.requestId ? () => cancel(j) : undefined} deleteIcon={<Tooltip title="取消"><CloseIcon /></Tooltip>}
-                      sx={{ position: 'absolute', bottom: 4, left: 4, right: 4, height: 20, fontSize: 11, '& .MuiChip-label': { px: 0.75 } }} />
-                  )}
-                </Box>
-              ))}
-            </Box>
-          ) : <Typography fontSize={13} color="text.disabled">尚無紀錄</Typography>}
-          {jobs.some((j) => j.error) && <Alert severity="warning" sx={{ mt: 1.5, py: 0, fontSize: 12.5 }}>{jobs.find((j) => j.error).error}</Alert>}
-          {history.next && <Button size="small" fullWidth sx={{ mt: 1 }} disabled={history.loading} onClick={() => loadHistory(history.next)}>{history.loading ? '載入中…' : '載入更多'}</Button>}
-          {history.error && <Typography fontSize={12} color="error.main" mt={1}>無法載入生成紀錄：{history.error}</Typography>}
-          <Typography fontSize={12} color="text.disabled" mt={1.5}>生成與去背結果保存 {history.keepDays} 天，加星號可保留；上傳到畫布的圖不保存。</Typography>
-        </Section>
-      </Paper>
-    </Stack>
+    </Paper>
   );
 
   return (
     <Box sx={{ flex: 1, overflow: 'auto' }}>
       <PageHeader crumbs={[{ label: 'AI工具' }, { label: 'AI 圖像工作室' }]} title="AI 圖像工作室" subtitle="以 Higgsfield 生成圖片與延伸角色設計；圖片會傳送到 Higgsfield 處理。" />
-      <Box sx={{ px: { xs: 1.5, sm: 2, md: 3 }, pb: 6, display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', lg: '320px minmax(0, 1fr) 280px' }, alignItems: 'start' }}>
-        {left}{center}{right}
+      <Box sx={{ px: { xs: 1.5, sm: 2, md: 3 }, pb: { xs: 2, md: 3 }, display: 'grid', gap: 2.5, gridTemplateColumns: { xs: '1fr', lg: showDetail ? 'minmax(0, 1fr) 400px' : '1fr' }, alignItems: 'start' }}>
+        <Stack gap={2} sx={{ minWidth: 0, minHeight: { lg: 'calc(100vh - 180px)' } }}>
+          <Box sx={{ flex: 1 }}>{wall}</Box>
+          {composer}
+        </Stack>
+        {isLg && showDetail && detail}
       </Box>
+      {/* 平板、手機：檢視面板改為從右側滑出 */}
+      <Drawer anchor="right" open={!isLg && showDetail} onClose={() => setDetailOpen(false)} sx={{ zIndex: (t) => t.zIndex.drawer + 2 }} PaperProps={{ sx: { width: { xs: '100%', sm: 440 } } }}>{!isLg && detail}</Drawer>
+      <input ref={uploadInput} type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={(e) => { uploadToCanvas(e.target.files?.[0]); e.target.value = ''; }} />
       <Dialog open={!!layerDialog} onClose={() => setLayerDialog(null)} maxWidth="xs" fullWidth>
         <DialogTitle>拆分圖層</DialogTitle>
         {layerDialog && (
