@@ -11,7 +11,7 @@ test('AI 圖像工作室：選單進入；文字生圖顯示預估費用、生�
   await expect(page).toHaveURL(/#image-studio$/);
   await expect(page.getByRole('heading', { name: 'AI 圖像工作室' })).toBeVisible();
   // 角色延伸：沒有參考圖不能生成
-  await expect(page.getByTestId('is-estimate')).toHaveText('請先上傳角色參考圖');
+  await expect(page.getByTestId('is-estimate')).toHaveText(''); // 尚未上傳參考圖：不顯示提示文字（生成鈕停用）
   await expect(page.getByRole('button', { name: /^生成/ })).toBeDisabled();
   // 上傳參考圖後可預估
   await page.locator('input[type=file][multiple]').setInputFiles({ name: 'fox.png', mimeType: 'image/png', buffer: png1 });
@@ -19,7 +19,7 @@ test('AI 圖像工作室：選單進入；文字生圖顯示預估費用、生�
   await expect(page.getByTestId('is-estimate')).toContainText('預估 US$0.010');
   // 文字生圖
   await page.getByRole('button', { name: '文字生圖' }).click();
-  await expect(page.getByTestId('is-estimate')).toHaveText('請輸入提示詞');
+  await expect(page.getByTestId('is-estimate')).toHaveText(''); // 尚未輸入提示詞：不顯示提示文字
   await page.getByLabel('提示詞').fill('一隻戴綠色圍巾的橘色狐狸');
   await page.getByLabel('生成數量').click(); await page.getByRole('option', { name: '2 張' }).click();
   await expect(page.getByTestId('is-estimate')).toContainText('× 2 = US$0.020');
@@ -465,5 +465,101 @@ test('AI 圖像工作室（新版面）：底部輸入列可 Ctrl+Enter 生成�
   await expect(page.getByRole('button', { name: '關閉檢視' })).toBeInViewport();
   await page.getByRole('button', { name: '關閉檢視' }).click();
   await expect(page.getByRole('region', { name: '成果預覽' })).toHaveCount(0);
+  errors.assertNone();
+});
+
+test('AI 圖像工作室：輸入列可收合成一行（記住設定、收合時仍可生成）；直式大圖完整顯示在檢視框內', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.setViewportSize({ width: 1440, height: 760 });
+  await login(page, 'image-studio');
+  // 直式大圖：圖片不可超出檢視框
+  const tall = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 800; c.height = 1400; const g = c.getContext('2d'); g.fillStyle = '#39f'; g.fillRect(0, 0, 800, 1400); return c.toDataURL('image/png'); });
+  await page.locator('input[type=file]:not([multiple])').last().setInputFiles({ name: 'tall.png', mimeType: 'image/png', buffer: Buffer.from(tall.split(',')[1], 'base64') });
+  const img = page.getByTestId('is-canvas-image');
+  await expect(img).toBeVisible();
+  await expect.poll(async () => {
+    const [i, f] = await Promise.all([img.boundingBox(), page.getByTestId('is-canvas-frame').boundingBox()]);
+    return i.y >= f.y - 1 && i.y + i.height <= f.y + f.height + 1 && i.x >= f.x - 1 && i.x + i.width <= f.x + f.width + 1;
+  }).toBe(true);
+  // 收合輸入列
+  const bar = page.getByRole('region', { name: '生成設定' });
+  const h = async () => (await bar.boundingBox()).height;
+  const full = await h();
+  await page.getByRole('button', { name: '文字生圖' }).click();
+  await page.getByLabel('提示詞').fill('一隻可愛的白色鳥類吉祥物');
+  await page.getByRole('button', { name: '收合輸入列' }).click();
+  await expect(page.getByLabel('AI 模型')).toHaveCount(0);
+  await expect.poll(h).toBeLessThan(full / 2);
+  await expect(bar).toContainText('一隻可愛的白色鳥類吉祥物');
+  // 收合時直接生成
+  await page.getByRole('button', { name: /^生成/ }).click();
+  await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(2);
+  // 重新整理後仍是收合；點摘要展開並把游標放進提示詞
+  await page.reload();
+  await expect(page.getByRole('button', { name: '展開輸入列' })).toBeVisible();
+  await page.getByRole('button', { name: '展開輸入列' }).click();
+  await expect(page.getByLabel('AI 模型')).toBeVisible();
+  await expect(page.getByRole('button', { name: '收合輸入列' })).toBeVisible();
+  errors.assertNone();
+});
+
+test('AI 圖像工作室：角色設定收在一個按鈕（動作、表情、視角、構圖、場景、自訂提示詞）；參數列不換成多行；不顯示保存天數說明；直式圖拆圖層後原圖／圖層切換按得到', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.setViewportSize({ width: 1440, height: 760 });
+  await login(page, 'image-studio');
+  await expect(page.getByText(/生成與去背結果保存/)).toHaveCount(0);
+  await expect(page.getByLabel('動作')).toHaveCount(0);
+  const chip = page.getByRole('button', { name: /^角色設定/ });
+  await chip.click();
+  const pop = page.getByRole('dialog', { name: '角色設定' });
+  await pop.getByLabel('動作').click(); await page.getByRole('option', { name: '揮手' }).click();
+  await pop.getByLabel('場景').click(); await page.getByRole('option').nth(1).click();
+  await pop.getByLabel('自訂提示詞（選填）').fill('holding a balloon');
+  await page.keyboard.press('Escape');
+  await expect(pop).toBeHidden();
+  await expect(chip).toHaveText('角色設定（3）');
+  // 參數列：參數小按鈕與角色設定在同一列（桌機有檢視面板時亦然）
+  const tops = await page.getByRole('region', { name: '生成設定' }).locator('[aria-label="AI 模型"], [aria-label="生成數量"]').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+  const chipTop = Math.round((await chip.boundingBox()).y);
+  expect(Math.max(...tops, chipTop) - Math.min(...tops, chipTop)).toBeLessThan(12);
+  // 直式圖拆圖層後：原圖／圖層切換按鈕沒有被圖片蓋住，可來回切換
+  const tall = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 800; c.height = 1400; const g = c.getContext('2d'); g.fillStyle = '#39f'; g.fillRect(0, 0, 800, 1400); return c.toDataURL('image/png'); });
+  await page.locator('input[type=file]:not([multiple])').last().setInputFiles({ name: 't.png', mimeType: 'image/png', buffer: Buffer.from(tall.split(',')[1], 'base64') });
+  await page.getByRole('button', { name: '圖層', exact: true }).click();
+  await page.getByRole('dialog', { name: '拆分圖層' }).getByRole('button', { name: '開始拆分' }).click();
+  await expect(page.getByTestId('is-layer-stack')).toBeVisible({ timeout: 10_000 });
+  for (let k = 0; k < 2; k++) {
+    await page.getByRole('button', { name: '原圖', exact: true }).click({ trial: false, timeout: 3000 });
+    await expect(page.getByTestId('is-canvas-image')).toBeVisible();
+    await page.getByRole('button', { name: /^圖層（\d）$/ }).click({ timeout: 3000 });
+    await expect(page.getByTestId('is-layer-stack')).toBeVisible();
+  }
+  errors.assertNone();
+});
+
+test('AI 圖像工作室：參數放不下時排成一列、可左右捲動（不顯示捲動條），兩側出現箭頭按鈕', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.setViewportSize({ width: 1280, height: 760 });
+  await login(page, 'image-studio');
+  await page.getByRole('button', { name: '文字生圖' }).click();
+  await page.getByLabel('提示詞').fill('海報'); await page.getByRole('button', { name: /^生成/ }).click();
+  await expect(page.getByTestId('is-saved-actions')).toBeVisible({ timeout: 15_000 }); // 右側檢視面板開著，輸入列較窄
+  await page.getByRole('button', { name: '延伸設計' }).click();
+  const row = page.getByTestId('is-param-row');
+  // 一列：所有參數小按鈕頂端對齊
+  const tops = await row.locator('[role=combobox], button').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.height)]; }));
+  expect(new Set(tops.map((x) => x.join())).size).toBe(1); // 同高同列
+  // 不顯示捲動條、內容比可見寬度寬
+  expect(await row.evaluate((e) => [getComputedStyle(e).scrollbarWidth, e.scrollWidth > e.clientWidth, e.offsetHeight - e.clientHeight])).toEqual(['none', true, 0]);
+  await expect(page.getByRole('button', { name: '向左捲動參數' })).toHaveCount(0);
+  await page.getByRole('button', { name: '向右捲動參數' }).click();
+  await expect.poll(() => row.evaluate((e) => e.scrollLeft)).toBeGreaterThan(0);
+  await expect(page.getByRole('button', { name: '向左捲動參數' })).toBeVisible();
+  // 捲到最右：右箭頭消失
+  await row.evaluate((e) => { e.scrollLeft = e.scrollWidth; });
+  await expect(page.getByRole('button', { name: '向右捲動參數' })).toHaveCount(0);
+  // 寬度足夠時（關閉檢視面板）不顯示箭頭
+  await page.getByRole('button', { name: '關閉檢視' }).click();
+  await expect(page.getByRole('button', { name: /捲動參數/ })).toHaveCount(0);
   errors.assertNone();
 });
