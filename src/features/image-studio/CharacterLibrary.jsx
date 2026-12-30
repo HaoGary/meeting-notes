@@ -21,6 +21,7 @@ import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import { LOCK_ITEMS, DEFAULT_LOCKS, FREE_CHANGES, lockedCount, prepareImage } from './models';
 import { colorsFromUrl } from './palette';
 import ImagePreview from './ImagePreview';
+import { actionsSx } from './dialogActions';
 
 const FIELD_LABEL = { face: '五官', hair: '髮型', proportions: '比例', silhouette: '輪廓', palette: '配色', materials: '材質', style: '畫風', outfit: '服裝', accessories: '配件' };
 export const VIEW_LABEL = { front: '正面', side: '側面', back: '背面', other: '其他' };
@@ -291,7 +292,7 @@ export function CharacterEditorDialog({ open, initial, api, projects, toast, onC
             </Stack>
           </Box>
         </DialogContent>
-        <DialogActions sx={{ px: 2.5, pb: 2 }}>
+        <DialogActions sx={{ px: 2.5, pb: 2, ...actionsSx }}>
           {canDelete && <Button color="error" onClick={() => setConfirmDelete(true)} disabled={!!busy} sx={{ mr: 'auto' }}>刪除角色</Button>}
           {readOnly ? (
             <><Button color="inherit" onClick={onClose}>關閉</Button><Button variant="contained" onClick={() => onUse(initial)}>用這個角色生成</Button></>
@@ -305,12 +306,12 @@ export function CharacterEditorDialog({ open, initial, api, projects, toast, onC
       <Dialog open={confirmBase} onClose={() => setConfirmBase(false)} maxWidth="xs" fullWidth>
         <DialogTitle>更換角色基準圖？</DialogTitle>
         <DialogContent><Typography fontSize={14}>之後用這個角色生成，都會以新的基準圖為準。</Typography></DialogContent>
-        <DialogActions><Button color="inherit" onClick={() => setConfirmBase(false)}>取消</Button><Button variant="contained" onClick={() => save(true)} disabled={busy === 'save'}>確定更換</Button></DialogActions>
+        <DialogActions sx={actionsSx}><Button color="inherit" onClick={() => setConfirmBase(false)}>取消</Button><Button variant="contained" onClick={() => save(true)} disabled={busy === 'save'}>確定更換</Button></DialogActions>
       </Dialog>
       <Dialog open={confirmDelete} onClose={() => setConfirmDelete(false)} maxWidth="xs" fullWidth>
         <DialogTitle>刪除角色「{form.name}」？</DialogTitle>
         <DialogContent><Typography fontSize={14}>角色設定會刪除；已生成的圖片仍保留在各自的生成紀錄。</Typography></DialogContent>
-        <DialogActions><Button color="inherit" onClick={() => setConfirmDelete(false)}>取消</Button><Button color="error" variant="contained" onClick={remove} disabled={busy === 'delete'}>刪除</Button></DialogActions>
+        <DialogActions sx={actionsSx}><Button color="inherit" onClick={() => setConfirmDelete(false)}>取消</Button><Button color="error" variant="contained" onClick={remove} disabled={busy === 'delete'}>刪除</Button></DialogActions>
       </Dialog>
     </>
   );

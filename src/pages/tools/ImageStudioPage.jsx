@@ -55,6 +55,7 @@ import { APPBAR_H } from '../../components/layout/AppShell';
 import SortableList from '../../features/forms/Sortable';
 import PageHeader from '../../components/common/PageHeader';
 import { useToast } from '../../components/common/ui';
+import { actionsSx } from '../../features/image-studio/dialogActions';
 import {
   MODELS, modelsFor, defaultOf, countOptions, tierOptions, tierOf, resolutionKey, defaultResolution, budgetStatus, TIER_LABEL, TIER_HINT, buildParams, planRequests, refProblem, ACTIONS, EXPRESSIONS, VIEWS, SCENES, FRAMINGS, STYLES, characterPrompt, textPrompt, prepareImage, shrinkDataUrl, newKey, LAYER_COUNTS, LAYER_SIZES, LAYER_SPLITS, splitElements, maxLayerElements, nearestRatio, layerCost, groupLayerRuns, LOCK_ITEMS, DEFAULT_LOCKS, lockConflicts, lockedCount,
 } from '../../features/image-studio/models';
@@ -1407,7 +1408,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
           <Dialog open={!!conflict} onClose={() => setConflict(null)} maxWidth="xs" fullWidth>
             <DialogTitle>修改內容碰到鎖定的特徵</DialogTitle>
             <DialogContent><Typography fontSize={14}>「{(conflict?.keys || []).map((k) => LOCK_ITEMS.find(([x]) => x === k)?.[1]).join('、')}」目前鎖定。要這次解除鎖定照你的描述改，還是保持角色原本的樣子？</Typography></DialogContent>
-            <DialogActions>
+            <DialogActions sx={actionsSx}>
               <Button color="inherit" onClick={() => setConflict(null)}>取消</Button>
               <Button onClick={() => { setConflict(null); generate({ checked: true }); }}>保持鎖定</Button>
               <Button variant="contained" onClick={() => { setTempUnlock(conflict.keys); setConflict(null); setRunAfter(true); }}>這次解除</Button>
@@ -1424,7 +1425,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
             {(similar?.items || []).slice(0, 8).map((it) => <Box key={it.id} component="img" src={it.url} alt="既有成果" loading="lazy" sx={{ width: '100%', aspectRatio: '1', objectFit: 'cover', borderRadius: 1, bgcolor: 'grey.100' }} />)}
           </Box>
         </DialogContent>
-        <DialogActions>
+        <DialogActions sx={actionsSx}>
           <Button color="inherit" onClick={() => setSimilar(null)}>取消</Button>
           <Button onClick={() => { const o = similar.opts; setSimilar(null); generate({ ...o, checked: true, force: true }); }}>重新生成</Button>
           <Button variant="contained" onClick={() => applyExisting(similar.items)}>使用既有圖片</Button>
@@ -1471,12 +1472,12 @@ export default function ImageStudioPage({ api, currentUserId }) {
             </Stack>
           </DialogContent>
         )}
-        <DialogActions><Button color="inherit" onClick={() => setLayerDialog(null)}>取消</Button><Button variant="contained" onClick={() => createLayers()} disabled={!layerDialog || splitElements(layerDialog.elements).length > maxLayerElements(layerDialog.split, layerDialog.layers)}>開始拆分</Button></DialogActions>
+        <DialogActions sx={actionsSx}><Button color="inherit" onClick={() => setLayerDialog(null)}>取消</Button><Button variant="contained" onClick={() => createLayers()} disabled={!layerDialog || splitElements(layerDialog.elements).length > maxLayerElements(layerDialog.split, layerDialog.layers)}>開始拆分</Button></DialogActions>
       </Dialog>
       <Dialog open={!!confirmDelete} onClose={() => setConfirmDelete(null)} maxWidth="xs" fullWidth>
         <DialogTitle>刪除這張圖？</DialogTitle>
         <DialogContent><Typography fontSize={14}>圖片、生成紀錄與它的圖層會一併刪除，無法復原。</Typography></DialogContent>
-        <DialogActions><Button color="inherit" onClick={() => setConfirmDelete(null)}>取消</Button><Button color="error" variant="contained" onClick={() => removeSaved(confirmDelete)}>刪除</Button></DialogActions>
+        <DialogActions sx={actionsSx}><Button color="inherit" onClick={() => setConfirmDelete(null)}>取消</Button><Button color="error" variant="contained" onClick={() => removeSaved(confirmDelete)}>刪除</Button></DialogActions>
       </Dialog>
     </Box>
   );

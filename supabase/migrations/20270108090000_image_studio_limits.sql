@@ -20,8 +20,9 @@ insert into public.app_settings (key, value) values ('image_studio_limits', json
   'tiers', jsonb_build_array('draft', 'standard', 'high', 'ultra'),
   'retry', 1,
   'warnRatio', 0.8,
-  'user', jsonb_build_object('dailyImages', 30, 'monthlyImages', 300, 'dailyUsd', 2, 'monthlyUsd', 20),
-  'org', jsonb_build_object('dailyImages', 300, 'monthlyImages', 3000, 'dailyUsd', 20, 'monthlyUsd', 200),
+  -- 只限制張數；金額上限不設定（null＝不限制，仍可由資料庫設定）
+  'user', jsonb_build_object('dailyImages', 30, 'monthlyImages', 300, 'dailyUsd', null, 'monthlyUsd', null),
+  'org', jsonb_build_object('dailyImages', 300, 'monthlyImages', 3000, 'dailyUsd', null, 'monthlyUsd', null),
   'prices', jsonb_build_object(
     'google', jsonb_build_object('1K', 0.0336, '2K', 0.0504, '4K', 0.113),            -- Nano Banana 3 每張輸出圖片（官方價目，Standard）
     'flashLite', jsonb_build_object('input', 0.30, 'output', 2.50),                   -- Gemini 3.5 Flash-Lite 每百萬 token（AI 分析）

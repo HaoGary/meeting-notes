@@ -8,6 +8,7 @@ import { alpha } from '@mui/material/styles';
 import CloseIcon from '@mui/icons-material/Close';
 import AddIcon from '@mui/icons-material/Add';
 import PersonRemoveOutlined from '@mui/icons-material/PersonRemoveOutlined';
+import { actionsSx } from './dialogActions';
 
 export const ROLE_LABEL = { owner: '擁有者', editor: '編輯者', viewer: '檢視者' };
 
@@ -150,7 +151,7 @@ export default function ProjectsDialog({ open, onClose, api, toast, onChanged, c
       <Dialog open={!!confirm} onClose={() => setConfirm(null)} maxWidth="xs" fullWidth>
         <DialogTitle>{confirm?.kind === 'delete' ? `刪除專案「${project?.name}」？` : `退出專案「${project?.name}」？`}</DialogTitle>
         <DialogContent><Typography fontSize={14}>{confirm?.kind === 'delete' ? '成員會失去存取權；專案裡的角色回到各自建立者個人，不會被刪除。' : '退出後就無法使用這個專案的角色，需請擁有者重新加入。'}</Typography></DialogContent>
-        <DialogActions><Button color="inherit" onClick={() => setConfirm(null)}>取消</Button><Button color="error" variant="contained" onClick={doConfirm} disabled={busy === 'confirm'}>{confirm?.kind === 'delete' ? '刪除' : '退出'}</Button></DialogActions>
+        <DialogActions sx={actionsSx}><Button color="inherit" onClick={() => setConfirm(null)}>取消</Button><Button color="error" variant="contained" onClick={doConfirm} disabled={busy === 'confirm'}>{confirm?.kind === 'delete' ? '刪除' : '退出'}</Button></DialogActions>
       </Dialog>
     </>
   );

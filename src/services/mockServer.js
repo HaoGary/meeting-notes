@@ -528,7 +528,7 @@ export function createApi(getToken, { onUnauthorized } = {}) {
       const LIMITS_DEFAULT = {
         defaults: { count: 1, tier: 'draft', refs: 1 }, counts: [1, 2, 4], maxPerRequest: 4, maxRefs: 5, recommendRefs: 3,
         tiers: ['draft', 'standard', 'high', 'ultra'], retry: 1, warnRatio: 0.8,
-        user: { dailyImages: 30, monthlyImages: 300, dailyUsd: 2, monthlyUsd: 20 }, org: { dailyImages: 300, monthlyImages: 3000, dailyUsd: 20, monthlyUsd: 200 },
+        user: { dailyImages: 30, monthlyImages: 300, dailyUsd: null, monthlyUsd: null }, org: { dailyImages: 300, monthlyImages: 3000, dailyUsd: null, monthlyUsd: null },
         prices: { google: { '1K': 0.0336, '2K': 0.0504, '4K': 0.113 }, flashLite: { input: 0.3, output: 2.5 }, recraft: { upscale: 0.004, remove_bg: 0.01 } },
       };
       const limitsOf = () => (db.imageStudioLimits ||= JSON.parse(JSON.stringify(LIMITS_DEFAULT)));

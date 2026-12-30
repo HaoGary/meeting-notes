@@ -40,7 +40,8 @@ test('預設 1 張、草稿 1K；生成前顯示張數、解析度與預估；�
   await expect(page.getByRole('dialog', { name: '進階資源設定' })).toHaveCount(0);
   await page.getByRole('button', { name: '資源', exact: true }).click();
   const res = page.getByRole('dialog', { name: '進階資源設定' });
-  await expect(res.getByTestId('is-quota')).toContainText('個人今日預算');
+  await expect(res.getByTestId('is-quota')).toContainText('個人今日張數');
+  await expect(res.getByTestId('is-quota')).not.toContainText('預算'); // 金額上限預設不設定
   await page.keyboard.press('Escape');
   // 連點三下：只建立一筆
   const btn = page.getByRole('button', { name: /^生成/ });
@@ -167,7 +168,7 @@ test('API 異常：生圖失敗時顯示原因、紀錄為失敗且金額 0、�
   const rows = await genUsage(page);
   expect(rows.map((u) => [u.status, u.usd])).toEqual([['failed', 0]]);
   await page.getByRole('button', { name: '資源', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: '進階資源設定' }).getByTestId('is-quota')).toContainText('US$0.00／2.00');
+  await expect(page.getByRole('dialog', { name: '進階資源設定' }).getByTestId('is-quota')).toContainText('0／30 張');
 });
 
 test('參考圖：完全相同的圖不重複加入；超過建議張數提示可能增加費用；角色預設只帶 1 張', async ({ page }) => {
@@ -217,4 +218,41 @@ test('資源設定：系統管理者修改後立即套用（可選張數、預�
   await dlg.getByRole('button', { name: '儲存' }).click();
   await expect(dlg.getByRole('alert')).toContainText('提醒門檻需為 0.5–0.99');
   errors.assertNone();
+});
+
+test('資源設定彈窗：不設定單價與預算金額；手機版四周留間距（與其他彈窗相同）、底部按鈕滿寬均分', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page, 'image-studio');
+  await page.getByRole('button', { name: '資源設定' }).click();
+  const dlg = page.getByRole('dialog', { name: '資源設定' });
+  await expect(dlg).toBeVisible();
+  await expect(dlg).not.toContainText('單價');
+  await expect(dlg).not.toContainText('預算');
+  await expect(dlg.getByLabel('每日張數').first()).toBeVisible();
+  const box = await dlg.boundingBox();
+  expect(box.x).toBeGreaterThanOrEqual(12);
+  expect(box.y).toBeGreaterThanOrEqual(12);
+  expect(390 - (box.x + box.width)).toBeGreaterThanOrEqual(12);
+  const [cancel, save] = [await dlg.getByRole('button', { name: '取消' }).boundingBox(), await dlg.getByRole('button', { name: '儲存' }).boundingBox()];
+  expect(Math.abs(cancel.width - save.width)).toBeLessThanOrEqual(1);
+  expect(cancel.width + save.width).toBeGreaterThan(box.width - 60); // 兩顆按鈕合計接近滿寬（扣掉左右內距與間隔）
+  // 儲存後金額上限為不限制、單價保留原值
+  await dlg.getByRole('button', { name: '儲存' }).click();
+  await expect(page.getByText('已儲存資源設定')).toBeVisible();
+  const saved = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)).imageStudioLimits, DB_KEY);
+  expect([saved.user.dailyUsd, saved.org.monthlyUsd, saved.prices.google['1K']]).toEqual([null, null, 0.0336]);
+});
+
+test('其他彈窗（刪除確認）：手機版按鈕滿寬均分', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page, 'image-studio');
+  await page.getByRole('button', { name: '文字生圖' }).click();
+  await page.getByLabel('提示詞').fill('刪除確認');
+  await page.getByRole('button', { name: /^生成/ }).click();
+  await page.getByTestId('is-history').getByRole('button').first().click({ timeout: 15_000 });
+  await page.getByRole('button', { name: '刪除這張圖' }).click();
+  const dlg = page.getByRole('dialog', { name: '刪除這張圖？' });
+  const [a, b] = [await dlg.getByRole('button', { name: '取消' }).boundingBox(), await dlg.getByRole('button', { name: '刪除' }).boundingBox()];
+  expect(Math.abs(a.width - b.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(a.y - b.y)).toBeLessThanOrEqual(1); // 同一列
 });
