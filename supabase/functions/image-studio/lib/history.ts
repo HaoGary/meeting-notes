@@ -1,5 +1,8 @@
-// 生成紀錄：成果存進 Storage（bucket image-studio，不公開）＋ image_studio_images 一張圖一筆
-// - 只有登入者的成果會存（服務金鑰沒有使用者）；路徑 使用者ID/年月/檔名
+// 生成紀錄：成果存進 Storage（bucket image-studio，不公開）＋ image_studio_images 一筆＝一個版本
+// - 只有登入者的成果會存（服務金鑰沒有使用者）
+// - 圖片去重（同一使用者內）：伺服器計算實際內容的 SHA-256；已有相同內容就引用既有檔案，否則存到 使用者ID/h/<sha256>.<副檔名>
+//   路徑由內容決定 → Storage 的（bucket, 路徑）唯一約束保證同時上傳也只有一份；多筆紀錄（版本）可共用同一檔案
+// - 刪除／過期：先刪紀錄，確認沒有其他紀錄引用才刪檔；孤立檔案（沒有紀錄引用、超過 1 天、新機制建立的）在清除時一併處理
 // - 前端只拿到簽名網址（1 小時有效）；30 天前、未加星號的圖在有人使用時順便清除
 // - 存檔失敗不影響生成，只記錄錯誤代碼
 import { ApiError } from './http.ts';
@@ -16,8 +19,65 @@ const COLUMNS = 'id,kind,source_id,provider,model,mode,prompt,params,mime,bytes,
 export type ImageBlob = { bytes: Uint8Array; mime: string };
 export type SaveMeta = {
   userId: string | null; usageId?: string | null; kind: 'generate' | 'remove_bg' | 'layer'; provider: 'higgsfield' | 'google' | 'recraft';
-  model: string; mode?: string | null; input?: Record<string, unknown> | null; sourceId?: string | null; pathKey?: string;
+  model: string; mode?: string | null; input?: Record<string, unknown> | null; sourceId?: string | null;
 };
+
+// ── 去重：內容雜湊與檔案引用 ──
+export async function sha256Hex(bytes: Uint8Array) {
+  const d = await crypto.subtle.digest('SHA-256', bytes as BufferSource);
+  return Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+export const hashPath = (userId: string, sha: string, mime: string) => `${userId}/h/${sha}.${EXT[mime]}`;
+const isHashPath = (p: string) => /^[0-9a-f-]{36}\/h\/[0-9a-f]{64}\.(png|jpg|webp)$/.test(p);
+// 資料庫尚未加 sha256 欄位（尚未執行 SQL）：退回不查雜湊（仍以內容命名路徑，避免重複檔案）
+const missingColumn = (e: { code?: string; message?: string } | null) => !!e && (e.code === '42703' || e.code === 'PGRST204' || /sha256/.test(e.message || ''));
+
+// Storage 裡某個檔案的大小（找不到回傳 -1）
+async function objectSize(path: string) {
+  const dir = path.slice(0, path.lastIndexOf('/')); const file = path.slice(dir.length + 1);
+  const { data, error } = await admin.storage.from(BUCKET).list(dir, { search: file, limit: 10 });
+  if (error) return -1;
+  const hit = (data ?? []).find((d) => d.name === file);
+  return hit ? Number(hit.metadata?.size ?? -1) : -1;
+}
+
+// 取得這份內容在 Storage 的路徑：同一使用者已有相同雜湊（含舊路徑）→ 直接引用、不上傳；否則上傳到以雜湊命名的路徑
+// 同時上傳：第二個請求會得到「已存在」，確認大小一致才引用（避免錯誤引用）
+async function storeBlob(userId: string, it: { bytes: Uint8Array; mime: string; sha: string }) {
+  const { data: same, error } = await admin.from('image_studio_images').select('storage_path,bytes').eq('user_id', userId).eq('sha256', it.sha).limit(1);
+  if (error && !missingColumn(error)) throw error;
+  if (same?.length && (same[0].bytes == null || Number(same[0].bytes) === it.bytes.length)) return { path: String(same[0].storage_path), uploaded: false };
+  const path = hashPath(userId, it.sha, it.mime);
+  const { error: upErr } = await admin.storage.from(BUCKET).upload(path, it.bytes, { contentType: it.mime, upsert: false });
+  if (upErr) {
+    if (!/exist|duplicate/i.test(upErr.message)) throw upErr;
+    if (await objectSize(path) !== it.bytes.length) throw new Error('HASH_PATH_MISMATCH');
+    return { path, uploaded: false };
+  }
+  return { path, uploaded: true };
+}
+
+// 釋放檔案：刪除前再次確認沒有任何紀錄引用，才刪實體檔案；查詢失敗時一律不刪。回傳實際刪除的路徑
+export async function releaseFiles(paths: string[]) {
+  const uniq = [...new Set(paths.filter(Boolean))];
+  if (!uniq.length) return [] as string[];
+  const { data, error } = await admin.from('image_studio_images').select('storage_path').in('storage_path', uniq);
+  if (error) { console.error('image-studio release check failed', error.code || 'error'); return []; }
+  const used = new Set((data ?? []).map((r) => String(r.storage_path)));
+  const free = uniq.filter((p) => !used.has(p));
+  if (!free.length) return [];
+  const { error: rmErr } = await admin.storage.from(BUCKET).remove(free);
+  if (rmErr) { console.error('image-studio remove failed', rmErr.name || 'error'); return []; }
+  return free;
+}
+
+// 孤立檔案：Storage 有、但沒有任何紀錄引用，且超過 1 天（RPC 只開放服務金鑰）；只清新機制建立的（以雜湊命名），舊檔只列報告
+export async function sweepOrphans(limit = 50) {
+  const { data, error } = await admin.rpc('image_studio_orphans', { p_limit: limit });
+  if (error) return 0; // 尚未執行 SQL：略過
+  const names = ((data ?? []) as { name: string }[]).map((r) => r.name).filter(isHashPath);
+  return (await releaseFiles(names)).length;
+}
 
 // 送出參數存檔用：去掉參考圖網址（會過期），只記張數
 export function storedInput(input: Record<string, unknown>) {
@@ -50,41 +110,39 @@ async function signUrls(paths: string[]) {
   return new Map((data ?? []).filter((d) => d.signedUrl && d.path).map((d) => [d.path as string, d.signedUrl]));
 }
 
-const yyyymm = () => new Date().toISOString().slice(0, 7).replace('-', '');
-
 // 存檔並回傳 [{ id, url }]（順序與 images 相同）；任何一步失敗回傳空陣列
+// 每張圖：計算 SHA-256 → 引用或上傳 → 新增一筆紀錄（版本，各自保存提示詞、模型、參數）
+// 同一次請求（usage）重複存檔（例如同時兩次查詢完成）由資料庫唯一約束擋下，改回傳已存的紀錄
 export async function saveImages(meta: SaveMeta, images: ImageBlob[]): Promise<{ id: string; url: string }[]> {
   if (!meta.userId || !images.length) return [];
+  const userId = meta.userId;
   try {
-    const month = yyyymm();
-    const items = images.filter((im) => EXT[im.mime] && im.bytes.length <= MAX_BYTES).map((im, i) => ({
-      ...im, index: i + 1,
-      path: `${meta.userId}/${month}/${meta.pathKey ? `${meta.pathKey}-${i + 1}` : crypto.randomUUID()}.${EXT[im.mime]}`,
-    }));
-    for (const it of items) {
-      const { error } = await admin.storage.from(BUCKET).upload(it.path, it.bytes, { contentType: it.mime, upsert: false });
-      if (error && !/exist|duplicate/i.test(error.message)) throw error;
-    }
+    const valid = images.filter((im) => EXT[im.mime] && im.bytes.length <= MAX_BYTES);
+    const items = await Promise.all(valid.map(async (im, i) => ({ ...im, index: i + 1, sha: await sha256Hex(im.bytes) })));
+    const paths: string[] = [];
+    for (const it of items) paths.push((await storeBlob(userId, it)).path); // 依序處理：同一批有相同內容時第二張直接引用
     const total = items.length;
     const input = meta.input || {};
     const { prompt, ...params } = input;
     const layer = meta.kind === 'layer'; // 圖層：layer_index 從 0（背景）開始，不算系列
-    const rows = items.map((it) => ({
-      user_id: meta.userId, usage_id: meta.usageId ?? null, kind: meta.kind, source_id: meta.sourceId ?? null, provider: meta.provider, model: meta.model,
-      mode: meta.mode ?? null, prompt: typeof prompt === 'string' ? prompt.slice(0, 5000) : null, params, storage_path: it.path, mime: it.mime, bytes: it.bytes.length,
+    const rows = items.map((it, i) => ({
+      user_id: userId, usage_id: meta.usageId ?? null, kind: meta.kind, source_id: meta.sourceId ?? null, provider: meta.provider, model: meta.model,
+      mode: meta.mode ?? null, prompt: typeof prompt === 'string' ? prompt.slice(0, 5000) : null, params, storage_path: paths[i], sha256: it.sha, mime: it.mime, bytes: it.bytes.length,
       series_index: !layer && total > 1 ? it.index : null, series_total: !layer && total > 1 ? total : null,
       ...(layer ? { layer_index: it.index - 1 } : {}),
     }));
-    const { error: insErr } = await admin.from('image_studio_images').upsert(rows, { onConflict: 'storage_path', ignoreDuplicates: true });
-    if (insErr) throw insErr;
-    const paths = items.map((it) => it.path);
-    const { data: saved, error: selErr } = await admin.from('image_studio_images').select('id,storage_path').in('storage_path', paths);
-    if (selErr) throw selErr;
-    const ids = new Map((saved ?? []).map((r) => [String(r.storage_path), String(r.id)]));
-    const urls = await signUrls(paths);
-    return paths.filter((p) => ids.has(p) && urls.has(p)).map((p) => ({ id: ids.get(p)!, url: urls.get(p)! }));
+    let { data: saved, error } = await admin.from('image_studio_images').insert(rows).select('id,storage_path');
+    if (missingColumn(error)) ({ data: saved, error } = await admin.from('image_studio_images').insert(rows.map(({ sha256: _s, ...r }) => r)).select('id,storage_path'));
+    if (error?.code === '23505' && meta.usageId) { // 這次請求已存過：回傳已存的紀錄
+      const order = layer ? 'layer_index' : 'series_index';
+      ({ data: saved, error } = await admin.from('image_studio_images').select('id,storage_path').eq('usage_id', meta.usageId).eq('kind', meta.kind).order(order, { ascending: true }));
+    }
+    if (error) throw error;
+    const list = (saved ?? []).map((r) => ({ id: String(r.id), path: String(r.storage_path) }));
+    const urls = await signUrls(list.map((r) => r.path));
+    return list.filter((r) => urls.has(r.path)).map((r) => ({ id: r.id, url: urls.get(r.path)! }));
   } catch (e) {
-    console.error('image-studio save failed', (e as Error)?.name || 'error');
+    console.error('image-studio save failed', (e as Error)?.message?.slice(0, 80) || 'error');
     return [];
   }
 }
@@ -102,7 +160,7 @@ export async function saveHiggsfieldResult(requestId: string, imageUrls: string[
     }
     const blobs = (await Promise.all(imageUrls.map(downloadImage))).filter((b): b is ImageBlob => !!b);
     if (blobs.length !== imageUrls.length) return [];
-    return saveImages({ userId: u.user_id, usageId: u.id, kind: 'generate', provider: 'higgsfield', model: u.model, mode: u.mode, input: u.input, pathKey: requestId }, blobs);
+    return saveImages({ userId: u.user_id, usageId: u.id, kind: 'generate', provider: 'higgsfield', model: u.model, mode: u.mode, input: u.input }, blobs);
   } catch (e) {
     console.error('image-studio higgsfield save failed', (e as Error)?.name || 'error');
     return [];
@@ -113,12 +171,17 @@ export async function saveHiggsfieldResult(requestId: string, imageUrls: string[
 export async function cleanupExpired(limit = 100) {
   try {
     const before = new Date(Date.now() - KEEP_DAYS * 864e5).toISOString();
-    const { data } = await admin.from('image_studio_images').select('id,storage_path').eq('pinned', false).lt('created_at', before).limit(limit);
-    if (!data?.length) return 0;
-    const { error } = await admin.storage.from(BUCKET).remove(data.map((r) => String(r.storage_path)));
-    if (error) throw error;
-    await admin.from('image_studio_images').delete().in('id', data.map((r) => String(r.id)));
-    return data.length;
+    const { data } = await admin.from('image_studio_images').select('id').eq('pinned', false).lt('created_at', before).limit(limit);
+    let removed = 0;
+    if (data?.length) {
+      // 先刪紀錄（再確認仍未加星號），再釋放沒有其他紀錄引用的檔案（例如另一個已加星號的版本仍在用）
+      const { data: gone, error } = await admin.from('image_studio_images').delete().in('id', data.map((r) => String(r.id))).eq('pinned', false).select('id,storage_path');
+      if (error) throw error;
+      removed = (gone ?? []).length;
+      await releaseFiles((gone ?? []).map((r) => String(r.storage_path)));
+    }
+    await sweepOrphans(50);
+    return removed;
   } catch (e) {
     console.error('image-studio cleanup failed', (e as Error)?.name || 'error');
     return 0;
@@ -190,16 +253,20 @@ export async function setPinned(userId: string, id: string, pinned: boolean) {
   if (ids.length) await admin.from('image_studio_images').update({ pinned }).in('id', ids).eq('user_id', userId).eq('kind', 'layer');
 }
 
-// 刪除：原圖的圖層與子孫圖層一起刪除（圖檔與紀錄）
+// 刪除：原圖的圖層與子孫圖層一起刪除；先刪紀錄（版本），再釋放沒有其他版本引用的檔案
 export async function deleteImage(userId: string, id: string) {
   const row = await ownImage(userId, id);
   if (!row) throw new ApiError(404, '找不到這張圖', 'NOT_FOUND');
   // 連同所有子孫圖層（外鍵為 ON DELETE SET NULL，不會自動刪除）
   const layers = await descendantLayers(userId, id);
-  const { error } = await admin.storage.from(BUCKET).remove([String(row.storage_path), ...layers.map((r) => r.storage_path)]);
-  if (error) throw new ApiError(502, '刪除圖檔失敗，請稍後再試', 'STORAGE_ERROR');
-  if (layers.length) await admin.from('image_studio_images').delete().in('id', layers.map((r) => r.id)).eq('user_id', userId).eq('kind', 'layer');
-  await admin.from('image_studio_images').delete().eq('id', id).eq('user_id', userId);
+  if (layers.length) {
+    const { error } = await admin.from('image_studio_images').delete().in('id', layers.map((r) => r.id)).eq('user_id', userId).eq('kind', 'layer');
+    if (error) throw new ApiError(500, '刪除失敗，請稍後再試', 'DB_ERROR');
+  }
+  const { error } = await admin.from('image_studio_images').delete().eq('id', id).eq('user_id', userId);
+  if (error) throw new ApiError(500, '刪除失敗，請稍後再試', 'DB_ERROR');
+  // 檔案刪除失敗不影響結果：沒有紀錄引用的新檔會在孤立檔案檢查時清除
+  await releaseFiles([String(row.storage_path), ...layers.map((r) => r.storage_path)]);
 }
 
 // 不重複扣款：同一使用者、同一比對鍵（原圖雜湊＋參數與指令雜湊）、30 天內完成的拆分 → 回傳那次的圖層
@@ -237,4 +304,52 @@ export async function findCachedUsage(userId: string, model: string, sourceSha: 
   const { data, error } = await admin.from('image_studio_usage').select('id,created_at,input').eq('user_id', userId).eq('model', model).eq('status', 'completed')
     .eq('input->>source_sha256', sourceSha).gte('created_at', since).order('created_at', { ascending: false }).limit(1);
   return error || !data?.length ? null : data[0];
+}
+
+// ── 去重報告（不刪除、不搬移任何檔案）──
+// 1. 補算舊紀錄的 SHA-256：下載檔案計算後只寫入 sha256 欄位（一次最多 limit 個檔案，remaining＞0 時再呼叫一次）
+// 2. 重複：同一使用者、同一雜湊卻存在不同檔案（舊機制留下的）→ 列出可節省的空間
+// 3. 共用：多個版本引用同一檔案（新機制）→ 列出省下的空間
+// 4. 孤立檔案：Storage 有、沒有任何紀錄引用（新機制的會自動清除；舊檔只列出）
+export async function storageReport(scopeUserId: string | null, limit = 40) {
+  const base = () => { const q = admin.from('image_studio_images').select('id,user_id,storage_path,sha256,bytes,mime,created_at'); return scopeUserId ? q.eq('user_id', scopeUserId) : q; };
+  const { data: todo, error: e1 } = await base().is('sha256', null).limit(limit);
+  if (e1) throw new ApiError(missingColumn(e1) ? 503 : 500, missingColumn(e1) ? '資料庫尚未更新：請先在 SQL Editor 執行圖片去重的 SQL' : '讀取紀錄失敗', missingColumn(e1) ? 'DB_OUTDATED' : 'DB_ERROR');
+  const byPath = new Map<string, string | null>(); // 同一檔案只下載一次
+  let hashed = 0; const missing: string[] = [];
+  for (const r of todo ?? []) {
+    const path = String(r.storage_path);
+    if (!byPath.has(path)) {
+      const { data: blob, error } = await admin.storage.from(BUCKET).download(path);
+      byPath.set(path, error || !blob ? null : await sha256Hex(new Uint8Array(await blob.arrayBuffer())));
+    }
+    const sha = byPath.get(path);
+    if (!sha) { missing.push(path); continue; }
+    const { error } = await admin.from('image_studio_images').update({ sha256: sha }).eq('id', String(r.id)).is('sha256', null);
+    if (!error) hashed++;
+  }
+  const { count: remaining } = await (scopeUserId ? admin.from('image_studio_images').select('id', { count: 'exact', head: true }).eq('user_id', scopeUserId) : admin.from('image_studio_images').select('id', { count: 'exact', head: true })).is('sha256', null);
+  const { data: all, error: e2 } = await base().not('sha256', 'is', null).limit(10000);
+  if (e2) throw new ApiError(500, '讀取紀錄失敗', 'DB_ERROR');
+  const groups = new Map<string, { sha256: string; user_id: string; paths: Map<string, number>; versions: number }>();
+  for (const r of all ?? []) {
+    const k = `${r.user_id}|${r.sha256}`;
+    const g = groups.get(k) ?? { sha256: String(r.sha256), user_id: String(r.user_id), paths: new Map(), versions: 0 };
+    g.versions++; g.paths.set(String(r.storage_path), Number(r.bytes) || 0); groups.set(k, g);
+  }
+  const duplicates = [...groups.values()].filter((g) => g.paths.size > 1).map((g) => {
+    const sizes = [...g.paths.values()];
+    return { sha256: g.sha256, user_id: g.user_id, files: [...g.paths.keys()], versions: g.versions, wasted_bytes: sizes.reduce((a, b) => a + b, 0) - Math.max(...sizes) };
+  });
+  const shared = [...groups.values()].filter((g) => g.paths.size === 1 && g.versions > 1).map((g) => ({ sha256: g.sha256, user_id: g.user_id, file: [...g.paths.keys()][0], versions: g.versions, saved_bytes: [...g.paths.values()][0] * (g.versions - 1) }));
+  const { data: orphanRows, error: e3 } = await admin.rpc('image_studio_orphans', { p_limit: 1000, p_min_age_hours: 0 });
+  const orphans = e3 ? null : ((orphanRows ?? []) as { name: string; bytes: number; created_at: string }[])
+    .filter((o) => !scopeUserId || o.name.startsWith(`${scopeUserId}/`)).map((o) => ({ ...o, auto_clean: isHashPath(o.name) }));
+  return {
+    hashed, remaining: remaining ?? 0, missing_files: missing,
+    files: new Set((all ?? []).map((r) => String(r.storage_path))).size, versions: (all ?? []).length,
+    duplicates, duplicate_wasted_bytes: duplicates.reduce((a, d) => a + d.wasted_bytes, 0),
+    shared, shared_saved_bytes: shared.reduce((a, d) => a + d.saved_bytes, 0),
+    orphans, orphan_bytes: orphans ? orphans.reduce((a, o) => a + (Number(o.bytes) || 0), 0) : null,
+  };
 }

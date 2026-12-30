@@ -16,7 +16,7 @@ import { ApiError, CORS, json } from './lib/http.ts';
 import { authorize } from './lib/supabase.ts';
 import { isGoogle, validateInput, validateLayerInput } from './lib/specs.ts';
 import { logUsage, pendingRequestIds, TERMINAL, updateUsage } from './lib/usage.ts';
-import { cleanupExpired, decodeDataUrl, deleteImage, downloadImage, findCachedUsage, findLayerRun, renameLayer, KEEP_DAYS, listHistory, listLayers, ownImage, saveHiggsfieldResult, saveImages, setPinned, storedInput } from './lib/history.ts';
+import { cleanupExpired, decodeDataUrl, deleteImage, downloadImage, findCachedUsage, findLayerRun, renameLayer, KEEP_DAYS, listHistory, listLayers, ownImage, saveHiggsfieldResult, saveImages, setPinned, sha256Hex, storageReport, storedInput } from './lib/history.ts';
 import * as higgsfield from './providers/higgsfield.ts';
 import * as gemini from './providers/gemini.ts';
 import * as recraft from './providers/recraft.ts';
@@ -107,7 +107,6 @@ async function analyzeLayers(body: Record<string, unknown>, userId: string | nul
 
 // 圖層拆分：原圖可為生成紀錄的簽名網址、Higgsfield 網址或上傳的 data URL；每一層都算一張輸出圖的費用
 const LAYER_MODEL = 'google/gemini-nano-banana-3/layers';
-const sha256Hex = async (bytes: Uint8Array) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(bytes)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 async function createLayers(body: Record<string, unknown>, userId: string | null) {
   const input = validateLayerInput(body);
   const source = await readSource(body);
@@ -194,6 +193,10 @@ async function handle(action: string, body: Record<string, unknown>, userId: str
       const [, mine, listed] = await Promise.all([cleanupExpired(100), pendingRequestIds(5, uid), listHistory(uid, before, limit)]);
       const recovered = mine?.length ? await refreshPending(mine) : 0;
       return { ok: true, keepDays: KEEP_DAYS, recovered, ...(recovered ? await listHistory(uid, before, limit) : listed) };
+    }
+    case 'storage_report': { // 圖片去重報告：補算舊圖的 SHA-256（只寫雜湊欄位）並列出重複與孤立檔案；不刪除、不搬移任何檔案
+      const scope = userId; // 使用者：只看自己的圖；服務金鑰（Dashboard）：全部
+      return { ok: true, ...(await storageReport(scope, Math.min(100, Math.max(1, Number(body.limit) || 40)))) };
     }
     case 'pin': {
       const uid = needUser(userId);

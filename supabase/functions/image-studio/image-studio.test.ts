@@ -204,98 +204,86 @@ const authRoutes = (): typeof routes => [
   [/^POST http:\/\/sb\.test\/storage\/v1\/object\/sign\/image-studio/, (c) => j(200, (c.body.paths as string[]).map((p) => ({ path: p, signedURL: `/object/sign/image-studio/${p}?token=t`, error: null })))],
 ];
 const uploads = () => calls.filter((c) => /\/storage\/v1\/object\/image-studio\//.test(c.url) && c.method === 'POST').map((c) => decodeURIComponent(c.url.split('/object/image-studio/')[1]));
-const historyRows = () => calls.filter((c) => c.url.startsWith(`${SB}/rest/v1/image_studio_images`) && c.method === 'POST').flatMap((c) => c.body);
 
-Deno.test('Nano Banana 3（登入者）：成果存進 Storage 與生成紀錄，回傳簽名網址與紀錄 ID', async () => {
-  reset([
-    ...authRoutes(),
-    [/^POST http:\/\/sb\.test\/rest\/v1\/image_studio_usage/, () => j(201, [{ id: 'usage-1' }])],
-    [/^POST http:\/\/sb\.test\/rest\/v1\/image_studio_images/, () => j(201, [])],
-    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images/, (c) => j(200, [{ id: 'img-1', storage_path: decodeURIComponent(c.url).match(/storage_path=in\.\("?([^")]+)/)![1] }])],
-    [/interactions$/, () => j(200, { steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/png', data: btoa('PNGDATA') }] }] })],
-  ]);
+Deno.test('Nano Banana 3（登入者）：成果存進 Storage（路徑由內容 SHA-256 決定）與生成紀錄，回傳簽名網址與紀錄 ID', async () => {
+  const fake = fakeSupabase(); reset(geminiSaveRoutes(fake, () => new TextEncoder().encode('PNGDATA')));
   const r = await call({ action: 'submit', model: 'google/gemini-nano-banana-3', mode: 'text', input: { prompt: 'fox sticker', image_size: '1K' }, idempotencyKey: 'key-12345678' }, asUser);
   assertEquals(r.status, 200);
   const b = await r.json();
+  const sha = await shaHex(new TextEncoder().encode('PNGDATA'));
   const [path] = uploads();
-  assertMatch(path, new RegExp(`^${USER}/\\d{6}/[0-9a-f-]{36}\\.png$`));
-  assertEquals(b.images, [{ id: 'img-1', url: `${SB}/storage/v1/object/sign/image-studio/${path}?token=t` }]);
+  assertEquals(path, `${USER}/h/${sha}.png`);
+  const [row] = fake.rows;
+  assertEquals(b.images, [{ id: row.id, url: `${SB}/storage/v1/object/sign/image-studio/${path}?token=t` }]);
   assertEquals(b.imageUrls, [b.images[0].url]); // 存檔成功時不再回傳 base64
-  const [row] = historyRows();
-  assertEquals([row.user_id, row.kind, row.provider, row.mode, row.prompt, row.usage_id, row.mime, row.storage_path], [USER, 'generate', 'google', 'text', 'fox sticker', 'usage-1', 'image/png', path]);
+  assertEquals([row.user_id, row.kind, row.provider, row.mode, row.prompt, row.mime, row.storage_path, row.sha256, row.bytes], [USER, 'generate', 'google', 'text', 'fox sticker', 'image/png', path, sha, 7]);
+  assertMatch(row.usage_id, /^usage-\d+$/);
   assertEquals(row.params, { image_size: '1K' });
   assertEquals(usageRows()[0].input, { prompt: 'fox sticker', image_size: '1K' });
 });
 
-Deno.test('Higgsfield 完成時：伺服器下載成果存檔（路徑以 request_id 命名，重複查詢不重複存）', async () => {
+Deno.test('Higgsfield 完成時：伺服器下載成果存檔（系列每張一個版本），重複查詢不重複下載、不重複存', async () => {
   const RID = '33333333-3333-3333-3333-333333333333';
-  let saved = false;
+  const fake = fakeSupabase();
+  const imgs: Record<string, Uint8Array> = { a: IMG_A, b: IMG_B };
   reset([
-    ...authRoutes(),
+    ...authRoutes().slice(0, 2),
     [/^GET https:\/\/api\.higgsfield\.ai\/requests\/.+\/status$/, () => j(200, { status: 'completed', images: [{ url: 'https://cdn.higgsfield.ai/r/a.png' }, { url: 'https://cdn.higgsfield.ai/r/b.png' }] })],
     [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_usage/, () => j(200, [{ id: 'usage-9', user_id: USER, model: 'kling-image/v4.0/text-to-image/series', input: { prompt: 'story', series_amount: 2, image_count: 0 }, mode: 'text' }])],
-    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path%2Cseries_index&usage_id/, () => j(200, saved ? [{ id: 'h1', storage_path: `${USER}/x/${RID}-1.png`, series_index: 1 }, { id: 'h2', storage_path: `${USER}/x/${RID}-2.png`, series_index: 2 }] : [])],
-    [/^GET https:\/\/cdn\.higgsfield\.ai\/r\/.\.png$/, () => new Response(PNG, { headers: { 'Content-Type': 'image/png' } })],
-    [/^POST http:\/\/sb\.test\/rest\/v1\/image_studio_images/, () => { saved = true; return j(201, []); }],
-    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path&storage_path/, (c) => j(200, decodeURIComponent(c.url).match(/storage_path=in\.\(([^)]+)\)/)![1].split(',').map((p, i) => ({ id: `h${i + 1}`, storage_path: p.replace(/"/g, '') })))],
+    [/^GET https:\/\/cdn\.higgsfield\.ai\/r\/.\.png$/, (c) => new Response(imgs[c.url.slice(-5, -4)] as BodyInit, { headers: { 'Content-Type': 'image/png' } })],
+    ...fake.route,
   ]);
-  let r = await call({ action: 'status', requestId: RID }, asUser);
-  let b = await r.json();
-  assertEquals(uploads().map((p) => p.replace(/^.+\//, '')), [`${RID}-1.png`, `${RID}-2.png`]);
-  const rows = historyRows();
-  assertEquals(rows.map((x: any) => [x.series_index, x.series_total, x.usage_id, x.prompt, x.provider]), [[1, 2, 'usage-9', 'story', 'higgsfield'], [2, 2, 'usage-9', 'story', 'higgsfield']]);
-  assertEquals(rows[0].params, { series_amount: 2, image_count: 0 });
-  assertEquals(b.saved.map((x: any) => x.id), ['h1', 'h2']);
+  let b = await (await call({ action: 'status', requestId: RID }, asUser)).json();
+  assertEquals(uploads(), [`${USER}/h/${await shaHex(IMG_A)}.png`, `${USER}/h/${await shaHex(IMG_B)}.png`]);
+  assertEquals(fake.rows.map((x: any) => [x.series_index, x.series_total, x.usage_id, x.prompt, x.provider]), [[1, 2, 'usage-9', 'story', 'higgsfield'], [2, 2, 'usage-9', 'story', 'higgsfield']]);
+  assertEquals(fake.rows[0].params, { series_amount: 2, image_count: 0 });
+  const ids = fake.rows.map((x) => x.id);
+  assertEquals(b.saved.map((x: any) => x.id), ids);
   // 第二次查詢：已存過，不再下載與上傳
   calls = [];
-  r = await call({ action: 'status', requestId: RID }, asUser);
-  b = await r.json();
+  b = await (await call({ action: 'status', requestId: RID }, asUser)).json();
   assertEquals(uploads().length, 0);
   assertEquals(calls.filter((c) => c.url.includes('cdn.higgsfield.ai')).length, 0);
-  assertEquals(b.saved.map((x: any) => x.id), ['h1', 'h2']);
+  assertEquals(b.saved.map((x: any) => x.id), ids);
+  assertEquals(fake.rows.length, 2);
 });
 
-Deno.test('history：只列出自己的紀錄並附簽名網址；同時清除 30 天前未加星號的圖', async () => {
-  reset([
-    ...authRoutes(),
-    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path&pinned=eq\.false/, () => j(200, [{ id: 'old', storage_path: 'old/1.png' }])],
-    [/^DELETE http:\/\/sb\.test\/storage\/v1\/object\/image-studio/, () => j(200, [])],
-    [/^DELETE http:\/\/sb\.test\/rest\/v1\/image_studio_images/, () => new Response(null, { status: 204 })],
-    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=/, () => j(200, [{ id: 'a', storage_path: `${USER}/202612/a.png`, kind: 'generate', model: 'm', created_at: '2026-12-28T00:00:00Z', pinned: false }])],
-  ]);
-  const r = await call({ action: 'history', limit: 30 }, asUser);
-  const b = await r.json();
-  assertEquals(b.items.length, 1);
+Deno.test('history：只列出自己的紀錄並附簽名網址；同時清除 30 天前未加星號的圖（先刪紀錄、沒有引用才刪檔）', async () => {
+  const fake = fakeSupabase(); reset([...authRoutes().slice(0, 2), [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_usage/, () => j(200, [])], ...fake.route]);
+  const base = { user_id: USER, kind: 'generate', provider: 'google', model: 'm', mime: 'image/png', sha256: null, source_id: null };
+  fake.rows.push({ ...base, id: 'a', storage_path: `${USER}/202612/a.png`, pinned: false, created_at: new Date().toISOString() },
+    { ...base, id: 'old', storage_path: 'old/1.png', pinned: false, created_at: '2020-01-01T00:00:00Z' },
+    { ...base, id: 'other', user_id: 'someone-else', storage_path: 'x/2.png', pinned: false, created_at: new Date().toISOString() });
+  fake.objects.set('old/1.png', { bytes: IMG_A, created: 0 });
+  const b = await (await call({ action: 'history', limit: 30 }, asUser)).json();
+  assertEquals(b.items.map((x: any) => x.id), ['a']);
   assertEquals(b.items[0].url, `${SB}/storage/v1/object/sign/image-studio/${USER}/202612/a.png?token=t`);
   assertEquals(b.keepDays, 30);
   const list = calls.find((c) => c.method === 'GET' && c.url.includes('image_studio_images?select=') && c.url.includes('user_id'))!;
-  assertMatch(decodeURIComponent(list.url), new RegExp(`user_id=eq\\.${USER}`));
   assertMatch(decodeURIComponent(list.url), /or=\(pinned\.eq\.true,created_at\.gte\.\d{4}-/); // 與清除同時進行：不列出已過期的圖
-  const rm = calls.find((c) => c.method === 'DELETE' && c.url.includes('/storage/'))!;
-  assertEquals(rm.body, { prefixes: ['old/1.png'] });
-  assertMatch(decodeURIComponent(calls.find((c) => c.method === 'GET' && c.url.includes('pinned=eq.false'))!.url), /created_at=lt\./);
+  assertEquals(fake.rows.map((x) => x.id), ['a', 'other']);
+  assertEquals(fake.ops.removes, ['old/1.png']);
+  assertMatch(decodeURIComponent(calls.find((c) => c.method === 'DELETE' && c.url.includes('/rest/'))!.url), /pinned=eq\.false/); // 刪除時再確認未加星號
 });
 
-Deno.test('pin／delete：只能改自己的紀錄；刪除時一併刪除 Storage 檔案', async () => {
-  reset([
-    ...authRoutes(),
-    [/^PATCH http:\/\/sb\.test\/rest\/v1\/image_studio_images/, () => j(200, [{ id: 'a' }])],
-    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path&id=eq\.a/, () => j(200, [{ id: 'a', storage_path: `${USER}/202612/a.png` }])],
-    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path&id=eq\.zzz/, () => j(200, [])],
-    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path%2Csource_id/, () => j(200, [])], // 沒有子孫圖層
-    [/^DELETE http:\/\/sb\.test\/storage\/v1\/object\/image-studio/, () => j(200, [])],
-    [/^DELETE http:\/\/sb\.test\/rest\/v1\/image_studio_images/, () => new Response(null, { status: 204 })],
-  ]);
+Deno.test('pin／delete：只能改自己的紀錄；刪除時沒有其他版本引用才刪 Storage 檔案', async () => {
+  const fake = fakeSupabase(); reset([...authRoutes().slice(0, 2), ...fake.route]);
+  const base = { kind: 'generate', provider: 'google', model: 'm', mime: 'image/png', sha256: null, source_id: null, pinned: false, created_at: new Date().toISOString() };
+  fake.rows.push({ ...base, id: 'a', user_id: USER, storage_path: `${USER}/202612/a.png` }, { ...base, id: 'b', user_id: 'someone-else', storage_path: 'x/b.png' });
+  fake.objects.set(`${USER}/202612/a.png`, { bytes: IMG_A, created: 0 });
   let r = await call({ action: 'pin', id: 'a', pinned: true }, asUser);
   assertEquals((await r.json()).pinned, true);
+  assertEquals(fake.rows[0].pinned, true);
   const patch = calls.find((c) => c.method === 'PATCH')!;
-  assertEquals(patch.body, { pinned: true });
   assertMatch(decodeURIComponent(patch.url), new RegExp(`user_id=eq\\.${USER}`));
+  r = await call({ action: 'pin', id: 'b', pinned: true }, asUser);
+  assertEquals(r.status, 404); // 別人的紀錄
   r = await call({ action: 'delete', id: 'a' }, asUser);
   assertEquals(r.status, 200);
-  assertEquals(calls.find((c) => c.method === 'DELETE' && c.url.includes('/storage/'))!.body, { prefixes: [`${USER}/202612/a.png`] });
-  r = await call({ action: 'delete', id: 'zzz' }, asUser);
+  assertEquals(fake.ops.removes, [`${USER}/202612/a.png`]);
+  r = await call({ action: 'delete', id: 'b' }, asUser);
   assertEquals(r.status, 404);
+  assertEquals(fake.rows.map((x) => x.id), ['b']);
   r = await call({ action: 'history' });
   assertEquals((await r.json()).error.code, 'NEED_USER'); // 服務金鑰沒有使用者，不提供紀錄
 });
@@ -318,20 +306,23 @@ Deno.test('history：補回自己未完成的 Higgsfield 請求（重新整理�
 
 // ── 圖層拆分 ──
 const SRC = '5555aaaa-5555-4555-8555-555555555555';
-Deno.test('layers_create：下載原圖送 Nano Banana 3 拆分；逐層存檔（layer_index、source_id）並記錄費用（層數 × 單價）', async () => {
+Deno.test('layers_create：下載原圖送 Nano Banana 3 拆分；逐層存檔（layer_index、source_id、內容雜湊）並記錄費用（層數 × 單價）', async () => {
+  const fake = fakeSupabase();
+  fake.rows.push({ id: SRC, user_id: USER, kind: 'generate', provider: 'google', model: 'm', mime: 'image/png', storage_path: `${USER}/202612/src.png`, pinned: false, created_at: new Date().toISOString(), sha256: null });
   reset([
-    ...authRoutes(),
-    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path&id=eq\.5555/, () => j(200, [{ id: SRC, storage_path: `${USER}/202612/src.png` }])],
+    ...authRoutes().slice(0, 2),
     [/^GET https:\/\/sb\.test-signed\.supabase\.co\/src\.png$/, () => new Response(PNG, { headers: { 'Content-Type': 'image/png' } })],
     [/interactions$/, () => j(200, { steps: [{ type: 'model_output', content: [0, 1, 2].map((i) => ({ type: 'image', mime_type: 'image/png', data: btoa(`L${i}`) })) }] })],
     [/^POST http:\/\/sb\.test\/rest\/v1\/image_studio_usage/, () => j(201, [{ id: 'usage-L' }])],
-    [/^POST http:\/\/sb\.test\/rest\/v1\/image_studio_images/, () => j(201, [])],
-    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cstorage_path&storage_path/, (c) => j(200, decodeURIComponent(c.url).match(/storage_path=in\.\(([^)]+)\)/)![1].split(',').map((p, i) => ({ id: `L${i}`, storage_path: p.replace(/"/g, '') })))],
+    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_usage/, () => j(200, [])],
+    ...fake.route,
   ]);
   const r = await call({ action: 'layers_create', sourceId: SRC, imageUrl: 'https://sb.test-signed.supabase.co/src.png', layers: '3', elements: '角色、帽子', image_size: '2K', aspect_ratio: '3:4', thinking_level: 'medium' }, asUser);
   assertEquals(r.status, 200);
   const b = await r.json();
-  assertEquals(b.layers.map((l: any) => [l.index, l.id]), [[0, 'L0'], [1, 'L1'], [2, 'L2']]);
+  const layerRows = fake.rows.filter((x) => x.kind === 'layer');
+  assertEquals(b.layers.map((l: any) => [l.index, l.id]), layerRows.map((x) => [x.layer_index, x.id]));
+  assertEquals(b.layers.map((l: any) => l.index), [0, 1, 2]);
   assertEquals(b.usd, String(0.0504 * 3));
   const g = calls.find((c) => c.url.includes('interactions'))!;
   assertEquals(g.body.response_format, { type: 'image', mime_type: 'image/png', aspect_ratio: '3:4', image_size: '2K' }); // 官方：圖層拆分不設 background
@@ -340,8 +331,8 @@ Deno.test('layers_create：下載原圖送 Nano Banana 3 拆分；逐層存檔�
   assertMatch(g.body.input[1].text, /into 3 separate full-canvas registered layers/);
   assertMatch(g.body.input[1].text, /EXACT original pixel coordinates/);
   assertMatch(g.body.input[1].text, /角色/);
-  const rows = historyRows();
-  assertEquals(rows.map((x: any) => [x.kind, x.layer_index, x.source_id, x.provider, x.model]), [0, 1, 2].map((i) => ['layer', i, SRC, 'google', 'google/gemini-nano-banana-3/layers']));
+  assertEquals(layerRows.map((x: any) => [x.kind, x.layer_index, x.source_id, x.provider, x.model]), [0, 1, 2].map((i) => ['layer', i, SRC, 'google', 'google/gemini-nano-banana-3/layers']));
+  assertEquals(layerRows.map((x) => x.sha256), await Promise.all([0, 1, 2].map((i) => shaHex(new TextEncoder().encode(`L${i}`)))));
   const [u] = usageRows();
   assertEquals([u.provider, u.model, u.images, u.est_usd, u.status], ['google', 'google/gemini-nano-banana-3/layers', 3, 0.0504 * 3, 'completed']);
 });
@@ -558,7 +549,7 @@ Deno.test('layer_rename：手動重新命名自己的圖層（保留其他 param
     [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_images\?select=id%2Cparams&id=eq\./, () => j(200, rows)],
     [/^PATCH http:\/\/sb\.test\/rest\/v1\/image_studio_images/, (c) => { patches.push([decodeURIComponent(c.url), c.body]); return j(200, [{}]); }],
   ]);
-  let r = await call({ action: 'layer_rename', id: LAYER, name: '  藍髮魔導師  ' }, asUser);
+  const r = await call({ action: 'layer_rename', id: LAYER, name: '  藍髮魔導師  ' }, asUser);
   let b = await r.json();
   assertEquals([r.status, b.name], [200, '藍髮魔導師']);
   assertMatch(patches[0][0], new RegExp(`id=eq\\.${LAYER}`));
@@ -578,4 +569,230 @@ Deno.test('layer_rename：手動重新命名自己的圖層（保留其他 param
   assertEquals((await call({ action: 'layer_rename', id: LAYER, name: 'x' }, asUser)).status, 404);
   assertEquals((await call({ action: 'layer_rename', id: 'bad', name: 'x' }, asUser)).status, 422);
   assertEquals((await (await call({ action: 'layer_rename', id: LAYER, name: 'x' })).json()).error.code, 'NEED_USER');
+});
+
+// ── 圖片去重：以記憶體模擬 Supabase（image_studio_images 資料表＋Storage＋孤立檔案 RPC）──
+// 支援 Edge Function 用到的 PostgREST 篩選（eq、neq、in、is、not.is、lt、gte、order、limit）與 Storage 上傳／列出／下載／刪除
+function fakeSupabase() {
+  const rows: any[] = [];
+  const objects = new Map<string, { bytes: Uint8Array; created: number }>();
+  const ops = { uploads: [] as string[], removes: [] as string[], conflicts: 0, slowLookup: false };
+  let seq = 0;
+  const splitIn = (v: string) => (v.slice(1, -1).match(/"[^"]*"|[^,]+/g) || []).map((x) => x.replace(/^"|"$/g, ''));
+  const filterOf = (u: URL) => {
+    const tests: ((r: any) => boolean)[] = [];
+    for (const [k, v] of u.searchParams) {
+      if (['select', 'limit', 'order', 'columns', 'offset', 'on_conflict'].includes(k)) continue;
+      const val = (r: any) => (r[k] === undefined ? null : r[k]);
+      if (v.startsWith('eq.')) tests.push((r) => String(val(r)) === v.slice(3));
+      else if (v.startsWith('neq.')) tests.push((r) => String(val(r)) !== v.slice(4));
+      else if (v.startsWith('in.')) { const set = new Set(splitIn(v.slice(3))); tests.push((r) => set.has(String(val(r)))); }
+      else if (v === 'is.null') tests.push((r) => val(r) === null);
+      else if (v === 'not.is.null') tests.push((r) => val(r) !== null);
+      else if (v.startsWith('lt.')) tests.push((r) => String(val(r)) < v.slice(3));
+      else if (v.startsWith('gte.')) tests.push((r) => String(val(r)) >= v.slice(4));
+      else if (k === 'or') { // or=(pinned.eq.true,created_at.gte.2026-…)
+        const parts = v.slice(1, -1).split(',').map((x) => { const [col, op, ...rest] = x.split('.'); return [col, op, rest.join('.')]; });
+        tests.push((r) => parts.some(([col, op, x]) => (op === 'eq' ? String(r[col]) === x : op === 'gte' ? String(r[col]) >= x : false)));
+      } else throw new Error(`fake: unsupported filter ${k}=${v}`);
+    }
+    return (r: any) => tests.every((t) => t(r));
+  };
+  const pick = (u: URL, list: any[]) => {
+    const sel = (u.searchParams.get('select') || '*').split(',');
+    let out = list;
+    const order = u.searchParams.get('order');
+    if (order) { const [col, dir] = order.split('.'); out = [...out].sort((a, b) => ((a[col] ?? 1e9) > (b[col] ?? 1e9) ? 1 : -1) * (dir === 'desc' ? -1 : 1)); }
+    const lim = u.searchParams.get('limit'); if (lim) out = out.slice(0, Number(lim));
+    return out.map((r) => (sel[0] === '*' ? { ...r } : Object.fromEntries(sel.map((c) => [c, r[c] ?? null]))));
+  };
+  const keyOf = (r: any) => (r.usage_id ? `${r.usage_id}|${r.kind}|${r.series_index ?? 0}|${r.layer_index ?? 0}` : null);
+  const sizeOf = (b: any) => (b instanceof Uint8Array ? b.length : b?.size ?? b?.byteLength ?? 0);
+  const bytesOf = async (b: any) => (b instanceof Uint8Array ? b : new Uint8Array(b instanceof Blob ? await b.arrayBuffer() : b));
+  const route: typeof routes = [
+    [/^(GET|HEAD) http:\/\/sb\.test\/rest\/v1\/image_studio_images/, async (c) => {
+      const u = new URL(c.url);
+      const list = rows.filter(filterOf(u)); // 查詢當下的資料
+      if (ops.slowLookup && u.searchParams.has('sha256')) await new Promise((r) => setTimeout(r, 30)); // 模擬同時：所有請求都在任何一個存好之前查詢
+      if (c.method === 'HEAD') return new Response(null, { status: 200, headers: { 'content-range': `*/${list.length}` } });
+      return j(200, pick(u, list));
+    }],
+    [/^POST http:\/\/sb\.test\/rest\/v1\/image_studio_images/, (c) => {
+      const items = (Array.isArray(c.body) ? c.body : [c.body]).map((r: any) => ({ id: `img-${++seq}`, pinned: false, created_at: new Date(Date.now() + seq).toISOString(), series_index: null, layer_index: null, sha256: null, ...r }));
+      const keys = new Set(rows.map(keyOf).filter(Boolean));
+      for (const r of items) { const k = keyOf(r); if (k && keys.has(k)) return j(409, { code: '23505', message: 'duplicate key value violates unique constraint "image_studio_images_usage_item_key"' }); if (k) keys.add(k); }
+      rows.push(...items);
+      return j(201, pick(new URL(c.url), items));
+    }],
+    [/^PATCH http:\/\/sb\.test\/rest\/v1\/image_studio_images/, (c) => { const u = new URL(c.url); const list = rows.filter(filterOf(u)); list.forEach((r) => Object.assign(r, c.body)); return j(200, pick(u, list)); }],
+    [/^DELETE http:\/\/sb\.test\/rest\/v1\/image_studio_images/, (c) => {
+      const u = new URL(c.url); const f = filterOf(u); const gone = rows.filter(f);
+      for (const g of gone) rows.splice(rows.indexOf(g), 1);
+      return u.searchParams.get('select') ? j(200, pick(u, gone)) : new Response(null, { status: 204 });
+    }],
+    [/^POST http:\/\/sb\.test\/rest\/v1\/rpc\/image_studio_orphans/, (c) => {
+      const minAge = (c.body?.p_min_age_hours ?? 24) * 3600e3;
+      const used = new Set(rows.map((r) => r.storage_path));
+      return j(200, [...objects].filter(([p, o]) => !used.has(p) && Date.now() - o.created >= minAge).map(([name, o]) => ({ name, bytes: o.bytes.length, created_at: new Date(o.created).toISOString() })));
+    }],
+    [/^POST http:\/\/sb\.test\/storage\/v1\/object\/list\/image-studio/, (c) => {
+      const pre = `${c.body.prefix}/`;
+      return j(200, [...objects].filter(([p]) => p.startsWith(pre) && p.slice(pre.length).includes(c.body.search || '') && !p.slice(pre.length).includes('/')).map(([p, o]) => ({ name: p.slice(pre.length), metadata: { size: o.bytes.length } })));
+    }],
+    [/^POST http:\/\/sb\.test\/storage\/v1\/object\/sign\/image-studio/, (c) => j(200, (c.body.paths as string[]).map((p) => ({ path: p, signedURL: `/object/sign/image-studio/${p}?token=t`, error: null })))],
+    [/^POST http:\/\/sb\.test\/storage\/v1\/object\/image-studio\//, async (c) => {
+      const path = decodeURIComponent(c.url.split('/object/image-studio/')[1]);
+      if (objects.has(path)) { ops.conflicts++; return j(400, { statusCode: '409', error: 'Duplicate', message: 'The resource already exists' }); }
+      const slot = { bytes: new Uint8Array(), created: Date.now() }; objects.set(path, slot); ops.uploads.push(path); // 先佔位（與真正的 Storage 一樣不可同時寫入同一路徑）
+      slot.bytes = await bytesOf(c.body);
+      return j(200, { Key: `image-studio/${path}`, size: sizeOf(c.body) });
+    }],
+    [/^GET http:\/\/sb\.test\/storage\/v1\/object\/(authenticated\/)?image-studio\//, (c) => {
+      const o = objects.get(decodeURIComponent(c.url.split('image-studio/')[1].split('?')[0]));
+      return o ? new Response(o.bytes as BodyInit, { headers: { 'Content-Type': 'image/png' } }) : j(404, { message: 'Object not found' });
+    }],
+    [/^DELETE http:\/\/sb\.test\/storage\/v1\/object\/image-studio/, (c) => { for (const p of c.body.prefixes) { if (objects.delete(p)) ops.removes.push(p); } return j(200, c.body.prefixes.map((name: string) => ({ name }))); }],
+  ];
+  return { rows, objects, ops, route };
+}
+const shaHex = async (b: Uint8Array) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', b as BufferSource)), (x) => x.toString(16).padStart(2, '0')).join('');
+const IMG_A = new TextEncoder().encode('PNG-CONTENT-AAAA');
+const IMG_B = new TextEncoder().encode('PNG-CONTENT-BBBB');
+const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
+let usageSeq = 0;
+// Nano Banana 3（同步）生成：每次一筆新的使用紀錄，回傳指定內容的圖
+const geminiSaveRoutes = (fake: ReturnType<typeof fakeSupabase>, img: () => Uint8Array): typeof routes => [
+  [/^GET http:\/\/sb\.test\/auth\/v1\/user/, () => j(200, { id: USER, aud: 'authenticated', role: 'authenticated', email: 'u@test' })],
+  [/^POST http:\/\/sb\.test\/rest\/v1\/rpc\/has_perm/, () => j(200, true)],
+  [/^POST http:\/\/sb\.test\/rest\/v1\/image_studio_usage/, () => j(201, [{ id: `usage-${++usageSeq}` }])],
+  [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_usage/, () => j(200, [])],
+  [/interactions$/, () => j(200, { steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/png', data: b64(img()) }] }] })],
+  ...fake.route,
+];
+const generate = (prompt: string) => call({ action: 'submit', model: 'google/gemini-nano-banana-3', mode: 'text', input: { prompt, image_size: '1K' }, idempotencyKey: `key-${crypto.randomUUID()}` }, asUser).then((r) => r.json());
+
+Deno.test('去重：同一張圖片存 10 次（10 個版本、提示詞各自保存）只儲存 1 份實體檔案；路徑由 SHA-256 決定', async () => {
+  const fake = fakeSupabase(); reset(geminiSaveRoutes(fake, () => IMG_A));
+  for (let i = 0; i < 10; i++) { const b = await generate(`版本 ${i}`); assertEquals(b.images.length, 1); }
+  const sha = await shaHex(IMG_A);
+  assertEquals([...fake.objects.keys()], [`${USER}/h/${sha}.png`]);
+  assertEquals(fake.ops.uploads.length, 1); // 第 2 次起查到相同雜湊直接引用，不再上傳
+  assertEquals(fake.rows.length, 10);
+  assert(fake.rows.every((r) => r.storage_path === `${USER}/h/${sha}.png` && r.sha256 === sha));
+  assertEquals(fake.rows.map((r) => r.prompt), Array.from({ length: 10 }, (_, i) => `版本 ${i}`)); // 每個版本獨立保存提示詞
+});
+
+Deno.test('去重：多個請求同時存相同圖片 → 只有一份檔案（Storage 路徑唯一約束），每個請求都引用它', async () => {
+  const fake = fakeSupabase(); reset(geminiSaveRoutes(fake, () => IMG_A)); fake.ops.slowLookup = true;
+  const out = await Promise.all(Array.from({ length: 6 }, (_, i) => generate(`同時 ${i}`)));
+  assert(out.every((b) => b.images.length === 1));
+  assertEquals(fake.objects.size, 1);
+  assertEquals(fake.ops.uploads.length, 1);
+  assertEquals(fake.ops.conflicts, 5); // 其他 5 個請求上傳時遇到「已存在」，確認大小一致後引用
+  assertEquals(new Set(fake.rows.map((r) => r.storage_path)).size, 1);
+  assertEquals(fake.rows.length, 6);
+});
+
+Deno.test('去重：相同內容不同檔名只存一份；不同內容即使檔名相同仍各自儲存', async () => {
+  const RID = '44444444-4444-4444-8444-444444444444';
+  const fake = fakeSupabase();
+  const files: Record<string, Uint8Array> = { 'r1/out.png': IMG_A, 'r2/copy-of-out.png': IMG_A, 'r3/out.png': IMG_B };
+  reset([
+    ...authRoutes().slice(0, 2),
+    [/^GET https:\/\/api\.higgsfield\.ai\/requests\/.+\/status$/, () => j(200, { status: 'completed', images: Object.keys(files).map((k) => ({ url: `https://cdn.higgsfield.ai/${k}` })) })],
+    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_usage/, () => j(200, [{ id: 'usage-hf', user_id: USER, model: 'kling-image/v4.0/text-to-image/series', input: { prompt: 'p', series_amount: 3 }, mode: 'text' }])],
+    [/^GET https:\/\/cdn\.higgsfield\.ai\//, (c) => new Response(files[c.url.split("cdn.higgsfield.ai/")[1]] as BodyInit, { headers: { 'Content-Type': 'image/png' } })],
+    ...fake.route,
+  ]);
+  const b = await (await call({ action: 'status', requestId: RID }, asUser)).json();
+  assertEquals(b.saved.length, 3); // 3 個版本
+  assertEquals(fake.objects.size, 2); // 「out.png」與「copy-of-out.png」內容相同 → 1 份；另一個「out.png」內容不同 → 另存
+  assertEquals(new Set(fake.rows.map((r) => r.storage_path)).size, 2);
+  assertEquals(fake.rows[0].storage_path, fake.rows[1].storage_path);
+  assert(fake.rows[2].storage_path !== fake.rows[0].storage_path);
+});
+
+Deno.test('去重：同一次請求重複存檔（兩次狀態查詢同時完成）不會多出紀錄，回傳已存的版本', async () => {
+  const RID = '55555555-5555-4555-8555-555555555555';
+  const fake = fakeSupabase();
+  reset([
+    ...authRoutes().slice(0, 2),
+    [/^GET https:\/\/api\.higgsfield\.ai\/requests\/.+\/status$/, () => j(200, { status: 'completed', images: [{ url: 'https://cdn.higgsfield.ai/a.png' }] })],
+    [/^GET http:\/\/sb\.test\/rest\/v1\/image_studio_usage/, () => j(200, [{ id: 'usage-dup', user_id: USER, model: 'm', input: { prompt: 'p' }, mode: 'text' }])],
+    [/^GET https:\/\/cdn\.higgsfield\.ai\//, () => new Response(IMG_A as BodyInit, { headers: { 'Content-Type': 'image/png' } })],
+    ...fake.route,
+  ]);
+  const [a, b] = await Promise.all([call({ action: 'status', requestId: RID }, asUser).then((r) => r.json()), call({ action: 'status', requestId: RID }, asUser).then((r) => r.json())]);
+  assertEquals(fake.rows.length, 1);
+  assertEquals(fake.objects.size, 1);
+  assertEquals(a.saved.map((x: any) => x.id), b.saved.map((x: any) => x.id));
+});
+
+Deno.test('去重：刪除其中一個版本不影響其他版本與檔案；刪除最後一個版本才刪實體檔案', async () => {
+  const fake = fakeSupabase(); reset([...geminiSaveRoutes(fake, () => IMG_A)]);
+  const ids = [];
+  for (let i = 0; i < 3; i++) ids.push((await generate(`v${i}`)).images[0].id);
+  const path = fake.rows[0].storage_path;
+  let r = await call({ action: 'delete', id: ids[0] }, asUser);
+  assertEquals(r.status, 200);
+  assertEquals(fake.rows.length, 2);
+  assert(fake.objects.has(path)); // 還有其他版本引用
+  assertEquals(fake.ops.removes.length, 0);
+  await call({ action: 'delete', id: ids[1] }, asUser);
+  assert(fake.objects.has(path));
+  r = await call({ action: 'delete', id: ids[2] }, asUser);
+  assertEquals(r.status, 200);
+  assertEquals(fake.rows.length, 0);
+  assertEquals(fake.ops.removes, [path]); // 沒有任何引用 → 才刪檔
+});
+
+Deno.test('去重：過期清除只刪未加星號的版本，檔案仍被加星號的版本引用時保留；孤立檔案只自動清除新機制建立的', async () => {
+  const fake = fakeSupabase(); reset([...geminiSaveRoutes(fake, () => IMG_A)]);
+  await generate('舊的'); await generate('加星號');
+  const path = fake.rows[0].storage_path;
+  fake.rows[0].created_at = '2020-01-01T00:00:00Z'; // 過期、未加星號
+  fake.rows[1].created_at = '2020-01-01T00:00:00Z'; fake.rows[1].pinned = true;
+  const sha = await shaHex(IMG_B);
+  fake.objects.set(`${USER}/h/${sha}.png`, { bytes: IMG_B, created: Date.now() - 3 * 864e5 }); // 新機制孤立檔（3 天前）
+  fake.objects.set(`${USER}/202612/legacy-orphan.png`, { bytes: IMG_B, created: Date.now() - 3 * 864e5 }); // 舊檔孤立：只列報告
+  fake.objects.set(`${USER}/h/${'c'.repeat(64)}.png`, { bytes: IMG_B, created: Date.now() }); // 剛上傳（可能正在存檔）：不清
+  await call({ action: 'history', limit: 30 }, asUser);
+  assertEquals(fake.rows.map((r) => r.prompt), ['加星號']);
+  assert(fake.objects.has(path)); // 加星號的版本仍引用
+  assertEquals(fake.ops.removes, [`${USER}/h/${sha}.png`]);
+  assert(fake.objects.has(`${USER}/202612/legacy-orphan.png`));
+  assert(fake.objects.has(`${USER}/h/${'c'.repeat(64)}.png`));
+});
+
+Deno.test('去重：雜湊路徑已有檔案但大小不符時不引用（後端驗證，避免錯誤引用），改回傳原圖', async () => {
+  const fake = fakeSupabase(); reset(geminiSaveRoutes(fake, () => IMG_A));
+  const sha = await shaHex(IMG_A);
+  fake.objects.set(`${USER}/h/${sha}.png`, { bytes: new Uint8Array([1, 2, 3]), created: Date.now() });
+  const b = await generate('x');
+  assertEquals(b.images, []);
+  assertMatch(b.imageUrls[0], /^data:image\/png;base64,/);
+  assertEquals(fake.rows.length, 0);
+});
+
+Deno.test('去重報告：補算舊紀錄的 SHA-256（只寫雜湊欄位），列出重複與共用；不刪除、不上傳任何檔案', async () => {
+  const fake = fakeSupabase(); reset([...authRoutes().slice(0, 2), ...fake.route]);
+  const base = { user_id: USER, kind: 'generate', provider: 'google', model: 'm', mime: 'image/png', pinned: false, sha256: null };
+  fake.objects.set(`${USER}/202612/old-1.png`, { bytes: IMG_A, created: Date.now() });
+  fake.objects.set(`${USER}/202612/old-2.png`, { bytes: IMG_A, created: Date.now() }); // 與 old-1 內容相同（舊機制重複）
+  fake.objects.set(`${USER}/202612/old-3.png`, { bytes: IMG_B, created: Date.now() });
+  fake.objects.set(`${USER}/202612/lost.png`, { bytes: IMG_B, created: Date.now() - 864e5 * 9 }); // 孤立舊檔
+  fake.rows.push({ ...base, id: 'o1', storage_path: `${USER}/202612/old-1.png`, bytes: IMG_A.length, created_at: '2026-12-01' },
+    { ...base, id: 'o2', storage_path: `${USER}/202612/old-2.png`, bytes: IMG_A.length, created_at: '2026-12-02' },
+    { ...base, id: 'o3', storage_path: `${USER}/202612/old-3.png`, bytes: IMG_B.length, created_at: '2026-12-03' },
+    { ...base, id: 'o4', storage_path: `${USER}/202612/old-3.png`, bytes: IMG_B.length, created_at: '2026-12-04' });
+  const r = await (await call({ action: 'storage_report' }, asUser)).json();
+  assertEquals([r.hashed, r.remaining, r.files, r.versions], [4, 0, 3, 4]);
+  assertEquals(fake.rows.map((x) => x.sha256), [await shaHex(IMG_A), await shaHex(IMG_A), await shaHex(IMG_B), await shaHex(IMG_B)]);
+  assertEquals(r.duplicates.length, 1);
+  assertEquals(r.duplicates[0].files, [`${USER}/202612/old-1.png`, `${USER}/202612/old-2.png`]);
+  assertEquals(r.duplicate_wasted_bytes, IMG_A.length);
+  assertEquals(r.shared[0].versions, 2);
+  assertEquals(r.orphans.map((o: any) => [o.name, o.auto_clean]), [[`${USER}/202612/lost.png`, false]]);
+  assertEquals(fake.ops.removes, []); assertEquals(fake.ops.uploads, []);
+  assertEquals(fake.objects.size, 4);
 });
