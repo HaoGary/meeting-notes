@@ -40,6 +40,8 @@ import { alpha } from '@mui/material/styles';
 import { cachedUrl, cacheable, peek, evict, smallThumb } from '../../features/image-studio/imageCache';
 import { CharacterLibraryDialog, CharacterEditorDialog } from '../../features/image-studio/CharacterLibrary';
 import ProjectsDialog from '../../features/image-studio/ProjectsDialog';
+import ImagePreview from '../../features/image-studio/ImagePreview';
+import ZoomInIcon from '@mui/icons-material/ZoomIn';
 import PortraitOutlined from '@mui/icons-material/PortraitOutlined';
 import LockOutlined from '@mui/icons-material/LockOutlined';
 import LockOpenOutlined from '@mui/icons-material/LockOpenOutlined';
@@ -193,6 +195,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
   const [projOpen, setProjOpen] = useState(false);
   const [editor, setEditor] = useState(null); // { initial }
   const [lockAnchor, setLockAnchor] = useState(null);
+  const [preview, setPreview] = useState(null); // 放大預覽：{ index }（作品牆目前篩選中的圖）
   const loadChars = async () => {
     if (!hasChars) return;
     try { const [c, p] = await Promise.all([api.imageStudio.characters(), api.imageStudio.projects()]); setCharacters(c); setProjects(p); }
@@ -914,6 +917,13 @@ export default function ImageStudioPage({ api, currentUserId }) {
     </Box>
   );
 
+  // 放大預覽：作品牆（目前篩選）中已完成的圖，可左右切換；已快取的圖直接用本機檔案
+  const previewJobs = gallery.filter((j) => j.imageUrl);
+  const previewImages = previewJobs.map((j) => ({ key: j.key, src: (j.historyId && peek(j.historyId)) || j.imageUrl,
+    caption: [j.kind === 'cutout' ? '去背結果' : j.kind === 'upload' ? '上傳的圖片' : j.model, j.characterName, j.createdAt ? new Date(j.createdAt).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : null].filter(Boolean).join('・') }));
+  const openPreview = () => { const i = previewJobs.findIndex((j) => j.key === current?.key); if (i >= 0) setPreview({ index: i }); };
+  // 點圖片放大（滑鼠）；鍵盤與螢幕閱讀器使用右下角的「放大檢視」按鈕，圖片保留原本的圖片語意
+  const zoomProps = { onClick: openPreview, style: { cursor: 'zoom-in' } };
   // 圖層疊合不閃爍：等全部圖層（與像素保真結果）都解碼好才一次換上，期間繼續顯示原圖（兩者看起來相同，切換時看不出來）
   // 之後的變更（隱藏、換拆分紀錄、以子圖層取代）也是新圖解碼好才換，解碼前保留目前的畫面
   const stackEntries = currentLayers?.items?.length ? currentLayers.items.flatMap((l) => {
@@ -975,7 +985,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
         backgroundImage: 'linear-gradient(45deg,#eee 25%,transparent 25%),linear-gradient(-45deg,#eee 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#eee 75%),linear-gradient(-45deg,transparent 75%,#eee 75%)', backgroundSize: '20px 20px', backgroundPosition: '0 0,0 10px,10px -10px,-10px 0' }}>
         {shownStack ? (
           // 圖層疊合：第 0 層（背景）撐出尺寸，其餘圖層全畫布疊在上面；隱藏的圖層不顯示
-          <Box sx={{ position: 'relative', maxWidth: '100%', lineHeight: 0 }} data-testid="is-layer-stack">
+          <Box sx={{ position: 'relative', maxWidth: '100%', lineHeight: 0 }} data-testid="is-layer-stack" {...zoomProps}>
             {shownStack.map((e, i) => (
               <Fragment key={e.key}>
                 <Box component="img" src={e.url} alt={e.alt} decoding="async"
@@ -998,11 +1008,16 @@ export default function ImageStudioPage({ api, currentUserId }) {
             ))}
           </Box>
         ) : current?.imageUrl ? (
-          <CachedImg cacheId={current.historyId} placeholderThumb={480} src={current.imageUrl} alt={current.kind === 'cutout' ? '去背結果' : '生成成果'} data-testid="is-canvas-image" decoding="async" sx={{ maxWidth: '100%', maxHeight: { xs: '60vh', lg: '52vh' }, objectFit: 'contain', borderRadius: 1, boxShadow: current.kind === 'cutout' ? 0 : 1 }} />
+          <CachedImg cacheId={current.historyId} placeholderThumb={480} src={current.imageUrl} alt={current.kind === 'cutout' ? '去背結果' : '生成成果'} data-testid="is-canvas-image" decoding="async" {...zoomProps} sx={{  maxWidth: '100%', maxHeight: { xs: '60vh', lg: '52vh' }, objectFit: 'contain', borderRadius: 1, boxShadow: current.kind === 'cutout' ? 0 : 1 }} />
         ) : bgBusy || layerBusy || pendingCount ? (
           <Stack alignItems="center" gap={1.5}><CircularProgress /><Typography fontSize={14} color="text.secondary">{bgBusy ? '去背中…' : layerBusy ? '拆分圖層中，約需 30 秒到 2 分鐘' : '生成中，通常需要 10–60 秒'}</Typography></Stack>
         ) : (
           <Stack alignItems="center" gap={1} color="text.disabled"><ImageOutlined sx={{ fontSize: 48 }} /><Typography fontSize={14}>生成的圖片會顯示在這裡</Typography></Stack>
+        )}
+        {current.imageUrl && !(current.kind === 'cutout' && view === 'compare' && !stackEntries.length && source?.imageUrl) && (
+          <Tooltip placement="left" title="放大檢視（滾輪縮放、拖曳移動、← → 切換）">
+            <IconButton aria-label="放大檢視這張圖" onClick={openPreview} sx={{ position: 'absolute', right: 10, bottom: 10, zIndex: 2, width: 36, height: 36, color: '#fff', bgcolor: 'rgba(17,24,39,.62)', '&:hover': { bgcolor: 'rgba(17,24,39,.78)' } }}><ZoomInIcon sx={{ fontSize: 20 }} /></IconButton>
+          </Tooltip>
         )}
         {stackEntries.length > 0 && !shownStack && (
           <Stack direction="row" alignItems="center" gap={0.75} data-testid="is-stack-loading" sx={{ position: 'absolute', left: 10, bottom: 10, px: 1, py: 0.25, borderRadius: 999, bgcolor: 'rgba(255,255,255,.92)', boxShadow: 1, fontSize: 12, color: 'text.secondary' }}>
@@ -1182,6 +1197,8 @@ export default function ImageStudioPage({ api, currentUserId }) {
       {/* 平板、手機：檢視面板改為從右側滑出 */}
       <Drawer anchor="right" open={!isLg && showDetail} onClose={() => setDetailOpen(false)} sx={{ zIndex: (t) => t.zIndex.drawer + 2 }} PaperProps={{ sx: { width: { xs: '100%', sm: 440 }, scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } } }}>{!isLg && detail}</Drawer>
       <input ref={uploadInput} type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={(e) => { uploadToCanvas(e.target.files?.[0]); e.target.value = ''; }} />
+      <ImagePreview open={!!preview} images={previewImages} index={Math.min(preview?.index ?? 0, Math.max(0, previewImages.length - 1))} onClose={() => setPreview(null)}
+        onIndexChange={(i) => { setPreview({ index: i }); if (previewJobs[i]) setSelected(previewJobs[i].key); }} onDownload={(i) => previewJobs[i] && download(previewJobs[i])} />
       {hasChars && (
         <>
           <CharacterLibraryDialog open={libOpen} onClose={() => setLibOpen(false)} characters={characters} loading={characters === null} projects={projects} selectedId={charSel?.id}

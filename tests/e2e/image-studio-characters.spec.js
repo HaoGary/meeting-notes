@@ -28,6 +28,12 @@ test('角色庫：用生成的圖建立角色（AI 自動分析、色碼、預�
   for (const l of ['五官造型', '身體比例', '角色輪廓', '主體配色', '材質與畫風']) await expect(locks.getByRole('button', { name: `解除鎖定${l}` })).toHaveAttribute('aria-pressed', 'true');
   for (const l of ['服裝', '配件']) await expect(locks.getByRole('button', { name: `鎖定${l}` })).toHaveAttribute('aria-pressed', 'false');
   await expect(dlg).toContainText('已鎖定 5 項');
+  // 基準圖可放大預覽（預覽疊在對話框上，Esc 只關閉預覽）
+  await dlg.getByRole('img', { name: '角色基準圖' }).click();
+  await expect(page.locator('.PhotoView-Portal').getByTestId('is-preview-caption')).toContainText('小藍熊・基準圖');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.PhotoView-Portal')).toHaveCount(0);
+  await expect(dlg).toBeVisible();
   await locks.getByRole('button', { name: '鎖定服裝' }).click();
   await expect(dlg).toContainText('已鎖定 6 項');
   await dlg.getByRole('button', { name: '建立角色' }).click();

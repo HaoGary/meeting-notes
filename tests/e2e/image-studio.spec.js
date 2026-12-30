@@ -983,3 +983,40 @@ test('AI 圖像工作室：開啟有圖層的圖不閃爍 — 先顯示原圖，
   await expect(page.getByRole('img', { name: '圖層 2' })).toBeHidden();
   errors.assertNone();
 });
+
+test('AI 圖像工作室：點成果預覽的圖放大預覽（react-photo-view）— 放大縮小、左右切換作品牆的圖並同步成果預覽、Esc 關閉；鍵盤可用「放大檢視」按鈕開啟', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, 'image-studio');
+  await page.getByRole('button', { name: '文字生圖' }).click();
+  for (const p of ['第一張', '第二張']) {
+    await page.getByLabel('提示詞').fill(p);
+    await page.getByRole('button', { name: /^生成/ }).click();
+    await expect(page.getByTestId('is-history').getByText(/排隊中|生成中/)).toHaveCount(0, { timeout: 15_000 });
+  }
+  await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(2);
+  await page.getByTestId('is-history').getByRole('button').first().click(); // 最新一張
+  await page.getByTestId('is-canvas-image').click();
+  const viewer = page.locator('.PhotoView-Portal');
+  await expect(viewer).toBeVisible();
+  await expect(viewer.locator('.PhotoView-Slider__Counter')).toHaveText('1 / 2');
+  await expect(viewer.getByTestId('is-preview-caption').first()).toContainText('Muse Image 2.0');
+  const tools = viewer.getByRole('toolbar', { name: '圖片預覽工具' });
+  await expect(tools.getByRole('button', { name: '縮小' })).toBeDisabled();
+  await tools.getByRole('button', { name: '放大' }).click();
+  await expect(tools.getByTestId('is-preview-scale')).toHaveText('150%');
+  await tools.getByRole('button', { name: '符合畫面' }).click();
+  await expect(tools.getByTestId('is-preview-scale')).toHaveText('100%');
+  // 左右切換：同步成果預覽選取的圖
+  await page.keyboard.press('ArrowRight');
+  await expect(viewer.locator('.PhotoView-Slider__Counter')).toHaveText('2 / 2');
+  await page.keyboard.press('Escape');
+  await expect(viewer).toHaveCount(0);
+  await expect(page.getByTestId('is-prompt')).toContainText('第一張');
+  // 鍵盤：「放大檢視」按鈕
+  await page.getByRole('button', { name: '放大檢視這張圖' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.PhotoView-Portal .PhotoView-Slider__Counter')).toHaveText('2 / 2');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.PhotoView-Portal')).toHaveCount(0);
+  errors.assertNone();
+});

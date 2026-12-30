@@ -20,6 +20,7 @@ import AddPhotoAlternateOutlined from '@mui/icons-material/AddPhotoAlternateOutl
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import { LOCK_ITEMS, DEFAULT_LOCKS, FREE_CHANGES, lockedCount, prepareImage } from './models';
 import { colorsFromUrl } from './palette';
+import ImagePreview from './ImagePreview';
 
 const FIELD_LABEL = { face: '五官', hair: '髮型', proportions: '比例', silhouette: '輪廓', palette: '配色', materials: '材質', style: '畫風', outfit: '服裝', accessories: '配件' };
 export const VIEW_LABEL = { front: '正面', side: '側面', back: '背面', other: '其他' };
@@ -108,6 +109,7 @@ export function CharacterEditorDialog({ open, initial, api, projects, toast, onC
   const [confirmBase, setConfirmBase] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [advanced, setAdvanced] = useState(false);
+  const [previewIdx, setPreviewIdx] = useState(null); // 放大預覽：0＝基準圖，其後為設定圖
   const baseInput = useRef(null); const refInput = useRef(null);
   const full = useMediaQuery((t) => t.breakpoints.down('sm'));
   const readOnly = !!initial?.id && initial.canEdit === false;
@@ -173,11 +175,12 @@ export function CharacterEditorDialog({ open, initial, api, projects, toast, onC
     catch (e) { toast(e.message, 'error'); } finally { setBusy(''); }
   };
 
-  const thumb = (url, size) => <Box component="img" src={url} alt="" sx={{ width: size, height: size, objectFit: 'contain', borderRadius: 1.5, ...checker, display: 'block' }} />;
+  const thumb = (url, size, onClick) => <Box component="img" src={url} alt="" onClick={onClick} sx={{ width: size, height: size, objectFit: 'contain', borderRadius: 1.5, ...checker, display: 'block', cursor: onClick ? 'zoom-in' : 'default' }} />;
+  const previewList = [...(form.baseUrl ? [{ key: 'base', src: form.baseUrl, caption: `${form.name || '角色'}・基準圖` }] : []), ...form.refs.filter((r) => r.url).map((r) => ({ key: r.id, src: r.url, caption: `${form.name || '角色'}・${VIEW_LABEL[r.view] || '設定圖'}` }))];
   const canDelete = !isNew && (initial?.role === 'owner' || projects.find((p) => p.id === initial?.projectId)?.role === 'owner');
   return (
     <>
-      <Dialog open={open} onClose={busy ? undefined : onClose} fullWidth maxWidth="md" fullScreen={full} aria-labelledby="is-char-title" PaperProps={{ sx: { borderRadius: full ? 0 : 3 } }}>
+      <Dialog open={open} onClose={busy ? undefined : onClose} disableEscapeKeyDown={previewIdx !== null} disableEnforceFocus={previewIdx !== null} fullWidth maxWidth="md" fullScreen={full} aria-labelledby="is-char-title" PaperProps={{ sx: { borderRadius: full ? 0 : 3 } }}>
         <Stack direction="row" alignItems="center" gap={1} sx={{ px: 2.5, pt: 2, pb: 1 }}>
           <Typography id="is-char-title" fontSize={17} fontWeight={700} sx={{ mr: 'auto' }}>{isNew ? '新增角色' : readOnly ? form.name : `編輯「${form.name || '角色'}」`}</Typography>
           {readOnly && <Chip size="small" label="檢視者：只能使用" />}
@@ -188,7 +191,7 @@ export function CharacterEditorDialog({ open, initial, api, projects, toast, onC
             {/* 左：基準圖＋設定圖 */}
             <Stack gap={1.5}>
               <Box sx={{ position: 'relative' }}>
-                {form.baseUrl ? <Box component="img" src={form.baseUrl} alt="角色基準圖" sx={{ width: '100%', aspectRatio: '1', objectFit: 'contain', borderRadius: 2, ...checker, display: 'block' }} />
+                {form.baseUrl ? <Box component="img" src={form.baseUrl} alt="角色基準圖" onClick={() => setPreviewIdx(0)} sx={{ width: '100%', aspectRatio: '1', objectFit: 'contain', borderRadius: 2, ...checker, display: 'block', cursor: 'zoom-in' }} />
                   : <Button fullWidth variant="outlined" onClick={() => baseInput.current?.click()} disabled={readOnly || !!busy} sx={{ aspectRatio: '1', borderStyle: 'dashed', borderRadius: 2, flexDirection: 'column', gap: 1, color: 'text.secondary' }}><AddPhotoAlternateOutlined />上傳角色圖</Button>}
                 {form.baseUrl && <Chip size="small" label="基準圖" sx={{ position: 'absolute', top: 8, left: 8, bgcolor: 'rgba(255,255,255,.94)', fontWeight: 600 }} />}
                 {form.baseUrl && !readOnly && <Button size="small" variant="contained" color="inherit" onClick={() => baseInput.current?.click()} disabled={!!busy} sx={{ position: 'absolute', bottom: 8, right: 8, bgcolor: 'rgba(255,255,255,.94)', boxShadow: 1 }}>更換</Button>}
@@ -199,7 +202,7 @@ export function CharacterEditorDialog({ open, initial, api, projects, toast, onC
                   {form.refs.map((r, i) => (
                     <Stack key={r.id} gap={0.5} sx={{ width: 64 }}>
                       <Box sx={{ position: 'relative' }}>
-                        {thumb(r.url, 64)}
+                        {thumb(r.url, 64, () => setPreviewIdx((form.baseUrl ? 1 : 0) + form.refs.filter((x) => x.url).findIndex((x) => x.id === r.id)))}
                         {!readOnly && <IconButton size="small" aria-label={`移除設定圖 ${i + 1}`} onClick={() => set({ refs: form.refs.filter((x) => x.id !== r.id) })} sx={{ position: 'absolute', top: 2, right: 2, p: 0.25, bgcolor: 'rgba(255,255,255,.94)' }}><CloseIcon sx={{ fontSize: 13 }} /></IconButton>}
                       </Box>
                       <Select size="small" value={r.view} disabled={readOnly} onChange={(e) => set({ refs: form.refs.map((x) => (x.id === r.id ? { ...x, view: e.target.value } : x)) })} inputProps={{ 'aria-label': `設定圖 ${i + 1} 視角` }}
@@ -298,6 +301,7 @@ export function CharacterEditorDialog({ open, initial, api, projects, toast, onC
           )}
         </DialogActions>
       </Dialog>
+      <ImagePreview open={previewIdx !== null && previewList.length > 0} images={previewList} index={Math.min(previewIdx ?? 0, Math.max(0, previewList.length - 1))} onClose={() => setPreviewIdx(null)} onIndexChange={setPreviewIdx} />
       <Dialog open={confirmBase} onClose={() => setConfirmBase(false)} maxWidth="xs" fullWidth>
         <DialogTitle>更換角色基準圖？</DialogTitle>
         <DialogContent><Typography fontSize={14}>之後用這個角色生成，都會以新的基準圖為準。</Typography></DialogContent>
