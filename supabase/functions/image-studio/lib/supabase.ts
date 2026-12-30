@@ -20,10 +20,11 @@ const allSecretKeys = () => { try { return Object.values(JSON.parse(Deno.env.get
 const SERVICE_KEYS = [SECRET_KEY, LEGACY_SERVICE_KEY, ...allSecretKeys()].filter((k) => k && k.length >= 20);
 const isServiceKey = (v: string) => !!v && SERVICE_KEYS.some((k) => k === v);
 
-export async function authorize(req: Request): Promise<{ by: 'service' | 'user'; userId: string | null; canConfigure: boolean }> {
+// canConfigure：是否為系統管理者（可調整資源設定）；只有用到時才查詢，一般請求維持 1 次權限查詢
+export async function authorize(req: Request): Promise<{ by: 'service' | 'user'; userId: string | null; canConfigure: () => Promise<boolean> }> {
   const bearer = req.headers.get('Authorization')?.replace(/^Bearer\s+/i, '').trim() || '';
   const apikey = req.headers.get('apikey')?.trim() || '';
-  if (isServiceKey(bearer) || isServiceKey(apikey)) return { by: 'service', userId: null, canConfigure: true };
+  if (isServiceKey(bearer) || isServiceKey(apikey)) return { by: 'service', userId: null, canConfigure: () => Promise.resolve(true) };
   const token = bearer;
   if (!token) throw new ApiError(401, `請先登入（未收到 Authorization 標頭${apikey ? '；apikey 不是本專案的服務金鑰' : ''}）`, 'NOT_LOGGED_IN');
   const { data: auth, error } = await admin.auth.getUser(token);
@@ -31,8 +32,8 @@ export async function authorize(req: Request): Promise<{ by: 'service' | 'user';
   const asUser = createClient(SUPABASE_URL, PUBLISHABLE_KEY, { ...clientOpts, global: { headers: { Authorization: `Bearer ${token}` } } });
   // 「使用 AI 圖像工作室」權限，或系統管理者（權限管理）
   const has = async (key: string) => { const { data, error } = await asUser.rpc('has_perm', { p_key: key }); return !error && data === true; };
-  // 系統管理者（權限管理）可調整資源設定（上限、預算、預設值）
-  const [use, sys] = await Promise.all([has('ai.image_studio'), has('system.permissions')]);
-  if (!use && !sys) throw new ApiError(403, '沒有「使用 AI 圖像工作室」權限，請洽系統管理者', 'FORBIDDEN');
-  return { by: 'user', userId: auth.user.id, canConfigure: sys };
+  let sys: Promise<boolean> | null = null;
+  const isSys = () => (sys ??= has('system.permissions'));
+  if (!(await has('ai.image_studio')) && !(await isSys())) throw new ApiError(403, '沒有「使用 AI 圖像工作室」權限，請洽系統管理者', 'FORBIDDEN');
+  return { by: 'user', userId: auth.user.id, canConfigure: isSys };
 }

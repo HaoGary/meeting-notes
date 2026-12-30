@@ -100,4 +100,3 @@ export function smallThumb(url, size = 96) {
   }
   return smalls.get(k);
 }
-export const peekSmall = (url, size = 96) => smalls.get(`${size}|${url}`);

@@ -803,7 +803,28 @@ export default function ImageStudioPage({ api, currentUserId }) {
   const submitKey = (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); generate(); } };
 
   // ── 版面（參考 Higgsfield）：中間作品牆、底部固定輸入列（提示詞＋參數小按鈕＋生成）、點作品在右側檢視（大圖、工具、圖層、屬性）──
-  const gallery = filter === 'pinned' ? jobs.filter((j) => j.pinned) : jobs;
+  const gallery = useMemo(() => (filter === 'pinned' ? jobs.filter((j) => j.pinned) : jobs), [jobs, filter]);
+  // 作品牆格子：只在紀錄、選取或篩選改變時重新產生（輸入提示詞等其他狀態變動時沿用，避免每次按鍵重繪全部格子）
+  // （openDetail、cancel 只用到 setState，沿用舊的函式不影響結果）
+  const tiles = useMemo(() => gallery.map((j, i) => (
+            <Box key={j.key} role="button" tabIndex={0} aria-label={`第 ${filter === 'pinned' ? jobs.length - jobs.indexOf(j) : jobs.length - i} 張：${j.kind === 'cutout' ? '去背結果' : j.kind === 'upload' ? '上傳的圖片' : STATUS_LABEL[j.status] || j.status}`} aria-pressed={current?.key === j.key && showDetail}
+              onClick={() => openDetail(j.key)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDetail(j.key); } }}
+              sx={{ position: 'relative', aspectRatio: '1', borderRadius: 1.5, overflow: 'hidden', cursor: 'pointer', outline: 2, outlineOffset: -2, outlineColor: current?.key === j.key && showDetail ? (t) => t.palette.primary.main : 'transparent', bgcolor: 'grey.100', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                '&:hover .is-tile-meta, &:focus-visible .is-tile-meta': { opacity: 1 }, '&:focus-visible': { outlineColor: (t) => t.palette.primary.main } }}>
+              {j.imageUrl ? <CachedImg cacheId={j.historyId} thumb={480} src={j.imageUrl} alt="" loading="lazy" decoding="async" sx={{ width: '100%', height: '100%', objectFit: j.kind === 'cutout' ? 'contain' : 'cover', transition: 'transform .2s', '@media (prefers-reduced-motion: no-preference)': { '[role=button]:hover > &': { transform: 'scale(1.03)' } } }} />
+                : TERMINAL.includes(j.status) || j.status === 'error' ? <ImageOutlined sx={{ color: 'text.disabled' }} /> : <Stack alignItems="center" gap={0.75}><CircularProgress size={22} /><Typography fontSize={12} color="text.secondary">{STATUS_LABEL[j.status] || '生成中'}</Typography></Stack>}
+              {j.imageUrl && (
+                <Box className="is-tile-meta" sx={{ position: 'absolute', left: 0, right: 0, bottom: 0, px: 1, pt: 3, pb: 0.75, color: '#fff', fontSize: 12, background: 'linear-gradient(transparent, rgba(0,0,0,.6))', opacity: 0, transition: 'opacity .15s', pointerEvents: 'none', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{j.model}</Box>
+              )}
+              {j.pinned && <FavoriteIcon aria-label="最愛" sx={{ position: 'absolute', top: 6, right: 6, fontSize: 18, color: '#fff', filter: 'drop-shadow(0 1px 2px rgba(0,0,0,.5))' }} />}
+              {j.kind && j.kind !== 'gen' && <Chip size="small" label={j.kind === 'cutout' ? '去背' : '上傳'} sx={{ position: 'absolute', top: 5, left: 5, height: 19, fontSize: 11, bgcolor: 'rgba(255,255,255,.92)', '& .MuiChip-label': { px: 0.75 } }} />}
+              {j.status !== 'completed' && (TERMINAL.includes(j.status) || j.status === 'error' || j.requestId) && (
+                <Chip size="small" label={STATUS_LABEL[j.status] || j.status} color={STATUS_COLOR[j.status] || 'default'}
+                  onDelete={j.status === 'queued' && j.requestId ? () => cancel(j) : undefined} deleteIcon={<Tooltip title="取消"><CloseIcon /></Tooltip>}
+                  sx={{ position: 'absolute', bottom: 5, left: 5, right: 5, height: 20, fontSize: 11, '& .MuiChip-label': { px: 0.75 } }} />
+              )}
+            </Box>
+          )), [gallery, jobs, filter, current?.key, showDetail]); // eslint-disable-line react-hooks/exhaustive-deps
   const thumb = (r, alt, onRemove) => (
     <Box key={r.id} sx={{ position: 'relative', width: 52, height: 52, flexShrink: 0, borderRadius: 1.5, overflow: 'hidden', border: 1, borderColor: r.error ? 'error.main' : 'divider', bgcolor: 'grey.50' }}>
       <Box component="img" src={r.preview} alt={alt} sx={{ width: '100%', height: '100%', objectFit: 'contain', opacity: r.uploading ? 0.5 : 1 }} />
@@ -1014,25 +1035,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
       </Stack>
       {gallery.length ? (
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: `repeat(auto-fill, minmax(${density === 'lg' ? 150 : 96}px, 1fr))`, sm: `repeat(auto-fill, minmax(${density === 'lg' ? 200 : 128}px, 1fr))` }, gap: 1 }} data-testid="is-history">
-          {gallery.map((j) => (
-            <Box key={j.key} role="button" tabIndex={0} aria-label={`第 ${jobs.length - jobs.indexOf(j)} 張：${j.kind === 'cutout' ? '去背結果' : j.kind === 'upload' ? '上傳的圖片' : STATUS_LABEL[j.status] || j.status}`} aria-pressed={current?.key === j.key && showDetail}
-              onClick={() => openDetail(j.key)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDetail(j.key); } }}
-              sx={{ position: 'relative', aspectRatio: '1', borderRadius: 1.5, overflow: 'hidden', cursor: 'pointer', outline: 2, outlineOffset: -2, outlineColor: current?.key === j.key && showDetail ? (t) => t.palette.primary.main : 'transparent', bgcolor: 'grey.100', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                '&:hover .is-tile-meta, &:focus-visible .is-tile-meta': { opacity: 1 }, '&:focus-visible': { outlineColor: (t) => t.palette.primary.main } }}>
-              {j.imageUrl ? <CachedImg cacheId={j.historyId} thumb={480} src={j.imageUrl} alt="" loading="lazy" decoding="async" sx={{ width: '100%', height: '100%', objectFit: j.kind === 'cutout' ? 'contain' : 'cover', transition: 'transform .2s', '@media (prefers-reduced-motion: no-preference)': { '[role=button]:hover > &': { transform: 'scale(1.03)' } } }} />
-                : TERMINAL.includes(j.status) || j.status === 'error' ? <ImageOutlined sx={{ color: 'text.disabled' }} /> : <Stack alignItems="center" gap={0.75}><CircularProgress size={22} /><Typography fontSize={12} color="text.secondary">{STATUS_LABEL[j.status] || '生成中'}</Typography></Stack>}
-              {j.imageUrl && (
-                <Box className="is-tile-meta" sx={{ position: 'absolute', left: 0, right: 0, bottom: 0, px: 1, pt: 3, pb: 0.75, color: '#fff', fontSize: 12, background: 'linear-gradient(transparent, rgba(0,0,0,.6))', opacity: 0, transition: 'opacity .15s', pointerEvents: 'none', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{j.model}</Box>
-              )}
-              {j.pinned && <FavoriteIcon aria-label="最愛" sx={{ position: 'absolute', top: 6, right: 6, fontSize: 18, color: '#fff', filter: 'drop-shadow(0 1px 2px rgba(0,0,0,.5))' }} />}
-              {j.kind && j.kind !== 'gen' && <Chip size="small" label={j.kind === 'cutout' ? '去背' : '上傳'} sx={{ position: 'absolute', top: 5, left: 5, height: 19, fontSize: 11, bgcolor: 'rgba(255,255,255,.92)', '& .MuiChip-label': { px: 0.75 } }} />}
-              {j.status !== 'completed' && (TERMINAL.includes(j.status) || j.status === 'error' || j.requestId) && (
-                <Chip size="small" label={STATUS_LABEL[j.status] || j.status} color={STATUS_COLOR[j.status] || 'default'}
-                  onDelete={j.status === 'queued' && j.requestId ? () => cancel(j) : undefined} deleteIcon={<Tooltip title="取消"><CloseIcon /></Tooltip>}
-                  sx={{ position: 'absolute', bottom: 5, left: 5, right: 5, height: 20, fontSize: 11, '& .MuiChip-label': { px: 0.75 } }} />
-              )}
-            </Box>
-          ))}
+          {tiles}
         </Box>
       ) : history.loading && !jobs.length ? (
         // 首次載入：先畫出格子骨架，避免空白
@@ -1053,7 +1056,8 @@ export default function ImageStudioPage({ api, currentUserId }) {
 
   // 放大預覽：作品牆（目前篩選）中已完成的圖，可左右切換；已快取的圖直接用本機檔案
   const previewJobs = gallery.filter((j) => j.imageUrl);
-  const previewImages = previewJobs.map((j) => ({ key: j.key, src: (j.historyId && peek(j.historyId)) || j.imageUrl,
+  // 只在預覽開啟時組出清單（每張要格式化時間；關閉時不必在每次重新渲染都計算）
+  const previewImages = !preview ? [] : previewJobs.map((j) => ({ key: j.key, src: (j.historyId && peek(j.historyId)) || j.imageUrl,
     caption: [j.kind === 'cutout' ? '去背結果' : j.kind === 'upload' ? '上傳的圖片' : j.model, j.characterName, j.createdAt ? new Date(j.createdAt).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : null].filter(Boolean).join('・') }));
   const openPreview = () => { const i = previewJobs.findIndex((j) => j.key === current?.key); if (i >= 0) setPreview({ index: i }); };
   // 點圖片放大（滑鼠）；鍵盤與螢幕閱讀器使用右下角的「放大檢視」按鈕，圖片保留原本的圖片語意

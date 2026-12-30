@@ -273,7 +273,7 @@ async function upscale(body: Record<string, unknown>, userId: string) {
   return { ok: true, id: saved?.id ?? null, url: saved?.url ?? null, dataUrl: saved ? null : out.dataUrl, usd: actual ?? est, costSource: actual == null ? 'estimate' : 'actual', warn: r.warn };
 }
 
-async function handle(action: string, body: Record<string, unknown>, userId: string | null, canConfigure = false) {
+async function handle(action: string, body: Record<string, unknown>, userId: string | null, canConfigure: () => Promise<boolean> = () => Promise.resolve(false)) {
   switch (action) {
     case 'verify': // 驗證憑證＋費用預估（不產生圖片）
       return { ok: true, credentials: 'valid', model: TEST_MODEL, input: TEST_INPUT, estimate: await higgsfield.estimate(TEST_MODEL, TEST_INPUT) };
@@ -291,7 +291,8 @@ async function handle(action: string, body: Record<string, unknown>, userId: str
       if (!/^[\w-]{8,64}$/.test(idem)) throw new ApiError(422, '缺少 idempotencyKey', 'BAD_IDEMPOTENCY');
       const cfg = await limits.loadLimits();
       limits.checkTier(raw, cfg); // 未開放的解析度直接擋下（不會自動改成其他解析度）
-      await limits.precheck(userId, cfg); // 已用完時在讀取、上傳角色圖之前就擋下
+      // 已用完時在上傳角色圖到 Higgsfield 之前就擋下（其他情況由 reserve 檢查即可，不多查一次）
+      if (body.characterId && !isGoogle(model)) await limits.precheck(userId, cfg);
       // 帶入角色：伺服器檢查使用權限後，依本次需求挑選角色圖（預設只帶基準圖）放在參考圖最前面（前端提示詞以相同順序說明）
       let characterId: string | null = null; let characterImages: string[] = [];
       const userRefs = [...new Set((Array.isArray(raw.image_urls) ? raw.image_urls : []).map(String))]; // 完全相同的網址只送一次
@@ -317,9 +318,9 @@ async function handle(action: string, body: Record<string, unknown>, userId: str
       return { ok: true, items: userId ? await findSimilar(userId, await similarHash(model, input, body, characterImages)) : [] };
     }
     case 'limits': // 目前用量、上限與單價（前端顯示預估、80% 提醒）；canConfigure：可調整設定
-      return { ok: true, ...(await limits.quota(userId) as Record<string, unknown>), canConfigure };
+      return { ok: true, ...(await limits.quota(userId) as Record<string, unknown>), canConfigure: await canConfigure() };
     case 'limits_save':
-      if (!canConfigure) throw new ApiError(403, '只有系統管理者可以調整資源設定', 'FORBIDDEN');
+      if (!(await canConfigure())) throw new ApiError(403, '只有系統管理者可以調整資源設定', 'FORBIDDEN');
       return { ok: true, limits: await limits.saveLimits(userId, body.limits) };
     case 'upscale': return upscale(body, needUser(userId));
     case 'status': {
@@ -366,7 +367,8 @@ async function handle(action: string, body: Record<string, unknown>, userId: str
       const limit = Math.min(60, Math.max(1, Number(body.limit) || 30));
       const before = typeof body.before === 'string' && !Number.isNaN(Date.parse(body.before)) ? body.before : null;
       // 加快載入：清除過期、查未完成請求、列出紀錄三件事同時進行（列表本身已排除過期的圖）；有補回的請求才重新列一次
-      const [, mine, listed] = await Promise.all([cleanupExpired(100), pendingRequestIds(5, uid), listHistory(uid, before, limit)]);
+      // 「載入更多」（before）只列紀錄：清除與補查在第一頁做過即可
+      const [, mine, listed] = await Promise.all([before ? null : cleanupExpired(100), before ? null : pendingRequestIds(5, uid), listHistory(uid, before, limit)]);
       const recovered = mine?.length ? await refreshPending(mine) : 0;
       return { ok: true, keepDays: KEEP_DAYS, recovered, ...(recovered ? await listHistory(uid, before, limit) : listed) };
     }

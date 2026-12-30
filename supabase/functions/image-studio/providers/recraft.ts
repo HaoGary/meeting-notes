@@ -1,13 +1,12 @@
 // Recraft（沿用「AI 圖片向量化」已設定的 Supabase Secret RECRAFT_API_TOKEN）；開啟零資料保留（zdr）；回傳 data URL（不經第三方暫存網址）
 // - 去背 Remove Background、放大 Crisp Upscale（官方：POST /v1/images/crispUpscale，保留原內容放大，不重新生成）
-// - 費用：回應的 credits 為實際扣點（官方 US$1 = 1,000 units）；單價設定在資源設定（prices.recraft），這裡的常數只供舊程式參考
+// - 費用：回應的 credits 為實際扣點（官方 US$1 = 1,000 units）；單價設定在資源設定（prices.recraft）
 import { ApiError } from '../lib/http.ts';
 
 const RECRAFT_BG_URL = 'https://external.api.recraft.ai/v1/images/removeBackground';
 const RECRAFT_UPSCALE_URL = 'https://external.api.recraft.ai/v1/images/crispUpscale';
 // 官方：US$1 = 1,000 API units
 export const creditsToUsd = (credits: unknown) => (Number.isFinite(Number(credits)) && credits !== null ? Number(credits) / 1000 : null);
-export const REMOVE_BG_USD = 0.01;
 
 // 輸入：生成結果的 https 網址，或使用者上傳圖片的 data URL
 export function bgSource(imageUrl: string, dataUrl: string) {

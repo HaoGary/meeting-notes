@@ -3,13 +3,6 @@ import { admin } from './supabase.ts';
 
 export const TERMINAL = ['completed', 'failed', 'nsfw', 'canceled'];
 
-// 回傳新紀錄的 id（生成紀錄以 usage_id 關聯）；失敗回傳 null
-export async function logUsage(row: Record<string, unknown>): Promise<string | null> {
-  const { data, error } = await admin.from('image_studio_usage').insert(row).select('id');
-  if (error) { console.error('image-studio usage insert failed', error.code); return null; }
-  return (data as { id: string }[] | null)?.[0]?.id ?? null;
-}
-
 export async function updateUsage(requestId: string, status: string, error?: unknown) {
   if (!status) return;
   const patch: Record<string, unknown> = { status };

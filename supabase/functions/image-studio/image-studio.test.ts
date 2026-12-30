@@ -1057,11 +1057,14 @@ Deno.test('預算：資料庫回報超過上限時 429 OVER_LIMIT、不呼叫生
   reserveResult = () => ({ ok: false, code: 'OVER_LIMIT', scope: 'org', period: 'monthly', metric: 'images', used: 3000, limit: 3000, adding: 1 });
   b = await (await nbSubmit()).json();
   assertMatch(b.error.message, /全公司本月生成張數上限（3000 張）/);
-  // 已用完（precheck）：連預留都不呼叫
+  // 已用完（precheck，只在要上傳角色圖到 Higgsfield 時）：連讀取角色、預留都不呼叫
   reserveResult = null; quotaUsed = { user: { dailyUsd: 2 }, org: {} }; calls = [];
-  r = await nbSubmit({ characterId: '0000000c-0000-4000-8000-00000000000c' });
+  r = await call({ action: 'submit', model: 'meta/muse-image-2.0/edit', characterId: '0000000c-0000-4000-8000-00000000000c', input: { prompt: 'x' }, idempotencyKey: 'key-precheck-1' }, asUser);
   assertEquals([r.status, (await r.json()).error.code], [429, 'OVER_LIMIT']);
-  assertEquals(calls.some((c) => c.url.includes('image_studio_reserve') || c.url.includes('image_studio_characters')), false);
+  assertEquals(calls.some((c) => c.url.includes('image_studio_reserve') || c.url.includes('image_studio_characters') || c.url.includes('higgsfield')), false);
+  // 一般生成（沒有角色上傳）：不多查一次用量，由 reserve 檢查
+  calls = []; await nbSubmit();
+  assertEquals(calls.filter((c) => c.url.includes('image_studio_quota')).length, 0);
 });
 
 Deno.test('預留與回寫：成功記錄實際 token、耗時、圖片數、預估金額與參數指紋；送出的預估以設定單價計算', async () => {
@@ -1186,4 +1189,16 @@ Deno.test('資源設定：limits 回傳用量與上限（含 canConfigure）；�
   r = await as(asUser)({ action: 'limits_save', limits: { ...DEFAULT_LIMITS, user: { ...DEFAULT_LIMITS.user, dailyUsd: '' }, evil: 1 } });
   assertEquals(r.status, 200);
   assertEquals([saved.key, saved.value.user.dailyUsd, saved.value.evil, saved.updated_by], ['image_studio_limits', null, undefined, USER]);
+});
+
+Deno.test('請求數：一般請求只查 1 次權限（系統管理者判斷只在 limits 時查）；「載入更多」不重複清除過期與補查', async () => {
+  const fake = fakeSupabase(); reset([...authRoutes().slice(0, 2), [/interactions$/, () => geminiOk()], [/^GET https:\/\/sb\.test\/rest\/v1\/image_studio_usage/, () => j(200, [])], ...fake.route]);
+  await nbSubmit();
+  assertEquals(calls.filter((c) => c.url.includes('/rpc/has_perm')).length, 1);
+  calls = []; await call({ action: 'limits' }, asUser);
+  assertEquals(calls.filter((c) => c.url.includes('/rpc/has_perm')).map((c) => c.body.p_key), ['ai.image_studio', 'system.permissions']);
+  calls = []; await call({ action: 'history', limit: 30, before: new Date().toISOString() }, asUser);
+  assertEquals(calls.some((c) => c.url.includes('image_studio_orphans') || c.url.includes('/image_studio_usage')), false);
+  calls = []; await call({ action: 'history', limit: 30 }, asUser);
+  assert(calls.some((c) => c.url.includes('/image_studio_usage')), '第一頁補查未完成請求');
 });
