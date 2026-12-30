@@ -14,7 +14,7 @@ import HourglassEmptyOutlined from '@mui/icons-material/HourglassEmptyOutlined';
 import ErrorOutline from '@mui/icons-material/ErrorOutline';
 import PageHeader from '../../components/common/PageHeader';
 import PageError from '../../components/common/PageError';
-import { AppDialog, ConfirmDialog, loadErrorMessage, useToast } from '../../components/common/ui';
+import { AppDialog, ConfirmDialog, loadErrorMessage, useToast, outlinedIconSx } from '../../components/common/ui';
 import { useDevice } from '../../hooks/useDevice';
 import { IS_SUPABASE } from '../../services/config';
 import { isMarketMode, MAX_KEY_PAGES, MAX_MANUAL_SHOTS, MAX_SHOTS_PER_TARGET, TASK, isShotsProject, cleanFocus, isBusy, missingCoverage, parseKeyPages, quotaFailure, validateSettings } from '../../features/competitor/constants';
@@ -190,7 +190,7 @@ export default function CompetitorProjectPage({ api, projectId, tab: tabKey, can
   const actions = (
     <>
       {primary}
-      {canManage && !p.demo && <IconButton onClick={(e) => setMenu(e.currentTarget)} aria-label="更多操作" sx={{ border: 1, borderColor: 'divider', borderRadius: 2 }}><MoreVert /></IconButton>}
+      {canManage && !p.demo && <IconButton onClick={(e) => setMenu(e.currentTarget)} aria-label="更多操作" sx={outlinedIconSx}><MoreVert /></IconButton>}
     </>
   );
 

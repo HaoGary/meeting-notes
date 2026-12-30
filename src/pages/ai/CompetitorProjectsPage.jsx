@@ -15,7 +15,7 @@ import PageError from '../../components/common/PageError';
 import FilterBar from '../../components/common/FilterBar';
 import TablePager, { usePaged } from '../../components/common/TablePager';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
-import { ConfirmDialog, fmtRel, loadErrorMessage, useToast } from '../../components/common/ui';
+import { ConfirmDialog, fmtRel, loadErrorMessage, useToast, outlinedIconSx } from '../../components/common/ui';
 import { useDevice } from '../../hooks/useDevice';
 import { IS_SUPABASE } from '../../services/config';
 import { PROJECT_STATUS, isBusy } from '../../features/competitor/constants';
@@ -95,7 +95,7 @@ export default function CompetitorProjectsPage({ api, canManage, onOpen }) {
   return (
     <Box sx={{ flex: 1, overflow: 'auto' }}>
       <PageHeader crumbs={CRUMBS} title="競品分析" subtitle="輸入 3～5 個競品網址，自動擷取網站、分析 UI/UX、功能流程與響應式設計，產出比較與改善建議。"
-        actions={<Tooltip title="設定"><IconButton onClick={() => setSettingsOpen(true)} aria-label="競品分析設定" sx={{ border: 1, borderColor: 'divider', borderRadius: 2 }}><SettingsOutlined /></IconButton></Tooltip>} />
+        actions={<Tooltip title="設定"><IconButton onClick={() => setSettingsOpen(true)} aria-label="競品分析設定" sx={outlinedIconSx}><SettingsOutlined /></IconButton></Tooltip>} />
       <Stack gap={2} sx={{ px: { xs: 1.5, sm: 2, md: 3 }, pb: 12 }}>
         {!IS_SUPABASE && <Alert severity="warning" sx={{ '& .MuiAlert-message': { fontSize: 13.5 } }}><b>預覽模式</b>・網站擷取為模擬流程（不會連線到外部網站），AI 分析不會執行。「示範」專案的分析結果是範例資料。</Alert>}
         {IS_SUPABASE && config && !config.ai.enabled && (

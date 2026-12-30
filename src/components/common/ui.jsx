@@ -38,6 +38,13 @@ export function ToastProvider({ children }) {
   );
 }
 
+// 有外框的圖示按鈕（頁首「設定」「更多操作」等）：與按鈕、輸入框同規格，高 40px、圓角 8px、1px 外框
+export const outlinedIconSx = {
+  width: 40, height: 40, flex: 'none', borderRadius: 1, border: 1, borderColor: 'divider', bgcolor: 'background.paper', color: 'text.secondary',
+  '& .MuiSvgIcon-root': { fontSize: 20 },
+  '&:hover': { bgcolor: 'grey.50', borderColor: 'grey.300', color: 'text.primary' },
+};
+
 // ── Dialog 包裝 ─────────────────────────
 export function AppDialog({ open, title, children, onClose, actions, maxWidth = 'xs' }) {
   return (

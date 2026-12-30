@@ -896,7 +896,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
   const summary = mode === 'text' ? tx.prompt.trim() : [ch.features.trim(), refs.length ? `參考圖 ${refs.length} 張` : ''].filter(Boolean).join('・');
   // 收合／展開：同一個面板，內容以高度過渡切換（系統設定減少動態效果時不做動畫）
   const composer = (
-    <Paper elevation={6} component="section" aria-label="生成設定" sx={{ position: 'sticky', bottom: { xs: 8, md: 16 }, zIndex: 5, borderRadius: 3, border: 1, borderColor: 'divider', overflow: 'hidden' }}>
+    <Paper elevation={0} component="section" aria-label="生成設定" sx={{ position: 'sticky', bottom: { xs: 8, md: 16 }, zIndex: 5, borderRadius: 3, border: 1, borderColor: 'grey.300', overflow: 'hidden', boxShadow: '0 4px 16px rgba(17,24,39,.06), 0 1px 2px rgba(17,24,39,.04)' }}>
       <Collapse in={collapsed} timeout={motionMs} unmountOnExit data-testid="is-composer-collapsed">
         <Box sx={{ p: 1, pl: 2, display: 'flex', alignItems: 'center', gap: 1 }}>
       <Box component="button" type="button" aria-label="展開輸入列" onClick={() => setComposer(false)}

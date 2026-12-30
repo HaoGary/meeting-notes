@@ -6,7 +6,7 @@ import MoreVert from '@mui/icons-material/MoreVert';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
 import ArrowBack from '@mui/icons-material/ArrowBack';
 import PageHeader from '../../components/common/PageHeader';
-import { AppDialog, useToast, ConfirmDialog } from '../../components/common/ui';
+import { AppDialog, useToast, ConfirmDialog, outlinedIconSx } from '../../components/common/ui';
 import { useDevice } from '../../hooks/useDevice';
 import FormRenderer from '../../features/forms/FormRenderer';
 import ValueView from '../../features/forms/ValueView';
@@ -124,16 +124,17 @@ const RecordPage = forwardRef(function RecordPage({ api, formId, recordId, onBac
   const actions = mode === 'view' ? (
     <>
       {canEdit && <Button variant="contained" startIcon={<EditOutlined />} onClick={() => setMode('edit')}>編輯</Button>}
-      {canEdit && <IconButton onClick={(e) => setMenu(e.currentTarget)} aria-label="更多操作" sx={{ border: 1, borderColor: 'divider', borderRadius: 2 }}><MoreVert /></IconButton>}
+      {canEdit && <IconButton onClick={(e) => setMenu(e.currentTarget)} aria-label="更多操作" sx={outlinedIconSx}><MoreVert /></IconButton>}
     </>
   ) : null;
   const footer = editing && (
     <Paper elevation={0} sx={{ position: 'sticky', bottom: 0, zIndex: 3, borderTop: 1, borderColor: 'divider', borderRadius: 0, pl: { xs: 1.5, sm: 3 }, pr: { xs: 1.5, sm: features.demoPanel ? 21 : 3 }, py: 1.25, display: 'flex', gap: 1, alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-      {saveError && <Typography fontSize={13} color="error.main" sx={{ mr: 'auto' }} role="alert">{saveError}</Typography>}
+      {saveError && <Typography fontSize={13} color="error.main" sx={{ mr: 'auto', flexBasis: { xs: '100%', sm: 'auto' } }} role="alert">{saveError}</Typography>}
       {!saveError && dirty && !isMobile && <Typography fontSize={12.5} color="text.disabled" sx={{ mr: 'auto' }}>尚未儲存</Typography>}
-      <Button color="inherit" onClick={cancel} disabled={busy}>取消</Button>
+      {/* 手機版：取消、儲存滿寬均分（內距相同，文字鈕與實心鈕等寬） */}
+      <Button color="inherit" onClick={cancel} disabled={busy} sx={{ flex: { xs: '1 1 0', sm: 'none' }, px: { xs: 1.5 } }}>取消</Button>
       {mode === 'new' && !isMobile && <Button variant="outlined" onClick={() => save({ next: true })} disabled={busy}>儲存並新增下一筆</Button>}
-      <Button variant="contained" onClick={() => save()} disabled={busy} sx={{ minWidth: 96 }}>{busy ? '儲存中…' : '儲存'}</Button>
+      <Button variant="contained" onClick={() => save()} disabled={busy} sx={{ minWidth: 96, flex: { xs: '1 1 0', sm: 'none' }, px: { xs: 1.5 } }}>{busy ? '儲存中…' : '儲存'}</Button>
     </Paper>
   );
 

@@ -74,8 +74,9 @@ export default function ShareDialog({ open, onClose, api, meetingId, title, onPr
           {on && (
             <>
               <TextField inputRef={inputRef} fullWidth value={shareUrl(share.token)} onFocus={(e) => e.target.select()}
-                slotProps={{ input: { readOnly: true, sx: { fontSize: 13, fontFamily: 'ui-monospace,Menlo,monospace' },
-                  endAdornment: <InputAdornment position="end"><Button size="small" variant="contained" startIcon={<ContentCopy sx={{ fontSize: '15px !important' }} />} onClick={copy}>複製</Button></InputAdornment> },
+                slotProps={{ input: { readOnly: true, sx: { fontSize: 13, fontFamily: 'ui-monospace,Menlo,monospace', pr: '6px' },
+                  // 複製鈕與輸入框四周留 4–6px 間距（不貼邊）
+                  endAdornment: <InputAdornment position="end" sx={{ ml: 1 }}><Button size="small" variant="contained" startIcon={<ContentCopy sx={{ fontSize: '15px !important' }} />} onClick={copy} sx={{ height: 32, minHeight: '32px !important', px: 1.5 }}>複製</Button></InputAdornment> },
                   htmlInput: { 'aria-label': '分享連結' } }} />
 
               <Box>
@@ -95,7 +96,7 @@ export default function ShareDialog({ open, onClose, api, meetingId, title, onPr
 
               <Stack direction="row" alignItems="center" gap={1.5}>
                 <Typography fontSize={13} fontWeight={600} color="text.primary">有效期限</Typography>
-                <TextField select value={expiresValue} disabled={busy} onChange={(e) => update({ expiresInDays: +e.target.value }, '已更新有效期限')} sx={{ minWidth: 150 }}
+                <TextField select value={expiresValue} disabled={busy} onChange={(e) => update({ expiresInDays: +e.target.value }, '已更新有效期限')} sx={{ minWidth: 150, flex: { xs: 1, sm: 'none' } }}
                   slotProps={{ htmlInput: { 'aria-label': '有效期限' } }}>
                   <MenuItem value={7}>7 天</MenuItem>
                   <MenuItem value={30}>30 天</MenuItem>
@@ -104,11 +105,12 @@ export default function ShareDialog({ open, onClose, api, meetingId, title, onPr
               </Stack>
 
               <Divider />
-              <Stack direction="row" gap={1} flexWrap="wrap">
-                <Button variant="outlined" startIcon={<VisibilityOutlined />} onClick={() => onPreview(share.token)}>預覽分享頁</Button>
-                <Box flex={1} />
+              <Stack direction="row" gap={1}>
+                {/* 手機版：兩顆按鈕滿寬均分 */}
+                <Button variant="outlined" startIcon={<VisibilityOutlined />} onClick={() => onPreview(share.token)} sx={{ flex: { xs: '1 1 0', sm: 'none' }, minWidth: 0 }}>預覽分享頁</Button>
+                <Box flex={1} sx={{ display: { xs: 'none', sm: 'block' } }} />
                 <Tooltip title="產生新連結，舊連結立即失效">
-                  <Button color="inherit" startIcon={<Refresh />} disabled={busy} onClick={() => setConfirmReset(true)}>重設連結</Button>
+                  <Button color="inherit" startIcon={<Refresh />} disabled={busy} onClick={() => setConfirmReset(true)} sx={{ flex: { xs: '1 1 0', sm: 'none' }, minWidth: 0 }}>重設連結</Button>
                 </Tooltip>
               </Stack>
             </>

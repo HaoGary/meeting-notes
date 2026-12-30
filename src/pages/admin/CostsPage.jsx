@@ -19,7 +19,7 @@ import InfoOutlined from '@mui/icons-material/InfoOutlined';
 import VerifiedUserOutlined from '@mui/icons-material/VerifiedUserOutlined';
 import PageHeader from '../../components/common/PageHeader';
 import TablePager, { DEFAULT_PAGE_SIZE, usePaged } from '../../components/common/TablePager';
-import { ConfirmDialog, loadErrorMessage, useToast } from '../../components/common/ui';
+import { ConfirmDialog, loadErrorMessage, useToast, outlinedIconSx } from '../../components/common/ui';
 import { DateInput } from '../../components/common/pickers';
 import { useDevice } from '../../hooks/useDevice';
 import { BarTrend, Donut, HBars, Legend, TREND_LEGEND, useTrendData } from '../../features/costs/Charts';
@@ -164,7 +164,7 @@ export default function CostsPage({ api }) {
     <>
       <Button variant="outlined" startIcon={syncing ? <CircularProgress size={16} /> : <SyncOutlined />} onClick={sync} disabled={syncing} sx={{ display: { xs: 'none', sm: 'inline-flex' } }}>重新同步</Button>
       <Button variant="contained" startIcon={<Add />} onClick={() => setDialog({ type: 'record' })}>新增費用</Button>
-      <Tooltip title="匯率、服務、匯入"><IconButton onClick={(e) => setMenu(e.currentTarget)} aria-label="更多設定" sx={{ border: 1, borderColor: 'divider', borderRadius: 2 }}><MoreHoriz /></IconButton></Tooltip>
+      <Tooltip title="匯率、服務、匯入"><IconButton onClick={(e) => setMenu(e.currentTarget)} aria-label="更多設定" sx={outlinedIconSx}><MoreHoriz /></IconButton></Tooltip>
     </>
   );
 

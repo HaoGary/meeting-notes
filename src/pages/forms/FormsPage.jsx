@@ -23,7 +23,7 @@ import PageHeader from '../../components/common/PageHeader';
 import FilterBar from '../../components/common/FilterBar';
 import TablePager, { usePaged } from '../../components/common/TablePager';
 import PreviewDialog from '../../features/forms/PreviewDialog';
-import { AppDialog, ConfirmDialog, StatusSwitch, loadErrorMessage, useToast } from '../../components/common/ui';
+import { AppDialog, ConfirmDialog, StatusSwitch, loadErrorMessage, useToast, outlinedIconSx } from '../../components/common/ui';
 import { useDevice } from '../../hooks/useDevice';
 import SortableList from '../../features/forms/Sortable';
 import { Field } from '../../features/forms/AttributeEditor';
@@ -295,7 +295,7 @@ export default function FormsPage({ api, onDesign, canViewData, onData }) {
                     color={tab === t.id ? 'primary' : 'default'} variant={tab === t.id ? 'filled' : 'outlined'} sx={{ flex: 'none', height: 32, fontSize: 13 }} />
                 ))}
               </Box>
-              <Tooltip title="管理頁籤"><IconButton onClick={() => setTabsOpen(true)} aria-label="管理頁籤" sx={{ border: 1, borderColor: 'divider', borderRadius: 2, flex: 'none' }}><FolderOutlined fontSize="small" /></IconButton></Tooltip>
+              <Tooltip title="管理頁籤"><IconButton onClick={() => setTabsOpen(true)} aria-label="管理頁籤" sx={outlinedIconSx}><FolderOutlined fontSize="small" /></IconButton></Tooltip>
             </Stack>
           )}
           <FilterBar activeCount={status ? 1 : 0}
