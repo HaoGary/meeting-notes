@@ -27,9 +27,14 @@ const theme = createTheme({
     // 依設計稿：輸入框高 40px（桌機 small 尺寸上下 10px；手機字級 16px 維持預設內距，高度同樣約 40px）
     MuiOutlinedInput: { styleOverrides: { root: { [MQ.mobile]: { minHeight: 40 }, '& input, & textarea': { [MQ.mobile]: { fontSize: 16 } },
       [`@media (min-width:${BREAKPOINTS.sm}px)`]: { '& .MuiInputBase-inputSizeSmall:not(.MuiInputBase-inputMultiline)': { paddingTop: 10, paddingBottom: 10 } } } } },
-    MuiDialogTitle: { styleOverrides: { root: { [MQ.mobile]: { paddingLeft: 20, paddingRight: 48 } } } },
+    // 彈窗規範（與共用 AppDialog 相同）：標題 17px／650、右上角關閉鈕；底部按鈕左右 24px、下 16px
+    MuiDialogTitle: { styleOverrides: { root: { fontSize: 17, fontWeight: 650, [MQ.mobile]: { paddingLeft: 20, paddingRight: 48 } } } },
     MuiDialogContent: { styleOverrides: { root: { [MQ.mobile]: { paddingLeft: 20, paddingRight: 20 } } } },
-    MuiDialogActions: { styleOverrides: { root: { [MQ.mobile]: { padding: '8px 20px 16px', flexWrap: 'wrap', gap: 8, '& > :not(style) ~ :not(style)': { marginLeft: 0 } } } } },
+    // 手機版彈窗底部按鈕：滿寬、均分（按鈕內距統一，文字鈕與實心鈕等寬）；勾選項目（例如「建立後立即開始」）獨佔一列
+    MuiDialogActions: { styleOverrides: { root: { padding: '8px 24px 16px', [MQ.mobile]: { padding: '8px 20px 16px', flexWrap: 'wrap', gap: 8, '& > :not(style) ~ :not(style)': { marginLeft: 0 },
+      '& > .MuiButton-root, & > span': { flex: '1 1 0', minWidth: 0, margin: 0 }, '& > .MuiButton-root': { paddingLeft: 12, paddingRight: 12 },
+      '& > span': { display: 'flex' }, '& > span > .MuiButton-root': { flex: 1, minWidth: 0, paddingLeft: 12, paddingRight: 12 },
+      '& > .MuiFormControlLabel-root': { flexBasis: '100%', margin: 0 } } } } },
     MuiPopover: { styleOverrides: { paper: { maxWidth: 'calc(100vw - 16px)' } } },
     MuiMenu: { styleOverrides: { paper: { maxWidth: 'calc(100vw - 16px)' } } },
     MuiTextField: { defaultProps: { size: 'small' } },

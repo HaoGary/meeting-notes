@@ -4,7 +4,7 @@
 // 生成紀錄：生成與去背結果由 Edge Function 存進 Storage，保存 30 天（加星號保留）；只看得到自己的
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert, Box, Button, Chip, CircularProgress, Collapse, Dialog, DialogActions, DialogContent, DialogTitle, Drawer, FormControlLabel, IconButton, InputBase, ListItemIcon, ListItemText, Menu, MenuItem, Paper, Popover, Select as MuiSelect, Skeleton, Stack, Switch, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography, useMediaQuery,
+  Alert, Box, Button, Chip, CircularProgress, Collapse, Drawer, FormControlLabel, IconButton, InputBase, ListItemIcon, ListItemText, Menu, MenuItem, Paper, Popover, Select as MuiSelect, Skeleton, Stack, Switch, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography, useMediaQuery,
 } from '@mui/material';
 import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import AddPhotoAlternateOutlined from '@mui/icons-material/AddPhotoAlternateOutlined';
@@ -54,8 +54,7 @@ import PersonAddAltOutlined from '@mui/icons-material/PersonAddAltOutlined';
 import { APPBAR_H } from '../../components/layout/AppShell';
 import SortableList from '../../features/forms/Sortable';
 import PageHeader from '../../components/common/PageHeader';
-import { useToast } from '../../components/common/ui';
-import { actionsSx } from '../../features/image-studio/dialogActions';
+import { AppDialog, ConfirmDialog, useToast } from '../../components/common/ui';
 import {
   MODELS, modelsFor, defaultOf, countOptions, tierOptions, tierOf, resolutionKey, defaultResolution, budgetStatus, TIER_LABEL, TIER_HINT, buildParams, planRequests, refProblem, ACTIONS, EXPRESSIONS, VIEWS, SCENES, FRAMINGS, STYLES, characterPrompt, textPrompt, prepareImage, shrinkDataUrl, newKey, LAYER_COUNTS, LAYER_SIZES, LAYER_SPLITS, splitElements, maxLayerElements, nearestRatio, layerCost, groupLayerRuns, LOCK_ITEMS, DEFAULT_LOCKS, lockConflicts, lockedCount,
 } from '../../features/image-studio/models';
@@ -121,7 +120,11 @@ function Segmented({ label, value, onChange, options, fullWidth, disabled }) {
 }
 
 // 輸入列的參數小按鈕（膠囊樣式的下拉選單）：顯示目前的值；未選（空值）時顯示名稱、較淡；滑過顯示名稱與說明
-const pillSx = (muted) => ({ height: 32, minHeight: 32, py: 0, lineHeight: 1, borderRadius: 999, bgcolor: 'grey.100', color: muted ? 'text.secondary' : 'text.primary', fontSize: 13, fontWeight: muted ? 400 : 500, px: 1.5, whiteSpace: 'nowrap', '&:hover': { bgcolor: 'grey.200' } });
+// 膠囊狀態（下拉選單與按鈕共用）：預設灰底；滑過深一階；展開時淡主色底＋主色字；鍵盤聚焦只有一圈 2px 主色框
+const pillOpen = { bgcolor: (t) => alpha(t.palette.primary.main, 0.1), color: 'primary.main' };
+const pillFocus = { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 }; // 內縮：參數列可橫向捲動，外框畫在膠囊內才不會被裁切
+const pillSx = (muted) => ({ height: 32, minHeight: 32, py: 0, lineHeight: 1, borderRadius: 999, bgcolor: 'grey.100', color: muted ? 'text.secondary' : 'text.primary', fontSize: 13, fontWeight: muted ? 400 : 500, px: 1.5, whiteSpace: 'nowrap',
+  '&:hover': { bgcolor: 'grey.200' }, '&[aria-expanded="true"], &[aria-expanded="true"]:hover': pillOpen, '&.Mui-focusVisible': pillFocus });
 function ChipSelect({ label, value, onChange, options, hint, strong, disabled }) {
   const empty = value === '' || value == null;
   return (
@@ -129,8 +132,9 @@ function ChipSelect({ label, value, onChange, options, hint, strong, disabled })
       <MuiSelect size="small" value={value ?? ''} onChange={(e) => onChange(e.target.value)} displayEmpty disabled={disabled} inputProps={{ 'aria-label': label }}
         renderValue={(v) => (v === '' || v == null ? label : options.find(([k]) => k === v)?.[1] ?? v)}
         sx={{ ...pillSx(empty), px: 0, flexShrink: 0, ...(strong ? { bgcolor: (t) => alpha(t.palette.primary.main, 0.08), color: 'primary.main', fontWeight: 600, '&:hover': { bgcolor: (t) => alpha(t.palette.primary.main, 0.14) } } : {}),
-          '& .MuiOutlinedInput-notchedOutline': { border: 0 }, '& .MuiSelect-select': { py: 0, pl: 1.5, pr: '28px !important', height: '32px !important', minHeight: 'auto', boxSizing: 'border-box', display: 'flex', alignItems: 'center' }, '& .MuiSelect-icon': { right: 4, fontSize: 20, color: 'inherit' },
-          '&.Mui-focused': { outline: 2, outlineColor: (t) => t.palette.primary.main, outlineOffset: 1 } }}>
+          '& .MuiOutlinedInput-notchedOutline, &:hover .MuiOutlinedInput-notchedOutline, &.Mui-focused .MuiOutlinedInput-notchedOutline': { border: 0 }, '& .MuiSelect-select': { py: 0, pl: 1.5, pr: '28px !important', height: '32px !important', minHeight: 'auto', boxSizing: 'border-box', display: 'flex', alignItems: 'center' }, '& .MuiSelect-icon': { right: 4, fontSize: 20, color: 'inherit' },
+          // 與膠囊按鈕相同：展開時淡主色、鍵盤聚焦一圈外框；滑鼠點選後不留外框（不再出現雙層框）
+          '& .MuiSelect-select:focus': { bgcolor: 'transparent' }, '&:has(.MuiSelect-select[aria-expanded="true"])': pillOpen, '&:has(.MuiSelect-select:focus-visible)': pillFocus }}>
         {options.map(([k, l]) => <MenuItem key={k || 'none'} value={k} sx={{ fontSize: 14 }}>{l}</MenuItem>)}
       </MuiSelect>
     </Tooltip>
@@ -962,12 +966,12 @@ export default function ImageStudioPage({ api, currentUserId }) {
               : <ChipSelect key={k} label={p.label} value={eff[k]} onChange={(v) => setParams({ ...params, [k]: v })} options={p.options} disabled={generating} />))}
             <ChipSelect label="生成數量" value={String(n)} onChange={(v) => setCount(Number(v))} options={counts.map((c) => [String(c), `${c} 張`])} disabled={generating} />
             {cfg && (
-              <Button size="small" onClick={(e) => setResAnchor(e.currentTarget)} aria-haspopup="dialog" aria-expanded={!!resAnchor} endIcon={<ArrowDropDownIcon sx={{ fontSize: '20px !important' }} />}
+              <Button size="small" disableFocusRipple onClick={(e) => setResAnchor(e.currentTarget)} aria-haspopup="dialog" aria-expanded={!!resAnchor} endIcon={<ArrowDropDownIcon sx={{ fontSize: '20px !important' }} />}
                 sx={{ ...pillSx(!budget.warn), flexShrink: 0, pr: 1, '& .MuiButton-endIcon': { ml: 0.25 }, ...(budget.warn ? { color: budget.blocked ? 'error.main' : 'warning.dark' } : {}) }}>資源</Button>
             )}
             {mode === 'character' ? (
               <>
-                <Button size="small" onClick={(e) => setChAnchor(e.currentTarget)} disabled={generating} aria-haspopup="dialog" aria-expanded={!!chAnchor} endIcon={<ArrowDropDownIcon sx={{ fontSize: '20px !important' }} />}
+                <Button size="small" disableFocusRipple onClick={(e) => setChAnchor(e.currentTarget)} disabled={generating} aria-haspopup="dialog" aria-expanded={!!chAnchor} endIcon={<ArrowDropDownIcon sx={{ fontSize: '20px !important' }} />}
                   sx={{ ...pillSx(!chCount), flexShrink: 0, pr: 1, '& .MuiButton-endIcon': { ml: 0.25 } }}>{`角色設定${chCount ? `（${chCount}）` : ''}`}</Button>
               </>
             ) : (
@@ -1405,37 +1409,24 @@ export default function ImageStudioPage({ api, currentUserId }) {
               )}
             </Popover>
           )}
-          <Dialog open={!!conflict} onClose={() => setConflict(null)} maxWidth="xs" fullWidth>
-            <DialogTitle>修改內容碰到鎖定的特徵</DialogTitle>
-            <DialogContent><Typography fontSize={14}>「{(conflict?.keys || []).map((k) => LOCK_ITEMS.find(([x]) => x === k)?.[1]).join('、')}」目前鎖定。要這次解除鎖定照你的描述改，還是保持角色原本的樣子？</Typography></DialogContent>
-            <DialogActions sx={actionsSx}>
-              <Button color="inherit" onClick={() => setConflict(null)}>取消</Button>
-              <Button onClick={() => { setConflict(null); generate({ checked: true }); }}>保持鎖定</Button>
-              <Button variant="contained" onClick={() => { setTempUnlock(conflict.keys); setConflict(null); setRunAfter(true); }}>這次解除</Button>
-            </DialogActions>
-          </Dialog>
+          <AppDialog open={!!conflict} title="修改內容碰到鎖定的特徵" onClose={() => setConflict(null)}
+            actions={<><Button color="inherit" onClick={() => setConflict(null)}>取消</Button><Button onClick={() => { setConflict(null); generate({ checked: true }); }}>保持鎖定</Button><Button variant="contained" onClick={() => { setTempUnlock(conflict.keys); setConflict(null); setRunAfter(true); }}>這次解除</Button></>}>
+            <Typography fontSize={14}>「{(conflict?.keys || []).map((k) => LOCK_ITEMS.find(([x]) => x === k)?.[1]).join('、')}」目前鎖定。要這次解除鎖定照你的描述改，還是保持角色原本的樣子？</Typography>
+          </AppDialog>
         </>
       )}
       {/* 相同參數已有成果：直接使用（不呼叫生圖 API、不扣費）或重新生成 */}
-      <Dialog open={!!similar} onClose={() => setSimilar(null)} maxWidth="xs" fullWidth>
-        <DialogTitle>已有相同設定的成果</DialogTitle>
-        <DialogContent>
+      <AppDialog open={!!similar} title="已有相同設定的成果" onClose={() => setSimilar(null)}
+        actions={<><Button color="inherit" onClick={() => setSimilar(null)}>取消</Button><Button onClick={() => { const o = similar.opts; setSimilar(null); generate({ ...o, checked: true, force: true }); }}>重新生成</Button><Button variant="contained" onClick={() => applyExisting(similar.items)}>使用既有圖片</Button></>}>
           <Typography fontSize={14} mb={1.5}>這組提示詞與參數生成過，可以直接使用既有圖片，不會重新扣費。</Typography>
           <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 1 }} data-testid="is-similar">
             {(similar?.items || []).slice(0, 8).map((it) => <Box key={it.id} component="img" src={it.url} alt="既有成果" loading="lazy" sx={{ width: '100%', aspectRatio: '1', objectFit: 'cover', borderRadius: 1, bgcolor: 'grey.100' }} />)}
           </Box>
-        </DialogContent>
-        <DialogActions sx={actionsSx}>
-          <Button color="inherit" onClick={() => setSimilar(null)}>取消</Button>
-          <Button onClick={() => { const o = similar.opts; setSimilar(null); generate({ ...o, checked: true, force: true }); }}>重新生成</Button>
-          <Button variant="contained" onClick={() => applyExisting(similar.items)}>使用既有圖片</Button>
-        </DialogActions>
-      </Dialog>
+      </AppDialog>
       {settingsOpen && <ResourceSettingsDialog open onClose={() => setSettingsOpen(false)} value={cfg} onSave={async (v) => { await api.imageStudio.saveLimits(v); refreshQuota(); toast('已儲存資源設定'); setSettingsOpen(false); }} />}
-      <Dialog open={!!layerDialog} onClose={() => setLayerDialog(null)} maxWidth="xs" fullWidth>
-        <DialogTitle>{layerDialog?.target ? `再次拆解「${layerDialog.target.name}」` : '拆分圖層'}</DialogTitle>
-        {layerDialog && (
-          <DialogContent>
+      <AppDialog open={!!layerDialog} title={layerDialog?.target ? `再次拆解「${layerDialog.target.name}」` : '拆分圖層'} onClose={() => setLayerDialog(null)}
+        actions={<><Button color="inherit" onClick={() => setLayerDialog(null)}>取消</Button><Button variant="contained" onClick={() => createLayers()} disabled={!layerDialog || splitElements(layerDialog.elements).length > maxLayerElements(layerDialog.split, layerDialog.layers)}>開始拆分</Button></>}>
+                {layerDialog && (
             <Stack gap={2} pt={1}>
               {api.imageStudio.layersAnalyze && (
                 <Box sx={{ p: 1.5, borderRadius: 1.5, bgcolor: 'grey.50', border: 1, borderColor: 'divider' }}>
@@ -1470,15 +1461,11 @@ export default function ImageStudioPage({ api, currentUserId }) {
               </Typography>
               <Typography fontSize={12} color="text.disabled">使用 Nano Banana 3（Google Gemini）；背景層為重新補畫，文字會變成圖片。</Typography>
             </Stack>
-          </DialogContent>
         )}
-        <DialogActions sx={actionsSx}><Button color="inherit" onClick={() => setLayerDialog(null)}>取消</Button><Button variant="contained" onClick={() => createLayers()} disabled={!layerDialog || splitElements(layerDialog.elements).length > maxLayerElements(layerDialog.split, layerDialog.layers)}>開始拆分</Button></DialogActions>
-      </Dialog>
-      <Dialog open={!!confirmDelete} onClose={() => setConfirmDelete(null)} maxWidth="xs" fullWidth>
-        <DialogTitle>刪除這張圖？</DialogTitle>
-        <DialogContent><Typography fontSize={14}>圖片、生成紀錄與它的圖層會一併刪除，無法復原。</Typography></DialogContent>
-        <DialogActions sx={actionsSx}><Button color="inherit" onClick={() => setConfirmDelete(null)}>取消</Button><Button color="error" variant="contained" onClick={() => removeSaved(confirmDelete)}>刪除</Button></DialogActions>
-      </Dialog>
+      </AppDialog>
+      <ConfirmDialog open={!!confirmDelete} title="刪除這張圖？" onClose={() => setConfirmDelete(null)} onConfirm={() => removeSaved(confirmDelete)}>
+        <Typography fontSize={14}>圖片、生成紀錄與它的圖層會一併刪除，無法復原。</Typography>
+      </ConfirmDialog>
     </Box>
   );
 }

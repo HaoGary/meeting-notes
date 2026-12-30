@@ -3,9 +3,10 @@
 // - 權限：檢視者只能使用；編輯者、擁有者可修改；更換基準圖需確認（伺服器回 CONFIRM_BASE）
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Box, Button, Chip, CircularProgress, Collapse, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, InputBase, MenuItem, Select, Skeleton, Stack, TextField, Tooltip, Typography, useMediaQuery,
+  Box, Button, Chip, CircularProgress, Collapse, Dialog, DialogActions, DialogContent, IconButton, InputBase, MenuItem, Select, Skeleton, Stack, TextField, Tooltip, Typography, useMediaQuery,
 } from '@mui/material';
 import { alpha } from '@mui/material/styles';
+import { AppDialog, ConfirmDialog } from '../../components/common/ui';
 import CloseIcon from '@mui/icons-material/Close';
 import SearchIcon from '@mui/icons-material/Search';
 import AddIcon from '@mui/icons-material/Add';
@@ -21,7 +22,6 @@ import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import { LOCK_ITEMS, DEFAULT_LOCKS, FREE_CHANGES, lockedCount, prepareImage } from './models';
 import { colorsFromUrl } from './palette';
 import ImagePreview from './ImagePreview';
-import { actionsSx } from './dialogActions';
 
 const FIELD_LABEL = { face: '五官', hair: '髮型', proportions: '比例', silhouette: '輪廓', palette: '配色', materials: '材質', style: '畫風', outfit: '服裝', accessories: '配件' };
 export const VIEW_LABEL = { front: '正面', side: '側面', back: '背面', other: '其他' };
@@ -41,12 +41,12 @@ export function CharacterLibraryDialog({ open, onClose, characters, loading, pro
   }), [characters, q, filter]);
   const projectName = (id) => projects.find((p) => p.id === id)?.name;
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="md" fullScreen={full} aria-labelledby="is-lib-title" PaperProps={{ sx: { borderRadius: full ? 0 : 3 } }}>
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="md" fullScreen={full} aria-labelledby="is-lib-title" PaperProps={{ sx: full ? { borderRadius: 0 } : undefined }}>
       <Stack direction="row" alignItems="center" gap={1} sx={{ px: 2.5, pt: 2, pb: 1 }}>
-        <Typography id="is-lib-title" fontSize={17} fontWeight={700} sx={{ mr: 'auto' }}>角色庫</Typography>
+        <Typography id="is-lib-title" fontSize={17} fontWeight={650} sx={{ mr: 'auto' }}>角色庫</Typography>
         <Button size="small" color="inherit" startIcon={<FolderSharedOutlined />} onClick={onProjects} sx={{ color: 'text.secondary' }}>專案與分享</Button>
         <Button size="small" variant="contained" startIcon={<AddIcon />} onClick={onNew}>新增角色</Button>
-        <IconButton size="small" aria-label="關閉角色庫" onClick={onClose}><CloseIcon fontSize="small" /></IconButton>
+        <IconButton aria-label="關閉角色庫" onClick={onClose} sx={{ mr: -1 }}><CloseIcon fontSize="small" /></IconButton>
       </Stack>
       <Stack direction="row" alignItems="center" gap={1} sx={{ px: 2.5, pb: 1.5, flexWrap: 'wrap' }}>
         <Stack direction="row" alignItems="center" sx={{ flex: '1 1 200px', minWidth: 0, bgcolor: 'grey.100', borderRadius: 2, px: 1.25, height: 36 }}>
@@ -181,11 +181,11 @@ export function CharacterEditorDialog({ open, initial, api, projects, toast, onC
   const canDelete = !isNew && (initial?.role === 'owner' || projects.find((p) => p.id === initial?.projectId)?.role === 'owner');
   return (
     <>
-      <Dialog open={open} onClose={busy ? undefined : onClose} disableEscapeKeyDown={previewIdx !== null} disableEnforceFocus={previewIdx !== null} fullWidth maxWidth="md" fullScreen={full} aria-labelledby="is-char-title" PaperProps={{ sx: { borderRadius: full ? 0 : 3 } }}>
+      <Dialog open={open} onClose={busy ? undefined : onClose} disableEscapeKeyDown={previewIdx !== null} disableEnforceFocus={previewIdx !== null} fullWidth maxWidth="md" fullScreen={full} aria-labelledby="is-char-title" PaperProps={{ sx: full ? { borderRadius: 0 } : undefined }}>
         <Stack direction="row" alignItems="center" gap={1} sx={{ px: 2.5, pt: 2, pb: 1 }}>
-          <Typography id="is-char-title" fontSize={17} fontWeight={700} sx={{ mr: 'auto' }}>{isNew ? '新增角色' : readOnly ? form.name : `編輯「${form.name || '角色'}」`}</Typography>
+          <Typography id="is-char-title" fontSize={17} fontWeight={650} sx={{ mr: 'auto' }}>{isNew ? '新增角色' : readOnly ? form.name : `編輯「${form.name || '角色'}」`}</Typography>
           {readOnly && <Chip size="small" label="檢視者：只能使用" />}
-          <IconButton size="small" aria-label="關閉角色編輯" onClick={onClose} disabled={!!busy}><CloseIcon fontSize="small" /></IconButton>
+          <IconButton aria-label="關閉角色編輯" onClick={onClose} disabled={!!busy} sx={{ mr: -1 }}><CloseIcon fontSize="small" /></IconButton>
         </Stack>
         <DialogContent sx={{ pt: 1 }}>
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '232px minmax(0, 1fr)' }, gap: 3 }}>
@@ -292,7 +292,7 @@ export function CharacterEditorDialog({ open, initial, api, projects, toast, onC
             </Stack>
           </Box>
         </DialogContent>
-        <DialogActions sx={{ px: 2.5, pb: 2, ...actionsSx }}>
+        <DialogActions sx={{ px: 2.5, pb: 2 }}>
           {canDelete && <Button color="error" onClick={() => setConfirmDelete(true)} disabled={!!busy} sx={{ mr: 'auto' }}>刪除角色</Button>}
           {readOnly ? (
             <><Button color="inherit" onClick={onClose}>關閉</Button><Button variant="contained" onClick={() => onUse(initial)}>用這個角色生成</Button></>
@@ -303,16 +303,13 @@ export function CharacterEditorDialog({ open, initial, api, projects, toast, onC
         </DialogActions>
       </Dialog>
       <ImagePreview open={previewIdx !== null && previewList.length > 0} images={previewList} index={Math.min(previewIdx ?? 0, Math.max(0, previewList.length - 1))} onClose={() => setPreviewIdx(null)} onIndexChange={setPreviewIdx} />
-      <Dialog open={confirmBase} onClose={() => setConfirmBase(false)} maxWidth="xs" fullWidth>
-        <DialogTitle>更換角色基準圖？</DialogTitle>
-        <DialogContent><Typography fontSize={14}>之後用這個角色生成，都會以新的基準圖為準。</Typography></DialogContent>
-        <DialogActions sx={actionsSx}><Button color="inherit" onClick={() => setConfirmBase(false)}>取消</Button><Button variant="contained" onClick={() => save(true)} disabled={busy === 'save'}>確定更換</Button></DialogActions>
-      </Dialog>
-      <Dialog open={confirmDelete} onClose={() => setConfirmDelete(false)} maxWidth="xs" fullWidth>
-        <DialogTitle>刪除角色「{form.name}」？</DialogTitle>
-        <DialogContent><Typography fontSize={14}>角色設定會刪除；已生成的圖片仍保留在各自的生成紀錄。</Typography></DialogContent>
-        <DialogActions sx={actionsSx}><Button color="inherit" onClick={() => setConfirmDelete(false)}>取消</Button><Button color="error" variant="contained" onClick={remove} disabled={busy === 'delete'}>刪除</Button></DialogActions>
-      </Dialog>
+      <AppDialog open={confirmBase} title="更換角色基準圖？" onClose={() => setConfirmBase(false)}
+        actions={<><Button color="inherit" onClick={() => setConfirmBase(false)}>取消</Button><Button variant="contained" onClick={() => save(true)} disabled={busy === 'save'}>確定更換</Button></>}>
+        <Typography fontSize={14}>之後用這個角色生成，都會以新的基準圖為準。</Typography>
+      </AppDialog>
+      <ConfirmDialog open={confirmDelete} title={`刪除角色「${form.name}」？`} onClose={() => setConfirmDelete(false)} onConfirm={remove} busy={busy === 'delete'}>
+        <Typography fontSize={14}>角色設定會刪除；已生成的圖片仍保留在各自的生成紀錄。</Typography>
+      </ConfirmDialog>
     </>
   );
 }

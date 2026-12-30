@@ -156,17 +156,18 @@ function SessionsSection({ api, refreshKey }) {
         <>
           <List disablePadding sx={{ border: 1, borderColor: 'divider', borderRadius: 2 }}>
             {list.map((s, i) => (
-              <ListItem key={s.id} divider={i < list.length - 1} sx={{ py: 1.5, pr: 1 }}
+              // 有「登出」鈕時保留右側空間（56px），文字不會壓到按鈕；長文字自動換行
+              <ListItem key={s.id} divider={i < list.length - 1} sx={{ py: 1.5, pr: s.current ? 2 : 7 }}
                 secondaryAction={!s.current && (
                   <Tooltip title="登出此裝置"><IconButton onClick={() => revoke(s)} aria-label={`登出 ${s.device}`}><LogoutOutlined fontSize="small" /></IconButton></Tooltip>
                 )}>
                 <ListItemIcon sx={{ minWidth: 44 }}>
-                  {/iPhone|Android/.test(s.device) ? <PhoneIphoneOutlined color="action" /> : <LaptopMacOutlined color="action" />}
+                  {/iPhone|iOS|Android/.test(s.device) ? <PhoneIphoneOutlined color="action" /> : <LaptopMacOutlined color="action" />}
                 </ListItemIcon>
                 <ListItemText
-                  primary={<Stack direction="row" alignItems="center" gap={1}>{s.device}{s.current && <Chip size="small" color="success" label="目前裝置" sx={{ height: 20, fontSize: 11 }} />}</Stack>}
+                  primary={<Stack direction="row" alignItems="center" columnGap={1} rowGap={0.5} flexWrap="wrap">{s.device}{s.current && <Chip size="small" color="success" label="目前裝置" sx={{ height: 20, fontSize: 11 }} />}</Stack>}
                   secondary={`${s.current ? '使用中' : `最後活動 ${fmtRel(s.lastActiveAt)}`}・登入於 ${new Date(s.createdAt).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}${s.remember ? '・記住我' : ''}`}
-                  slotProps={{ primary: { fontSize: 14, fontWeight: 500, component: 'div' }, secondary: { fontSize: 12.5 } }} />
+                  sx={{ minWidth: 0 }} slotProps={{ primary: { fontSize: 14, fontWeight: 500, component: 'div' }, secondary: { fontSize: 12.5, sx: { overflowWrap: 'anywhere' } } }} />
               </ListItem>
             ))}
           </List>

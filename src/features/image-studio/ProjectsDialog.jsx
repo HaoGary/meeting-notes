@@ -2,13 +2,13 @@
 // 加入的同事需有「使用 AI 圖像工作室」權限（伺服器同樣檢查）
 import { useEffect, useState } from 'react';
 import {
-  Autocomplete, Avatar, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, MenuItem, Select, Stack, TextField, Typography, useMediaQuery,
+  Autocomplete, Avatar, Box, Button, Chip, CircularProgress, Dialog, DialogContent, IconButton, MenuItem, Select, Stack, TextField, Typography, useMediaQuery,
 } from '@mui/material';
 import { alpha } from '@mui/material/styles';
+import { ConfirmDialog } from '../../components/common/ui';
 import CloseIcon from '@mui/icons-material/Close';
 import AddIcon from '@mui/icons-material/Add';
 import PersonRemoveOutlined from '@mui/icons-material/PersonRemoveOutlined';
-import { actionsSx } from './dialogActions';
 
 export const ROLE_LABEL = { owner: '擁有者', editor: '編輯者', viewer: '檢視者' };
 
@@ -66,10 +66,10 @@ export default function ProjectsDialog({ open, onClose, api, toast, onChanged, c
 
   return (
     <>
-      <Dialog open={open} onClose={onClose} fullWidth maxWidth="md" fullScreen={full} aria-labelledby="is-proj-title" PaperProps={{ sx: { borderRadius: full ? 0 : 3 } }}>
+      <Dialog open={open} onClose={onClose} fullWidth maxWidth="md" fullScreen={full} aria-labelledby="is-proj-title" PaperProps={{ sx: full ? { borderRadius: 0 } : undefined }}>
         <Stack direction="row" alignItems="center" sx={{ px: 2.5, pt: 2, pb: 1 }}>
-          <Typography id="is-proj-title" fontSize={17} fontWeight={700} sx={{ mr: 'auto' }}>專案與分享</Typography>
-          <IconButton size="small" aria-label="關閉專案與分享" onClick={onClose}><CloseIcon fontSize="small" /></IconButton>
+          <Typography id="is-proj-title" fontSize={17} fontWeight={650} sx={{ mr: 'auto' }}>專案與分享</Typography>
+          <IconButton aria-label="關閉專案與分享" onClick={onClose} sx={{ mr: -1 }}><CloseIcon fontSize="small" /></IconButton>
         </Stack>
         <DialogContent sx={{ pt: 0.5 }}>
           <Typography fontSize={13} color="text.secondary" mb={2}>把角色放進專案，專案成員就能用這些角色生成；編輯者可以修改角色。</Typography>
@@ -148,11 +148,10 @@ export default function ProjectsDialog({ open, onClose, api, toast, onChanged, c
           </Box>
         </DialogContent>
       </Dialog>
-      <Dialog open={!!confirm} onClose={() => setConfirm(null)} maxWidth="xs" fullWidth>
-        <DialogTitle>{confirm?.kind === 'delete' ? `刪除專案「${project?.name}」？` : `退出專案「${project?.name}」？`}</DialogTitle>
-        <DialogContent><Typography fontSize={14}>{confirm?.kind === 'delete' ? '成員會失去存取權；專案裡的角色回到各自建立者個人，不會被刪除。' : '退出後就無法使用這個專案的角色，需請擁有者重新加入。'}</Typography></DialogContent>
-        <DialogActions sx={actionsSx}><Button color="inherit" onClick={() => setConfirm(null)}>取消</Button><Button color="error" variant="contained" onClick={doConfirm} disabled={busy === 'confirm'}>{confirm?.kind === 'delete' ? '刪除' : '退出'}</Button></DialogActions>
-      </Dialog>
+      <ConfirmDialog open={!!confirm} title={confirm?.kind === 'delete' ? `刪除專案「${project?.name}」？` : `退出專案「${project?.name}」？`} onClose={() => setConfirm(null)}
+        onConfirm={doConfirm} busy={busy === 'confirm'} confirmText={confirm?.kind === 'delete' ? '刪除' : '退出'}>
+        <Typography fontSize={14}>{confirm?.kind === 'delete' ? '成員會失去存取權；專案裡的角色回到各自建立者個人，不會被刪除。' : '退出後就無法使用這個專案的角色，需請擁有者重新加入。'}</Typography>
+      </ConfirmDialog>
     </>
   );
 }

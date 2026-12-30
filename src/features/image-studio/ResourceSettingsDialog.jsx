@@ -3,10 +3,10 @@
 // 伺服器（Edge Function limits_save）會逐項驗證；上限留空＝不限制
 import { useState } from 'react';
 import {
-  Alert, Box, Button, Checkbox, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, MenuItem, Stack, TextField, Typography,
+  Alert, Box, Button, Checkbox, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, IconButton, MenuItem, Stack, TextField, Typography,
 } from '@mui/material';
+import CloseIcon from '@mui/icons-material/Close';
 import { TIERS, TIER_LABEL } from './models';
-import { actionsSx } from './dialogActions';
 
 const PERIODS = [['dailyImages', '每日張數'], ['monthlyImages', '每月張數']];
 const blank = (v) => (v === null || v === undefined ? '' : String(v));
@@ -54,7 +54,10 @@ export default function ResourceSettingsDialog({ open, onClose, value, onSave })
 
   return (
     <Dialog open={open} onClose={busy ? undefined : onClose} maxWidth="sm" fullWidth aria-labelledby="is-res-title">
-      <DialogTitle id="is-res-title">資源設定</DialogTitle>
+      <DialogTitle id="is-res-title" sx={{ pr: 6 }}>
+        資源設定
+        <IconButton aria-label="關閉" onClick={onClose} disabled={busy} sx={{ position: 'absolute', right: 10, top: 10 }}><CloseIcon fontSize="small" /></IconButton>
+      </DialogTitle>
       <DialogContent dividers>
         <Stack gap={2.5}>
           <Typography fontSize={13} color="text.secondary">上限留空表示不限制。張數上限在伺服器檢查，達 {f.warn || 80}% 時提醒、達 100% 時停止生成。</Typography>
@@ -92,7 +95,7 @@ export default function ResourceSettingsDialog({ open, onClose, value, onSave })
           {error && <Alert severity="error">{error}</Alert>}
         </Stack>
       </DialogContent>
-      <DialogActions sx={actionsSx}>
+      <DialogActions>
         <Button color="inherit" onClick={onClose} disabled={busy}>取消</Button>
         <Button variant="contained" onClick={save} disabled={busy} startIcon={busy ? <CircularProgress size={16} color="inherit" /> : null}>儲存</Button>
       </DialogActions>
