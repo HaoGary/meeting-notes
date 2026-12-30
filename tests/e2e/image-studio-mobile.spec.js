@@ -27,7 +27,10 @@ test('AI 圖像工作室（手機）：成果預覽滑出面板可用手指上�
   for (let i = 1; i <= 12; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: 520 - i * 30 }] }); await page.waitForTimeout(16); }
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await expect.poll(() => drawer.evaluate((e) => e.scrollTop)).toBeGreaterThan(100);
-  // 捲到底：最後一段（圖層）完整出現
+  // 捲到底：最後一段（詳細資訊）完整出現；切到「編輯」看得到圖層區
+  await drawer.evaluate((e) => { e.scrollTop = e.scrollHeight; });
+  await expect(page.getByTestId('is-props')).toBeInViewport();
+  await page.getByRole('group', { name: '面板內容' }).getByRole('button', { name: '編輯' }).click();
   await drawer.evaluate((e) => { e.scrollTop = e.scrollHeight; });
   await expect(page.getByText('按「圖層」把這張圖拆成背景與各元素（3–6 層）')).toBeInViewport();
   errors.assertNone();

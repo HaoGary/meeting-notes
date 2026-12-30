@@ -4,7 +4,7 @@
 // 生成紀錄：生成與去背結果由 Edge Function 存進 Storage，保存 30 天（加星號保留）；只看得到自己的
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert, Box, Button, Chip, CircularProgress, Collapse, Dialog, DialogActions, DialogContent, DialogTitle, Divider, Drawer, FormControlLabel, IconButton, InputBase, MenuItem, Paper, Popover, Select as MuiSelect, Skeleton, Stack, Switch, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography, useMediaQuery,
+  Alert, Box, Button, Chip, CircularProgress, Collapse, Dialog, DialogActions, DialogContent, DialogTitle, Divider, Drawer, FormControlLabel, IconButton, InputBase, ListItemIcon, ListItemText, Menu, MenuItem, Paper, Popover, Select as MuiSelect, Skeleton, Stack, Switch, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography, useMediaQuery,
 } from '@mui/material';
 import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import AddPhotoAlternateOutlined from '@mui/icons-material/AddPhotoAlternateOutlined';
@@ -42,6 +42,8 @@ import { CharacterLibraryDialog, CharacterEditorDialog } from '../../features/im
 import ProjectsDialog from '../../features/image-studio/ProjectsDialog';
 import ImagePreview from '../../features/image-studio/ImagePreview';
 import ZoomInIcon from '@mui/icons-material/ZoomIn';
+import MoreVertIcon from '@mui/icons-material/MoreVert';
+import GestureOutlined from '@mui/icons-material/GestureOutlined';
 import PortraitOutlined from '@mui/icons-material/PortraitOutlined';
 import LockOutlined from '@mui/icons-material/LockOutlined';
 import LockOpenOutlined from '@mui/icons-material/LockOpenOutlined';
@@ -383,16 +385,17 @@ export default function ImageStudioPage({ api, currentUserId }) {
   const [promptOpen, setPromptOpen] = useState(false); // 成果預覽：提示詞展開全部
   useEffect(() => { setPromptOpen(false); }, [current?.key]);
   // 提示詞超過 4 行才顯示「展開全部」（依實際排版量測）
-  const promptBox = useRef(null);
+  // 用 callback ref：切換「資訊／編輯」分頁時提示詞區塊會重新掛載，需重新量測
+  const [promptEl, setPromptEl] = useState(null);
   const [promptClamped, setPromptClamped] = useState(false);
   useEffect(() => {
-    const el = promptBox.current; if (!el || promptOpen) return undefined;
+    const el = promptEl; if (!el || promptOpen) return undefined;
     const check = () => setPromptClamped(el.scrollHeight > el.clientHeight + 1);
     check();
     if (typeof ResizeObserver === 'undefined') return undefined;
     const ro = new ResizeObserver(check); ro.observe(el);
     return () => ro.disconnect();
-  }, [current?.key, current?.input?.prompt, promptOpen, detailOpen, isLg]);
+  }, [promptEl, current?.key, current?.input?.prompt, promptOpen, detailOpen, isLg]);
   const layerState = current ? layers[current.key] : null;
   const currentLayers = layerState ? { ...layerState, items: layerState.runs?.[layerState.active ?? 0]?.items ?? [] } : null;
   // 選取已保存的圖時，載入它之前拆好的圖層（每張只載入一次）
@@ -502,6 +505,10 @@ export default function ImageStudioPage({ api, currentUserId }) {
   const [faithfulOn, setFaithfulOn] = useState(true);
   const decodedRef = useRef(new Set()); const decodingRef = useRef(new Set()); const shownRef = useRef({ key: null, entries: null }); const [, setDecodeTick] = useState(0); // 疊合圖解碼狀態
   const [propsOpen, setPropsOpen] = useState(true); // 成果預覽：詳細資訊展開
+  // 成果預覽：資訊／編輯分頁。未手動切換時，有圖層（或正在拆分）預設顯示編輯；換一張圖就回到預設
+  const [panelTabPick, setPanelTabPick] = useState({ key: null, tab: null });
+  const menuAction = useRef(null);
+  const [layerMenu, setLayerMenu] = useState(null); // { anchor, label, items: [[key, label, icon, onClick, disabled]] }
   const [showAi, setShowAi] = useState(false);
   const blobUrls = useRef([]);
   useEffect(() => () => blobUrls.current.forEach((u) => URL.revokeObjectURL(u)), []);
@@ -954,6 +961,10 @@ export default function ImageStudioPage({ api, currentUserId }) {
       ...(current.characterName ? [['角色', current.characterName]] : []), ['預估費用', current.estUsd != null ? usd(current.estUsd) : '—'], ['狀態', STATUS_LABEL[current.status] || current.status], ['Request ID', current.requestId || '—']])
     .concat(current.createdAt ? [['建立時間', new Date(current.createdAt).toLocaleString('zh-TW', { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })]] : []) : [];
   const promptText = current?.kind === 'gen' || current?.mode ? (current?.input?.prompt || '').trim() : '';
+  const autoTab = currentLayers?.items?.length || currentLayers?.loading || layerJob ? 'edit' : 'info';
+  const panelTab = panelTabPick.key === current?.key && panelTabPick.tab ? panelTabPick.tab : autoTab;
+  const openLayerMenu = (e, label, items) => setLayerMenu({ anchor: e.currentTarget, label: `${label} 的更多操作`, items: items.filter(Boolean) });
+  const layerMoreSx = { color: 'text.secondary', borderRadius: 1.5, '&[aria-expanded="true"], &:hover': { bgcolor: 'action.hover' } };
   const overlayBtn = { width: 40, height: 40, color: '#fff', bgcolor: 'rgba(17,24,39,.62)', boxShadow: '0 2px 8px rgba(0,0,0,.18)', transition: 'background-color .15s, transform .15s',
     '&:hover': { bgcolor: 'rgba(17,24,39,.75)' }, '&:active': { transform: 'scale(.94)' }, '&:focus-visible': { outline: 2, outlineColor: '#fff', outlineOffset: 2 }, '@media (prefers-reduced-motion: reduce)': { transition: 'none', '&:active': { transform: 'none' } } };
   const card = { borderRadius: 1.5, border: 1, borderColor: 'divider', bgcolor: 'background.paper' };
@@ -1040,17 +1051,20 @@ export default function ImageStudioPage({ api, currentUserId }) {
         <Tooltip describeChild title="加入角色參考圖，繼續延伸設計"><span><Button fullWidth variant="contained" size="large" startIcon={<ReplayOutlined />} disabled={!current.imageUrl} onClick={() => addAsRef(current)} sx={{ borderRadius: 2, py: 1 }}>延伸</Button></span></Tooltip>
         <Box sx={{ display: 'grid', gridTemplateColumns: `repeat(${hasChars ? 4 : 3}, 1fr)`, gap: 1, '& > span': { minWidth: 0 }, '& .MuiButton-startIcon': { mr: 0.5 }, '& .MuiButton-root': { width: '100%', minWidth: 0, borderRadius: 2, borderColor: 'divider', color: 'text.primary', '&:hover': { borderColor: 'text.secondary', bgcolor: 'grey.50' } } }}>
           <Tooltip describeChild title={current.kind === 'cutout' ? '這張已經去背' : 'Recraft 去背・每次 US$0.01'}><span><Button variant="outlined" startIcon={bgBusy ? <CircularProgress size={16} /> : <ContentCutOutlined />} disabled={!current.imageUrl || current.kind === 'cutout' || bgBusy} onClick={removeBg}>{bgBusy ? '去背中' : '去背'}</Button></span></Tooltip>
-          <Tooltip describeChild title="用 Nano Banana 3 拆成 3–6 層（背景＋各元素）"><span><Button variant="outlined" startIcon={layerBusy ? <CircularProgress size={16} /> : <LayersOutlined />} disabled={!current.imageUrl || layerBusy} onClick={() => setLayerDialog({ split: 'scene', layers: 'auto', elements: '', image_size: '1K' })}>{layerBusy ? '拆分中' : '圖層'}</Button></span></Tooltip>
+          <Tooltip describeChild title="用 Nano Banana 3 拆成 3–6 層（背景＋各元素）"><span><Button variant="outlined" startIcon={layerBusy ? <CircularProgress size={16} /> : <LayersOutlined />} disabled={!current.imageUrl || layerBusy} onClick={() => { setPanelTabPick({ key: current.key, tab: 'edit' }); setLayerDialog({ split: 'scene', layers: 'auto', elements: '', image_size: '1K' }); }}>{layerBusy ? '拆分中' : '圖層'}</Button></span></Tooltip>
           <span><Button variant="outlined" startIcon={<FileDownloadOutlined />} disabled={!current.imageUrl} onClick={() => download(current)}>下載</Button></span>
           {hasChars && <Tooltip describeChild title={current.historyId ? '用這張圖建立角色（AI 自動分析特徵）' : '已保存的圖片才能建立角色'}><span><Button variant="outlined" startIcon={<PersonAddAltOutlined />} disabled={!current.historyId}
             onClick={() => setEditor({ initial: { baseImageId: current.historyId, baseUrl: current.imageUrl } })}>角色</Button></span></Tooltip>}
         </Box>
       </Stack>
+      <Segmented label="面板內容" fullWidth value={panelTab} onChange={(v) => setPanelTabPick({ key: current.key, tab: v })}
+        options={[['info', <Stack key="i" direction="row" alignItems="center" gap={0.75}><InfoOutlined sx={{ fontSize: 17 }} />資訊</Stack>], ['edit', <Stack key="e" direction="row" alignItems="center" gap={0.75}><GestureOutlined sx={{ fontSize: 17 }} />編輯</Stack>]]} />
+      {panelTab === 'info' && <>
       {promptText && (
         <Box sx={card} data-testid="is-prompt">
           {cardHead(<NotesOutlined sx={{ fontSize: 16 }} />, '提示詞', <Button size="small" variant="outlined" color="inherit" startIcon={<ContentCopyOutlined sx={{ fontSize: '14px !important' }} />} onClick={copyPrompt} sx={{ py: 0, minHeight: 26, fontSize: 12, borderColor: 'divider', color: 'text.primary' }}>複製</Button>)}
           <Box sx={{ mx: 1, mb: 1, px: 1, py: 0.75, borderRadius: 1, bgcolor: 'grey.50' }}>
-            <Typography ref={promptBox} fontSize={13} lineHeight={1.6} sx={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', ...(promptOpen ? {} : { display: '-webkit-box', WebkitLineClamp: 4, WebkitBoxOrient: 'vertical', overflow: 'hidden' }) }}>{promptText}</Typography>
+            <Typography ref={setPromptEl} fontSize={13} lineHeight={1.6} sx={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', ...(promptOpen ? {} : { display: '-webkit-box', WebkitLineClamp: 4, WebkitBoxOrient: 'vertical', overflow: 'hidden' }) }}>{promptText}</Typography>
             {(promptClamped || promptOpen) && (
               <Button size="small" color="inherit" onClick={() => setPromptOpen((v) => !v)} endIcon={<KeyboardArrowDownIcon sx={{ transform: promptOpen ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />} sx={{ mt: 0.25, px: 0.5, minWidth: 0, fontSize: 12, color: 'text.secondary' }}>{promptOpen ? '收合' : '展開全部'}</Button>
             )}
@@ -1072,7 +1086,8 @@ export default function ImageStudioPage({ api, currentUserId }) {
           </Box>
         </Collapse>
       </Box>
-      <Divider />
+      </>}
+      {panelTab === 'edit' && (
         <Section title={`圖層${currentLayers?.items?.length ? `（${currentLayers.items.length}）` : ''}`}
           extra={currentLayers?.items?.length > 1 && (
             <Stack direction="row" gap={0.5}>
@@ -1131,15 +1146,14 @@ export default function ImageStudioPage({ api, currentUserId }) {
                               {faithfulReady && fr.byIndex[l.index]?.aiRatio >= 0.005 && renaming?.id !== l.id && (
                                 <Tooltip title="這一層有多少比例是 AI 補畫（被其他圖層遮住的部分）"><Typography fontSize={11} color="text.secondary" sx={{ flexShrink: 0 }}>AI {Math.round(fr.byIndex[l.index].aiRatio * 100)}%</Typography></Tooltip>
                               )}
-                              {l.id && renaming?.id !== l.id && (
-                                <IconButton size="small" aria-label={`重新命名${layerName(l)}`} onClick={() => setRenaming({ id: l.id, value: layerName(l) })} sx={{ color: 'text.secondary' }}><EditOutlined fontSize="small" /></IconButton>
-                              )}
-                              {l.id && renaming?.id !== l.id && (
-                                <Tooltip describeChild title="把這一層再拆成更細的圖層"><span><IconButton size="small" aria-label={`再次拆解${layerName(l)}`} disabled={layerBusy} sx={{ color: 'text.secondary' }}
-                                  onClick={() => setLayerDialog({ split: 'scene', layers: 'auto', elements: '', image_size: '1K', target: { parentId: l.id, name: layerName(l), url: displayUrl(l) } })}><CallSplitOutlined fontSize="small" /></IconButton></span></Tooltip>
-                              )}
-                              <IconButton size="small" aria-label={`${l.visible ? '隱藏' : '顯示'}${layerName(l)}`} onClick={() => { toggleLayer(l.id); }}>{l.visible ? <VisibilityOutlined fontSize="small" /> : <VisibilityOffOutlined fontSize="small" />}</IconButton>
-                              <IconButton size="small" aria-label={`下載${layerName(l)}`} onClick={() => download({ imageUrl: displayUrl(l), kind: 'layer', index: l.index, createdAt: current.createdAt })}><FileDownloadOutlined fontSize="small" /></IconButton>
+                              {renaming?.id !== l.id && <>
+                                <IconButton size="small" aria-label={`${l.visible ? '隱藏' : '顯示'}${layerName(l)}`} onClick={() => { toggleLayer(l.id); }} sx={{ color: 'text.secondary' }}>{l.visible ? <VisibilityOutlined fontSize="small" /> : <VisibilityOffOutlined fontSize="small" />}</IconButton>
+                                <IconButton size="small" aria-label={`更多操作：${layerName(l)}`} aria-haspopup="menu" onClick={(e) => openLayerMenu(e, layerName(l), [
+                                  l.id && ['rename', '重新命名', <EditOutlined fontSize="small" />, () => setRenaming({ id: l.id, value: layerName(l) })],
+                                  l.id && ['split', '再次拆解', <CallSplitOutlined fontSize="small" />, () => setLayerDialog({ split: 'scene', layers: 'auto', elements: '', image_size: '1K', target: { parentId: l.id, name: layerName(l), url: displayUrl(l) } }), layerBusy],
+                                  ['download', '下載', <FileDownloadOutlined fontSize="small" />, () => download({ imageUrl: displayUrl(l), kind: 'layer', index: l.index, createdAt: current.createdAt })],
+                                ])} sx={layerMoreSx}><MoreVertIcon fontSize="small" /></IconButton>
+                              </>}
                             </Stack>
                             {st?.open && (
                               <Box data-testid="is-sublayers" sx={{ ml: 5, mt: 0.5, mb: 0.5, pl: 1, borderLeft: 2, borderColor: 'divider' }}>
@@ -1161,11 +1175,13 @@ export default function ImageStudioPage({ api, currentUserId }) {
                                           {nameCell(c, layerName(c))}
                                           {sf?.warn && <Tooltip title="這一層與父圖層對不上，可能錯位"><WarningAmberOutlined fontSize="small" color="warning" aria-label={`${full} 可能錯位`} /></Tooltip>}
                                           {sf?.aiRatio >= 0.005 && renaming?.id !== c.id && <Typography fontSize={11} color="text.secondary" sx={{ flexShrink: 0 }}>AI {Math.round(sf.aiRatio * 100)}%</Typography>}
-                                          {c.id && renaming?.id !== c.id && (
-                                            <IconButton size="small" aria-label={`重新命名${full}`} onClick={() => setRenaming({ id: c.id, value: layerName(c) })} sx={{ color: 'text.secondary' }}><EditOutlined fontSize="small" /></IconButton>
-                                          )}
-                                          <IconButton size="small" aria-label={`${c.visible ? '隱藏' : '顯示'}${full}`} onClick={() => { patchLayer(c.id, (x) => ({ ...x, visible: !x.visible })); }}>{c.visible ? <VisibilityOutlined fontSize="small" /> : <VisibilityOffOutlined fontSize="small" />}</IconButton>
-                                          <IconButton size="small" aria-label={`下載${full}`} onClick={() => download({ imageUrl: displaySubUrl(l.id, c), kind: 'layer', index: c.index, createdAt: current.createdAt })}><FileDownloadOutlined fontSize="small" /></IconButton>
+                                          {renaming?.id !== c.id && <>
+                                            <IconButton size="small" aria-label={`${c.visible ? '隱藏' : '顯示'}${full}`} onClick={() => { patchLayer(c.id, (x) => ({ ...x, visible: !x.visible })); }} sx={{ color: 'text.secondary' }}>{c.visible ? <VisibilityOutlined fontSize="small" /> : <VisibilityOffOutlined fontSize="small" />}</IconButton>
+                                            <IconButton size="small" aria-label={`更多操作：${full}`} aria-haspopup="menu" onClick={(e) => openLayerMenu(e, full, [
+                                              c.id && ['rename', '重新命名', <EditOutlined fontSize="small" />, () => setRenaming({ id: c.id, value: layerName(c) })],
+                                              ['download', '下載', <FileDownloadOutlined fontSize="small" />, () => download({ imageUrl: displaySubUrl(l.id, c), kind: 'layer', index: c.index, createdAt: current.createdAt })],
+                                            ])} sx={layerMoreSx}><MoreVertIcon fontSize="small" /></IconButton>
+                                          </>}
                                         </Stack>
                                       );
                                     })}
@@ -1180,6 +1196,17 @@ export default function ImageStudioPage({ api, currentUserId }) {
                 </Stack>
               ) : !layerJob && <Typography fontSize={13} color="text.disabled">{current?.imageUrl ? '按「圖層」把這張圖拆成背景與各元素（3–6 層）' : '選擇圖片後可拆分圖層'}</Typography>}
         </Section>
+      )}
+      <Menu anchorEl={layerMenu?.anchor} open={!!layerMenu} onClose={() => setLayerMenu(null)} disableRestoreFocus
+        // 等選單完全關閉（焦點鎖解除）才執行：否則重新命名的輸入框一取得焦點就被選單搶回而關閉
+        TransitionProps={{ onExited: () => { const run = menuAction.current; menuAction.current = null; run?.(); } }} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+        slotProps={{ paper: { sx: { minWidth: 180, borderRadius: 2 } }, list: { 'aria-label': layerMenu?.label } }}>
+        {(layerMenu?.items || []).map(([k, label, icon, run, disabled]) => (
+          <MenuItem key={k} disabled={disabled} onClick={() => { const anchor = layerMenu.anchor; menuAction.current = () => { run(); if (k === 'download') anchor?.focus(); }; setLayerMenu(null); }} sx={{ fontSize: 14 }}>
+            <ListItemIcon sx={{ color: 'text.secondary' }}>{icon}</ListItemIcon><ListItemText primaryTypographyProps={{ fontSize: 14 }}>{label}</ListItemText>
+          </MenuItem>
+        ))}
+      </Menu>
     </Paper>
   );
 

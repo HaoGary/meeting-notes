@@ -353,7 +353,7 @@ test('AI 圖像工作室：圖層拆分（預估費用、疊合預覽、個別�
   await expect(page.getByRole('img', { name: '圖層 2' })).toBeHidden();
   await expect(page.getByRole('button', { name: '顯示圖層 2' })).toBeVisible();
   // 下載單層
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '下載背景' }).click()]);
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '更多操作：背景', exact: true }).click().then(() => page.getByRole('menuitem', { name: '下載' }).click())]);
   expect(dl.suggestedFilename()).toMatch(/^layer0-\d{14}\.png$/);
   // 重新整理：選回原圖時載入已拆好的圖層
   await page.reload();
@@ -658,7 +658,7 @@ test('AI 圖像工作室：智慧拆圖層 — AI 辨識元素並帶入設定（
   await expect.poll(names, { timeout: 10_000 }).toEqual(['圖層 3', '圖層 2', '圖層 1', '背景']);
   await expect(page.getByRole('button', { name: 'AI 命名圖層' })).toHaveCount(0);
   // 手動重新命名：按鉛筆 → 輸入 → Enter
-  await page.getByRole('button', { name: '重新命名圖層 2' }).click();
+  await page.getByRole('button', { name: '更多操作：圖層 2', exact: true }).click(); await page.getByRole('menuitem', { name: '重新命名' }).click();
   const box = page.getByRole('textbox', { name: '圖層名稱' });
   await expect(box).toHaveValue('圖層 2');
   await box.fill('帽子');
@@ -671,10 +671,10 @@ test('AI 圖像工作室：智慧拆圖層 — AI 辨識元素並帶入設定（
   await page.getByRole('textbox', { name: '圖層名稱' }).press('Escape');
   await expect.poll(names).toEqual(['圖層 3', '帽子', '圖層 1', '背景']);
   // 清空 → 恢復預設名稱
-  await page.getByRole('button', { name: '重新命名圖層 1' }).click();
+  await page.getByRole('button', { name: '更多操作：圖層 1', exact: true }).click(); await page.getByRole('menuitem', { name: '重新命名' }).click();
   await page.getByRole('textbox', { name: '圖層名稱' }).fill('主角');
   await page.getByRole('textbox', { name: '圖層名稱' }).press('Enter');
-  await page.getByRole('button', { name: '重新命名主角' }).click();
+  await page.getByRole('button', { name: '更多操作：主角', exact: true }).click(); await page.getByRole('menuitem', { name: '重新命名' }).click();
   await page.getByRole('textbox', { name: '圖層名稱' }).fill('');
   await page.getByRole('textbox', { name: '圖層名稱' }).press('Enter');
   await expect.poll(names).toEqual(['圖層 3', '帽子', '圖層 1', '背景']);
@@ -829,7 +829,7 @@ test('AI 圖像工作室：智慧拆圖層 — 單一圖層再次拆解：子圖
   await page.getByRole('dialog', { name: '拆分圖層' }).getByRole('button', { name: '開始拆分' }).click();
   await expect(page.getByTestId('is-faithful')).toHaveAttribute('data-status', 'done', { timeout: 20_000 });
   // 再次拆解「圖層 2」
-  await page.getByRole('button', { name: '再次拆解圖層 2' }).click();
+  await page.getByRole('button', { name: '更多操作：圖層 2', exact: true }).click(); await page.getByRole('menuitem', { name: '再次拆解' }).click();
   const dlg = page.getByRole('dialog', { name: '再次拆解「圖層 2」' });
   await dlg.getByLabel('拆成幾層').click(); await page.getByRole('option', { name: '3 層' }).click();
   await dlg.getByRole('button', { name: '開始拆分' }).click();
@@ -855,7 +855,7 @@ test('AI 圖像工作室：智慧拆圖層 — 單一圖層再次拆解：子圖
   // 同一層相同設定再拆：不重複扣款
   const layerRuns = async () => (await db()).imageStudioUsage.filter((u) => u.model.endsWith('/layers')).length;
   expect(await layerRuns()).toBe(2);
-  await page.getByRole('button', { name: '再次拆解圖層 2' }).click();
+  await page.getByRole('button', { name: '更多操作：圖層 2', exact: true }).click(); await page.getByRole('menuitem', { name: '再次拆解' }).click();
   await page.getByRole('dialog', { name: '再次拆解「圖層 2」' }).getByLabel('拆成幾層').click(); await page.getByRole('option', { name: '3 層' }).click();
   await page.getByRole('dialog', { name: '再次拆解「圖層 2」' }).getByRole('button', { name: '開始拆分' }).click();
   await expect(page.getByText(/已拆過.*未重新扣款/)).toBeVisible();
@@ -1019,4 +1019,46 @@ test('AI 圖像工作室：點成果預覽的圖放大預覽（react-photo-view�
   await page.keyboard.press('Escape');
   await expect(page.locator('.PhotoView-Portal')).toHaveCount(0);
   errors.assertNone();
+});
+
+test('AI 圖像工作室：成果預覽「資訊／編輯」分頁 — 有圖層預設編輯；圖層列只留眼睛與更多，其他操作收進選單', async ({ page }) => {
+  await login(page, 'image-studio');
+  await page.getByRole('button', { name: '文字生圖' }).click();
+  await page.getByLabel('提示詞').fill('分頁測試');
+  await page.getByRole('button', { name: /^生成/ }).click();
+  await expect(page.getByTestId('is-saved-actions')).toBeVisible({ timeout: 15_000 });
+  const tabs = page.getByRole('group', { name: '面板內容' });
+  // 沒有圖層：預設「資訊」，看得到提示詞與詳細資訊、看不到圖層
+  await expect(tabs.getByRole('button', { name: '資訊' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('is-prompt')).toContainText('分頁測試');
+  await expect(page.getByTestId('is-props')).toBeVisible();
+  await tabs.getByRole('button', { name: '編輯' }).click();
+  await expect(page.getByTestId('is-prompt')).toHaveCount(0);
+  await expect(page.getByText('按「圖層」把這張圖拆成背景與各元素')).toBeVisible();
+  await tabs.getByRole('button', { name: '資訊' }).click();
+  // 按「圖層」拆分 → 自動切到編輯
+  await page.getByRole('button', { name: '圖層', exact: true }).click();
+  const dlg = page.getByRole('dialog', { name: '拆分圖層' });
+  await dlg.getByLabel('拆成幾層').click(); await page.getByRole('option', { name: '3 層' }).click();
+  await dlg.getByRole('button', { name: '開始拆分' }).click();
+  await expect(tabs.getByRole('button', { name: '編輯' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('is-layers').locator('img')).toHaveCount(3, { timeout: 10_000 });
+  // 每一列：拖拉把手＋眼睛＋更多，沒有其他圖示按鈕
+  const row = page.getByTestId('is-layer-row').filter({ hasText: '圖層 2' });
+  await expect(row.getByRole('button')).toHaveCount(3);
+  await expect(row.getByRole('button', { name: '隱藏圖層 2' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '重新命名圖層 2' })).toHaveCount(0);
+  await row.getByRole('button', { name: '更多操作：圖層 2', exact: true }).click();
+  const menu = page.getByRole('menu', { name: '圖層 2 的更多操作' });
+  await expect(menu.getByRole('menuitem')).toHaveText(['重新命名', '再次拆解', '下載']);
+  const [dl] = await Promise.all([page.waitForEvent('download'), menu.getByRole('menuitem', { name: '下載' }).click()]);
+  expect(dl.suggestedFilename()).toMatch(/\.png$/);
+  await expect(menu).toBeHidden();
+  // 眼睛仍在列上可直接切換
+  await row.getByRole('button', { name: '隱藏圖層 2' }).click();
+  await expect(row.getByRole('button', { name: '顯示圖層 2' })).toBeVisible();
+  // 手動切回資訊，提示詞仍在
+  await tabs.getByRole('button', { name: '資訊' }).click();
+  await expect(page.getByTestId('is-prompt')).toContainText('分頁測試');
+  await expect(page.getByTestId('is-layers')).toHaveCount(0);
 });
