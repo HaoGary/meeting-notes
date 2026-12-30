@@ -73,6 +73,11 @@ export function flashLiteUsd(cfg: Limits, t: { input: number; output: number } |
 }
 
 // ── 額度預留與回寫 ──
+// 資料庫還沒執行這個功能的 SQL（找不到 RPC）：明確告知，而不是一般的伺服器錯誤
+// deno-lint-ignore no-explicit-any
+const dbError = (error: any, message: string) => (error?.code === 'PGRST202' || error?.code === '42883'
+  ? new ApiError(503, '資料庫尚未更新：請系統管理者在 Supabase SQL Editor 執行 20270108090000_image_studio_limits.sql', 'DB_NOT_MIGRATED')
+  : new ApiError(500, message, 'DB_ERROR'));
 const PERIOD_LABEL: Record<string, string> = { daily: '今日', monthly: '本月' };
 // deno-lint-ignore no-explicit-any
 export function limitMessage(r: any) {
@@ -86,7 +91,7 @@ export type Reserved = { id: string | null; warn: boolean; used: unknown };
 // images：本次生成張數（圖層拆分、分析、去背、放大填 0）；usd：本次預估金額（未知時 null，以 0 佔用）
 export async function reserve(userId: string | null, images: number, usd: number | null, row: Record<string, unknown>): Promise<Reserved> {
   const { data, error } = await admin.rpc('image_studio_reserve', { p_user: userId, p_images: images, p_usd: usd, p_row: row });
-  if (error) throw new ApiError(500, '檢查用量失敗，請稍後再試', 'DB_ERROR');
+  if (error) throw dbError(error, '檢查用量失敗，請稍後再試');
   // deno-lint-ignore no-explicit-any
   const r = data as any;
   if (!r?.ok) throw new ApiError(429, limitMessage(r ?? {}), r?.code === 'OVER_REQUEST' ? 'OVER_REQUEST' : 'OVER_LIMIT');
@@ -115,7 +120,7 @@ export async function finish(id: string | null, patch: Record<string, unknown>) 
 
 export async function quota(userId: string | null) {
   const { data, error } = await admin.rpc('image_studio_quota', { p_user: userId });
-  if (error) throw new ApiError(500, '讀取用量失敗', 'DB_ERROR');
+  if (error) throw dbError(error, '讀取用量失敗');
   return data;
 }
 

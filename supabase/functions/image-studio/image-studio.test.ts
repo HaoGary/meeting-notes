@@ -1202,3 +1202,13 @@ Deno.test('請求數：一般請求只查 1 次權限（系統管理者判斷只
   calls = []; await call({ action: 'history', limit: 30 }, asUser);
   assert(calls.some((c) => c.url.includes('/image_studio_usage')), '第一頁補查未完成請求');
 });
+
+Deno.test('資料庫尚未執行資源控制 SQL（找不到 RPC）：503 DB_NOT_MIGRATED 並說明要執行哪個 SQL，不呼叫生圖', async () => {
+  const fake = fakeSupabase();
+  reset([...authRoutes().slice(0, 2), [/\/rpc\/image_studio_reserve/, () => j(404, { code: 'PGRST202', message: 'Could not find the function' })], [/interactions$/, () => geminiOk()], ...fake.route]);
+  const r = await nbSubmit();
+  const b = await r.json();
+  assertEquals([r.status, b.error.code], [503, 'DB_NOT_MIGRATED']);
+  assertMatch(b.error.message, /20270108090000_image_studio_limits\.sql/);
+  assertEquals(interactions(), 0);
+});
