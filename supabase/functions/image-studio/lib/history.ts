@@ -8,8 +8,9 @@
 import { ApiError } from './http.ts';
 import { admin } from './supabase.ts';
 import { isPublicHost } from '../providers/gemini.ts';
+import { characterRefsOf } from './characters.ts';
 
-const BUCKET = 'image-studio';
+export const BUCKET = 'image-studio';
 export const KEEP_DAYS = 30;
 const SIGN_SECONDS = 3600;
 const MAX_BYTES = 25 * 1024 * 1024;
@@ -18,8 +19,8 @@ const COLUMNS = 'id,kind,source_id,provider,model,mode,prompt,params,mime,bytes,
 
 export type ImageBlob = { bytes: Uint8Array; mime: string };
 export type SaveMeta = {
-  userId: string | null; usageId?: string | null; kind: 'generate' | 'remove_bg' | 'layer'; provider: 'higgsfield' | 'google' | 'recraft';
-  model: string; mode?: string | null; input?: Record<string, unknown> | null; sourceId?: string | null;
+  userId: string | null; usageId?: string | null; kind: 'generate' | 'remove_bg' | 'layer' | 'reference'; provider: 'higgsfield' | 'google' | 'recraft' | 'user';
+  model: string; mode?: string | null; input?: Record<string, unknown> | null; sourceId?: string | null; characterId?: string | null;
 };
 
 // ── 去重：內容雜湊與檔案引用 ──
@@ -103,7 +104,7 @@ export async function downloadImage(url: string): Promise<ImageBlob | null> {
   } catch { return null; }
 }
 
-async function signUrls(paths: string[]) {
+export async function signUrls(paths: string[]) {
   if (!paths.length) return new Map<string, string>();
   const { data, error } = await admin.storage.from(BUCKET).createSignedUrls(paths, SIGN_SECONDS);
   if (error) { console.error('image-studio sign failed', error.name); return new Map<string, string>(); }
@@ -130,6 +131,7 @@ export async function saveImages(meta: SaveMeta, images: ImageBlob[]): Promise<{
       mode: meta.mode ?? null, prompt: typeof prompt === 'string' ? prompt.slice(0, 5000) : null, params, storage_path: paths[i], sha256: it.sha, mime: it.mime, bytes: it.bytes.length,
       series_index: !layer && total > 1 ? it.index : null, series_total: !layer && total > 1 ? total : null,
       ...(layer ? { layer_index: it.index - 1 } : {}),
+      ...(meta.characterId ? { character_id: meta.characterId } : {}), // 用哪個角色生成（未用角色時不送，相容尚未更新的資料庫）
     }));
     let { data: saved, error } = await admin.from('image_studio_images').insert(rows).select('id,storage_path');
     if (missingColumn(error)) ({ data: saved, error } = await admin.from('image_studio_images').insert(rows.map(({ sha256: _s, ...r }) => r)).select('id,storage_path'));
@@ -151,6 +153,8 @@ export async function saveImages(meta: SaveMeta, images: ImageBlob[]): Promise<{
 export async function saveHiggsfieldResult(requestId: string, imageUrls: string[]) {
   try {
     const { data: usage } = await admin.from('image_studio_usage').select('id,user_id,model,input,mode').eq('request_id', requestId).limit(1);
+    // deno-lint-ignore no-explicit-any
+    const characterId = typeof (usage?.[0]?.input as any)?.character_id === 'string' ? String((usage![0].input as any).character_id) : null;
     const u = usage?.[0];
     if (!u?.user_id || !imageUrls.length) return [];
     const { data: existing } = await admin.from('image_studio_images').select('id,storage_path,series_index').eq('usage_id', u.id).order('series_index', { ascending: true });
@@ -160,7 +164,8 @@ export async function saveHiggsfieldResult(requestId: string, imageUrls: string[
     }
     const blobs = (await Promise.all(imageUrls.map(downloadImage))).filter((b): b is ImageBlob => !!b);
     if (blobs.length !== imageUrls.length) return [];
-    return saveImages({ userId: u.user_id, usageId: u.id, kind: 'generate', provider: 'higgsfield', model: u.model, mode: u.mode, input: u.input }, blobs);
+    const { character_id: _c, ...input } = (u.input || {}) as Record<string, unknown>;
+    return saveImages({ userId: u.user_id, usageId: u.id, kind: 'generate', provider: 'higgsfield', model: u.model, mode: u.mode, input, characterId }, blobs);
   } catch (e) {
     console.error('image-studio higgsfield save failed', (e as Error)?.name || 'error');
     return [];
@@ -173,9 +178,12 @@ export async function cleanupExpired(limit = 100) {
     const before = new Date(Date.now() - KEEP_DAYS * 864e5).toISOString();
     const { data } = await admin.from('image_studio_images').select('id').eq('pinned', false).lt('created_at', before).limit(limit);
     let removed = 0;
-    if (data?.length) {
+    // 角色的基準圖、參考圖不自動清除（查詢失敗時這次全部略過，避免誤刪）
+    const used = data?.length ? await characterRefsOf(data.map((r) => String(r.id))).catch(() => null) : new Map();
+    const ids = used ? (data ?? []).map((r) => String(r.id)).filter((id) => !used.has(id)) : [];
+    if (ids.length) {
       // 先刪紀錄（再確認仍未加星號），再釋放沒有其他紀錄引用的檔案（例如另一個已加星號的版本仍在用）
-      const { data: gone, error } = await admin.from('image_studio_images').delete().in('id', data.map((r) => String(r.id))).eq('pinned', false).select('id,storage_path');
+      const { data: gone, error } = await admin.from('image_studio_images').delete().in('id', ids).eq('pinned', false).select('id,storage_path');
       if (error) throw error;
       removed = (gone ?? []).length;
       await releaseFiles((gone ?? []).map((r) => String(r.storage_path)));
@@ -192,7 +200,7 @@ export async function listHistory(userId: string, before: string | null, limit: 
   // 圖層不列在生成紀錄格子裡（選取原圖時再載入）
   // 排除已過期（未加星號且超過保存天數）的圖：清除與列表同時進行時不會列出正要刪除的檔案
   const cutoff = new Date(Date.now() - KEEP_DAYS * 864e5).toISOString();
-  let q = admin.from('image_studio_images').select(COLUMNS).eq('user_id', userId).neq('kind', 'layer').or(`pinned.eq.true,created_at.gte.${cutoff}`).order('created_at', { ascending: false }).limit(limit + 1);
+  let q = admin.from('image_studio_images').select(COLUMNS).eq('user_id', userId).not('kind', 'in', '(layer,reference)').or(`pinned.eq.true,created_at.gte.${cutoff}`).order('created_at', { ascending: false }).limit(limit + 1);
   if (before) q = q.lt('created_at', before);
   const { data, error } = await q;
   if (error) throw new ApiError(500, '讀取生成紀錄失敗', 'DB_ERROR');
@@ -259,6 +267,9 @@ export async function deleteImage(userId: string, id: string) {
   if (!row) throw new ApiError(404, '找不到這張圖', 'NOT_FOUND');
   // 連同所有子孫圖層（外鍵為 ON DELETE SET NULL，不會自動刪除）
   const layers = await descendantLayers(userId, id);
+  // 角色正在使用的圖不能直接刪除
+  const used = await characterRefsOf([id, ...layers.map((r) => r.id)]).catch(() => { throw new ApiError(500, '刪除失敗，請稍後再試', 'DB_ERROR'); });
+  if (used.size) throw new ApiError(409, `這張圖是角色「${[...used.values()][0]}」的基準圖或參考圖，請先在角色庫更換`, 'IN_USE');
   if (layers.length) {
     const { error } = await admin.from('image_studio_images').delete().in('id', layers.map((r) => r.id)).eq('user_id', userId).eq('kind', 'layer');
     if (error) throw new ApiError(500, '刪除失敗，請稍後再試', 'DB_ERROR');

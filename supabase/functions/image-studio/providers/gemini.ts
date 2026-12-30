@@ -183,3 +183,23 @@ export function suggestSplit(result: { elements: any[] }) {
   const names = result.elements.filter((e) => e !== main && e.category !== '背景').slice(0, max).map((e) => e.name);
   return { split, layers: 'auto', elements: names.join('、') };
 }
+
+// ── 角色庫：角色特徵分析（Flash-Lite 結構化 JSON；色碼由前端從像素計算，這裡只描述）──
+export const CHARACTER_FIELDS = ['summary', 'face', 'hair', 'proportions', 'silhouette', 'palette', 'outfit', 'accessories', 'materials', 'style'] as const;
+const CHARACTER_PROMPT = 'You are building a character sheet so the same character can be redrawn consistently in new poses, outfits and scenes. ' +
+  'Describe only what is visible in this image of ONE main character. Write every value in Traditional Chinese, concise and concrete (at most 60 characters each), ' +
+  'naming shapes, sizes and colors precisely (for example 「圓臉、大眼、下垂眼角」 rather than 「可愛」). Fields: summary (one line who/what it is), face (face shape, eyes, nose, mouth, marks), ' +
+  'hair (style, length, color), proportions (head-to-body ratio, build, height impression), silhouette (overall outline, distinctive shapes), palette (main colors by body part), ' +
+  'outfit (clothing pieces), accessories (props, jewelry, weapons), materials (textures and surface finish), style (art style, line work, shading, rendering). ' +
+  'Use an empty string for a field that does not apply. Also suggest a short name (at most 10 characters) and a category (at most 6 characters, e.g. 吉祥物、人物、動物、機器人).';
+const CHARACTER_SCHEMA = {
+  type: 'object', required: [...CHARACTER_FIELDS, 'suggested_name', 'category'],
+  properties: Object.fromEntries([...CHARACTER_FIELDS, 'suggested_name', 'category'].map((k) => [k, { type: 'string' }])),
+};
+const clip = (v: unknown, n: number) => Array.from(String(v ?? '').trim()).slice(0, n).join('');
+
+export async function analyzeCharacter(source: { bytes: Uint8Array; mime: string }) {
+  const { out, usd } = await jsonCall([{ type: 'text', text: CHARACTER_PROMPT }, { type: 'image', mime_type: source.mime, data: toB64(source.bytes) }], CHARACTER_SCHEMA);
+  const features = Object.fromEntries(CHARACTER_FIELDS.map((k) => [k, clip(out?.[k], 120)]));
+  return { result: { features, name: clip(out?.suggested_name, 20) || null, category: clip(out?.category, 12) || null }, usd };
+}

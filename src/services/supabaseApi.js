@@ -581,7 +581,7 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
         verify: () => call('verify'), // 驗證憑證＋費用預估（不生成圖片）
         upload: (dataUrl, contentType) => call('upload', { dataUrl, contentType }),
         estimate: (model, input) => call('estimate', { model, input }),
-        submit: (model, input, idempotencyKey, meta = {}) => call('submit', { model, input, idempotencyKey, mode: meta.mode }),
+        submit: (model, input, idempotencyKey, meta = {}) => call('submit', { model, input, idempotencyKey, mode: meta.mode, ...(meta.characterId ? { characterId: meta.characterId } : {}) }), // characterId：伺服器帶入角色基準圖與設定圖
         status: (requestId) => call('status', { requestId }),
         cancel: (requestId) => call('cancel', { requestId }),
         removeBg: ({ imageUrl, dataUrl, sourceId }) => call('remove_bg', { ...(imageUrl ? { imageUrl } : { dataUrl }), sourceId }), // 去背（Recraft，每次 US$0.01）
@@ -595,6 +595,21 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
         layersAnalyze: (params) => call('layers_analyze', params),
         layerRename: (id, name) => call('layer_rename', { id, name }),
         layers: (sourceId) => call('layers', { sourceId }),
+        // 角色庫與專案（第 1 階段）：專案＝分享單位；權限檢查在 Edge Function
+        directory: () => call('directory').then((r) => r.people),
+        projects: () => call('projects').then((r) => r.projects),
+        projectSave: (p) => call('project_save', p).then((r) => r.project),
+        projectDelete: (id) => call('project_delete', { id }),
+        projectMembers: (projectId) => call('project_members', { projectId }).then((r) => r.members),
+        memberSet: (projectId, userId, role) => call('member_set', { projectId, userId, role }).then((r) => r.members),
+        memberRemove: (projectId, userId) => call('member_remove', { projectId, userId }),
+        characters: () => call('characters').then((r) => r.characters),
+        characterGet: (id) => call('character_get', { id }).then((r) => r.character),
+        characterSave: (c) => call('character_save', c).then((r) => r.character),
+        characterDelete: (id) => call('character_delete', { id }),
+        characterFavorite: (id, favorite) => call('character_favorite', { id, favorite }),
+        characterAnalyze: ({ imageUrl, dataUrl }) => call('character_analyze', imageUrl ? { imageUrl } : { dataUrl }),
+        referenceUpload: (dataUrl) => call('reference_upload', { dataUrl }).then((r) => r.image),
       };
     })(),
 

@@ -176,7 +176,51 @@ function refLegend(refCount, hasPose, refSyntax) {
   return `${chars}.${pose}`;
 }
 
-export function characterPrompt({ features = '', action = '', expression = '', view = '', scene = '', framing = '', custom = '', hasPose = false, refCount = 0, refSyntax = '' }) {
+// ── 角色庫：特徵鎖定（第 1 階段）──
+// [鍵, 中文名稱, 對應的特徵欄位, 英文提示詞]；預設鎖定五官、比例、輪廓、配色、畫風，服裝與配件可變；姿勢、表情、視角、背景、場景永遠可變
+export const LOCK_ITEMS = [
+  ['face', '五官造型', ['face', 'hair'], 'face and facial features, hairstyle'],
+  ['proportions', '身體比例', ['proportions'], 'body and head proportions'],
+  ['silhouette', '角色輪廓', ['silhouette'], 'overall silhouette and outline'],
+  ['palette', '主體配色', ['palette'], 'main color palette'],
+  ['style', '材質與畫風', ['materials', 'style'], 'materials, rendering and art style'],
+  ['outfit', '服裝', ['outfit'], 'outfit'],
+  ['accessories', '配件', ['accessories'], 'accessories'],
+];
+export const DEFAULT_LOCKS = { face: true, proportions: true, silhouette: true, palette: true, style: true, outfit: false, accessories: false };
+export const FREE_CHANGES = ['姿勢', '表情', '視角', '背景', '場景'];
+export const lockedCount = (locks = {}) => LOCK_ITEMS.filter(([k]) => ({ ...DEFAULT_LOCKS, ...locks })[k]).length;
+// 修改要求碰到鎖定項目：以關鍵字判斷（不花 AI 費用）；回傳衝突的鎖定鍵（依 LOCK_ITEMS 順序）
+const LOCK_WORDS = {
+  face: ['臉', '五官', '眼睛', '眼型', '鼻', '嘴', '髮', 'face', 'eyes', 'hair'],
+  proportions: ['比例', '身高', '體型', '頭身', '胖', '瘦', 'Q版', 'Q 版', 'chibi', 'proportion'],
+  silhouette: ['輪廓', '外型', '外形', '剪影', 'silhouette'],
+  palette: ['顏色', '配色', '色', 'color', 'colour'],
+  style: ['畫風', '風格', '材質', '質感', '寫實', '水彩', '3D', '像素', '動漫', '卡通', 'style', 'realistic'],
+  outfit: ['服裝', '衣', '西裝', '裙', '褲', '外套', 'outfit', 'clothes'],
+  accessories: ['配件', '帽', '眼鏡', '飾品', '項鍊', '武器', 'accessor'],
+};
+export function lockConflicts(text = '', locks = DEFAULT_LOCKS) {
+  const t = String(text).toLowerCase();
+  if (!t.trim()) return [];
+  const eff = { ...DEFAULT_LOCKS, ...locks };
+  return LOCK_ITEMS.map(([k]) => k).filter((k) => eff[k] && LOCK_WORDS[k].some((w) => t.includes(w.toLowerCase())));
+}
+
+// 角色延伸提示詞：固定「保持同一角色」的指令＋使用者選的變化
+// 有角色時：鎖定特徵寫成「必須保持」（含色碼）、未鎖定列為「允許變更」；前 charRefs 張參考圖是角色（第 1 張為基準圖）
+function legend({ charRefs, refCount, hasPose, refSyntax, name }) {
+  const at = refSyntax === 'at';
+  const ref = (i) => (at ? `@image_${i}` : `Image ${i}`);
+  const span = (a, b) => (at ? Array.from({ length: b - a + 1 }, (_, i) => `@image_${a + i}`).join(', ') : `Images ${a}-${b}`);
+  const out = [];
+  if (charRefs) out.push(charRefs > 1 ? `${span(1, charRefs)} show the character "${name}"; ${at ? '@image_1' : 'image 1'} is the master reference — match it most closely.` : `${ref(1)} shows the character "${name}".`);
+  if (refCount) out.push(refCount > 1 ? `${span(charRefs + 1, charRefs + refCount)} are additional references of the same character.` : `${ref(charRefs + 1)} is an additional reference of the same character.`);
+  if (hasPose) out.push(`${ref(charRefs + refCount + 1)} is only a pose reference; do not copy its character design.`);
+  return out.join(' ');
+}
+
+export function characterPrompt({ features = '', action = '', expression = '', view = '', scene = '', framing = '', custom = '', hasPose = false, refCount = 0, refSyntax = '', character = null, locks = null, charRefs = 0 }) {
   const changes = [
     pick(ACTIONS, action) && `pose: ${pick(ACTIONS, action)}`,
     pick(EXPRESSIONS, expression) && `expression: ${pick(EXPRESSIONS, expression)}`,
@@ -184,12 +228,33 @@ export function characterPrompt({ features = '', action = '', expression = '', v
     pick(FRAMINGS, framing) && `framing: ${pick(FRAMINGS, framing)}`,
     pick(SCENES, scene) && `scene: ${pick(SCENES, scene)}`,
   ].filter(Boolean);
+  if (!character) {
+    return [
+      'Create a new image of the exact same character shown in the reference images.',
+      'Keep the character identical: same face, facial features, body and head proportions, colors, outfit, accessories, markings, line style and art style.',
+      'Do not redesign the character and do not change its colors, proportions or clothing unless explicitly requested.',
+      features.trim() && `Character details to preserve: ${features.trim()}`,
+      refCount ? refLegend(refCount, hasPose, refSyntax) : hasPose && 'Use the last reference image only as a pose reference; do not copy its character design.',
+      changes.length && `Change only the following: ${changes.join('; ')}.`,
+      custom.trim() && `Additional instructions: ${custom.trim()}`,
+    ].filter(Boolean).join('\n');
+  }
+  const f = character.features || {};
+  const eff = { ...DEFAULT_LOCKS, ...(locks || character.locks || {}) };
+  const valueOf = ([k, , fields]) => {
+    const v = fields.map((x) => String(f[x] || '').trim()).filter(Boolean).join('；');
+    return k === 'palette' && f.colors?.length ? `${v}${v ? ' ' : ''}(colors ${f.colors.join(', ')})` : v;
+  };
+  const locked = LOCK_ITEMS.filter(([k]) => eff[k]).map((it) => { const v = valueOf(it); return v ? `${it[3]}: ${v}` : it[3]; });
+  const free = [...LOCK_ITEMS.filter(([k]) => !eff[k]).map((it) => { const v = valueOf(it); return v ? `${it[3]} (currently ${v})` : it[3]; }), 'pose', 'expression', 'camera angle', 'background', 'scene'];
   return [
     'Create a new image of the exact same character shown in the reference images.',
-    'Keep the character identical: same face, facial features, body and head proportions, colors, outfit, accessories, markings, line style and art style.',
-    'Do not redesign the character and do not change its colors, proportions or clothing unless explicitly requested.',
+    legend({ charRefs, refCount, hasPose, refSyntax, name: character.name }),
+    locked.length && `Keep exactly the same (locked): ${locked.join('; ')} — as in the reference images.`,
+    `May change when requested: ${free.join(', ')}.`,
+    'If an instruction conflicts with a locked item, keep the locked item.',
+    String(character.prompt || '').trim() && `Character notes: ${String(character.prompt).trim()}`,
     features.trim() && `Character details to preserve: ${features.trim()}`,
-    refCount ? refLegend(refCount, hasPose, refSyntax) : hasPose && 'Use the last reference image only as a pose reference; do not copy its character design.',
     changes.length && `Change only the following: ${changes.join('; ')}.`,
     custom.trim() && `Additional instructions: ${custom.trim()}`,
   ].filter(Boolean).join('\n');

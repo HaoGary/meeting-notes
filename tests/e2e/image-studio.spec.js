@@ -35,10 +35,14 @@ test('AI 圖像工作室：選單進入；文字生圖顯示預估費用、生�
   errors.assertNone();
 });
 
-test('AI 圖像工作室：沒有權限管理權限的帳號看不到選單、直接開網址顯示無權限', async ({ page }) => {
-  await login(page, 'image-studio', { id: 'yijun', password: 'Demo1234' });
+test('AI 圖像工作室：沒有「使用 AI 圖像工作室」權限的帳號看不到選單、直接開網址顯示無權限；有權限的非管理者可以使用', async ({ page }) => {
+  await login(page, 'image-studio', { id: 'daming', password: 'Demo1234' });
   await expect(page.locator('[aria-label="主選單"]').getByText('AI 圖像工作室')).toHaveCount(0);
-  await expect(page.getByText('AI 圖像工作室目前僅開放系統管理者測試。')).toBeVisible();
+  await expect(page.getByText('需要「使用 AI 圖像工作室」權限，請洽系統管理者在權限管理指派。')).toBeVisible();
+  await page.getByRole('banner').getByText('王大明').click(); await page.getByRole('menuitem', { name: '登出' }).click();
+  await login(page, 'image-studio', { id: 'yijun', password: 'Demo1234' }); // 會議管理者：預覽資料已指派「使用 AI 圖像工作室」
+  await expect(page.locator('[aria-label="主選單"]').getByText('AI 圖像工作室')).toBeVisible();
+  await expect(page.getByRole('region', { name: '生成設定' })).toBeVisible();
 });
 
 test('AI 圖像工作室：模型選單有 Muse、Grok、Seedream、Kling、Recraft；參數依模型動態顯示，切換時只保留支援的值', async ({ page }) => {

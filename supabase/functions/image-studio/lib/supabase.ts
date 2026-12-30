@@ -1,4 +1,4 @@
-// Supabase 連線與權限：服務金鑰（Dashboard 測試）或具「權限管理」（system.permissions）的系統管理者
+// Supabase 連線與權限：服務金鑰（Dashboard 測試）、具「使用 AI 圖像工作室」（ai.image_studio）或「權限管理」（system.permissions）的使用者
 // deno-lint-ignore no-import-prefix -- Supabase Edge Functions 慣用寫法，不另設 deno.json
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { ApiError } from './http.ts';
@@ -29,7 +29,8 @@ export async function authorize(req: Request): Promise<{ by: 'service' | 'user';
   const { data: auth, error } = await admin.auth.getUser(token);
   if (error || !auth.user) throw new ApiError(401, '登入已失效，請重新登入', 'SESSION_EXPIRED');
   const asUser = createClient(SUPABASE_URL, PUBLISHABLE_KEY, { ...clientOpts, global: { headers: { Authorization: `Bearer ${token}` } } });
-  const { data: ok, error: permErr } = await asUser.rpc('has_perm', { p_key: 'system.permissions' });
-  if (permErr || ok !== true) throw new ApiError(403, '目前只開放系統管理者測試 Higgsfield 串接', 'FORBIDDEN');
+  // 「使用 AI 圖像工作室」權限，或系統管理者（權限管理）
+  const has = async (key: string) => { const { data, error } = await asUser.rpc('has_perm', { p_key: key }); return !error && data === true; };
+  if (!(await has('ai.image_studio')) && !(await has('system.permissions'))) throw new ApiError(403, '沒有「使用 AI 圖像工作室」權限，請洽系統管理者', 'FORBIDDEN');
   return { by: 'user', userId: auth.user.id };
 }

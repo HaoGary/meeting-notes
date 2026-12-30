@@ -16,6 +16,7 @@ export const PERMISSIONS = [
   { key: 'ai.competitor_view', group: 'AI工具', label: '檢視競品分析', desc: '查看分析專案、擷取頁面與分析報告' },
   { key: 'ai.competitor_manage', group: 'AI工具', label: '建立與執行競品分析', desc: '建立專案、啟動網站擷取與 AI 分析（會產生 OpenAI 費用）' },
   { key: 'ai.competitor_budget', group: 'AI工具', label: '設定 AI 分析預算', desc: '新增或修改分析專案時設定 AI 分析預算上限；沒有此權限時套用系統預設預算' },
+  { key: 'ai.image_studio', group: 'AI工具', label: '使用 AI 圖像工作室', desc: '生成圖片、去背、拆圖層、角色庫與專案分享（會產生 AI 費用）' },
   { key: 'tools.vectorize_ai', group: '文件工具', label: 'AI 圖片向量化', desc: '使用 Recraft AI 轉換圖片（圖片會上傳到 Recraft，按次計費，有每日上限）' },
   { key: 'tools.notion_sync', group: '文件工具', label: 'Notion 文件同步', desc: '連結自己的 Notion 與 Google 帳號，把 Notion 頁面定時同步成 Google 文件' },
   { key: 'tools.vectorize_limit', group: '文件工具', label: '調整 AI 向量化每日上限', desc: '設定每人每日可使用 AI 圖片向量化的次數（設為 0 即暫停使用）' },
@@ -25,7 +26,7 @@ const ALL = PERMISSIONS.map((p) => p.key);
 export const SEED_ROLES = [
   { id: 'admin', name: '系統管理員', desc: '擁有所有權限，無法修改', locked: true, color: '#4f46e5', permissions: ALL },
   { id: 'manager', name: '會議管理者', desc: '可檢視與管理所有會議', color: '#0891b2',
-    permissions: ['meeting.view_all', 'meeting.create', 'meeting.edit_all', 'meeting.archive', 'meeting.share', 'meeting.delete_own', 'meeting.delete_all', 'forms.data_view', 'forms.data_edit'] },
+    permissions: ['meeting.view_all', 'meeting.create', 'meeting.edit_all', 'meeting.archive', 'meeting.share', 'meeting.delete_own', 'meeting.delete_all', 'forms.data_view', 'forms.data_edit', 'ai.image_studio'] },
   { id: 'member', name: '一般成員', desc: '可建立會議，編輯受邀的會議', color: '#059669',
     permissions: ['meeting.create', 'meeting.archive', 'meeting.share', 'meeting.delete_own'] },
   { id: 'viewer', name: '唯讀成員', desc: '只能檢視受邀的會議', color: '#6b7280', permissions: [] },

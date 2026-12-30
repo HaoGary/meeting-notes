@@ -511,7 +511,8 @@ export function createApi(getToken, { onUnauthorized } = {}) {
     // AI 圖像工作室（預覽模式：不連線 Higgsfield，回傳示範結果）
     imageStudio: (() => {
       const jobs = new Map(); // requestId → { at, input, canceled }
-      const guard = async () => { const u = await me(); requirePerm(u, 'system.permissions'); return u; };
+      // 「使用 AI 圖像工作室」或系統管理者（與 Edge Function 相同）
+      const guard = async () => { const u = await me(); if (!permsOf(u).has('ai.image_studio')) requirePerm(u, 'system.permissions'); return u; };
       // 測試用延遲（只在預覽模式）：localStorage mock.imageStudio.delays = {"status":4000,"estimate:4k":1500}
       const testDelay = (k) => { try { return Number(JSON.parse(localStorage.getItem('mock.imageStudio.delays') || '{}')[k]) || 0; } catch { return 0; } };
       // 示範圖：依提示詞產生色塊 SVG（不連線 Higgsfield）
@@ -530,7 +531,7 @@ export function createApi(getToken, { onUnauthorized } = {}) {
         const usageId = crypto.randomUUID(); const at = Date.now();
         const rows = urls.map((url, i) => ({ id: crypto.randomUUID(), userId, usage_id: usageId, kind: meta.kind, source_id: meta.sourceId || null, provider: meta.provider, model: meta.model, mode: meta.mode || null,
           prompt, params, url, mime: 'image/png', series_index: meta.kind !== 'layer' && urls.length > 1 ? i + 1 : null, series_total: meta.kind !== 'layer' && urls.length > 1 ? urls.length : null,
-          layer_index: meta.kind === 'layer' ? i : null, pinned: false, created_at: new Date(at + i).toISOString() }));
+          layer_index: meta.kind === 'layer' ? i : null, character_id: meta.characterId || null, pinned: false, created_at: new Date(at + i).toISOString() }));
         db.imageStudioImages = [...rows, ...(db.imageStudioImages || [])];
         persist();
         return rows.map((r) => ({ id: r.id, url: r.url, run: usageId, createdAt: new Date(at).toISOString() }));
@@ -545,12 +546,124 @@ export function createApi(getToken, { onUnauthorized } = {}) {
         }
         return out;
       };
+      // ── 角色庫與專案（與 Edge Function lib/characters.ts 相同規則）──
+      const projectsOf = () => (db.imageStudioProjects ||= []);
+      const membersOf = () => (db.imageStudioMembers ||= []);
+      const charsOf = () => (db.imageStudioCharacters ||= []);
+      const DEFAULT_LOCKS = { face: true, proportions: true, silhouette: true, palette: true, style: true, outfit: false, accessories: false };
+      const FEATURE_KEYS = ['summary', 'face', 'hair', 'proportions', 'silhouette', 'palette', 'outfit', 'accessories', 'materials', 'style'];
+      const clip = (v, n) => Array.from(String(v ?? '').trim()).slice(0, n).join('');
+      const projectRole = (uid, pid) => { const p = projectsOf().find((x) => x.id === pid); if (!p) return null; if (p.owner_id === uid) return 'owner'; return membersOf().find((m) => m.project_id === pid && m.user_id === uid)?.role || null; };
+      const chAccess = (uid, c) => (c.owner_id === uid ? 'owner' : c.project_id ? projectRole(uid, c.project_id) : null);
+      const editable = (r) => r === 'owner' || r === 'editor';
+      const imgRow = (id) => (db.imageStudioImages || []).find((x) => x.id === id);
+      const directoryList = () => (db.users || []).filter((x) => x.active && (permsOf(x).has('ai.image_studio') || permsOf(x).has('system.permissions'))).map((x) => ({ id: x.id, name: x.name, email: x.email, color: x.color })).sort((a, b) => a.name.localeCompare(b.name));
+      const shapeChar = (c, uid, withRefs = true) => {
+        const role = chAccess(uid, c);
+        return { id: c.id, projectId: c.project_id, ownerId: c.owner_id, name: c.name, category: c.category || '', favorite: (c.favorited_by || []).includes(uid), baseImageId: c.base_image_id, baseUrl: imgRow(c.base_image_id)?.url || null,
+          ...(withRefs ? { refs: (c.ref_ids || []).map((id, i) => ({ id, view: c.ref_views?.[i] || 'other', url: imgRow(id)?.url || null })) } : {}),
+          features: c.features || {}, locks: { ...DEFAULT_LOCKS, ...(c.locks || {}) }, prompt: c.prompt || '', role, canEdit: editable(role), updatedAt: c.updated_at };
+      };
+      const findChar = (uid, id) => { const c = charsOf().find((x) => x.id === id); const role = c ? chAccess(uid, c) : null; if (!c || !role) throw new ApiError(404, '找不到這個角色', { code: 'NOT_FOUND' }); return { c, role }; };
+      const ownerOfProject = (uid, pid) => { if (projectRole(uid, pid) !== 'owner') throw new ApiError(403, '只有專案擁有者可以進行這個操作', { code: 'FORBIDDEN' }); };
+      const memberList = (pid) => { const p = projectsOf().find((x) => x.id === pid); const who = (id) => (db.users || []).find((x) => x.id === id) || {};
+        return [{ userId: p.owner_id, role: 'owner', name: who(p.owner_id).name, email: who(p.owner_id).email, color: who(p.owner_id).color }, ...membersOf().filter((m) => m.project_id === pid).map((m) => ({ userId: m.user_id, role: m.role, name: who(m.user_id).name, email: who(m.user_id).email, color: who(m.user_id).color }))]; };
       return {
+        async directory() { await delay(80); await guard(); return directoryList(); },
+        async projects() {
+          await delay(80); const u = await guard();
+          return projectsOf().filter((p) => projectRole(u.id, p.id)).sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+            .map((p) => ({ id: p.id, name: p.name, description: p.description || '', archived: false, role: projectRole(u.id, p.id), ownerId: p.owner_id, members: 1 + membersOf().filter((m) => m.project_id === p.id).length, characters: charsOf().filter((c) => c.project_id === p.id).length }));
+        },
+        async projectSave({ id, name, description = '' } = {}) {
+          await delay(80); const u = await guard();
+          const n = clip(name, 60); if (!n) throw new ApiError(422, '請輸入專案名稱', { code: 'BAD_INPUT' });
+          const now = new Date().toISOString();
+          if (id) { ownerOfProject(u.id, id); Object.assign(projectsOf().find((p) => p.id === id), { name: n, description: clip(description, 500), updated_at: now }); persist(); return { id, name: n, description }; }
+          const p = { id: crypto.randomUUID(), owner_id: u.id, name: n, description: clip(description, 500), created_at: now, updated_at: now };
+          projectsOf().push(p); persist(); return { id: p.id, name: n, description: p.description };
+        },
+        async projectDelete(id) {
+          await delay(80); const u = await guard(); ownerOfProject(u.id, id);
+          db.imageStudioProjects = projectsOf().filter((p) => p.id !== id);
+          db.imageStudioMembers = membersOf().filter((m) => m.project_id !== id);
+          charsOf().forEach((c) => { if (c.project_id === id) c.project_id = null; }); // 角色回到建立者個人
+          persist(); return { ok: true };
+        },
+        async projectMembers(projectId) { await delay(80); const u = await guard(); if (!projectRole(u.id, projectId)) throw new ApiError(404, '找不到這個專案', { code: 'NOT_FOUND' }); return memberList(projectId); },
+        async memberSet(projectId, userId, role) {
+          await delay(80); const u = await guard(); ownerOfProject(u.id, projectId);
+          if (!['editor', 'viewer'].includes(role)) throw new ApiError(422, '成員角色只能是編輯者或檢視者', { code: 'BAD_ROLE' });
+          if (userId === u.id) throw new ApiError(422, '擁有者不需要加入成員', { code: 'BAD_MEMBER' });
+          if (!directoryList().some((x) => x.id === userId)) throw new ApiError(422, '這位同事沒有「使用 AI 圖像工作室」權限，請先在權限管理指派', { code: 'NO_PERMISSION' });
+          const m = membersOf().find((x) => x.project_id === projectId && x.user_id === userId);
+          if (m) m.role = role; else membersOf().push({ project_id: projectId, user_id: userId, role, added_by: u.id });
+          persist(); return memberList(projectId);
+        },
+        async memberRemove(projectId, userId) {
+          await delay(80); const u = await guard();
+          if (projectRole(u.id, projectId) !== 'owner' && userId !== u.id) throw new ApiError(403, '只有專案擁有者可以移除成員', { code: 'FORBIDDEN' });
+          db.imageStudioMembers = membersOf().filter((m) => !(m.project_id === projectId && m.user_id === userId)); persist(); return { ok: true };
+        },
+        async characters() { await delay(100); const u = await guard(); return charsOf().filter((c) => chAccess(u.id, c)).sort((a, b) => b.updated_at.localeCompare(a.updated_at)).map((c) => shapeChar(c, u.id, false)); },
+        async characterGet(id) { await delay(80); const u = await guard(); return shapeChar(findChar(u.id, id).c, u.id); },
+        async characterSave(body = {}) {
+          await delay(120); const u = await guard();
+          const name = clip(body.name, 40); if (!name) throw new ApiError(422, '請輸入角色名稱', { code: 'BAD_INPUT' });
+          const projectId = body.projectId || null;
+          if (projectId && !editable(projectRole(u.id, projectId))) throw new ApiError(403, '沒有在這個專案新增或修改角色的權限', { code: 'FORBIDDEN' });
+          if (!body.baseImageId) throw new ApiError(422, '請指定角色基準圖', { code: 'NEED_BASE' });
+          const refs = (body.refs || []).slice(0, 6).filter((r) => r.id !== body.baseImageId);
+          const features = Object.fromEntries(FEATURE_KEYS.map((k) => [k, clip(body.features?.[k], 200)]));
+          features.colors = (body.features?.colors || []).filter((x) => /^#[0-9a-f]{6}$/i.test(x)).slice(0, 8).map((x) => x.toLowerCase());
+          const locks = Object.fromEntries(Object.keys(DEFAULT_LOCKS).map((k) => [k, typeof body.locks?.[k] === 'boolean' ? body.locks[k] : DEFAULT_LOCKS[k]]));
+          const row = { name, category: clip(body.category, 30), project_id: projectId, base_image_id: body.baseImageId, ref_ids: refs.map((r) => r.id), ref_views: refs.map((r) => r.view || 'other'), features, locks, prompt: clip(body.prompt, 2000), updated_at: new Date().toISOString() };
+          const own = (ids, keep = []) => ids.filter((id) => !keep.includes(id)).every((id) => imgRow(id)?.userId === u.id);
+          if (body.id) {
+            const { c, role } = findChar(u.id, body.id);
+            if (!editable(role)) throw new ApiError(403, '沒有修改這個角色的權限（檢視者只能使用角色生成）', { code: 'FORBIDDEN' });
+            if (c.base_image_id && c.base_image_id !== body.baseImageId && body.confirmBase !== true) throw new ApiError(409, '要更換角色基準圖嗎？之後生成都會以新的基準圖為準', { code: 'CONFIRM_BASE' });
+            if (!own([body.baseImageId, ...row.ref_ids], [c.base_image_id, ...(c.ref_ids || [])])) throw new ApiError(422, '只能使用自己生成或上傳的圖片', { code: 'BAD_IMAGE' });
+            Object.assign(c, row); persist(); return shapeChar(c, u.id);
+          }
+          if (!own([body.baseImageId, ...row.ref_ids])) throw new ApiError(422, '只能使用自己生成或上傳的圖片', { code: 'BAD_IMAGE' });
+          const c = { id: crypto.randomUUID(), owner_id: u.id, favorited_by: [], created_at: row.updated_at, ...row };
+          charsOf().push(c); persist(); return shapeChar(c, u.id);
+        },
+        async characterDelete(id) {
+          await delay(80); const u = await guard(); const { c, role } = findChar(u.id, id);
+          if (role !== 'owner' && !(c.project_id && projectRole(u.id, c.project_id) === 'owner')) throw new ApiError(403, '只有角色建立者或專案擁有者可以刪除角色', { code: 'FORBIDDEN' });
+          db.imageStudioCharacters = charsOf().filter((x) => x.id !== id); persist(); return { ok: true };
+        },
+        async characterFavorite(id, favorite) {
+          await delay(60); const u = await guard(); const { c } = findChar(u.id, id);
+          c.favorited_by = favorite ? [...new Set([...(c.favorited_by || []), u.id])] : (c.favorited_by || []).filter((x) => x !== u.id); persist(); return { ok: true, favorite: !!favorite };
+        },
+        // 角色特徵分析示範（不連線 Gemini）：同一張圖不重複分析
+        async characterAnalyze({ imageUrl, dataUrl } = {}) {
+          await delay(500 + testDelay('analyze')); const u = await guard();
+          const src = String(imageUrl || dataUrl || ''); if (!src) throw new ApiError(422, '無法讀取原圖', { code: 'BAD_IMAGE' });
+          let h = 0; for (let i = 0; i < src.length; i++) h = (h * 31 + src.charCodeAt(i)) | 0;
+          const key = `char:${u.id}:${h}`; db.imageStudioAnalyses ||= {};
+          if (db.imageStudioAnalyses[key]) return { ok: true, cached: true, ...db.imageStudioAnalyses[key], usd: '0', preview: true };
+          const result = { name: '小藍熊', category: '吉祥物', sha256: Math.abs(h).toString(16).padStart(64, '0').slice(0, 64),
+            features: { summary: '藍色小熊吉祥物', face: '圓臉、大眼、紅臉頰', hair: '短毛', proportions: '二頭身', silhouette: '圓潤、耳朵小', palette: '藍色身體、白色肚子', outfit: '紅色圍巾', accessories: '', materials: '絨毛', style: '扁平插畫、粗黑邊線' } };
+          db.imageStudioAnalyses[key] = result;
+          db.imageStudioUsage = [...(db.imageStudioUsage || []), { kind: 'generate', provider: 'google', model: 'google/gemini-3.5-flash-lite/character-analyze', images: 1, usd: 0.0021, status: 'completed', at: Date.now() }];
+          persist(); return { ok: true, cached: false, ...result, usd: '0.0021', preview: true };
+        },
+        async referenceUpload(dataUrl) {
+          await delay(150); const u = await guard();
+          if (!/^data:image\/(png|jpeg|webp);base64,/.test(String(dataUrl))) throw new ApiError(422, '只支援 PNG、JPG、WEBP 圖片', { code: 'BAD_IMAGE' });
+          const [image] = saveImages(u.id, { kind: 'reference', provider: 'user', model: 'user/upload' }, [dataUrl]);
+          return image;
+        },
         async history({ before = null, limit = 30 } = {}) {
           await delay(120); const u = await guard();
           const cutoff = Date.now() - KEEP_DAYS * 864e5;
-          db.imageStudioImages = (db.imageStudioImages || []).filter((r) => r.pinned || Date.parse(r.created_at) >= cutoff);
-          const mine = db.imageStudioImages.filter((r) => r.userId === u.id && r.kind !== 'layer' && (!before || r.created_at < before)).sort((a, b) => b.created_at.localeCompare(a.created_at));
+          const inUse = new Set((db.imageStudioCharacters || []).flatMap((c) => [c.base_image_id, ...(c.ref_ids || [])])); // 角色使用中的圖不自動清除
+          db.imageStudioImages = (db.imageStudioImages || []).filter((r) => r.pinned || inUse.has(r.id) || Date.parse(r.created_at) >= cutoff);
+          const mine = db.imageStudioImages.filter((r) => r.userId === u.id && r.kind !== 'layer' && r.kind !== 'reference' && (!before || r.created_at < before)).sort((a, b) => b.created_at.localeCompare(a.created_at));
           const items = mine.slice(0, limit).map(toItem);
           return { ok: true, keepDays: KEEP_DAYS, items, next: mine.length > limit ? items[items.length - 1].created_at : null, preview: true };
         },
@@ -563,6 +676,8 @@ export function createApi(getToken, { onUnauthorized } = {}) {
         },
         async deleteImage(id) {
           await delay(80); const u = await guard();
+          const usedBy = (db.imageStudioCharacters || []).find((c) => c.base_image_id === id || (c.ref_ids || []).includes(id) || descendants(u.id, id).some((l) => c.base_image_id === l.id || (c.ref_ids || []).includes(l.id)));
+          if (usedBy) throw new ApiError(409, `這張圖是角色「${usedBy.name}」的基準圖或參考圖，請先在角色庫更換`, { code: 'IN_USE' });
           const before = (db.imageStudioImages || []).length;
           const gone = new Set(descendants(u.id, id)); // 圖層與子圖層一起刪除
           db.imageStudioImages = (db.imageStudioImages || []).filter((x) => !(x.userId === u.id && (x.id === id || gone.has(x))));
@@ -670,16 +785,24 @@ export function createApi(getToken, { onUnauthorized } = {}) {
         async submit(model, input, _key, meta = {}) {
           await delay(200); const u = await guard();
           if (!String(input?.prompt || '').trim()) throw new ApiError(422, '提示詞需為 1–4000 字', { code: 'BAD_PROMPT' });
+          // 帶入角色：檢查使用權限（與 Edge Function 相同）；預覽模式記下 character_id 與角色圖張數
+          let characterId = null;
+          if (meta.characterId) {
+            if (/text-to-image$/.test(model)) throw new ApiError(422, '這個模型不接受參考圖', { code: 'BAD_IMAGES' });
+            const c = (db.imageStudioCharacters || []).find((x) => x.id === meta.characterId);
+            if (!c || !chAccess(u.id, c)) throw new ApiError(404, '找不到這個角色', { code: 'NOT_FOUND' });
+            characterId = c.id; input = { ...input, character_refs: [c.base_image_id, ...(c.ref_ids || [])].filter(Boolean).slice(0, 3).length };
+          }
           // Nano Banana 3（Gemini）：同步回應，直接回傳圖片
           if (/^google\//.test(model)) {
             await delay(900);
             const est = await this.estimate(model, input);
             db.imageStudioUsage = [...(db.imageStudioUsage || []), { kind: 'generate', provider: 'google', model, images: 1, usd: Number(est.estimate.usd), status: 'completed', at: Date.now() }];
             persist();
-            const images = saveImages(u.id, { kind: 'generate', provider: 'google', model, mode: meta.mode, input: stripInput(input) }, [demo(input)]);
+            const images = saveImages(u.id, { kind: 'generate', provider: 'google', model, mode: meta.mode, input: stripInput(input), characterId }, [demo(input)]);
             return { ok: true, requestId: null, status: 'completed', imageUrls: images.map((x) => x.url), images, usd: est.estimate.usd, preview: true };
           }
-          const requestId = crypto.randomUUID(); jobs.set(requestId, { at: Date.now(), input, canceled: false, model, mode: meta.mode, userId: u.id });
+          const requestId = crypto.randomUUID(); jobs.set(requestId, { at: Date.now(), input, canceled: false, model, mode: meta.mode, userId: u.id, characterId });
           // 使用紀錄（與正式版 image_studio_usage 相同概念，平台費用估算用）
           const est = await this.estimate(model, input);
           db.imageStudioUsage = [...(db.imageStudioUsage || []), { requestId, kind: 'generate', model, images: Number(input?.series_amount) || 1, usd: Number(est.estimate.usd), status: 'queued', at: Date.now() }];
@@ -696,7 +819,7 @@ export function createApi(getToken, { onUnauthorized } = {}) {
           const urls = Array.from({ length: Number(j.input?.series_amount) || 1 }, (_, i) => demo({ ...j.input, prompt: `${j.input.prompt}#${i}` }));
           const rec = (db.imageStudioUsage || []).find((x) => x.requestId === requestId);
           if (rec && rec.status !== 'completed') { rec.status = 'completed'; persist(); }
-          if (!j.saved) j.saved = saveImages(j.userId, { kind: 'generate', provider: 'higgsfield', model: j.model, mode: j.mode, input: stripInput(j.input) }, urls);
+          if (!j.saved) j.saved = saveImages(j.userId, { kind: 'generate', provider: 'higgsfield', model: j.model, mode: j.mode, input: stripInput(j.input), characterId: j.characterId }, urls);
           return { ok: true, requestId, status: 'completed', imageUrl: urls[0], imageUrls: urls, saved: j.saved, preview: true };
         },
         // 去背示範：回傳透明背景的示範圖

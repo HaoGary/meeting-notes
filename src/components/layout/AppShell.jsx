@@ -33,7 +33,7 @@ export const APPBAR_H = 56;
 const FULL_W = 232;
 const MINI_W = 68;
 
-// 選單設定：新增頁面只需在此加一筆；perm 為需要的權限（後端仍會再驗證）
+// 選單設定：新增頁面只需在此加一筆；perm 為需要的權限（可為陣列，符合其一即可；後端仍會再驗證）
 export const NAV_CLOSED_KEY = 'nav.closedGroups';
 export const NAV = [
   { section: '會議管理', items: [
@@ -52,7 +52,7 @@ export const NAV = [
   ] },
   { section: 'AI工具', items: [
     { key: 'competitor', label: '競品分析', icon: TravelExploreOutlined, perm: 'ai.competitor_view', match: ['competitor', 'competitor-project'], hidden: !features.aiCompetitor },
-    { key: 'image-studio', label: 'AI 圖像工作室', icon: PaletteOutlined, perm: 'system.permissions' }, // 測試期間僅開放系統管理者（權限管理）
+    { key: 'image-studio', label: 'AI 圖像工作室', icon: PaletteOutlined, perm: ['ai.image_studio', 'system.permissions'] }, // 「使用 AI 圖像工作室」或系統管理者
   ] },
   { section: '系統設定', items: [
     { key: 'accounts', label: '帳號管理', icon: PeopleAltOutlined, perm: 'system.accounts' },
@@ -96,7 +96,7 @@ export default function AppShell({ page, onNavigate, badges = {}, user, permissi
         </Stack>
       )}
       <Box sx={{ flex: 1, overflowY: 'auto', py: 2 }}>
-        {NAV.map((g) => ({ ...g, items: g.items.filter((it) => !it.hidden && (!it.perm || permissions.includes(it.perm))) })).filter((g) => g.items.length).map((g) => {
+        {NAV.map((g) => ({ ...g, items: g.items.filter((it) => !it.hidden && (!it.perm || [].concat(it.perm).some((k) => permissions.includes(k)))) })).filter((g) => g.items.length).map((g) => {
           const open = collapsed || !closed.has(g.section);
           const listId = `nav-group-${g.section}`;
           const hasActive = g.items.some((it) => (it.match || [it.key]).includes(page));
