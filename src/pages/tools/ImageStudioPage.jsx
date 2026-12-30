@@ -952,6 +952,8 @@ export default function ImageStudioPage({ api, currentUserId }) {
   }, [stackUrlKey]); // eslint-disable-line react-hooks/exhaustive-deps
   if (current && stackEntries.length && !stackWait && stackUrls.every((u) => decodedRef.current.has(u))) shownRef.current = { key: current.key, entries: stackEntries };
   const shownStack = current && stackEntries.length && shownRef.current.key === current.key ? shownRef.current.entries : null;
+  // 資訊分頁顯示原圖、編輯分頁顯示圖層疊合（資訊分頁仍在背景預先解碼圖層，切到編輯時不閃）
+  const stackOn = panelTab === 'edit' && stackEntries.length > 0;
 
   // 檢視面板（參考 Higgsfield 作品檢視）：標題列 → 大圖（右上角最愛／刪除）→ 操作 → 提示詞 → 詳細資訊 → 圖層
   const kindLabel = current ? (current.kind === 'cutout' ? '去背結果' : current.kind === 'upload' ? '上傳的圖片' : current.mode === 'character' ? '延伸設計' : '文字生圖') : '';
@@ -992,12 +994,12 @@ export default function ImageStudioPage({ api, currentUserId }) {
         <Segmented label="面板內容" fullWidth value={panelTab} onChange={setPanelTab}
           options={[['info', <Stack key="i" direction="row" alignItems="center" gap={0.75}><InfoOutlined sx={{ fontSize: 17 }} />資訊</Stack>], ['edit', <Stack key="e" direction="row" alignItems="center" gap={0.75}><GestureOutlined sx={{ fontSize: 17 }} />編輯</Stack>]]} />
       </Box>
-      {current.kind === 'cutout' && source?.imageUrl && !currentLayers?.items?.length && (
+      {current.kind === 'cutout' && source?.imageUrl && !stackOn && (
         <Segmented label="去背檢視方式" fullWidth value={view} onChange={setView} options={[['result', '去背結果'], ['compare', '與原圖對照']]} />
       )}
       <Box data-testid="is-canvas-frame" sx={{ position: 'relative', contain: 'paint', borderRadius: 1.5, bgcolor: 'grey.50', display: 'flex', alignItems: 'center', justifyContent: 'center', p: 1.5, minHeight: 260,
         backgroundImage: 'linear-gradient(45deg,#eee 25%,transparent 25%),linear-gradient(-45deg,#eee 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#eee 75%),linear-gradient(-45deg,transparent 75%,#eee 75%)', backgroundSize: '20px 20px', backgroundPosition: '0 0,0 10px,10px -10px,-10px 0' }}>
-        {shownStack ? (
+        {stackOn && shownStack ? (
           // 圖層疊合：第 0 層（背景）撐出尺寸，其餘圖層全畫布疊在上面；隱藏的圖層不顯示
           <Box sx={{ position: 'relative', maxWidth: '100%', lineHeight: 0 }} data-testid="is-layer-stack" {...zoomProps}>
             {shownStack.map((e, i) => (
@@ -1012,7 +1014,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
               </Fragment>
             ))}
           </Box>
-        ) : !stackEntries.length && current?.imageUrl && current.kind === 'cutout' && view === 'compare' && source?.imageUrl ? (
+        ) : !stackOn && current?.imageUrl && current.kind === 'cutout' && view === 'compare' && source?.imageUrl ? (
           <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5, width: '100%', alignItems: 'end' }} data-testid="is-compare">
             {[['原圖', source.imageUrl], ['去背', current.imageUrl]].map(([label, src]) => (
               <Stack key={label} alignItems="center" gap={0.75} minWidth={0}>
@@ -1028,12 +1030,12 @@ export default function ImageStudioPage({ api, currentUserId }) {
         ) : (
           <Stack alignItems="center" gap={1} color="text.disabled"><ImageOutlined sx={{ fontSize: 48 }} /><Typography fontSize={14}>生成的圖片會顯示在這裡</Typography></Stack>
         )}
-        {current.imageUrl && !(current.kind === 'cutout' && view === 'compare' && !stackEntries.length && source?.imageUrl) && (
+        {current.imageUrl && !(current.kind === 'cutout' && view === 'compare' && !stackOn && source?.imageUrl) && (
           <Tooltip placement="left" title="放大檢視（滾輪縮放、拖曳移動、← → 切換）">
             <IconButton aria-label="放大檢視這張圖" onClick={openPreview} sx={{ position: 'absolute', right: 10, bottom: 10, zIndex: 2, width: 36, height: 36, color: '#fff', bgcolor: 'rgba(17,24,39,.62)', '&:hover': { bgcolor: 'rgba(17,24,39,.78)' } }}><ZoomInIcon sx={{ fontSize: 20 }} /></IconButton>
           </Tooltip>
         )}
-        {stackEntries.length > 0 && !shownStack && (
+        {stackOn && !shownStack && (
           <Stack direction="row" alignItems="center" gap={0.75} data-testid="is-stack-loading" sx={{ position: 'absolute', left: 10, bottom: 10, px: 1, py: 0.25, borderRadius: 999, bgcolor: 'rgba(255,255,255,.92)', boxShadow: 1, fontSize: 12, color: 'text.secondary' }}>
             <CircularProgress size={12} />載入圖層中
           </Stack>
@@ -1103,16 +1105,17 @@ export default function ImageStudioPage({ api, currentUserId }) {
           {currentLayers?.loading ? <CircularProgress size={16} />
               : currentLayers?.items?.length ? (
                 <Stack gap={1}>
-                  <Box data-testid="is-faithful" data-status={fr?.status || 'running'} data-restore={fr?.status === 'done' ? fr.stats.restore : undefined} data-ai-ratio={fr?.status === 'done' ? fr.stats.aiRatio : undefined} sx={{ p: 1.25, borderRadius: 1.5, bgcolor: 'grey.50', border: 1, borderColor: 'divider' }}>
+                  <Box data-testid="is-faithful" data-status={fr?.status || 'running'} data-restore={fr?.status === 'done' ? fr.stats.restore : undefined} data-ai-ratio={fr?.status === 'done' ? fr.stats.aiRatio : undefined} sx={{ px: 1.5, py: 1, borderRadius: 1.5, bgcolor: 'grey.50', border: 1, borderColor: 'divider' }}>
                     {!fr || fr.status === 'running' ? (
                       <Stack direction="row" alignItems="center" gap={1}><CircularProgress size={14} /><Typography fontSize={12.5} color="text.secondary">像素保真合成中…（看得到的部分換回原圖像素）</Typography></Stack>
                     ) : fr.status === 'error' ? (
                       <Typography fontSize={12.5} color="warning.main">像素保真無法完成：{fr.error}</Typography>
                     ) : (
                       <Stack gap={0.75}>
-                        <Stack direction="row" flexWrap="wrap" columnGap={2} rowGap={0} sx={{ '& .MuiFormControlLabel-label': { fontSize: 12.5 } }}>
+                        {/* 抵銷 MUI FormControlLabel 預設的 -11px 左邊距，讓開關與外框左右內距一致 */}
+                        <Stack direction="row" flexWrap="wrap" columnGap={3} rowGap={0.5} sx={{ '& .MuiFormControlLabel-root': { ml: 0, mr: 0, gap: 0.75 }, '& .MuiSwitch-root': { ml: -0.5 }, '& .MuiFormControlLabel-label': { fontSize: 12.5 } }}>
                           <FormControlLabel control={<Switch size="small" checked={faithfulOn} onChange={(e) => setFaithfulOn(e.target.checked)} />} label="原圖像素" />
-                          <FormControlLabel control={<Switch size="small" checked={showAi && faithfulOn} disabled={!faithfulOn} onChange={(e) => { setShowAi(e.target.checked); }} />} label="標示 AI 補全" />
+                          <FormControlLabel control={<Switch size="small" checked={showAi && faithfulOn} disabled={!faithfulOn} onChange={(e) => { setShowAi(e.target.checked); }} />} label={<Tooltip describeChild title="用斜線標出 AI 自行補畫的區域：原圖中被其他物件遮住、看不到的部分，拆層時由 AI 推測畫出"><span>標示 AI 補全</span></Tooltip>} />
                         </Stack>
                         {faithfulOn && (fr.stats.layers.some((x) => x.warn) || fr.stats.accuracy < 90) && (
                           <Typography fontSize={12} color="warning.main">標示 ⚠ 的圖層與原圖對不上，可能錯位（對位準確度 {fr.stats.accuracy}%）。可重新拆分或改用 2K。</Typography>

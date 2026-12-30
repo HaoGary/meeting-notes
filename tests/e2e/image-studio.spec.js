@@ -1087,4 +1087,15 @@ test('AI 圖像工作室：成果預覽「資訊／編輯」分頁 — 預設編
   await expect(menu).toBeHidden();
   await row.getByRole('button', { name: '隱藏圖層 2' }).click();
   await expect(row.getByRole('button', { name: '顯示圖層 2' })).toBeVisible();
+  // 編輯顯示圖層疊合；資訊顯示原圖；切回編輯恢復疊合
+  await expect(page.getByTestId('is-layer-stack')).toBeVisible();
+  await tabs.getByRole('button', { name: '資訊' }).click();
+  await expect(page.getByTestId('is-layer-stack')).toHaveCount(0);
+  await expect(page.getByTestId('is-canvas-image')).toBeVisible();
+  await tabs.getByRole('button', { name: '編輯' }).click();
+  await expect(page.getByTestId('is-layer-stack')).toBeVisible();
+  await expect(page.getByTestId('is-canvas-image')).toHaveCount(0);
+  // 像素保真區塊：開關與外框左右內距一致
+  const fx = await page.getByTestId('is-faithful').evaluate((e) => { const r = e.getBoundingClientRect(); const sw = e.querySelector('.MuiSwitch-root').getBoundingClientRect(); return sw.left - r.left; });
+  expect(fx).toBeGreaterThanOrEqual(6);
 });
