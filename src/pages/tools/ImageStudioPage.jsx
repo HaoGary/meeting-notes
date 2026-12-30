@@ -505,8 +505,8 @@ export default function ImageStudioPage({ api, currentUserId }) {
   const [faithfulOn, setFaithfulOn] = useState(true);
   const decodedRef = useRef(new Set()); const decodingRef = useRef(new Set()); const shownRef = useRef({ key: null, entries: null }); const [, setDecodeTick] = useState(0); // 疊合圖解碼狀態
   const [propsOpen, setPropsOpen] = useState(true); // 成果預覽：詳細資訊展開
-  // 成果預覽：資訊／編輯分頁。未手動切換時，有圖層（或正在拆分）預設顯示編輯；換一張圖就回到預設
-  const [panelTabPick, setPanelTabPick] = useState({ key: null, tab: null });
+  // 成果預覽：資訊／編輯分頁（預設編輯；切換後換圖仍保留）
+  const [panelTab, setPanelTab] = useState('edit');
   const menuAction = useRef(null);
   const [layerMenu, setLayerMenu] = useState(null); // { anchor, label, items: [[key, label, icon, onClick, disabled]] }
   const [showAi, setShowAi] = useState(false);
@@ -961,8 +961,6 @@ export default function ImageStudioPage({ api, currentUserId }) {
       ...(current.characterName ? [['角色', current.characterName]] : []), ['預估費用', current.estUsd != null ? usd(current.estUsd) : '—'], ['狀態', STATUS_LABEL[current.status] || current.status], ['Request ID', current.requestId || '—']])
     .concat(current.createdAt ? [['建立時間', new Date(current.createdAt).toLocaleString('zh-TW', { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })]] : []) : [];
   const promptText = current?.kind === 'gen' || current?.mode ? (current?.input?.prompt || '').trim() : '';
-  const autoTab = currentLayers?.items?.length || currentLayers?.loading || layerJob ? 'edit' : 'info';
-  const panelTab = panelTabPick.key === current?.key && panelTabPick.tab ? panelTabPick.tab : autoTab;
   const openLayerMenu = (e, label, items) => setLayerMenu({ anchor: e.currentTarget, label: `${label} 的更多操作`, items: items.filter(Boolean) });
   const layerMoreSx = { color: 'text.secondary', borderRadius: 1.5, '&[aria-expanded="true"], &:hover': { bgcolor: 'action.hover' } };
   const overlayBtn = { width: 40, height: 40, color: '#fff', bgcolor: 'rgba(17,24,39,.62)', boxShadow: '0 2px 8px rgba(0,0,0,.18)', transition: 'background-color .15s, transform .15s',
@@ -979,16 +977,21 @@ export default function ImageStudioPage({ api, currentUserId }) {
       // 底部預留間距（捲動容器的 padding-bottom 在部分瀏覽器會被忽略，改用尾端留白）；版面隔離減少捲動時重繪
       // 手機（滑出面板）由外層捲動：不可加 paint containment，否則超出的內容被裁掉、無法捲動
       '&::after': { content: '""', display: 'block', minHeight: 4 }, ...(isLg ? { contain: 'layout paint' } : {}) }}>
-      <Stack direction="row" alignItems="center" gap={1.25}>
-        <Box sx={{ width: 36, height: 36, borderRadius: 1.5, flexShrink: 0, display: 'grid', placeItems: 'center', bgcolor: (t) => alpha(t.palette.primary.main, 0.1), color: 'primary.main' }}>
-          {current.kind === 'cutout' ? <ContentCutOutlined fontSize="small" /> : current.kind === 'upload' ? <UploadFileOutlined fontSize="small" /> : <AutoAwesomeOutlined fontSize="small" />}
-        </Box>
-        <Box sx={{ flex: 1, minWidth: 0 }}>
-          <Typography fontSize={14} fontWeight={700} noWrap>成果預覽</Typography>
-          <Typography fontSize={12} color="text.secondary" noWrap>{kindLabel}{current.model ? `・${current.model}` : ''}</Typography>
-        </Box>
-        <IconButton size="small" aria-label="關閉檢視" onClick={() => setDetailOpen(false)} sx={{ bgcolor: 'grey.100', '&:hover': { bgcolor: 'grey.200' } }}><CloseIcon fontSize="small" /></IconButton>
-      </Stack>
+      {/* 標題與分頁固定在面板頂端（捲動時不跟著移動）；負邊距抵銷面板內距，背景蓋住底下捲過的內容 */}
+      <Box data-testid="is-detail-head" sx={{ position: 'sticky', top: -16, zIndex: 4, mx: -2, mt: -2, px: 2, pt: 2, pb: 1.25, bgcolor: 'background.paper', display: 'flex', flexDirection: 'column', gap: 1.25 }}>
+        <Stack direction="row" alignItems="center" gap={1.25}>
+          <Box sx={{ width: 36, height: 36, borderRadius: 1.5, flexShrink: 0, display: 'grid', placeItems: 'center', bgcolor: (t) => alpha(t.palette.primary.main, 0.1), color: 'primary.main' }}>
+            {current.kind === 'cutout' ? <ContentCutOutlined fontSize="small" /> : current.kind === 'upload' ? <UploadFileOutlined fontSize="small" /> : <AutoAwesomeOutlined fontSize="small" />}
+          </Box>
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Typography fontSize={14} fontWeight={700} noWrap>成果預覽</Typography>
+            <Typography fontSize={12} color="text.secondary" noWrap>{kindLabel}{current.model ? `・${current.model}` : ''}</Typography>
+          </Box>
+          <IconButton size="small" aria-label="關閉檢視" onClick={() => setDetailOpen(false)} sx={{ bgcolor: 'grey.100', '&:hover': { bgcolor: 'grey.200' } }}><CloseIcon fontSize="small" /></IconButton>
+        </Stack>
+        <Segmented label="面板內容" fullWidth value={panelTab} onChange={setPanelTab}
+          options={[['info', <Stack key="i" direction="row" alignItems="center" gap={0.75}><InfoOutlined sx={{ fontSize: 17 }} />資訊</Stack>], ['edit', <Stack key="e" direction="row" alignItems="center" gap={0.75}><GestureOutlined sx={{ fontSize: 17 }} />編輯</Stack>]]} />
+      </Box>
       {current.kind === 'cutout' && source?.imageUrl && !currentLayers?.items?.length && (
         <Segmented label="去背檢視方式" fullWidth value={view} onChange={setView} options={[['result', '去背結果'], ['compare', '與原圖對照']]} />
       )}
@@ -1047,18 +1050,6 @@ export default function ImageStudioPage({ api, currentUserId }) {
           </Stack>
         )}
       </Box>
-      <Stack gap={1}>
-        <Tooltip describeChild title="加入角色參考圖，繼續延伸設計"><span><Button fullWidth variant="contained" size="large" startIcon={<ReplayOutlined />} disabled={!current.imageUrl} onClick={() => addAsRef(current)} sx={{ borderRadius: 2, py: 1 }}>延伸</Button></span></Tooltip>
-        <Box sx={{ display: 'grid', gridTemplateColumns: `repeat(${hasChars ? 4 : 3}, 1fr)`, gap: 1, '& > span': { minWidth: 0 }, '& .MuiButton-startIcon': { mr: 0.5 }, '& .MuiButton-root': { width: '100%', minWidth: 0, borderRadius: 2, borderColor: 'divider', color: 'text.primary', '&:hover': { borderColor: 'text.secondary', bgcolor: 'grey.50' } } }}>
-          <Tooltip describeChild title={current.kind === 'cutout' ? '這張已經去背' : 'Recraft 去背・每次 US$0.01'}><span><Button variant="outlined" startIcon={bgBusy ? <CircularProgress size={16} /> : <ContentCutOutlined />} disabled={!current.imageUrl || current.kind === 'cutout' || bgBusy} onClick={removeBg}>{bgBusy ? '去背中' : '去背'}</Button></span></Tooltip>
-          <Tooltip describeChild title="用 Nano Banana 3 拆成 3–6 層（背景＋各元素）"><span><Button variant="outlined" startIcon={layerBusy ? <CircularProgress size={16} /> : <LayersOutlined />} disabled={!current.imageUrl || layerBusy} onClick={() => { setPanelTabPick({ key: current.key, tab: 'edit' }); setLayerDialog({ split: 'scene', layers: 'auto', elements: '', image_size: '1K' }); }}>{layerBusy ? '拆分中' : '圖層'}</Button></span></Tooltip>
-          <span><Button variant="outlined" startIcon={<FileDownloadOutlined />} disabled={!current.imageUrl} onClick={() => download(current)}>下載</Button></span>
-          {hasChars && <Tooltip describeChild title={current.historyId ? '用這張圖建立角色（AI 自動分析特徵）' : '已保存的圖片才能建立角色'}><span><Button variant="outlined" startIcon={<PersonAddAltOutlined />} disabled={!current.historyId}
-            onClick={() => setEditor({ initial: { baseImageId: current.historyId, baseUrl: current.imageUrl } })}>角色</Button></span></Tooltip>}
-        </Box>
-      </Stack>
-      <Segmented label="面板內容" fullWidth value={panelTab} onChange={(v) => setPanelTabPick({ key: current.key, tab: v })}
-        options={[['info', <Stack key="i" direction="row" alignItems="center" gap={0.75}><InfoOutlined sx={{ fontSize: 17 }} />資訊</Stack>], ['edit', <Stack key="e" direction="row" alignItems="center" gap={0.75}><GestureOutlined sx={{ fontSize: 17 }} />編輯</Stack>]]} />
       {panelTab === 'info' && <>
       {promptText && (
         <Box sx={card} data-testid="is-prompt">
@@ -1088,6 +1079,18 @@ export default function ImageStudioPage({ api, currentUserId }) {
       </Box>
       </>}
       {panelTab === 'edit' && (
+      <Stack gap={1}>
+        <Tooltip describeChild title="加入角色參考圖，繼續延伸設計"><span><Button fullWidth variant="contained" size="large" startIcon={<ReplayOutlined />} disabled={!current.imageUrl} onClick={() => addAsRef(current)} sx={{ borderRadius: 2, py: 1 }}>延伸</Button></span></Tooltip>
+        <Box sx={{ display: 'grid', gridTemplateColumns: `repeat(${hasChars ? 4 : 3}, 1fr)`, gap: 1, '& > span': { minWidth: 0 }, '& .MuiButton-startIcon': { mr: 0.5 }, '& .MuiButton-root': { width: '100%', minWidth: 0, borderRadius: 2, borderColor: 'divider', color: 'text.primary', '&:hover': { borderColor: 'text.secondary', bgcolor: 'grey.50' } } }}>
+          <Tooltip describeChild title={current.kind === 'cutout' ? '這張已經去背' : 'Recraft 去背・每次 US$0.01'}><span><Button variant="outlined" startIcon={bgBusy ? <CircularProgress size={16} /> : <ContentCutOutlined />} disabled={!current.imageUrl || current.kind === 'cutout' || bgBusy} onClick={removeBg}>{bgBusy ? '去背中' : '去背'}</Button></span></Tooltip>
+          <Tooltip describeChild title="用 Nano Banana 3 拆成 3–6 層（背景＋各元素）"><span><Button variant="outlined" startIcon={layerBusy ? <CircularProgress size={16} /> : <LayersOutlined />} disabled={!current.imageUrl || layerBusy} onClick={() => { setLayerDialog({ split: 'scene', layers: 'auto', elements: '', image_size: '1K' }); }}>{layerBusy ? '拆分中' : '圖層'}</Button></span></Tooltip>
+          <span><Button variant="outlined" startIcon={<FileDownloadOutlined />} disabled={!current.imageUrl} onClick={() => download(current)}>下載</Button></span>
+          {hasChars && <Tooltip describeChild title={current.historyId ? '用這張圖建立角色（AI 自動分析特徵）' : '已保存的圖片才能建立角色'}><span><Button variant="outlined" startIcon={<PersonAddAltOutlined />} disabled={!current.historyId}
+            onClick={() => setEditor({ initial: { baseImageId: current.historyId, baseUrl: current.imageUrl } })}>角色</Button></span></Tooltip>}
+        </Box>
+      </Stack>
+      )}
+      {panelTab === 'edit' && (
         <Section title={`圖層${currentLayers?.items?.length ? `（${currentLayers.items.length}）` : ''}`}
           extra={currentLayers?.items?.length > 1 && (
             <Stack direction="row" gap={0.5}>
@@ -1108,7 +1111,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
                     ) : (
                       <Stack gap={0.75}>
                         <Stack direction="row" flexWrap="wrap" columnGap={2} rowGap={0} sx={{ '& .MuiFormControlLabel-label': { fontSize: 12.5 } }}>
-                          <FormControlLabel control={<Switch size="small" checked={faithfulOn} onChange={(e) => setFaithfulOn(e.target.checked)} />} label="使用原圖像素" />
+                          <FormControlLabel control={<Switch size="small" checked={faithfulOn} onChange={(e) => setFaithfulOn(e.target.checked)} />} label="原圖像素" />
                           <FormControlLabel control={<Switch size="small" checked={showAi && faithfulOn} disabled={!faithfulOn} onChange={(e) => { setShowAi(e.target.checked); }} />} label="標示 AI 補全" />
                         </Stack>
                         {faithfulOn && (fr.stats.layers.some((x) => x.warn) || fr.stats.accuracy < 90) && (

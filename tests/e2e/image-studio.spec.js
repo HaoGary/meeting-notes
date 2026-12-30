@@ -1,6 +1,9 @@
 import { test, expect } from '@playwright/test';
 import { login, trackErrors } from './helpers';
 
+// 成果預覽的「資訊／編輯」分頁（預設編輯）
+const tab = (page, name) => page.getByRole('group', { name: '面板內容' }).getByRole('button', { name, exact: true }).click();
+
 // AI 圖像工作室（預覽模式：不連線 Higgsfield，回傳示範圖）
 const png1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
@@ -26,7 +29,9 @@ test('AI 圖像工作室：選單進入；文字生圖顯示預估費用、生�
   await page.getByRole('button', { name: '生成 2 張' }).click();
   await expect(page.getByTestId('is-canvas-image')).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(2);
+  await tab(page, '資訊');
   await expect(page.getByTestId('is-props')).toContainText('文字生圖');
+  await tab(page, '編輯');
   await expect(page.getByRole('button', { name: '延伸設計' })).toBeVisible(); // 模式名稱
   await expect(page.getByRole('button', { name: '圖層', exact: true })).toBeEnabled();
   // 用此圖延伸：加入角色參考圖並切到角色延伸
@@ -79,12 +84,16 @@ test('AI 圖像工作室：去背（生成結果與上傳的圖片皆可）、�
   // 上傳外部圖片到畫布 → 去背
   await page.locator('input[type=file]:not([multiple])').last().setInputFiles('tests/fixtures/logo.png');
   await expect(page.getByTestId('is-canvas-image')).toBeVisible();
+  await tab(page, '資訊');
   await expect(page.getByTestId('is-props')).toContainText('使用者上傳');
+  await tab(page, '編輯');
   await page.getByRole('button', { name: '去背', exact: true }).click();
   await expect(page.getByTestId('is-compare')).toBeVisible();
   await expect(page.getByTestId('is-compare').getByRole('img', { name: '原圖' })).toBeVisible();
   await expect(page.getByTestId('is-compare').getByRole('img', { name: '去背' })).toBeVisible();
+  await tab(page, '資訊');
   await expect(page.getByTestId('is-props')).toContainText('去背結果（透明 PNG）');
+  await tab(page, '編輯');
   await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(2);
   await expect(page.getByRole('button', { name: '去背', exact: true })).toBeDisabled(); // 去背結果不能再去背
   await page.getByRole('button', { name: '去背結果', exact: true }).click();
@@ -272,12 +281,16 @@ test('AI 圖像工作室：生成紀錄重新整理後仍在；可加星號保�
   await page.reload();
   await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(3);
   await page.getByTestId('is-history').getByRole('button').first().click();
+  await tab(page, '資訊');
   await expect(page.getByTestId('is-props')).toContainText('去背結果');
+  await tab(page, '編輯');
   await page.getByRole('button', { name: '與原圖對照' }).click();
   await expect(page.getByTestId('is-compare')).toBeVisible();
   // 加入最愛 → 重新整理後仍是最愛
   await page.getByTestId('is-history').getByRole('button').nth(1).click();
+  await tab(page, '資訊');
   await expect(page.getByTestId('is-props')).toContainText('Muse Image 2.0');
+  await tab(page, '編輯');
   await page.getByRole('button', { name: '加入最愛' }).click();
   await expect(page.getByRole('button', { name: '移除最愛' })).toHaveAttribute('aria-pressed', 'true');
   await page.reload();
@@ -791,9 +804,9 @@ test('AI 圖像工作室：智慧拆圖層 — 像素保真合成（看得到的
   const meta = JSON.parse(strFromU8(unzipSync(await readDownload(dz))['layers.json']));
   expect(meta.layers[0].ai_filled_ratio).toBeGreaterThan(0); // 背景被遮住處是 AI 補畫
   expect(meta.pixel_faithful).toBe(true);
-  // 關閉「使用原圖像素」：改顯示 AI 原始圖層
+  // 關閉「原圖像素」：改顯示 AI 原始圖層
   await page.getByLabel('標示 AI 補全').uncheck();
-  await page.getByLabel('使用原圖像素').uncheck();
+  await page.getByLabel('原圖像素').uncheck();
   await expect.poll(stackSrcs).toEqual(['data:', 'data:', 'data:', 'data:']);
   const [dz2] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '下載 ZIP' }).click()]);
   expect(JSON.parse(strFromU8(unzipSync(await readDownload(dz2))['layers.json'])).pixel_faithful).toBe(false);
@@ -919,6 +932,7 @@ test('AI 圖像工作室：成果預覽版面 — 圖片右上角最愛／刪除
   expect(del.y).toBeGreaterThan(fav.y + fav.height - 1); // 垂直排列
   expect(fav.width).toBeGreaterThanOrEqual(40);
   // 提示詞：預設收成 4 行，可展開、複製
+  await tab(page, '資訊');
   const prompt = page.getByTestId('is-prompt');
   await expect(prompt).toContainText('裂開月亮');
   await prompt.getByRole('button', { name: '展開全部' }).click();
@@ -1011,7 +1025,9 @@ test('AI 圖像工作室：點成果預覽的圖放大預覽（react-photo-view�
   await expect(viewer.locator('.PhotoView-Slider__Counter')).toHaveText('2 / 2');
   await page.keyboard.press('Escape');
   await expect(viewer).toHaveCount(0);
+  await tab(page, '資訊');
   await expect(page.getByTestId('is-prompt')).toContainText('第一張');
+  await tab(page, '編輯');
   // 鍵盤：「放大檢視」按鈕
   await page.getByRole('button', { name: '放大檢視這張圖' }).focus();
   await page.keyboard.press('Enter');
@@ -1021,32 +1037,47 @@ test('AI 圖像工作室：點成果預覽的圖放大預覽（react-photo-view�
   errors.assertNone();
 });
 
-test('AI 圖像工作室：成果預覽「資訊／編輯」分頁 — 有圖層預設編輯；圖層列只留眼睛與更多，其他操作收進選單', async ({ page }) => {
+test('AI 圖像工作室：成果預覽「資訊／編輯」分頁 — 預設編輯（操作按鈕與圖層）、資訊（提示詞與詳細資訊）；標題與分頁固定在上方；圖層列只留眼睛與更多', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 800 });
   await login(page, 'image-studio');
   await page.getByRole('button', { name: '文字生圖' }).click();
   await page.getByLabel('提示詞').fill('分頁測試');
   await page.getByRole('button', { name: /^生成/ }).click();
   await expect(page.getByTestId('is-saved-actions')).toBeVisible({ timeout: 15_000 });
   const tabs = page.getByRole('group', { name: '面板內容' });
-  // 沒有圖層：預設「資訊」，看得到提示詞與詳細資訊、看不到圖層
-  await expect(tabs.getByRole('button', { name: '資訊' })).toHaveAttribute('aria-pressed', 'true');
+  // 分頁在圖片上方
+  const tb = await tabs.boundingBox(); const fb = await page.getByTestId('is-canvas-frame').boundingBox();
+  expect(tb.y + tb.height).toBeLessThanOrEqual(fb.y);
+  // 預設「編輯」：延伸、去背、圖層、下載在這裡
+  await expect(tabs.getByRole('button', { name: '編輯' })).toHaveAttribute('aria-pressed', 'true');
+  for (const n of ['延伸', '去背', '圖層', '下載']) await expect(page.getByRole('button', { name: n, exact: true })).toBeVisible();
+  await expect(page.getByText('按「圖層」把這張圖拆成背景與各元素')).toBeVisible();
+  await expect(page.getByTestId('is-prompt')).toHaveCount(0);
+  // 「資訊」：提示詞與詳細資訊，沒有操作按鈕
+  await tabs.getByRole('button', { name: '資訊' }).click();
   await expect(page.getByTestId('is-prompt')).toContainText('分頁測試');
   await expect(page.getByTestId('is-props')).toBeVisible();
+  await expect(page.getByRole('button', { name: '延伸', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '去背', exact: true })).toHaveCount(0);
+  // 回到編輯 → 拆圖層
   await tabs.getByRole('button', { name: '編輯' }).click();
-  await expect(page.getByTestId('is-prompt')).toHaveCount(0);
-  await expect(page.getByText('按「圖層」把這張圖拆成背景與各元素')).toBeVisible();
-  await tabs.getByRole('button', { name: '資訊' }).click();
-  // 按「圖層」拆分 → 自動切到編輯
   await page.getByRole('button', { name: '圖層', exact: true }).click();
   const dlg = page.getByRole('dialog', { name: '拆分圖層' });
   await dlg.getByLabel('拆成幾層').click(); await page.getByRole('option', { name: '3 層' }).click();
   await dlg.getByRole('button', { name: '開始拆分' }).click();
-  await expect(tabs.getByRole('button', { name: '編輯' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('is-layers').locator('img')).toHaveCount(3, { timeout: 10_000 });
+  await expect(page.getByLabel('原圖像素')).toBeChecked();
+  // 標題與分頁固定：面板捲到底後位置不變
+  const panel = page.getByRole('region', { name: '成果預覽' });
+  const head = page.getByTestId('is-detail-head');
+  const before = await head.boundingBox();
+  const scrolled = await panel.evaluate((e) => { e.scrollTop = e.scrollHeight; return e.scrollTop; });
+  expect(scrolled).toBeGreaterThan(50);
+  await expect.poll(async () => Math.round((await head.boundingBox()).y)).toBe(Math.round(before.y));
+  await expect(tabs).toBeInViewport();
   // 每一列：拖拉把手＋眼睛＋更多，沒有其他圖示按鈕
   const row = page.getByTestId('is-layer-row').filter({ hasText: '圖層 2' });
   await expect(row.getByRole('button')).toHaveCount(3);
-  await expect(row.getByRole('button', { name: '隱藏圖層 2' })).toBeVisible();
   await expect(page.getByRole('button', { name: '重新命名圖層 2' })).toHaveCount(0);
   await row.getByRole('button', { name: '更多操作：圖層 2', exact: true }).click();
   const menu = page.getByRole('menu', { name: '圖層 2 的更多操作' });
@@ -1054,11 +1085,6 @@ test('AI 圖像工作室：成果預覽「資訊／編輯」分頁 — 有圖層
   const [dl] = await Promise.all([page.waitForEvent('download'), menu.getByRole('menuitem', { name: '下載' }).click()]);
   expect(dl.suggestedFilename()).toMatch(/\.png$/);
   await expect(menu).toBeHidden();
-  // 眼睛仍在列上可直接切換
   await row.getByRole('button', { name: '隱藏圖層 2' }).click();
   await expect(row.getByRole('button', { name: '顯示圖層 2' })).toBeVisible();
-  // 手動切回資訊，提示詞仍在
-  await tabs.getByRole('button', { name: '資訊' }).click();
-  await expect(page.getByTestId('is-prompt')).toContainText('分頁測試');
-  await expect(page.getByTestId('is-layers')).toHaveCount(0);
 });
