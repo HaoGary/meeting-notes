@@ -10,6 +10,7 @@ import { DateInput } from '../../components/common/pickers';
 import FileDropzone from '../../components/common/FileDropzone';
 import Field from '../../components/common/Field';
 import { CATEGORIES, CATEGORY, CURRENCIES, STATUS, isoDate, money } from './constants';
+import { refreshWallet } from '../wallet/wallet';
 
 const Grid2 = ({ children }) => <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>{children}</Box>;
 const numOrNull = (v) => (v === '' || v == null ? null : Number(v));
@@ -93,6 +94,37 @@ export function RecordDialog({ open, record, services, api, onClose, onSaved }) 
   );
 }
 
+// AI 點數計價：扣點＝美金成本 × 最新 USD 匯率 × 加成倍率（後端尚未啟用 AI 點數時不顯示）
+function WalletPricing({ api, open, rate }) {
+  const toast = useToast();
+  const [v, setV] = useState(null);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!open || !api.wallet) return;
+    setErr(''); api.wallet.summary().then((w) => setV({ markup: String(w.markup), lowBalance: String(w.lowBalance) })).catch(() => setV(null));
+  }, [open, api]);
+  if (!v) return null;
+  const m = Number(v.markup); const lb = Number(v.lowBalance);
+  const ok = v.markup !== '' && m >= 1 && m <= 3 && v.lowBalance !== '' && lb >= 0 && lb <= 10000;
+  const save = async () => {
+    setErr(''); setBusy(true);
+    try { await api.wallet.saveSettings({ markup: m, lowBalance: lb }); toast('已儲存 AI 點數計價'); refreshWallet(api); } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  };
+  return (
+    <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: 2 }}>
+      <Typography fontSize={14} fontWeight={650} color="text.primary">AI 點數計價</Typography>
+      <Typography fontSize={12.5} mt={0.25} mb={1.5}>AI 工具扣點＝美金成本 × 最新 USD 匯率{rate ? `（目前 ${rate}）` : ''} × 加成倍率，四捨五入到 NT$0.01。調整只影響之後送出的工作。</Typography>
+      {err && <Alert severity="error" sx={{ mb: 1.5 }}>{err}</Alert>}
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', sm: '1fr 1fr auto' }, gap: 1.5, alignItems: 'end' }}>
+        <Field label="加成倍率（1–3）"><TextField fullWidth value={v.markup} onChange={(e) => setV({ ...v, markup: e.target.value.replace(/[^\d.]/g, '') })} placeholder="例如 1.1" slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': '加成倍率' } }} /></Field>
+        <Field label="低餘額提醒（NT$）"><TextField fullWidth value={v.lowBalance} onChange={(e) => setV({ ...v, lowBalance: e.target.value.replace(/[^\d.]/g, '') })} placeholder="例如 20" slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': '低餘額提醒' } }} /></Field>
+        <Button variant="outlined" onClick={save} disabled={!ok || busy} sx={{ height: 40, gridColumn: { xs: '1 / -1', sm: 'auto' } }}>儲存</Button>
+      </Box>
+    </Box>
+  );
+}
+
 // ── 匯率 ─────────────────────────────────────────────
 export function RatesDialog({ open, api, onClose, onChanged }) {
   const toast = useToast();
@@ -134,6 +166,7 @@ export function RatesDialog({ open, api, onClose, onChanged }) {
             {rates && !rates.length && <TableRow><TableCell colSpan={5} sx={{ textAlign: 'center', color: 'text.disabled', py: 3 }}>尚未設定匯率</TableCell></TableRow>}
           </TableBody>
         </Table>
+        <WalletPricing api={api} open={open} rate={rates?.find((r) => r.currency === 'USD')?.rate} />
       </Stack>
     </AppDialog>
   );

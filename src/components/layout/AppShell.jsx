@@ -63,7 +63,7 @@ export const NAV = [
   ] },
 ];
 
-export default function AppShell({ page, onNavigate, badges = {}, user, permissions = [], onLogout, notifications, children }) {
+export default function AppShell({ page, onNavigate, badges = {}, user, permissions = [], onLogout, notifications, wallet, children }) {
   // 桌面（≥1200）：完整側邊選單，可手動收合
   // 平板（768–1199）：預設收合成圖示列，可展開
   // 手機（≤767）：漢堡選單＋抽屜式選單
@@ -154,6 +154,7 @@ export default function AppShell({ page, onNavigate, badges = {}, user, permissi
             </IconButton>
           </Tooltip>
           <Box flex={1} />
+          {wallet}
           {notifications}
           <Divider orientation="vertical" flexItem sx={{ my: 1.5, mx: 0.5 }} />
           <Stack direction="row" alignItems="center" gap={1.25} onClick={(e) => setUserEl(e.currentTarget)}

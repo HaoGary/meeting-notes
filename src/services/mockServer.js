@@ -13,6 +13,7 @@ let db = load();
 import { devFlags } from './devFlags';
 import { createFormsApi } from './mockForms';
 import { createCostsApi } from './mockCosts';
+import { createWalletApi } from './mockWallet';
 import { createCompetitorApi } from './mockCompetitor';
 import { createMarketApi } from './mockMarket';
 import { createNotionSyncApi } from './mockNotionSync';
@@ -218,7 +219,13 @@ export function createApi(getToken, { onUnauthorized } = {}) {
     if (u.mustChangePassword && !allowPending) throw new ApiError(403, '請先變更密碼後再繼續使用', { code: 'PASSWORD_CHANGE_REQUIRED' });
     return u;
   };
+  // AI 點數（預覽模式；圖轉向量、AI 圖像工作室扣點）
+  const { internal: walletOps, ...walletApi } = createWalletApi({
+    getDb: () => db, persist, me: () => me(), delay, ApiError, can: (u, key) => permsOf(u).has(key),
+    profileName: (id) => db.users.find((x) => x.id === id)?.name ?? null, users: () => db.users.filter((x) => !x.pendingInvite),
+  });
   return {
+    wallet: walletApi,
     // 目前登入者與其權限（前端只用來決定顯示，真正的檢查都在後端）
     async me() {
       await delay(120);
@@ -544,7 +551,7 @@ export function createApi(getToken, { onUnauthorized } = {}) {
       };
       const LABEL = { daily: '今日', monthly: '本月' };
       // 預留：JavaScript 單執行緒，檢查與寫入之間不會被其他請求插入（對應資料庫的加鎖）
-      const reserve = (u, images, usd) => {
+      const reserve = (u, images, usd, { defer = false } = {}) => {
         const cfg = limitsOf();
         if (images > 0 && cfg.maxPerRequest != null && images > cfg.maxPerRequest) throw new ApiError(429, `單次最多生成 ${cfg.maxPerRequest} 張`, { code: 'OVER_REQUEST' });
         const used = totals(u.id); let warn = false;
@@ -557,7 +564,11 @@ export function createApi(getToken, { onUnauthorized } = {}) {
           }
           if (lim > 0 && cur + add >= lim * (cfg.warnRatio ?? 0.8)) warn = true;
         }
-        return { warn };
+        // AI 點數：預扣；同步完成的工作立即結算（defer＝之後再結算或退回）
+        const ref = crypto.randomUUID();
+        walletOps.hold(u.id, 'image_studio', ref, usd);
+        const wallet = defer ? null : walletOps.settle('image_studio', ref);
+        return { warn, ref, wallet: wallet && { charged: wallet.charged, balance: wallet.balance } };
       };
       const checkTier = (input) => { const t = tierOf(input?.image_size ?? input?.resolution); if (t && !limitsOf().tiers.includes(t)) throw new ApiError(422, '這個解析度目前未開放，請改用其他解析度或洽系統管理者', { code: 'TIER_DISABLED' }); };
       // 參數指紋（與 Edge Function similarHash 相同組成）：模型＋參數（不含參考圖網址）＋角色與帶入張數、視角＋參考圖內容雜湊
@@ -765,11 +776,11 @@ export function createApi(getToken, { onUnauthorized } = {}) {
           };
           const urls = Array.from({ length: n }, (_, i) => png(i));
           const unit = limitsOf().prices?.google?.[image_size] ?? null;
-          reserve(u, 0, unit == null ? null : unit * 6);
+          const paid = reserve(u, 0, unit == null ? null : unit * 6);
           db.imageStudioUsage = [...(db.imageStudioUsage || []), { kind: 'generate', provider: 'google', model: 'google/gemini-nano-banana-3/layers', images: n, usd: unit == null ? 0 : unit * n, status: 'completed', at: Date.now(), userId: u.id }];
           const src = (db.imageStudioImages || []).find((x) => x.id === sourceId && x.userId === u.id);
           const saved = saveImages(u.id, { kind: 'layer', provider: 'google', model: 'google/gemini-nano-banana-3/layers', sourceId: src ? sourceId : null, input: { prompt: elements || null, split, layers, image_size, aspect_ratio, dedupe_key: dedupeKey } }, urls);
-          return { ok: true, layers: saved.map((x, i) => ({ index: i, id: x.id, url: x.url, run: x.run, createdAt: x.createdAt })), usd: unit == null ? null : String(unit * n), preview: true };
+          return { ok: true, layers: saved.map((x, i) => ({ index: i, id: x.id, url: x.url, run: x.run, createdAt: x.createdAt })), usd: unit == null ? null : String(unit * n), wallet: paid.wallet, preview: true };
         },
         async layers(sourceId) {
           await delay(80); const u = await guard();
@@ -852,16 +863,17 @@ export function createApi(getToken, { onUnauthorized } = {}) {
           const usd = est.estimate.usd == null ? null : Number(est.estimate.usd);
           // Nano Banana 3（Gemini）：同步回應，直接回傳圖片
           if (/^google\//.test(model)) {
-            const r = reserve(u, 1, usd);
+            const r = reserve(u, 1, usd, { defer: true });
             const rec = { kind: 'generate', provider: 'google', model, images: 1, usd: usd ?? 0, status: 'in_progress', at: Date.now(), userId: u.id, paramsHash, inputTokens: null, outputTokens: null };
             db.imageStudioUsage = [...(db.imageStudioUsage || []), rec];
             persist();
             await delay(900 + testDelay('google'));
-            if (testDelay('googleFail')) { rec.status = 'failed'; rec.usd = 0; persist(); throw new ApiError(502, 'Gemini 錯誤（測試）', { code: 'GEMINI_ERROR' }); }
+            if (testDelay('googleFail')) { rec.status = 'failed'; rec.usd = 0; walletOps.release('image_studio', r.ref); persist(); throw new ApiError(502, 'Gemini 錯誤（測試）', { code: 'GEMINI_ERROR' }); }
             const images = saveImages(u.id, { kind: 'generate', provider: 'google', model, mode: meta.mode, input: stripInput(input), characterId }, [demo(input)]);
             Object.assign(rec, { status: 'completed', usageId: images[0]?.run, durationMs: 900, inputTokens: 40 + 300 * charN, outputTokens: 1130, costSource: 'estimate' });
+            const paid = walletOps.settle('image_studio', r.ref);
             persist();
-            return ({ ok: true, requestId: null, status: 'completed', imageUrls: images.map((x) => x.url), images, usd: est.estimate.usd, warn: r.warn, preview: true });
+            return ({ ok: true, requestId: null, status: 'completed', imageUrls: images.map((x) => x.url), images, usd: est.estimate.usd, warn: r.warn, wallet: { charged: paid.charged, balance: paid.balance }, preview: true });
           }
           const images = Number(input?.series_amount) || 1;
           const r = reserve(u, images, usd);
@@ -869,7 +881,7 @@ export function createApi(getToken, { onUnauthorized } = {}) {
           // 使用紀錄（與正式版 image_studio_usage 相同概念，平台費用估算用）
           db.imageStudioUsage = [...(db.imageStudioUsage || []), { requestId, kind: 'generate', model, images, usd: usd ?? 0, status: 'queued', at: Date.now(), userId: u.id, paramsHash }];
           persist();
-          return ({ ok: true, requestId, status: 'queued', usd: est.estimate.usd, warn: r.warn, preview: true });
+          return ({ ok: true, requestId, status: 'queued', usd: est.estimate.usd, warn: r.warn, wallet: r.wallet, preview: true });
         },
         // ── 生成資源與成本控制 ──
         async limits() {
@@ -916,7 +928,7 @@ export function createApi(getToken, { onUnauthorized } = {}) {
           const r = reserve(u, 0, est);
           db.imageStudioUsage = [...(db.imageStudioUsage || []), { kind: 'upscale', provider: 'recraft', model: 'recraft/crisp-upscale', images: 1, usd: est ?? 0, status: 'completed', at: Date.now(), userId: u.id, costSource: 'actual' }];
           const [saved] = saveImages(u.id, { kind: 'upscale', provider: 'recraft', model: 'recraft/crisp-upscale', sourceId: imageId }, [src.url]);
-          return { ok: true, id: saved.id, url: saved.url, dataUrl: null, usd: est, costSource: 'actual', warn: r.warn, preview: true };
+          return { ok: true, id: saved.id, url: saved.url, dataUrl: null, usd: est, costSource: 'actual', warn: r.warn, wallet: r.wallet, preview: true };
         },
         async status(requestId) {
           await delay(100 + testDelay('status')); await guard();
@@ -936,13 +948,13 @@ export function createApi(getToken, { onUnauthorized } = {}) {
           await delay(600); const u = await guard();
           if (!imageUrl && !dataUrl) throw new ApiError(422, '沒有收到圖片', { code: 'NO_IMAGE' });
           const est = limitsOf().prices?.recraft?.remove_bg ?? null;
-          reserve(u, 0, est);
+          const paid = reserve(u, 0, est);
           db.imageStudioUsage = [...(db.imageStudioUsage || []), { kind: 'remove_bg', model: 'recraft/remove-background', images: 1, usd: est ?? 0, status: 'completed', at: Date.now(), userId: u.id, costSource: 'actual' }];
           persist();
           const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><circle cx="256" cy="256" r="128" fill="hsl(250,70%,55%)"/><text x="50%" y="488" font-size="20" text-anchor="middle" fill="#555">預覽模式去背示範</text></svg>';
           const src = (db.imageStudioImages || []).find((x) => x.id === sourceId && x.userId === u.id);
           const [saved] = saveImages(u.id, { kind: 'remove_bg', provider: 'recraft', model: 'recraft/remove-background', sourceId: src ? sourceId : null }, [`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`]);
-          return { ok: true, dataUrl: null, url: saved.url, id: saved.id, usd: '0.01', preview: true };
+          return { ok: true, dataUrl: null, url: saved.url, id: saved.id, usd: '0.01', wallet: paid.wallet, preview: true };
         },
         async reconcile() { await delay(50); await guard(); return { ok: true, checked: 0, updated: 0, preview: true }; },
         async cancel(requestId) {
@@ -978,11 +990,13 @@ export function createApi(getToken, { onUnauthorized } = {}) {
         if (!(width >= 256 && height >= 256 && width <= 4096 && height <= 4096 && width * height <= 16_000_000)) throw new ApiError(422, '圖片尺寸需在 256–4096 px 之間，且不超過 1,600 萬像素');
         const q = aiQuota(u);
         if (q.remaining <= 0) throw new ApiError(429, `今天的 AI 向量化次數已用完（每人每日 ${q.limit} 次），請明天再試，或改用本機引擎`, { code: 'QUOTA_EXCEEDED' });
+        const unit = db.costs?.services?.find((x) => x.id === 'recraft')?.unitPrice ?? 0.01;
+        const wallet = walletOps.charge(u.id, 'vectorize', unit, 10 / 1000); // Recraft：10 units＝US$0.01
         db.aiUsage = [...(db.aiUsage || []), { userId: u.id, at: Date.now() }];
         persist();
         const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`
           + `<rect width="${width}" height="${height}" fill="#eef2ff"/><path d="M${width * 0.2} ${height * 0.75}L${width * 0.5} ${height * 0.25}L${width * 0.8} ${height * 0.75}Z" fill="#4f46e5"/></svg>`;
-        return { svg, credits: 10, quota: aiQuota(u), simulated: true };
+        return { svg, credits: 10, quota: aiQuota(u), wallet, simulated: true };
       },
     },
 

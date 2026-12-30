@@ -48,7 +48,7 @@ export async function runAiVectorize(api, entry) {
   const { svg, stats } = finalizeSvg(res.svg, { procW: width, procH: height, origW: entry.width, origH: entry.height, keepViewBox: true });
   const t3 = performance.now();
   return {
-    svg, stats, engine: 'ai', simulated: !!res.simulated, quota: res.quota, credits: res.credits,
+    svg, stats, engine: 'ai', simulated: !!res.simulated, quota: res.quota, credits: res.credits, wallet: res.wallet ?? null,
     info: {}, width, height, scaled: width !== entry.width || height !== entry.height,
     timings: { preprocess: t1 - t0, trace: t2 - t1, optimize: t3 - t2, total: t3 - t0 },
   };

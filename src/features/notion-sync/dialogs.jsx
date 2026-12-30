@@ -11,7 +11,6 @@ import OpenInNew from '@mui/icons-material/OpenInNew';
 import Field from '../../components/common/Field';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
 import { fmtDateTime } from '../forms/format';
-import { useDevice } from '../../hooks/useDevice';
 import {
   DEFAULT_SCHEDULE, INTERVALS, RUN_RESULT, RUN_TRIGGER, TASK_STATUS, WEEKDAYS, folderUrl, parseDriveFolderUrl, parseNotionUrl,
   scheduleLabel, taskState, validateTask,
@@ -39,7 +38,6 @@ const scheduleKey = (s) => (s.type === 'interval' ? `i${s.minutes}` : s.type);
 
 // 新增／編輯：task 為 null 時是新增
 export function TaskDialog({ open, api, task, onClose, onSaved }) {
-  const { isMobile } = useDevice();
   const locked = !!task?.docId; // 已建立文件：不能更換頁面與資料夾
   const [v, setV] = useState({});
   const [notionInput, setNotionInput] = useState('');
@@ -109,7 +107,7 @@ export function TaskDialog({ open, api, task, onClose, onSaved }) {
 
   const s = v.schedule || DEFAULT_SCHEDULE;
   return (
-    <Dialog open={!!open} onClose={busy ? undefined : onClose} maxWidth="sm" fullWidth fullScreen={isMobile} disableEnforceFocus={checking === 'folder'} aria-labelledby="ns-task-title">
+    <Dialog open={!!open} onClose={busy ? undefined : onClose} maxWidth="sm" fullWidth disableEnforceFocus={checking === 'folder'} aria-labelledby="ns-task-title">
       <DialogTitle id="ns-task-title" sx={{ pr: 6, fontSize: 17 }}>
         {task ? '編輯同步任務' : '新增同步'}
         <IconButton aria-label="關閉" onClick={onClose} disabled={busy} sx={{ position: 'absolute', right: 10, top: 10 }}><CloseIcon fontSize="small" /></IconButton>
@@ -182,7 +180,6 @@ export function TaskDialog({ open, api, task, onClose, onSaved }) {
 
 // 任務詳細與執行紀錄
 export function TaskDetailDialog({ open, api, taskId, onClose, version }) {
-  const { isMobile } = useDevice();
   const [t, setT] = useState(null);
   const [error, setError] = useState(null);
   useEffect(() => {
@@ -204,7 +201,7 @@ export function TaskDetailDialog({ open, api, taskId, onClose, version }) {
     ['文件最後更新', t.lastChangedAt ? fmtDateTime(t.lastChangedAt) : '—'],
   ] : [];
   return (
-    <Dialog open={!!open} onClose={onClose} maxWidth="md" fullWidth fullScreen={isMobile} aria-labelledby="ns-detail-title">
+    <Dialog open={!!open} onClose={onClose} maxWidth="md" fullWidth aria-labelledby="ns-detail-title">
       <DialogTitle id="ns-detail-title" sx={{ pr: 6, fontSize: 17 }}>
         <Stack direction="row" gap={1} alignItems="center" flexWrap="wrap">{t?.name || '同步任務'}{t && <StateChip task={t} />}</Stack>
         <IconButton aria-label="關閉" onClick={onClose} sx={{ position: 'absolute', right: 10, top: 10 }}><CloseIcon fontSize="small" /></IconButton>

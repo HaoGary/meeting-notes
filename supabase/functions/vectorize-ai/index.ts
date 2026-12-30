@@ -5,6 +5,8 @@
 // - 權限：需要「AI 圖片向量化」（tools.vectorize_ai）
 // - 每日上限：以使用者身分呼叫 ai_vectorize_reserve() 預扣；Recraft 失敗時不計入
 // - 開啟零資料保留（zdr），結果以 b64_json 直接回傳，Recraft 不保存輸入與結果
+// - AI 點數：呼叫 Recraft 前依單價（平台費用的 Recraft 服務單價）預扣，成功依回傳扣點結算，失敗全額退回
+//   （wallet_hold／wallet_settle／wallet_release，見 migration 20270109090000_ai_wallet.sql）
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const CORS = {
@@ -55,6 +57,30 @@ function recraftErrorBase(status: number, text: string) {
   return new ApiError(502, `Recraft 服務暫時無法使用（HTTP ${status}），請稍後再試`, 'RECRAFT_ERROR');
 }
 
+// AI 點數
+const fmt = (n: unknown) => Number(n ?? 0).toFixed(2);
+async function walletHold(userId: string, ref: string) {
+  const { data: svc } = await admin.from('cost_services').select('unit_price').eq('id', 'recraft').limit(1);
+  const usd = Number(svc?.[0]?.unit_price) || null;
+  const { data, error } = await admin.rpc('wallet_hold', { p_user: userId, p_tool: 'vectorize', p_ref: ref, p_usd: usd });
+  if (error) {
+    if (error.code === 'PGRST202' || error.code === '42883') throw new ApiError(503, '資料庫尚未更新：請系統管理者在 Supabase SQL Editor 執行 20270109090000_ai_wallet.sql', 'DB_NOT_MIGRATED');
+    throw fromDb(error);
+  }
+  if (!data?.ok) throw new ApiError(402, `AI 點數不足（餘額 NT$${fmt(data?.balance)}，這次需要 NT$${fmt(data?.need)}），請洽管理員加值`, 'INSUFFICIENT_BALANCE');
+}
+async function walletSettle(ref: string, credits: unknown) {
+  // Recraft：US$1 = 1,000 API units
+  const usd = Number.isFinite(Number(credits)) && credits !== null ? Number(credits) / 1000 : null;
+  const { data, error } = await admin.rpc('wallet_settle', { p_tool: 'vectorize', p_ref: ref, p_usd: usd });
+  if (error) { console.error('wallet settle failed', error.code); return null; }
+  return data?.ok && data.charged != null ? { charged: Number(data.charged), balance: Number(data.balance) } : null;
+}
+async function walletRelease(ref: string) {
+  const { error } = await admin.rpc('wallet_release', { p_tool: 'vectorize', p_ref: ref });
+  if (error) console.error('wallet release failed', error.code);
+}
+
 const decodeB64 = (b64: string) => new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
 
 Deno.serve(async (req) => {
@@ -83,6 +109,7 @@ Deno.serve(async (req) => {
     const { data: reserve, error: resErr } = await asUser.rpc('ai_vectorize_reserve', { p_width: width, p_height: height, p_bytes: file.size });
     if (resErr) throw fromDb(resErr);
     usageId = reserve.id;
+    await walletHold(auth.user.id, usageId!);
 
     const body = new FormData();
     body.append('file', file, file.name || 'image');
@@ -104,12 +131,16 @@ Deno.serve(async (req) => {
     if (!/<svg[\s>]/i.test(svg)) throw new ApiError(502, 'Recraft 沒有回傳 SVG', 'RECRAFT_FORMAT');
 
     await admin.rpc('ai_vectorize_finish', { p_id: usageId, p_status: 'success', p_credits: out.credits ?? null, p_error: null });
+    const charged = await walletSettle(usageId!, out.credits ?? null);
     usageId = null;
-    return json(200, { svg, credits: out.credits ?? null, quota: { limit: reserve.limit, used: reserve.used, remaining: reserve.remaining } });
+    return json(200, { svg, credits: out.credits ?? null, quota: { limit: reserve.limit, used: reserve.used, remaining: reserve.remaining }, wallet: charged });
   } catch (e) {
     const err = e instanceof ApiError ? e : new ApiError(500, '伺服器錯誤，請稍後再試', 'INTERNAL');
     if (!(e instanceof ApiError)) console.error(e);
-    if (usageId) await admin.rpc('ai_vectorize_finish', { p_id: usageId, p_status: 'failed', p_credits: null, p_error: `${err.code}: ${err.message}${err.detail ? ` | ${err.detail}` : ''}` });
+    if (usageId) {
+      await admin.rpc('ai_vectorize_finish', { p_id: usageId, p_status: 'failed', p_credits: null, p_error: `${err.code}: ${err.message}${err.detail ? ` | ${err.detail}` : ''}` });
+      await walletRelease(usageId);
+    }
     return json(err.status, { error: { message: err.message, code: err.code } });
   }
 });

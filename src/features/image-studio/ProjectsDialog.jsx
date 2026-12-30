@@ -2,7 +2,7 @@
 // 加入的同事需有「使用 AI 圖像工作室」權限（伺服器同樣檢查）
 import { useEffect, useState } from 'react';
 import {
-  Autocomplete, Avatar, Box, Button, Chip, CircularProgress, Dialog, DialogContent, IconButton, MenuItem, Select, Stack, TextField, Typography, useMediaQuery,
+  Autocomplete, Avatar, Box, Button, Chip, CircularProgress, Dialog, DialogContent, IconButton, MenuItem, Select, Stack, TextField, Typography,
 } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import { ConfirmDialog } from '../../components/common/ui';
@@ -22,7 +22,6 @@ export default function ProjectsDialog({ open, onClose, api, toast, onChanged, c
   const [add, setAdd] = useState({ person: null, role: 'viewer' });
   const [busy, setBusy] = useState('');
   const [confirm, setConfirm] = useState(null); // { kind: 'delete'|'leave' }
-  const full = useMediaQuery((t) => t.breakpoints.down('sm'));
   const project = projects?.find((p) => p.id === sel) || null;
   const owner = project?.role === 'owner';
 
@@ -66,7 +65,7 @@ export default function ProjectsDialog({ open, onClose, api, toast, onChanged, c
 
   return (
     <>
-      <Dialog open={open} onClose={onClose} fullWidth maxWidth="md" fullScreen={full} aria-labelledby="is-proj-title" PaperProps={{ sx: full ? { borderRadius: 0 } : undefined }}>
+      <Dialog open={open} onClose={onClose} fullWidth maxWidth="md" aria-labelledby="is-proj-title">
         <Stack direction="row" alignItems="center" sx={{ px: 2.5, pt: 2, pb: 1 }}>
           <Typography id="is-proj-title" fontSize={17} fontWeight={650} sx={{ mr: 'auto' }}>專案與分享</Typography>
           <IconButton aria-label="關閉專案與分享" onClick={onClose} sx={{ mr: -1 }}><CloseIcon fontSize="small" /></IconButton>

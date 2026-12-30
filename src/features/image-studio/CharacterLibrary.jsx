@@ -3,7 +3,7 @@
 // - 權限：檢視者只能使用；編輯者、擁有者可修改；更換基準圖需確認（伺服器回 CONFIRM_BASE）
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Box, Button, Chip, CircularProgress, Collapse, Dialog, DialogActions, DialogContent, IconButton, InputBase, MenuItem, Select, Skeleton, Stack, TextField, Tooltip, Typography, useMediaQuery,
+  Box, Button, Chip, CircularProgress, Collapse, Dialog, DialogActions, DialogContent, IconButton, InputBase, MenuItem, Select, Skeleton, Stack, TextField, Tooltip, Typography,
 } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import { AppDialog, ConfirmDialog } from '../../components/common/ui';
@@ -22,6 +22,7 @@ import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import { LOCK_ITEMS, DEFAULT_LOCKS, FREE_CHANGES, lockedCount, prepareImage } from './models';
 import { colorsFromUrl } from './palette';
 import ImagePreview from './ImagePreview';
+import { notifyWallet } from '../wallet/wallet';
 
 const FIELD_LABEL = { face: '五官', hair: '髮型', proportions: '比例', silhouette: '輪廓', palette: '配色', materials: '材質', style: '畫風', outfit: '服裝', accessories: '配件' };
 export const VIEW_LABEL = { front: '正面', side: '側面', back: '背面', other: '其他' };
@@ -31,7 +32,6 @@ const checker = { backgroundColor: '#f4f4f5', backgroundImage: 'linear-gradient(
 export function CharacterLibraryDialog({ open, onClose, characters, loading, projects, selectedId, onPick, onEdit, onNew, onFavorite, onProjects }) {
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState('all');
-  const full = useMediaQuery((t) => t.breakpoints.down('sm'));
   const list = useMemo(() => (characters || []).filter((c) => {
     if (filter === 'fav' && !c.favorite) return false;
     if (filter === 'mine' && c.projectId) return false;
@@ -41,7 +41,7 @@ export function CharacterLibraryDialog({ open, onClose, characters, loading, pro
   }), [characters, q, filter]);
   const projectName = (id) => projects.find((p) => p.id === id)?.name;
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="md" fullScreen={full} aria-labelledby="is-lib-title" PaperProps={{ sx: full ? { borderRadius: 0 } : undefined }}>
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="md" aria-labelledby="is-lib-title">
       <Stack direction="row" alignItems="center" gap={1} sx={{ px: 2.5, pt: 2, pb: 1 }}>
         <Typography id="is-lib-title" fontSize={17} fontWeight={650} sx={{ mr: 'auto' }}>角色庫</Typography>
         <Button size="small" color="inherit" startIcon={<FolderSharedOutlined />} onClick={onProjects} sx={{ color: 'text.secondary' }}>專案與分享</Button>
@@ -112,7 +112,6 @@ export function CharacterEditorDialog({ open, initial, api, projects, toast, onC
   const [advanced, setAdvanced] = useState(false);
   const [previewIdx, setPreviewIdx] = useState(null); // 放大預覽：0＝基準圖，其後為設定圖
   const baseInput = useRef(null); const refInput = useRef(null);
-  const full = useMediaQuery((t) => t.breakpoints.down('sm'));
   const readOnly = !!initial?.id && initial.canEdit === false;
   const isNew = !form.id;
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
@@ -124,6 +123,7 @@ export function CharacterEditorDialog({ open, initial, api, projects, toast, onC
     setBusy('analyze'); setAnalysis(null);
     try {
       const r = await api.imageStudio.characterAnalyze(url.startsWith('data:') ? { dataUrl: url } : { imageUrl: url });
+      if (!r.cached) notifyWallet();
       setForm((f) => ({ ...f, name: f.name || r.name || '', category: f.category || r.category || '', features: { ...f.features, ...r.features, colors: f.features.colors }, analysisSha256: r.sha256 || null }));
       setAnalysis({ cached: r.cached, usd: r.usd });
     } catch (e) { setAnalysis({ error: e.message }); if (!auto) toast(`AI 分析失敗：${e.message}`, 'error'); } finally { setBusy(''); }
@@ -181,7 +181,7 @@ export function CharacterEditorDialog({ open, initial, api, projects, toast, onC
   const canDelete = !isNew && (initial?.role === 'owner' || projects.find((p) => p.id === initial?.projectId)?.role === 'owner');
   return (
     <>
-      <Dialog open={open} onClose={busy ? undefined : onClose} disableEscapeKeyDown={previewIdx !== null} disableEnforceFocus={previewIdx !== null} fullWidth maxWidth="md" fullScreen={full} aria-labelledby="is-char-title" PaperProps={{ sx: full ? { borderRadius: 0 } : undefined }}>
+      <Dialog open={open} onClose={busy ? undefined : onClose} disableEscapeKeyDown={previewIdx !== null} disableEnforceFocus={previewIdx !== null} fullWidth maxWidth="md" aria-labelledby="is-char-title">
         <Stack direction="row" alignItems="center" gap={1} sx={{ px: 2.5, pt: 2, pb: 1 }}>
           <Typography id="is-char-title" fontSize={17} fontWeight={650} sx={{ mr: 'auto' }}>{isNew ? '新增角色' : readOnly ? form.name : `編輯「${form.name || '角色'}」`}</Typography>
           {readOnly && <Chip size="small" label="檢視者：只能使用" />}

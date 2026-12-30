@@ -620,6 +620,16 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
       };
     })(),
 
+    // ── AI 點數（1 點＝NT$1；RPC 見 migration 20270109090000_ai_wallet.sql） ──
+    wallet: {
+      async summary() { return rpc('my_wallet'); },
+      async ledger({ userId = null, before = null, limit = 30 } = {}) { return rpc('wallet_ledger', { p_user: userId, p_before: before, p_limit: limit }); },
+      async adminList() { return rpc('wallet_admin_list'); },
+      async topup(userId, amount, note) { return rpc('wallet_topup', { p_user: userId, p_amount: amount, p_note: note || null }); },
+      async adjust(userId, amount, note) { return rpc('wallet_adjust', { p_user: userId, p_amount: amount, p_note: note }); },
+      async saveSettings({ markup, lowBalance }) { return rpc('wallet_settings_save', { p_markup: markup, p_low_balance: lowBalance }); },
+    },
+
     // ── AI 圖片向量化（Recraft，經 Edge Function vectorize-ai） ──
     vectorizeAi: {
       async quota() { return rpc('ai_vectorize_quota'); },

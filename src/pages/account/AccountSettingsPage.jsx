@@ -11,6 +11,8 @@ import { AppDialog, UserAvatar, fmtRel, useToast, ConfirmDialog } from '../../co
 import { useForm } from '../../hooks/useForm';
 import { changePasswordSchema, profileSchema } from '../../utils/validators';
 import { Field, PasswordChecklist, PasswordField } from '../../components/auth/AuthForm';
+import WalletLedger from '../../features/wallet/WalletLedger';
+import { useWallet, fmtTwd, fmtLastDay } from '../../features/wallet/wallet';
 
 function Section({ title, desc, children }) {
   return (
@@ -184,7 +186,34 @@ function SessionsSection({ api, refreshKey }) {
   );
 }
 
-export default function AccountSettingsPage({ api, user, onUpdated }) {
+// AI 點數：餘額摘要與明細（後端尚未啟用時不顯示）
+function WalletSection({ api }) {
+  const { data, unavailable } = useWallet(api);
+  if (unavailable) return null;
+  const stat = (label, value, color) => (
+    <Box sx={{ minWidth: 120 }}>
+      <Typography fontSize={12.5} color="text.secondary">{label}</Typography>
+      <Typography fontSize={18} fontWeight={650} sx={{ fontVariantNumeric: 'tabular-nums', color }}>{value}</Typography>
+    </Box>
+  );
+  return (
+    <Box id="wallet">
+      <Section title="AI 點數" desc="使用圖轉向量、AI 圖像工作室等 AI 工具會扣點（1 點＝NT$1）；送出時先預扣，完成後依實際費用多退少補，失敗全額退回。每筆加值效期 1 個月，未用完到期失效、不退款。">
+        {data && (
+          <Stack direction="row" flexWrap="wrap" columnGap={4} rowGap={1.5} mb={2.5}>
+            {stat('可用點數', fmtTwd(data.balance), data.balance < (data.lowBalance ?? 20) ? 'warning.dark' : 'text.primary')}
+            {data.held > 0 && stat('處理中預扣', fmtTwd(data.held))}
+            {data.debt > 0 && stat('欠款', fmtTwd(data.debt), 'error.main')}
+            {data.nextExpiry && stat(`${fmtLastDay(data.nextExpiry.at)} 後到期`, fmtTwd(data.nextExpiry.amount))}
+          </Stack>
+        )}
+        <WalletLedger api={api} refreshKey={data?.balance} />
+      </Section>
+    </Box>
+  );
+}
+
+export default function AccountSettingsPage({ api, user, onUpdated, showWallet = false }) {
   const [refreshKey, setRefreshKey] = useState(0);
   return (
     <Box sx={{ flex: 1, overflow: 'auto' }}>
@@ -193,6 +222,7 @@ export default function AccountSettingsPage({ api, user, onUpdated }) {
         <ProfileSection api={api} user={user} onUpdated={onUpdated} />
         <PasswordSection api={api} onChanged={() => setRefreshKey((k) => k + 1)} />
         <SessionsSection api={api} refreshKey={refreshKey} />
+        {showWallet && <WalletSection api={api} />}
       </Stack>
     </Box>
   );

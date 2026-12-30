@@ -4,7 +4,8 @@ import { Alert, Box, Button, Divider, InputBase, LinearProgress, Stack, Typograp
 import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import CloudUploadOutlined from '@mui/icons-material/CloudUploadOutlined';
 
-export default function AiPanel({ quota, busy, done, onRun, onSetLimit, image, aiSize }) {
+// costTwd：每次扣的 AI 點數（台幣；AI 點數未啟用時為 null，不顯示）
+export default function AiPanel({ quota, busy, done, onRun, onSetLimit, image, aiSize, costTwd = null }) {
   const [editing, setEditing] = useState(false);
   const [limit, setLimit] = useState('');
   const [saving, setSaving] = useState(false);
@@ -74,6 +75,9 @@ export default function AiPanel({ quota, busy, done, onRun, onSetLimit, image, a
         <Button fullWidth variant="contained" size="large" startIcon={<AutoAwesomeOutlined />} disabled={!image || busy || done || !quota || remaining <= 0} onClick={onRun}>
           {done ? '已完成 AI 轉換' : busy ? '轉換中…' : 'AI 轉換（使用 1 次）'}
         </Button>
+        {costTwd != null && (
+          <Typography fontSize={12} color="text.secondary" mt={0.75} data-testid="ai-cost">{`每次約扣 NT$${costTwd.toFixed(2)} AI 點數（失敗全額退回）`}</Typography>
+        )}
         {aiSize && (
           <Typography fontSize={12} color="text.disabled" mt={0.75}>
             {`以 ${aiSize.width}×${aiSize.height} 送出${aiSize.scaled ? '，輸出維持原圖尺寸' : ''}`}

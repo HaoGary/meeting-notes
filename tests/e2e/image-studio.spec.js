@@ -19,13 +19,13 @@ test('AI 圖像工作室：選單進入；文字生圖顯示預估費用、生�
   // 上傳參考圖後可預估
   await page.locator('input[type=file][multiple]').setInputFiles({ name: 'fox.png', mimeType: 'image/png', buffer: png1 });
   await expect(page.getByRole('img', { name: '角色參考圖' })).toHaveCount(1);
-  await expect(page.getByTestId('is-estimate')).toContainText('預估 US$0.010');
+  await expect(page.getByTestId('is-estimate')).toContainText('預估 NT$0.36');
   // 文字生圖
   await page.getByRole('button', { name: '文字生圖' }).click();
   await expect(page.getByTestId('is-estimate')).toHaveText(''); // 尚未輸入提示詞：不顯示提示文字
   await page.getByLabel('提示詞').fill('一隻戴綠色圍巾的橘色狐狸');
   await page.getByLabel('生成數量').click(); await page.getByRole('option', { name: '2 張' }).click();
-  await expect(page.getByTestId('is-estimate')).toContainText('× 2 = US$0.020');
+  await expect(page.getByTestId('is-estimate')).toContainText('× 2 = NT$0.72');
   await page.getByRole('button', { name: '生成 2 張' }).click();
   await expect(page.getByTestId('is-canvas-image')).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(2);
@@ -62,18 +62,18 @@ test('AI 圖像工作室：模型選單有 Muse、Grok、Seedream、Kling、Recr
   await page.getByLabel('解析度').click();
   await expect(page.getByRole('option')).toHaveText(['草稿 1K', '標準 1.5K', '標準 2K']);
   await page.getByRole('option', { name: '2K' }).click();
-  await expect(page.getByTestId('is-estimate')).toContainText('US$0.108');
+  await expect(page.getByTestId('is-estimate')).toContainText('NT$3.87');
   // 切到 Muse：不支援 1.5K／2K 以外的值時改用預設；Muse 支援 2K，保留
   await page.getByLabel('AI 模型').click(); await page.getByRole('option', { name: 'Muse Image 2.0' }).click();
   await expect(page.getByLabel('解析度')).toHaveText('標準 2K');
-  await expect(page.getByTestId('is-estimate')).toContainText('US$0.010');
+  await expect(page.getByTestId('is-estimate')).toContainText('NT$0.36');
   // Grok：多一個「品質」
   await page.getByLabel('AI 模型').click(); await page.getByRole('option', { name: 'Grok Imagine 2.0' }).click();
   await expect(page.getByLabel('品質')).toHaveText('標準');
   await page.getByLabel('圖片比例').click();
   await expect(page.getByRole('option', { name: '2:1' })).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.getByTestId('is-estimate')).toContainText('US$0.040');
+  await expect(page.getByTestId('is-estimate')).toContainText('NT$1.43');
   errors.assertNone();
 });
 
@@ -123,11 +123,11 @@ test('AI 圖像工作室：Kling 2 張以上改為系列一次生成（預估為
   await page.getByLabel('解析度').click();
   await expect(page.getByRole('option')).toHaveText(['標準 2K', '高畫質 4K', '超高畫質 8K']);
   await page.keyboard.press('Escape');
-  await expect(page.getByTestId('is-estimate')).toContainText('預估 US$0.063');
+  await expect(page.getByTestId('is-estimate')).toContainText('預估 NT$2.26');
   await page.getByLabel('生成數量').click();
   await expect(page.getByRole('option')).toHaveText(['1 張', '2 張', '4 張']);
   await page.getByRole('option', { name: '4 張' }).click();
-  await expect(page.getByTestId('is-estimate')).toContainText('4 張・標準 2K・預估 US$0.252（系列一次生成）');
+  await expect(page.getByTestId('is-estimate')).toContainText('4 張・標準 2K・預估 NT$9.04（系列一次生成）');
   await page.getByRole('button', { name: '生成 4 張' }).click();
   await expect(page.getByTestId('is-canvas-image')).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(4);
@@ -150,7 +150,7 @@ test('AI 圖像工作室：生圖與去背會記入平台費用（Higgsfield 依
   await page.getByLabel('AI 模型').click(); await page.getByRole('option', { name: 'Kling Image 4.0' }).click();
   await page.getByLabel('提示詞').fill('海邊咖啡店');
   await page.getByLabel('生成數量').click(); await page.getByRole('option', { name: '4 張' }).click();
-  await expect(page.getByTestId('is-estimate')).toContainText('US$0.252');
+  await expect(page.getByTestId('is-estimate')).toContainText('NT$9.04');
   await page.getByRole('button', { name: '生成 4 張' }).click();
   await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(4, { timeout: 15_000 });
   await page.getByRole('button', { name: '去背', exact: true }).click();
@@ -187,7 +187,7 @@ test('AI 圖像工作室：Nano Banana 3（Gemini）同步生成，可選背景�
   await page.getByRole('option', { name: '2K' }).click();
   await page.getByLabel('背景').click(); await page.getByRole('option', { name: '透明', exact: true }).click();
   await expect(page.getByLabel('思考程度')).toHaveText('標準');
-  await expect(page.getByTestId('is-estimate')).toContainText('預估 US$0.050');
+  await expect(page.getByTestId('is-estimate')).toContainText('預估 NT$1.81');
   await page.getByLabel('生成數量').click(); await page.getByRole('option', { name: '2 張' }).click();
   await page.getByRole('button', { name: '生成 2 張' }).click();
   await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(2, { timeout: 15_000 });
@@ -228,9 +228,9 @@ test('AI 圖像工作室：預估回應順序顛倒時，顯示最後一次參�
   await page.getByLabel('解析度').click(); await page.getByRole('option', { name: '4K' }).click();
   await page.waitForTimeout(900); // 4K 的查詢已送出（很慢）
   await page.getByLabel('解析度').click(); await page.getByRole('option', { name: '2K' }).click();
-  await expect(page.getByTestId('is-estimate')).toContainText('US$0.063');
+  await expect(page.getByTestId('is-estimate')).toContainText('NT$2.26');
   await page.waitForTimeout(3000); // 4K 的舊回應回來
-  await expect(page.getByTestId('is-estimate')).toContainText('US$0.063');
+  await expect(page.getByTestId('is-estimate')).toContainText('NT$2.26');
   errors.assertNone();
 });
 
@@ -344,10 +344,10 @@ test('AI 圖像工作室：圖層拆分（預估費用、疊合預覽、個別�
   // 設定視窗：預估費用隨層數、解析度變動
   await page.getByRole('button', { name: '圖層', exact: true }).click();
   const dlg = page.getByRole('dialog', { name: '拆分圖層' });
-  await expect(dlg.getByTestId('is-layer-estimate')).toHaveText('預估 US$0.101–US$0.202（依實際層數，每層算一張圖）');
+  await expect(dlg.getByTestId('is-layer-estimate')).toHaveText('預估 NT$3.61–NT$7.23（依實際層數，每層算一張圖）');
   await dlg.getByLabel('拆成幾層').click(); await page.getByRole('option', { name: '4 層' }).click();
   await dlg.getByLabel('解析度').click(); await page.getByRole('option', { name: '2K' }).click();
-  await expect(dlg.getByTestId('is-layer-estimate')).toHaveText('預估 US$0.202（每層算一張圖）');
+  await expect(dlg.getByTestId('is-layer-estimate')).toHaveText('預估 NT$7.23（每層算一張圖）');
   // 角色拆件：4 層最多分離 2 個元素，超過時提示並不能送出
   await dlg.getByLabel('拆分方式').click(); await page.getByRole('option', { name: '角色拆件（背景＋本體＋配件）' }).click();
   await dlg.getByLabel('要分離的元素（選填）').fill('外套、法杖、特效');

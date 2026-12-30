@@ -9,6 +9,8 @@ import LoginPage from './pages/auth/LoginPage';
 import { deviceLabel } from './utils/device';
 import AppShell from './components/layout/AppShell';
 import NotificationBell from './components/layout/NotificationBell';
+import WalletChip from './features/wallet/WalletChip';
+import { resetWallet } from './features/wallet/wallet';
 import MeetingListPage from './pages/meetings/MeetingListPage';
 import { AppDialog, useToast } from './components/common/ui';
 // ── 依頁面分割程式碼：首頁（會議列表）與登入頁直接載入，其他頁面進入時才下載 ──
@@ -84,7 +86,7 @@ export default function App() {
 
   // ── Session ──
   const endSession = useCallback((nextNotice, keepRoute, prefill) => {
-    clearToken(); tokenRef.current = null; setTokenState(null); setMe(null); setUsers([]); setMeetings([]);
+    clearToken(); tokenRef.current = null; setTokenState(null); setMe(null); setUsers([]); setMeetings([]); resetWallet();
     pageRef.current = null;
     setNotice(nextNotice || null);
     const r = routeRef.current;
@@ -331,6 +333,7 @@ export default function App() {
 
   return (
     <AppShell page={route.page} onNavigate={(key) => navigate({ page: key })} user={currentUser} permissions={isSysAdmin ? [...me.permissions, '__sysadmin'] : me.permissions} onLogout={logout}
+      wallet={(can('tools.vectorize_ai') || can('ai.image_studio') || can('system.permissions')) && <WalletChip key={currentUser.id} api={api} onOpen={() => navigate({ page: 'account' })} />}
       notifications={<NotificationBell key={currentUser.id} api={api} onOpenMeeting={openMeeting} />}>
       <Suspense fallback={<PageLoading />}>
       {route.page === 'meetings' && (
@@ -346,7 +349,7 @@ export default function App() {
         ? <PermissionsPage key={currentUser.id + reloadKey} api={api} currentUser={currentUser} onChanged={() => { loadMe(); }} />
         : noAccess('權限管理'))}
       {route.page === 'accounts' && (can('system.accounts')
-        ? <AccountsPage key={currentUser.id + reloadKey} api={api} currentUser={currentUser} canSetRole={can('system.permissions')} />
+        ? <AccountsPage key={currentUser.id + reloadKey} api={api} currentUser={currentUser} canSetRole={can('system.permissions')} canWallet={can('ai.wallet_topup')} />
         : noAccess('帳號管理'))}
       {route.page === 'vectorize' && <VectorizePage api={api} canUseAi={can('tools.vectorize_ai')} />}
       {route.page === 'pixel-fix' && <PixelFixPage />}
@@ -389,7 +392,7 @@ export default function App() {
       {route.page === 'costs' && (isSysAdmin
         ? <CostsPage key={currentUser.id + reloadKey} api={api} />
         : noAccess('平台費用管理', '「平台費用管理」僅開放系統管理員使用，如需查看請聯絡系統管理員。'))}
-      {route.page === 'account' && <AccountSettingsPage key={currentUser.id} api={api} user={currentUser} onUpdated={() => { loadMe(); }} />}
+      {route.page === 'account' && <AccountSettingsPage key={currentUser.id} api={api} user={currentUser} onUpdated={() => { loadMe(); }} showWallet={can('tools.vectorize_ai') || can('ai.image_studio') || can('system.permissions')} />}
       </Suspense>
 
       {/* 新增會議對話框：第一次開啟時才下載，之後保留以維持關閉動畫 */}

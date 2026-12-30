@@ -46,12 +46,17 @@ let limitsCfg: any = structuredClone(DEFAULT_LIMITS);
 let reserveResult: ((c: Call) => any) | null = null;
 let quotaUsed: any = { user: {}, org: {} };
 let usageSeq = 0;
+let walletHold: ((c: Call) => any) | null = null;
 const baseRoutes = (): typeof routes => [
   [/^POST https:\/\/sb\.test\/rest\/v1\/image_studio_usage/, () => new Response(null, { status: 201 })],
   [/^PATCH https:\/\/sb\.test\/rest\/v1\/image_studio_usage/, () => new Response(null, { status: 204 })],
   [/^GET https:\/\/sb\.test\/rest\/v1\/app_settings/, () => j(200, limitsCfg ? [{ value: limitsCfg }] : [])],
   [/^POST https:\/\/sb\.test\/rest\/v1\/rpc\/image_studio_quota/, () => j(200, { used: quotaUsed, limits: limitsCfg })],
   [/^POST https:\/\/sb\.test\/rest\/v1\/rpc\/image_studio_reserve/, (c) => j(200, reserveResult ? reserveResult(c) : { ok: true, id: `usage-${++usageSeq}`, warn: false, used: {} })],
+  // AI 點數：預設餘額足夠；測試可改 walletHold
+  [/^POST https:\/\/sb\.test\/rest\/v1\/rpc\/wallet_hold/, (c) => j(200, walletHold ? walletHold(c) : { ok: true, id: 'hold-1', amount: 1.23, balance: 98.77 })],
+  [/^POST https:\/\/sb\.test\/rest\/v1\/rpc\/wallet_settle/, () => j(200, { ok: true, charged: 1.23, balance: 98.77 })],
+  [/^POST https:\/\/sb\.test\/rest\/v1\/rpc\/wallet_release/, () => j(200, { ok: true, balance: 100 })],
 ];
 
 let handler: (req: Request) => Promise<Response>;
@@ -62,7 +67,7 @@ await import('./index.ts');
 
 const call = (body: unknown, headers: Record<string, string> = { apikey: SERVICE }) =>
   handler(new Request('http://fn.test/functions/v1/image-studio', { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) }));
-const reset = (extra: typeof routes = []) => { calls = []; routes = [...extra, ...baseRoutes()]; limitsCfg = structuredClone(DEFAULT_LIMITS); reserveResult = null; quotaUsed = { user: {}, org: {} }; };
+const reset = (extra: typeof routes = []) => { calls = []; routes = [...extra, ...baseRoutes()]; limitsCfg = structuredClone(DEFAULT_LIMITS); reserveResult = null; walletHold = null; quotaUsed = { user: {}, org: {} }; };
 // 使用紀錄：送出前預留（RPC 的 p_row＋預估金額）合併之後的回寫（PATCH）
 const usageRows = () => {
   const rows: any[] = [];
@@ -1210,5 +1215,65 @@ Deno.test('資料庫尚未執行資源控制 SQL（找不到 RPC）：503 DB_NOT
   const b = await r.json();
   assertEquals([r.status, b.error.code], [503, 'DB_NOT_MIGRATED']);
   assertMatch(b.error.message, /20270108090000_image_studio_limits\.sql/);
+  assertEquals(interactions(), 0);
+});
+
+// ── AI 點數 ──
+const walletCalls = (name: string) => calls.filter((c) => c.url.includes(`/rpc/${name}`)).map((c) => c.body);
+Deno.test('AI 點數：送出前預扣（美金預估）、完成後依實際結算；點數不足 402 且不呼叫 AI、使用紀錄記為失敗', async () => {
+  const fake = fakeSupabase(); reset([...authRoutes().slice(0, 2), [/interactions$/, () => geminiOk()], ...fake.route]);
+  const b = await (await nbSubmit({}, { image_size: '2K' })).json();
+  assertEquals(walletCalls('wallet_hold').map((x) => [x.p_user, x.p_tool, x.p_usd]), [[USER, 'image_studio', 0.0504]]);
+  const ref = walletCalls('wallet_hold')[0].p_ref;
+  assertEquals(walletCalls('wallet_settle').map((x) => [x.p_tool, x.p_ref, x.p_usd]), [['image_studio', ref, 0.0504]]);
+  assertEquals(b.wallet, { charged: 1.23, balance: 98.77 });
+  // 點數不足
+  walletHold = () => ({ ok: false, code: 'INSUFFICIENT', balance: 0.5, need: 1.84 }); calls = [];
+  const r = await nbSubmit({}, { image_size: '2K' });
+  const e = await r.json();
+  assertEquals([r.status, e.error.code], [402, 'INSUFFICIENT_BALANCE']);
+  assertMatch(e.error.message, /AI 點數不足（餘額 NT\$0\.50，這次需要 NT\$1\.84）/);
+  assertEquals(interactions(), 0);
+  assertEquals(usageRows().at(-1).status, 'failed');
+  assertEquals(walletCalls('wallet_settle').length, 0);
+});
+
+Deno.test('AI 點數：AI 失敗時全額退回（release），不結算', async () => {
+  const fake = fakeSupabase(); reset([...authRoutes().slice(0, 2), [/interactions$/, () => j(500, { error: { message: 'boom' } })], ...fake.route]);
+  const r = await nbSubmit();
+  assertEquals(r.status, 502);
+  const ref = walletCalls('wallet_hold')[0].p_ref;
+  assertEquals(walletCalls('wallet_release').map((x) => [x.p_tool, x.p_ref]), [['image_studio', ref]]);
+  assertEquals(walletCalls('wallet_settle').length, 0);
+});
+
+Deno.test('AI 點數：Higgsfield 完成時結算（照預扣）、失敗或取消時退回；以服務金鑰測試不扣點數', async () => {
+  const RID = '55555555-5555-5555-5555-555555555555';
+  reset([
+    ...authRoutes().slice(0, 2),
+    [/^GET https:\/\/api\.higgsfield\.ai\/requests\/.+\/status$/, () => j(200, { status: 'failed', error: 'x' })],
+    [/^GET https:\/\/sb\.test\/rest\/v1\/image_studio_usage/, () => j(200, [{ id: 'usage-hf-1' }])],
+  ]);
+  await call({ action: 'status', requestId: RID }, asUser);
+  assertEquals(walletCalls('wallet_release').map((x) => x.p_ref), ['usage-hf-1']);
+  calls = [];
+  routes.unshift([/^GET https:\/\/api\.higgsfield\.ai\/requests\/.+\/status$/, () => j(200, { status: 'completed', images: [] })]);
+  await call({ action: 'status', requestId: RID }, asUser);
+  assertEquals(walletCalls('wallet_settle').map((x) => [x.p_ref, x.p_usd]), [['usage-hf-1', null]]);
+  // 服務金鑰（沒有使用者）：不預扣
+  const fake = fakeSupabase(); reset([[/interactions$/, () => geminiOk()], ...fake.route]);
+  await call({ action: 'submit', model: 'google/gemini-nano-banana-3', input: { prompt: 'x' }, idempotencyKey: 'svc-key-123' });
+  assertEquals(walletCalls('wallet_hold').length, 0);
+});
+
+Deno.test('AI 點數：資料庫尚未執行點數 SQL 時 503 DB_NOT_MIGRATED 並說明要執行的 SQL；美金匯率未設定時 503', async () => {
+  const fake = fakeSupabase();
+  reset([...authRoutes().slice(0, 2), [/\/rpc\/wallet_hold/, () => j(404, { code: 'PGRST202', message: 'not found' })], [/interactions$/, () => geminiOk()], ...fake.route]);
+  let b = await (await nbSubmit()).json();
+  assertEquals(b.error.code, 'DB_NOT_MIGRATED');
+  assertMatch(b.error.message, /20270109090000_ai_wallet\.sql/);
+  reset([...authRoutes().slice(0, 2), [/\/rpc\/wallet_hold/, () => j(400, { code: 'PT503', message: '尚未設定美金匯率，請管理員在「平台費用 › 匯率設定」新增', hint: 'NO_RATE' })], [/interactions$/, () => geminiOk()], ...fake.route]);
+  const r = await nbSubmit(); b = await r.json();
+  assertEquals([r.status, b.error.code], [503, 'NO_RATE']);
   assertEquals(interactions(), 0);
 });

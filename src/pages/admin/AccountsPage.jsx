@@ -14,6 +14,9 @@ import LockOpenOutlined from '@mui/icons-material/LockOpenOutlined';
 import LogoutOutlined from '@mui/icons-material/LogoutOutlined';
 import ForwardToInboxOutlined from '@mui/icons-material/ForwardToInboxOutlined';
 import ContentCopy from '@mui/icons-material/ContentCopy';
+import AccountBalanceWalletOutlined from '@mui/icons-material/AccountBalanceWalletOutlined';
+import { WalletManageDialog } from '../../features/wallet/WalletDialogs';
+import { fmtTwd } from '../../features/wallet/wallet';
 import PageHeader from '../../components/common/PageHeader';
 import TablePager, { DEFAULT_PAGE_SIZE, usePaged } from '../../components/common/TablePager';
 import { AppDialog, ConfirmDialog, StatusSwitch, UserAvatar, fmtRel, useToast } from '../../components/common/ui';
@@ -105,7 +108,7 @@ function TempPasswordDialog({ data, onClose }) {
   );
 }
 
-export default function AccountsPage({ api, currentUser, canSetRole }) {
+export default function AccountsPage({ api, currentUser, canSetRole, canWallet = false }) {
   const { isMobile } = useDevice();
   const toast = useToast();
   const [users, setUsers] = useState(null);
@@ -120,6 +123,10 @@ export default function AccountsPage({ api, currentUser, canSetRole }) {
   const [busy, setBusy] = useState(false);
   const [page, setPage] = useState(0);
   const [size, setSize] = useState(DEFAULT_PAGE_SIZE);
+  const [wallets, setWallets] = useState(null); // userId → 點數摘要（需「管理 AI 點數」；後端未啟用時為 null，不顯示欄位）
+  const [walletUser, setWalletUser] = useState(null);
+  const loadWallets = () => (canWallet ? api.wallet.adminList().then((l) => setWallets(Object.fromEntries(l.map((x) => [x.userId, x])))).catch(() => setWallets(null)) : null);
+  useEffect(() => { loadWallets(); }, [canWallet]); // eslint-disable-line
 
   const load = () => Promise.all([api.admin.listAccounts(), canSetRole ? api.admin.listRoles() : Promise.resolve(null)])
     .then(([u, r]) => { setUsers(u); setRoles(r || [...new Map(u.map((x) => [x.roleId, { id: x.roleId, name: x.roleName }])).values()]); })
@@ -194,6 +201,16 @@ export default function AccountsPage({ api, currentUser, canSetRole }) {
       </Tooltip>
     );
   };
+  const walletCell = (u) => {
+    const w = wallets?.[u.id];
+    const low = w && w.balance < (w.lowBalance ?? 20);
+    return (
+      <Button size="small" color="inherit" onClick={() => setWalletUser(u)} aria-label={`${u.name} 的 AI 點數 ${fmtTwd(w?.balance)}，加值或調整`}
+        sx={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600, fontSize: 13.5, px: 1, minWidth: 0, color: low ? 'warning.dark' : 'text.primary' }}>
+        {w ? fmtTwd(w.balance) : '—'}
+      </Button>
+    );
+  };
   const menuBtn = (u) => <IconButton size="small" aria-label={`${u.name} 更多操作`} onClick={(e) => setMenu({ el: e.currentTarget, u })}><MoreVert fontSize="small" /></IconButton>;
 
   return (
@@ -232,6 +249,7 @@ export default function AccountsPage({ api, currentUser, canSetRole }) {
                     <Typography fontSize={12.5} color="text.disabled">登入狀態</Typography><Box>{statusCell(u)}</Box>
                     <Typography fontSize={12.5} color="text.disabled">最後登入</Typography><Typography fontSize={13.5} color="text.secondary">{u.lastLoginAt ? fmtRel(u.lastLoginAt) : '尚未登入'}</Typography>
                     <Typography fontSize={12.5} color="text.disabled">帳號</Typography><Box>{activeCell(u)}</Box>
+                    {wallets && <><Typography fontSize={12.5} color="text.disabled">AI 點數</Typography><Box sx={{ ml: -1 }}>{walletCell(u)}</Box></>}
                   </Box>
                 </Box>
               ))}
@@ -247,22 +265,24 @@ export default function AccountsPage({ api, currentUser, canSetRole }) {
                   <TableCell sx={{ width: 210 }}>登入狀態</TableCell>
                   <TableCell sx={{ width: 190 }}>最後登入</TableCell>
                   <TableCell sx={{ width: 120 }}>帳號</TableCell>
+                  {wallets && <TableCell sx={{ width: 130, whiteSpace: 'nowrap' }}>AI 點數</TableCell>}
                   <TableCell sx={{ width: 72 }} />
                 </TableRow>
               </TableHead>
               <TableBody>
-                {!users && [0, 1, 2].map((i) => <TableRow key={i}>{[0, 1, 2, 3, 4, 5].map((j) => <TableCell key={j}><Skeleton /></TableCell>)}</TableRow>)}
+                {!users && [0, 1, 2].map((i) => <TableRow key={i}>{[0, 1, 2, 3, 4, 5, ...(wallets ? [6] : [])].map((j) => <TableCell key={j}><Skeleton /></TableCell>)}</TableRow>)}
                 {pageRows.map((u) => (
                   <TableRow key={u.id} hover sx={{ '& td': { opacity: u.active ? 1 : 0.55 }, '& td:last-child': { opacity: 1 }, '&:last-child td': { borderBottom: 0 } }}>
                     <TableCell>{userCell(u)}</TableCell>
                     <TableCell>{roleCell(u)}</TableCell>
                     <TableCell>{statusCell(u)}</TableCell>
                     <TableCell sx={{ color: 'text.secondary', whiteSpace: 'nowrap', fontSize: 14 }}>{u.lastLoginAt ? fmtRel(u.lastLoginAt) : '尚未登入'}</TableCell>
-                    <TableCell>{activeCell(u)}</TableCell>
+                    <TableCell sx={{ whiteSpace: 'nowrap' }}>{activeCell(u)}</TableCell>
+                    {wallets && <TableCell sx={{ whiteSpace: 'nowrap' }}>{walletCell(u)}</TableCell>}
                     <TableCell align="right">{menuBtn(u)}</TableCell>
                   </TableRow>
                 ))}
-                {users && !list.length && <TableRow><TableCell colSpan={6} sx={{ py: 6, textAlign: 'center', color: 'text.disabled' }}>沒有符合條件的帳號</TableCell></TableRow>}
+                {users && !list.length && <TableRow><TableCell colSpan={wallets ? 7 : 6} sx={{ py: 6, textAlign: 'center', color: 'text.disabled' }}>沒有符合條件的帳號</TableCell></TableRow>}
               </TableBody>
             </Table>
           </TableContainer>
@@ -274,6 +294,7 @@ export default function AccountsPage({ api, currentUser, canSetRole }) {
       <Menu anchorEl={menu?.el} open={!!menu} onClose={() => setMenu(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
         {menu && [
           <MenuItem key="edit" onClick={() => act('edit', menu.u)}><ListItemIcon><EditOutlined fontSize="small" /></ListItemIcon>編輯資料</MenuItem>,
+          wallets && <MenuItem key="wallet" onClick={() => { setWalletUser(menu.u); setMenu(null); }}><ListItemIcon><AccountBalanceWalletOutlined fontSize="small" /></ListItemIcon>AI 點數加值／調整</MenuItem>,
           menu.u.id !== currentUser.id && <MenuItem key="reset" onClick={() => act('reset', menu.u)}><ListItemIcon><LockResetOutlined fontSize="small" /></ListItemIcon>重設密碼</MenuItem>,
           menu.u.locked && <MenuItem key="unlock" onClick={() => { const u = menu.u; setMenu(null); run(() => api.admin.unlockAccount(u.id), `已解除「${u.name}」的鎖定`); }}><ListItemIcon><LockOpenOutlined fontSize="small" /></ListItemIcon>解除鎖定</MenuItem>,
           (menu.u.pendingInvite || !menu.u.emailVerified) && <MenuItem key="invite" onClick={() => { const u = menu.u; setMenu(null); run(() => api.admin.resendInvite(u.id), u.pendingInvite ? '已重新寄送邀請信' : '已重新寄送驗證信'); }}><ListItemIcon><ForwardToInboxOutlined fontSize="small" /></ListItemIcon>{menu.u.pendingInvite ? '重新寄送邀請信' : '重新寄送驗證信'}</MenuItem>,
@@ -311,6 +332,8 @@ export default function AccountsPage({ api, currentUser, canSetRole }) {
       </ConfirmDialog>
 
       <TempPasswordDialog data={temp} onClose={() => setTemp(null)} />
+      {wallets && <WalletManageDialog open={!!walletUser} onClose={() => setWalletUser(null)} api={api} user={walletUser} summary={walletUser && wallets[walletUser.id]}
+        currentUserId={currentUser.id} onSaved={(id, r) => setWallets((m) => ({ ...m, [id]: { ...m[id], ...r } }))} />}
     </Box>
   );
 }

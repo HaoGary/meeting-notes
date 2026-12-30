@@ -35,7 +35,7 @@ test('預設 1 張、草稿 1K；生成前顯示張數、解析度與預估；�
   await page.getByLabel('生成數量').click();
   await expect(page.getByRole('option')).toHaveText(['1 張', '2 張', '4 張']);
   await page.keyboard.press('Escape');
-  await expect(page.getByTestId('is-estimate')).toHaveText('1 張・草稿 1K・預估 US$0.034');
+  await expect(page.getByTestId('is-estimate')).toHaveText('1 張・草稿 1K・預估 NT$1.20');
   // 進階資源設定預設收合
   await expect(page.getByRole('dialog', { name: '進階資源設定' })).toHaveCount(0);
   await page.getByRole('button', { name: '資源', exact: true }).click();

@@ -18,6 +18,7 @@ import * as chars from './lib/characters.ts';
 import { isGoogle, SPECS, validateInput, validateLayerInput } from './lib/specs.ts';
 import { pendingRequestIds, TERMINAL, updateUsage } from './lib/usage.ts';
 import * as limits from './lib/limits.ts';
+import * as wallet from './lib/wallet.ts';
 import { BUCKET, signUrls, cleanupExpired, decodeDataUrl, deleteImage, downloadImage, findCachedUsage, findLayerRun, renameLayer, KEEP_DAYS, listHistory, listLayers, ownImage, saveHiggsfieldResult, saveImages, setPinned, sha256Hex, storageReport, storedInput } from './lib/history.ts';
 import * as higgsfield from './providers/higgsfield.ts';
 import * as gemini from './providers/gemini.ts';
@@ -38,6 +39,21 @@ const modeOf = (v: unknown) => (v === 'character' || v === 'text' ? v : null);
 const needUser = (userId: string | null) => { if (!userId) throw new ApiError(403, '生成紀錄需要以使用者身分登入', 'NEED_USER'); return userId; };
 const UUID = /^[0-9a-f-]{36}$/i;
 
+// 送出前：預留額度（張數上限）＋預扣 AI 點數；點數不足時把剛建立的使用紀錄標成失敗後擋下（不呼叫 AI）
+async function reserveAndHold(userId: string | null, images: number, usd: number | null, row: Record<string, unknown>) {
+  const r = await limits.reserve(userId, images, usd, row);
+  try { await wallet.hold(userId, r.id, usd); } catch (e) {
+    await limits.finish(r.id, { status: 'failed', est_usd: 0, error: (e as Error).message.slice(0, 300), finished_at: now() });
+    throw e;
+  }
+  return r;
+}
+// 失敗：使用紀錄記為失敗（金額 0）並全額退回預扣的點數
+async function fail(id: string | null, patch: Record<string, unknown>) {
+  await limits.finish(id, { ...patch, status: 'failed', est_usd: 0 });
+  await wallet.release(id);
+}
+
 // 送出前：先在資料庫預留額度（超過上限或預算直接擋下），取得使用紀錄 id，完成後回寫實際結果
 type SubmitCtx = { mode: string | null; userId: string | null; characterId: string | null; cfg: limits.Limits; paramsHash: string | null };
 const usageInput = (input: Record<string, unknown>, characterId: string | null) => ({ ...storedInput(input), ...(characterId ? { character_id: characterId } : {}) });
@@ -51,27 +67,28 @@ const hfRetryable = (e: unknown) => e instanceof ApiError && ['HF_NETWORK', 'HF_
 async function submitGoogle(model: string, input: Record<string, unknown>, ctx: SubmitCtx) {
   const { mode, userId, characterId, cfg } = ctx;
   const unit = limits.googleImageUsd(cfg, input.image_size);
-  const res = await limits.reserve(userId, 1, unit, { kind: 'generate', provider: 'google', model, images: 1, input: usageInput(input, characterId), mode, params_hash: ctx.paramsHash });
+  const res = await reserveAndHold(userId, 1, unit, { kind: 'generate', provider: 'google', model, images: 1, input: usageInput(input, characterId), mode, params_hash: ctx.paramsHash });
   const t0 = performance.now();
   let out; let retries = 0;
   try { ({ value: out, retries } = await limits.withRetry(() => gemini.generate(input), geminiRetryable, cfg.retry)); } catch (e) {
-    await limits.finish(res.id, { status: 'failed', est_usd: 0, error: (e as Error).message.slice(0, 300), finished_at: now(), duration_ms: elapsed(t0) });
+    await fail(res.id, { error: (e as Error).message.slice(0, 300), finished_at: now(), duration_ms: elapsed(t0) });
     throw e;
   }
   const tokens = limits.tokenUsage(out.usage);
   const base = { finished_at: now(), duration_ms: elapsed(t0), retries, input_tokens: tokens?.input ?? null, output_tokens: tokens?.output ?? null };
   if (!out.images.length) {
-    await limits.finish(res.id, { ...base, status: 'failed', est_usd: 0, error: '沒有回傳圖片' });
+    await fail(res.id, { ...base, error: '沒有回傳圖片' });
     throw new ApiError(502, 'Gemini 沒有回傳圖片（可能內容不符規範），請調整提示詞', 'GEMINI_NO_IMAGE');
   }
   const images = Math.min(out.images.length, 10);
   const usd = unit == null ? null : unit * images;
   await limits.finish(res.id, { ...base, status: 'completed', images, est_usd: usd, cost_source: 'estimate' });
+  const charged = await wallet.settle(res.id, usd);
   // 存進生成紀錄：成功時只回傳簽名網址（不再傳一次 base64）；失敗時回傳原圖 data URL
   const blobs = out.images.map(decodeDataUrl).filter((b) => !!b) as { bytes: Uint8Array; mime: string }[];
   const saved = await saveImages({ userId, usageId: res.id, kind: 'generate', provider: 'google', model, mode, input: storedInput(input), characterId }, blobs);
   const ok = saved.length === out.images.length;
-  return { ok: true, requestId: null, status: 'completed', imageUrls: ok ? saved.map((x) => x.url) : out.images, images: ok ? saved : [], usd: usd == null ? null : String(usd), warn: res.warn, tokens };
+  return { ok: true, requestId: null, status: 'completed', imageUrls: ok ? saved.map((x) => x.url) : out.images, images: ok ? saved : [], usd: usd == null ? null : String(usd), warn: res.warn, tokens, wallet: charged };
 }
 
 // Higgsfield：非同步；送出前先取得官方預估金額（不收費）作為額度預留與平台費用的估算依據
@@ -81,10 +98,10 @@ async function submitHiggsfield(model: string, input: Record<string, unknown>, i
   const usdNum = est.usd == null ? null : Number(est.usd);
   const usd = Number.isFinite(usdNum) ? usdNum : null;
   const images = Number(input.series_amount) || 1;
-  const res = await limits.reserve(userId, images, usd, { kind: 'generate', provider: 'higgsfield', model, images, input: usageInput(input, characterId), mode, params_hash: ctx.paramsHash });
+  const res = await reserveAndHold(userId, images, usd, { kind: 'generate', provider: 'higgsfield', model, images, input: usageInput(input, characterId), mode, params_hash: ctx.paramsHash });
   let sub; let retries = 0;
   try { ({ value: sub, retries } = await limits.withRetry(() => higgsfield.submit(model, input, idem), hfRetryable, cfg.retry)); } catch (e) {
-    await limits.finish(res.id, { status: 'failed', est_usd: 0, error: (e as Error).message.slice(0, 300), finished_at: now(), retries });
+    await fail(res.id, { error: (e as Error).message.slice(0, 300), finished_at: now(), retries });
     throw e;
   }
   await limits.finish(res.id, { request_id: sub.requestId, retries, status: TERMINAL.includes(sub.status) || sub.status === 'in_progress' ? sub.status : 'queued' });
@@ -120,6 +137,7 @@ async function finishAnalysis(id: string | null, cfg: limits.Limits, usage: any,
   const usd = limits.flashLiteUsd(cfg, tokens);
   await limits.finish(id, { status: 'completed', finished_at: now(), duration_ms: elapsed(t0), input, input_tokens: tokens?.input ?? null, output_tokens: tokens?.output ?? null,
     est_usd: usd, actual_usd: usd, cost_source: usd == null ? null : 'actual' });
+  await wallet.settle(id, usd ?? 0);
   return usd;
 }
 
@@ -133,11 +151,11 @@ async function analyzeLayers(body: Record<string, unknown>, userId: string | nul
   const stored = (hit?.input as any)?.result;
   if (stored?.elements) return { ok: true, cached: true, elements: stored.elements, background: stored.background ?? null, suggestion: gemini.suggestSplit(stored), usd: '0' };
   const cfg = await limits.loadLimits();
-  const r = await limits.reserve(userId, 0, null, { kind: 'generate', provider: 'google', model: ANALYZE_MODEL, images: 1, input: { source_sha256: sourceSha } });
+  const r = await reserveAndHold(userId, 0, null, { kind: 'generate', provider: 'google', model: ANALYZE_MODEL, images: 1, input: { source_sha256: sourceSha } });
   const t0 = performance.now();
   let res;
   try { res = await gemini.analyzeElements(source); } catch (e) {
-    await limits.finish(r.id, { status: 'failed', est_usd: 0, error: (e as Error).message.slice(0, 300), finished_at: now(), duration_ms: elapsed(t0) });
+    await fail(r.id, { error: (e as Error).message.slice(0, 300), finished_at: now(), duration_ms: elapsed(t0) });
     throw e;
   }
   const usd = await finishAnalysis(r.id, cfg, res.usage, t0, { source_sha256: sourceSha, result: res.result });
@@ -154,11 +172,11 @@ async function analyzeCharacter(body: Record<string, unknown>, userId: string) {
   const stored = (hit?.input as any)?.result;
   if (stored?.features) return { ok: true, cached: true, ...stored, sha256: sourceSha, usd: '0' };
   const cfg = await limits.loadLimits();
-  const r = await limits.reserve(userId, 0, null, { kind: 'generate', provider: 'google', model: CHARACTER_MODEL, images: 1, input: { source_sha256: sourceSha } });
+  const r = await reserveAndHold(userId, 0, null, { kind: 'generate', provider: 'google', model: CHARACTER_MODEL, images: 1, input: { source_sha256: sourceSha } });
   const t0 = performance.now();
   let res;
   try { res = await gemini.analyzeCharacter(source); } catch (e) {
-    await limits.finish(r.id, { status: 'failed', est_usd: 0, error: (e as Error).message.slice(0, 300), finished_at: now(), duration_ms: elapsed(t0) });
+    await fail(r.id, { error: (e as Error).message.slice(0, 300), finished_at: now(), duration_ms: elapsed(t0) });
     throw e;
   }
   const usd = await finishAnalysis(r.id, cfg, res.usage, t0, { source_sha256: sourceSha, result: res.result });
@@ -194,29 +212,30 @@ async function createLayers(body: Record<string, unknown>, userId: string | null
   const maxLayers = input.layers && input.layers !== 'auto' ? Number(input.layers) : 6;
   const logInput = { ...input, source_sha256: sourceSha, dedupe_key: dedupeKey };
   // 預留以最多層數估算（實際依回傳層數回寫）
-  const r = await limits.reserve(userId, 0, unit == null ? null : unit * maxLayers, { kind: 'generate', provider: 'google', model: LAYER_MODEL, images: 1, input: logInput });
+  const r = await reserveAndHold(userId, 0, unit == null ? null : unit * maxLayers, { kind: 'generate', provider: 'google', model: LAYER_MODEL, images: 1, input: logInput });
   const t0 = performance.now();
   let out;
   try { out = await gemini.decompose(source, input); } catch (e) {
-    await limits.finish(r.id, { status: 'failed', est_usd: 0, error: (e as Error).message.slice(0, 300), finished_at: now(), duration_ms: elapsed(t0) });
+    await fail(r.id, { error: (e as Error).message.slice(0, 300), finished_at: now(), duration_ms: elapsed(t0) });
     throw e;
   }
   const tokens = limits.tokenUsage(out.usage);
   const base = { finished_at: now(), duration_ms: elapsed(t0), input_tokens: tokens?.input ?? null, output_tokens: tokens?.output ?? null };
   if (!out.images.length) {
-    await limits.finish(r.id, { ...base, status: 'failed', est_usd: 0, error: '沒有回傳圖層' });
+    await fail(r.id, { ...base, error: '沒有回傳圖層' });
     throw new ApiError(502, 'Gemini 沒有回傳圖層（可能內容不符規範），請換一張圖或調整要分離的元素', 'GEMINI_NO_IMAGE');
   }
   const n = Math.min(out.images.length, 10);
   const usd = unit == null ? null : unit * out.images.length;
   await limits.finish(r.id, { ...base, status: 'completed', images: n, est_usd: usd, cost_source: 'estimate' });
+  const charged = await wallet.settle(r.id, usd);
   const usageId = r.id;
   const blobs = out.images.map(decodeDataUrl).filter((b) => !!b) as { bytes: Uint8Array; mime: string }[];
   const { elements, ...params } = input;
   const saved = await saveImages({ userId, usageId, kind: 'layer', provider: 'google', model: LAYER_MODEL, sourceId, input: { prompt: elements ?? null, ...params } }, blobs);
   const ok = saved.length === out.images.length;
   const run = usageId ?? crypto.randomUUID(); const createdAt = new Date().toISOString();
-  return { ok: true, layers: out.images.map((u, i) => ({ index: i, id: ok ? saved[i].id : null, url: ok ? saved[i].url : u, run, createdAt, name: null, category: null })), usd: usd == null ? null : String(usd) };
+  return { ok: true, layers: out.images.map((u, i) => ({ index: i, id: ok ? saved[i].id : null, url: ok ? saved[i].url : u, run, createdAt, name: null, category: null })), usd: usd == null ? null : String(usd), wallet: charged };
 }
 
 // 只驗證參數（參考圖以佔位網址代替，比對指紋時不含參考圖網址）
@@ -259,18 +278,19 @@ async function upscale(body: Record<string, unknown>, userId: string) {
   let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   const cfg = await limits.loadLimits();
   const est = limits.recraftUsd(cfg, 'upscale');
-  const r = await limits.reserve(userId, 0, est, { kind: 'upscale', provider: 'recraft', model: 'recraft/crisp-upscale', images: 1, input: { source_id: id } });
+  const r = await reserveAndHold(userId, 0, est, { kind: 'upscale', provider: 'recraft', model: 'recraft/crisp-upscale', images: 1, input: { source_id: id } });
   const t0 = performance.now();
   let out;
   try { out = await recraft.crispUpscale(`data:${type};base64,${btoa(bin)}`); } catch (e) {
-    await limits.finish(r.id, { status: 'failed', est_usd: 0, error: (e as Error).message.slice(0, 300), finished_at: now(), duration_ms: elapsed(t0) });
+    await fail(r.id, { error: (e as Error).message.slice(0, 300), finished_at: now(), duration_ms: elapsed(t0) });
     throw e;
   }
   const actual = recraft.creditsToUsd(out.credits);
   await limits.finish(r.id, { status: 'completed', finished_at: now(), duration_ms: elapsed(t0), est_usd: est, actual_usd: actual, cost_source: actual == null ? 'estimate' : 'actual' });
+  const charged = await wallet.settle(r.id, actual ?? est);
   const img = decodeDataUrl(out.dataUrl);
   const [saved] = img ? await saveImages({ userId, usageId: r.id, kind: 'upscale', provider: 'recraft', model: 'recraft/crisp-upscale', sourceId: id }, [img]) : [];
-  return { ok: true, id: saved?.id ?? null, url: saved?.url ?? null, dataUrl: saved ? null : out.dataUrl, usd: actual ?? est, costSource: actual == null ? 'estimate' : 'actual', warn: r.warn };
+  return { ok: true, id: saved?.id ?? null, url: saved?.url ?? null, dataUrl: saved ? null : out.dataUrl, usd: actual ?? est, costSource: actual == null ? 'estimate' : 'actual', warn: r.warn, wallet: charged };
 }
 
 async function handle(action: string, body: Record<string, unknown>, userId: string | null, canConfigure: () => Promise<boolean> = () => Promise.resolve(false)) {
@@ -340,22 +360,23 @@ async function handle(action: string, body: Record<string, unknown>, userId: str
       const source = recraft.bgSource(String(body.imageUrl || ''), String(body.dataUrl || ''));
       const cfg = await limits.loadLimits();
       const est = limits.recraftUsd(cfg, 'remove_bg');
-      const r = await limits.reserve(userId, 0, est, { kind: 'remove_bg', provider: 'recraft', model: 'recraft/remove-background', images: 1 });
+      const r = await reserveAndHold(userId, 0, est, { kind: 'remove_bg', provider: 'recraft', model: 'recraft/remove-background', images: 1 });
       const t0 = performance.now();
       let out;
       try { out = await recraft.removeBackground(source); } catch (e) {
-        await limits.finish(r.id, { status: 'failed', est_usd: 0, error: (e as Error).message.slice(0, 300), finished_at: now(), duration_ms: elapsed(t0) });
+        await fail(r.id, { error: (e as Error).message.slice(0, 300), finished_at: now(), duration_ms: elapsed(t0) });
         throw e;
       }
       const actual = recraft.creditsToUsd(out.credits);
       await limits.finish(r.id, { status: 'completed', finished_at: now(), duration_ms: elapsed(t0), est_usd: est, actual_usd: actual, cost_source: actual == null ? 'estimate' : 'actual' });
+      const charged = await wallet.settle(r.id, actual ?? est);
       const usageId = r.id;
       // 去背結果存進生成紀錄，並記下原圖（只接受自己的紀錄）
       const sid = String(body.sourceId || '');
       const sourceId = userId && UUID.test(sid) && (await ownImage(userId, sid)) ? sid : null;
       const blob = decodeDataUrl(out.dataUrl);
       const [saved] = blob ? await saveImages({ userId, usageId, kind: 'remove_bg', provider: 'recraft', model: 'recraft/remove-background', sourceId }, [blob]) : [];
-      return { ok: true, dataUrl: saved ? null : out.dataUrl, url: saved?.url ?? null, id: saved?.id ?? null, credits: out.credits, usd: String(actual ?? est ?? '') || null, warn: r.warn };
+      return { ok: true, dataUrl: saved ? null : out.dataUrl, url: saved?.url ?? null, id: saved?.id ?? null, credits: out.credits, usd: String(actual ?? est ?? '') || null, warn: r.warn, wallet: charged };
     }
     case 'reconcile': { // 使用者離開頁面時請求可能停在 queued／in_progress
       const ids = await pendingRequestIds(20);

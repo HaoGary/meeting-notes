@@ -216,7 +216,7 @@ export function NewProjectDialog({ open, api, defaults, aiEnabled, canBudget = t
   };
 
   return (
-    <Dialog open={!!open} onClose={busy ? undefined : onClose} maxWidth="md" fullWidth fullScreen={isMobile} aria-labelledby="ca-new-title">
+    <Dialog open={!!open} onClose={busy ? undefined : onClose} maxWidth="md" fullWidth aria-labelledby="ca-new-title">
       <DialogTitle id="ca-new-title" sx={{ pr: 6, fontSize: 17 }}>
         新增專案
         <IconButton aria-label="關閉" onClick={onClose} disabled={busy} sx={{ position: 'absolute', right: 10, top: 10 }}><CloseIcon fontSize="small" /></IconButton>

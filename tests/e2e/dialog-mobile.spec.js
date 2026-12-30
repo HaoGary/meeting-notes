@@ -85,3 +85,27 @@ test('登入裝置清單（手機）：長文字換行，不壓到登出按鈕',
   const btn = await item.getByRole('button', { name: /^登出 / }).boundingBox();
   expect(text.x + text.width).toBeLessThanOrEqual(btn.x);
 });
+
+// 設定類彈窗（手機）：與「資源設定」相同，四周留 12px，不再全螢幕
+const hasMargins = async (page, dlg) => {
+  const b = await dlg.boundingBox(); const vp = page.viewportSize();
+  expect(b.x).toBeGreaterThanOrEqual(12); expect(b.y).toBeGreaterThanOrEqual(12);
+  expect(vp.width - (b.x + b.width)).toBeGreaterThanOrEqual(12); expect(vp.height - (b.y + b.height)).toBeGreaterThanOrEqual(11);
+};
+test('手機版設定彈窗四周留間距：Notion 新增同步、競品新增分析專案、角色庫、專案與分享', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page, 'notion-sync');
+  await page.getByRole('button', { name: '新增同步' }).click();
+  await hasMargins(page, page.getByRole('dialog'));
+  await page.getByRole('dialog').getByRole('button', { name: '關閉' }).click();
+  await page.evaluate(() => { location.hash = '#competitor'; });
+  await page.getByRole('button', { name: '新增專案' }).first().click();
+  await hasMargins(page, page.getByRole('dialog'));
+  await page.getByRole('dialog').getByRole('button', { name: '關閉' }).click();
+  await page.evaluate(() => { location.hash = '#image-studio'; });
+  await page.getByRole('button', { name: '選擇角色' }).click();
+  const lib = page.getByRole('dialog', { name: '角色庫' });
+  await hasMargins(page, lib);
+  await lib.getByRole('button', { name: '專案與分享' }).click();
+  await hasMargins(page, page.getByRole('dialog', { name: '專案與分享' }));
+});

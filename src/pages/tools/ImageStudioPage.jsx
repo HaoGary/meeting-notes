@@ -58,12 +58,16 @@ import { AppDialog, ConfirmDialog, useToast } from '../../components/common/ui';
 import {
   MODELS, modelsFor, defaultOf, countOptions, tierOptions, tierOf, resolutionKey, defaultResolution, budgetStatus, TIER_LABEL, TIER_HINT, buildParams, planRequests, refProblem, ACTIONS, EXPRESSIONS, VIEWS, SCENES, FRAMINGS, STYLES, characterPrompt, textPrompt, prepareImage, shrinkDataUrl, newKey, LAYER_COUNTS, LAYER_SIZES, LAYER_SPLITS, splitElements, maxLayerElements, nearestRatio, layerCost, groupLayerRuns, LOCK_ITEMS, DEFAULT_LOCKS, lockConflicts, lockedCount,
 } from '../../features/image-studio/models';
+import { useWallet, walletData, usdToTwd, fmtTwd, notifyWallet } from '../../features/wallet/wallet';
 
 const TERMINAL = ['completed', 'failed', 'nsfw', 'canceled'];
 const STATUS_LABEL = { queued: '排隊中', in_progress: '生成中', completed: '完成', failed: '失敗', nsfw: '內容不符規範', canceled: '已取消', error: '錯誤' };
 const STATUS_COLOR = { completed: 'success', failed: 'error', nsfw: 'warning', canceled: 'default', error: 'error' };
 const POLL_MS = 3000; const MAX_WAIT_MS = 5 * 60 * 1000;
-const usd = (n) => `US$${Number(n).toFixed(3)}`;
+// 金額：AI 點數已啟用時顯示台幣扣點（美金 × 匯率 × 加成倍率），否則顯示美金
+const usd = (n) => { const t = usdToTwd(n, walletData()); return t != null ? fmtTwd(t) : `US$${Number(n).toFixed(3)}`; };
+// n 個請求各自扣點（每次四捨五入後再相加，與實際預扣相同）
+const usdTimes = (n, k) => { const t = usdToTwd(n, walletData()); return t != null ? fmtTwd(Math.round(t * k * 100) / 100) : `US$${(Number(n) * k).toFixed(3)}`; };
 // 已保存的圖：以紀錄 ID 從本機快取讀取（簽名網址每次不同，瀏覽器快取用不上）；thumb＝縮圖最長邊；讀取中顯示骨架
 // placeholderThumb：原圖還沒好時先顯示作品牆已有的縮圖（不會出現空白骨架）
 function CachedImg({ cacheId, thumb = 0, placeholderThumb = 0, src, sx, ...rest }) {
@@ -153,7 +157,7 @@ function expandImages(job, urls, totalUsd, saved = []) {
 }
 const modelLabel = (endpoint) => (endpoint === 'recraft/remove-background' ? 'Recraft 去背' : endpoint === 'recraft/crisp-upscale' ? 'Recraft 放大'
   : MODELS.find((m) => Object.values(m.endpoints).includes(endpoint) || Object.values(m.series || {}).includes(endpoint))?.label || endpoint);
-const priceTip = (p) => (Number.isFinite(p) ? `・預估 US$${p.toFixed(3)}／次` : '');
+const priceTip = (p) => (Number.isFinite(p) ? `・預估 ${usd(p)}／次` : '');
 // 內容雜湊（SHA-256，十六進位）：參考圖去重、比對相同參數
 const sha256Text = async (text) => {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
@@ -169,6 +173,7 @@ const isPending = (j) => j.requestId && !TERMINAL.includes(j.status) && j.status
 
 export default function ImageStudioPage({ api, currentUserId }) {
   const toast = useToast();
+  useWallet(api); // 點數摘要變動（匯率、倍率、餘額）時重繪台幣預估
   const [mode, setMode] = useState('character');
   const [modelId, setModelId] = useState(MODELS[0].id);
   const available = modelsFor(mode); // Recraft 沒有參考圖編輯，只出現在「文字生圖」
@@ -343,7 +348,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
   const refHashes = [...readyRefs, ...(pose?.url ? [pose] : [])].map((r) => r.sha).filter(Boolean);
   const simMeta = { mode, characterId: useChar?.id || null, characterRefs: charRefs, view: ch.view, refHashes };
   const warned = useRef(false);
-  const afterSubmit = (r) => { if (r?.warn && !warned.current) { warned.current = true; toast('已使用預算或張數上限的 80% 以上', 'warning'); } };
+  const afterSubmit = (r) => { notifyWallet(r?.wallet); if (r?.warn && !warned.current) { warned.current = true; toast('已使用預算或張數上限的 80% 以上', 'warning'); } };
   const generate = async (opts = {}) => {
     if (!canGenerate || generating || submitLock.current || budget.blocked) return;
     // 修改要求碰到鎖定的特徵：先讓使用者選「這次解除」或「保持鎖定」
@@ -383,6 +388,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
         } catch (e) {
           patchJob(key, { status: 'error', error: e.message });
           toast(e.message, 'error');
+          notifyWallet();
         }
       }));
       return;
@@ -399,6 +405,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
         } catch (e) {
           patchJob(key, { status: 'error', error: e.message });
           toast(e.message, 'error');
+          notifyWallet();
           break;
         }
       }
@@ -442,6 +449,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
               return expandImages({ ...y, error: '' }, urls, y.estUsd, s.saved || []);
             });
             if (s.status === 'completed') setSelected((cur) => cur || j.key);
+            if (TERMINAL.includes(s.status)) notifyWallet(); // 完成結算、失敗退回
           } catch { /* 暫時查詢失敗，下次再查 */ }
         }
       } finally { polling.current = false; }
@@ -520,7 +528,8 @@ export default function ImageStudioPage({ api, currentUserId }) {
         setLayerJob((j) => j && { ...j, stage: 'compose', runKey: `${src.key}|${run.run}` });
       }
      
-      toast(r.cached ? `相同圖片與設定已拆過，直接載入（未重新扣款）` : `已拆成 ${r.layers.length} 層（約 ${usd(Number(r.usd))}）`);
+      notifyWallet(r.wallet);
+      toast(r.cached ? `相同圖片與設定已拆過，直接載入（未重新扣款）` : `已拆成 ${r.layers.length} 層（${r.wallet?.charged != null ? `扣 ${fmtTwd(r.wallet.charged)}` : `約 ${usd(Number(r.usd))}`}）`);
     } catch (e) { setLayerJob((j) => j && { ...j, stage: 'error', error: e.message }); } finally { setLayerBusy(false); }
   };
   // 手動重新命名圖層：Enter 或離開輸入框儲存、Esc 取消；清空 = 恢復預設名稱；存到伺服器（重新整理後仍在）
@@ -561,6 +570,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
     setLayerDialog({ ...d, analysis: { loading: true } });
     try {
       const r = await api.imageStudio.layersAnalyze(await toPayload(srcUrl));
+      if (!r.cached) notifyWallet();
       setLayerDialog((x) => x && { ...x, ...r.suggestion, analysis: { elements: r.elements, cached: r.cached, usd: Number(r.usd) } });
     } catch (e) { setLayerDialog((x) => x && { ...x, analysis: { error: e.message } }); }
   };
@@ -731,6 +741,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
     setUpBusy(true);
     try {
       const r = await api.imageStudio.upscale(src.historyId);
+      notifyWallet(r.wallet);
       const key = r.id ? `h:${r.id}` : newKey();
       setJobs((x) => [{ key, kind: 'upscaled', sourceKey: src.key, historyId: r.id || null, requestId: null, status: 'completed', imageUrl: r.url || r.dataUrl, error: '', createdAt: Date.now(), estUsd: r.usd != null ? Number(r.usd) : null, model: 'Recraft 放大', endpoint: 'recraft/crisp-upscale', input: src.input || {}, mode: src.mode }, ...x]);
       setSelected(key);
@@ -746,6 +757,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
     setBgBusy(true);
     try {
       const r = await api.imageStudio.removeBg({ ...(src.imageUrl.startsWith('data:') ? { dataUrl: src.imageUrl } : { imageUrl: src.imageUrl }), sourceId: src.historyId });
+      notifyWallet(r.wallet);
       const key = newKey();
       setJobs((x) => [{ key, kind: 'cutout', sourceKey: src.key, historyId: r.id || null, requestId: null, status: 'completed', imageUrl: r.url || r.dataUrl, error: '', createdAt: Date.now(), estUsd: Number(r.usd ?? 0.01), model: 'Recraft 去背', input: src.input || {}, mode: src.mode }, ...x]);
       setSelected(key); setView('compare');
@@ -892,7 +904,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
         {summary || (mode === 'text' ? '描述想要的畫面…' : '上傳角色參考圖並描述角色特徵…')}
       </Box>
       <IconButton size="small" aria-hidden tabIndex={-1} onClick={() => setComposer(false)}><KeyboardArrowUpIcon fontSize="small" /></IconButton>
-      <Tooltip describeChild title={refIssue || (!canGenerate ? (mode === 'character' ? '請先上傳角色參考圖' : '請輸入提示詞') : est.usd != null ? `預估 ${usd(plan.series ? est.usd : est.usd * n)}` : '生成')}>
+      <Tooltip describeChild title={refIssue || (!canGenerate ? (mode === 'character' ? '請先上傳角色參考圖' : '請輸入提示詞') : est.usd != null ? `預估 ${plan.series ? usd(est.usd) : usdTimes(est.usd, n)}` : '生成')}>
         <span><Button variant="contained" aria-label={generating ? '生成中' : `生成${n > 1 ? ` ${n} 張` : ''}`} disabled={!canGenerate || generating || budget.blocked} onClick={() => generate()} sx={{ minWidth: 0, width: 48, height: 48, borderRadius: 2.5 }}>
           {generating ? <CircularProgress size={20} color="inherit" /> : <AutoAwesomeOutlined />}
         </Button></span>
@@ -1008,7 +1020,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
             <Typography fontSize={12.5} color={est.error || refIssue ? 'error.main' : 'text.secondary'} aria-live="polite" data-testid="is-estimate" textAlign={{ md: 'right' }}>
               {refIssue ? refIssue : !canGenerate ? ''
                 : est.loading ? '預估費用中…' : est.error ? `無法預估：${est.error}`
-                  : `${n} 張・${tierOf(eff[resKey]) ? `${TIER_LABEL[tierOf(eff[resKey])]} ${String(eff[resKey]).toUpperCase()}` : '預設解析度'}${mode === 'character' ? `・參考圖 ${refTotal} 張` : ''}・${est.usd != null ? (plan.series ? `預估 ${usd(est.usd)}（系列一次生成）` : `預估 ${usd(est.usd)}${n > 1 ? ` × ${n} = ${usd(est.usd * n)}` : ''}`) : '預估金額未知'}`}
+                  : `${n} 張・${tierOf(eff[resKey]) ? `${TIER_LABEL[tierOf(eff[resKey])]} ${String(eff[resKey]).toUpperCase()}` : '預設解析度'}${mode === 'character' ? `・參考圖 ${refTotal} 張` : ''}・${est.usd != null ? (plan.series ? `預估 ${usd(est.usd)}（系列一次生成）` : `預估 ${usd(est.usd)}${n > 1 ? ` × ${n} = ${usdTimes(est.usd, n)}` : ''}`) : '預估金額未知'}`}
             </Typography>
             <Tooltip describeChild disableTouchListener title="Ctrl／⌘ + Enter 也可生成">
               <span><Button variant="contained" size="large" fullWidth startIcon={generating ? <CircularProgress size={18} color="inherit" /> : <AutoAwesomeOutlined />} disabled={!canGenerate || generating || budget.blocked} onClick={() => generate()} sx={{ borderRadius: 2.5, px: 3, py: 1.1, fontWeight: 700 }}>

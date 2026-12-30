@@ -18,6 +18,9 @@ import { aiTargetSize, runAiVectorize } from '../../features/vectorize/engine/ai
 import { DEFAULT_PARAMS, MAX_SIZES, MODES } from '../../features/vectorize/engine/params';
 import { ACCEPT, MAX_FILE_MB, loadImageFile, releaseImage } from '../../features/vectorize/engine/image';
 import { STAGES, VectorizerClient } from '../../features/vectorize/engine/VectorizerClient';
+import { useWallet, usdToTwd, notifyWallet } from '../../features/wallet/wallet';
+
+const RECRAFT_VECTORIZE_USD = 0.01; // Recraft 向量化每次 US$0.01（10 API units）；實際依回傳扣點結算
 
 const fmtBytes = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(2)} MB` : `${Math.max(0.1, b / 1024).toFixed(1)} KB`);
 const fmtMs = (ms) => (ms >= 1000 ? `${(ms / 1000).toFixed(2)} 秒` : `${Math.round(ms)} ms`);
@@ -68,6 +71,7 @@ function DropZone({ onPick, dragging }) {
 }
 
 export default function VectorizePage({ api, canUseAi = false }) {
+  const { data: wallet } = useWallet(api, canUseAi);
   const toast = useToast();
   const clientRef = useRef(null);
   if (!clientRef.current) clientRef.current = new VectorizerClient();
@@ -127,10 +131,12 @@ export default function VectorizePage({ api, canUseAi = false }) {
       const r = await runAiVectorize(api, img);
       aiCache.current.set(img.key, r);
       if (r.quota) setQuota((q) => ({ ...(q || {}), ...r.quota }));
+      notifyWallet(r.wallet);
       if (img === imageRef.current) setAiResult(r);
     } catch (e) {
       if (img === imageRef.current) setAiError(e.message || 'AI 向量化失敗');
       refreshQuota();
+      notifyWallet();
     } finally {
       setAiJob(null);
     }
@@ -338,7 +344,7 @@ export default function VectorizePage({ api, canUseAi = false }) {
                 </Box>
               )}
               {isAi
-                ? <AiPanel quota={quota} busy={!!aiJob} done={!!aiResult} onRun={runAi} onSetLimit={setAiLimit} image={image} aiSize={aiSize} />
+                ? <AiPanel quota={quota} busy={!!aiJob} done={!!aiResult} onRun={runAi} onSetLimit={setAiLimit} image={image} aiSize={aiSize} costTwd={canUseAi ? usdToTwd(RECRAFT_VECTORIZE_USD, wallet) : null} />
                 : <ParamsPanel params={params} onChange={setParams} result={result} image={image} />}
             </Box>
             <Divider />
