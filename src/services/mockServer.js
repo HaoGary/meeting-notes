@@ -16,7 +16,7 @@ import { createCostsApi } from './mockCosts';
 import { createCompetitorApi } from './mockCompetitor';
 import { createMarketApi } from './mockMarket';
 import { createNotionSyncApi } from './mockNotionSync';
-import { GEMINI_PRICE, suggestSplit } from '../features/image-studio/models';
+import { suggestSplit, tierOf } from '../features/image-studio/models';
 export { devFlags };
 
 function load() {
@@ -511,6 +511,7 @@ export function createApi(getToken, { onUnauthorized } = {}) {
     // AI 圖像工作室（預覽模式：不連線 Higgsfield，回傳示範結果）
     imageStudio: (() => {
       const jobs = new Map(); // requestId → { at, input, canceled }
+      const idem = new Map(); // Idempotency-Key → 送出結果（Promise）
       // 「使用 AI 圖像工作室」或系統管理者（與 Edge Function 相同）
       const guard = async () => { const u = await me(); if (!permsOf(u).has('ai.image_studio')) requirePerm(u, 'system.permissions'); return u; };
       // 測試用延遲（只在預覽模式）：localStorage mock.imageStudio.delays = {"status":4000,"estimate:4k":1500}
@@ -523,6 +524,45 @@ export function createApi(getToken, { onUnauthorized } = {}) {
         const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="100%" height="100%" fill="hsl(${hue},60%,92%)"/><circle cx="${W / 2}" cy="${H / 2}" r="${Math.min(W, H) / 4}" fill="hsl(${hue},70%,55%)"/><text x="50%" y="${H - 24}" font-size="20" text-anchor="middle" fill="#555">預覽模式示範圖</text></svg>`;
         return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
       };
+      // ── 生成資源與成本控制（與 Edge Function lib/limits.ts、RPC image_studio_reserve 相同規則；預設值同 migration）──
+      const LIMITS_DEFAULT = {
+        defaults: { count: 1, tier: 'draft', refs: 1 }, counts: [1, 2, 4], maxPerRequest: 4, maxRefs: 5, recommendRefs: 3,
+        tiers: ['draft', 'standard', 'high', 'ultra'], retry: 1, warnRatio: 0.8,
+        user: { dailyImages: 30, monthlyImages: 300, dailyUsd: 2, monthlyUsd: 20 }, org: { dailyImages: 300, monthlyImages: 3000, dailyUsd: 20, monthlyUsd: 200 },
+        prices: { google: { '1K': 0.0336, '2K': 0.0504, '4K': 0.113 }, flashLite: { input: 0.3, output: 2.5 }, recraft: { upscale: 0.004, remove_bg: 0.01 } },
+      };
+      const limitsOf = () => (db.imageStudioLimits ||= JSON.parse(JSON.stringify(LIMITS_DEFAULT)));
+      const taipeiStart = (unit) => { const t = new Date(Date.now() + 8 * 3600e3); const d = Date.UTC(t.getUTCFullYear(), unit === 'month' ? t.getUTCMonth() : t.getUTCMonth(), unit === 'month' ? 1 : t.getUTCDate()); return d - 8 * 3600e3; };
+      const totals = (uid) => {
+        const d0 = taipeiStart('day'); const m0 = taipeiStart('month');
+        const rows = (db.imageStudioUsage || []).filter((x) => (x.at || 0) >= m0 && !['failed', 'nsfw', 'canceled', 'error'].includes(x.status));
+        const imgs = (x) => (x.kind === 'generate' && !/\/layers$|analyze$/.test(x.model) ? Number(x.images) || 1 : 0);
+        const sum = (list, f) => list.reduce((n, x) => n + f(x), 0);
+        const mine = rows.filter((x) => x.userId === uid); const today = (l) => l.filter((x) => x.at >= d0);
+        const pack = (l) => ({ dailyImages: sum(today(l), imgs), monthlyImages: sum(l, imgs), dailyUsd: Math.round(sum(today(l), (x) => Number(x.usd) || 0) * 1e4) / 1e4, monthlyUsd: Math.round(sum(l, (x) => Number(x.usd) || 0) * 1e4) / 1e4 });
+        return { user: pack(mine), org: pack(rows) };
+      };
+      const LABEL = { daily: '今日', monthly: '本月' };
+      // 預留：JavaScript 單執行緒，檢查與寫入之間不會被其他請求插入（對應資料庫的加鎖）
+      const reserve = (u, images, usd) => {
+        const cfg = limitsOf();
+        if (images > 0 && cfg.maxPerRequest != null && images > cfg.maxPerRequest) throw new ApiError(429, `單次最多生成 ${cfg.maxPerRequest} 張`, { code: 'OVER_REQUEST' });
+        const used = totals(u.id); let warn = false;
+        for (const scope of ['user', 'org']) for (const key of ['dailyImages', 'monthlyImages', 'dailyUsd', 'monthlyUsd']) {
+          const lim = cfg[scope]?.[key]; if (lim == null) continue;
+          const cur = used[scope][key]; const add = key.endsWith('Images') ? Math.max(images, 0) : Math.max(Number(usd) || 0, 0);
+          if ((add > 0 && cur + add > lim) || (add === 0 && cur >= lim)) {
+            const what = key.endsWith('Images') ? `${lim} 張` : `US$${Number(lim).toFixed(2)}`;
+            throw new ApiError(429, `已達${scope === 'org' ? '全公司' : '個人'}${LABEL[key.startsWith('daily') ? 'daily' : 'monthly']}${key.endsWith('Images') ? '生成張數' : '預算'}上限（${what}），已停止新增付費工作；如需調整請洽系統管理者`, { code: 'OVER_LIMIT' });
+          }
+          if (lim > 0 && cur + add >= lim * (cfg.warnRatio ?? 0.8)) warn = true;
+        }
+        return { warn };
+      };
+      const checkTier = (input) => { const t = tierOf(input?.image_size ?? input?.resolution); if (t && !limitsOf().tiers.includes(t)) throw new ApiError(422, '這個解析度目前未開放，請改用其他解析度或洽系統管理者', { code: 'TIER_DISABLED' }); };
+      // 參數指紋（與 Edge Function similarHash 相同組成）：模型＋參數（不含參考圖網址）＋角色與帶入張數、視角＋參考圖內容雜湊
+      const simKey = (model, input, meta = {}) => { const { image_urls: _u, character_refs: _c, ...p } = input || {}; return JSON.stringify([model, Object.keys(p).sort().map((k) => [k, p[k]]), meta.characterId || '', meta.characterId ? [Number(meta.characterRefs) || 1, meta.view || ''] : [], (meta.refHashes || []).slice(0, 10)]); };
+
       // 生成紀錄（與正式版 image_studio_images 相同規則：只看自己的、30 天後刪除未加星號的）
       const KEEP_DAYS = 30;
       const stripInput = (input = {}) => { const { image_urls: refs, ...rest } = input; return refs?.length ? { ...rest, image_count: refs.length } : rest; };
@@ -724,11 +764,12 @@ export function createApi(getToken, { onUnauthorized } = {}) {
             return c.toDataURL('image/png');
           };
           const urls = Array.from({ length: n }, (_, i) => png(i));
-          const unit = GEMINI_PRICE[image_size];
-          db.imageStudioUsage = [...(db.imageStudioUsage || []), { kind: 'generate', provider: 'google', model: 'google/gemini-nano-banana-3/layers', images: n, usd: unit * n, status: 'completed', at: Date.now() }];
+          const unit = limitsOf().prices?.google?.[image_size] ?? null;
+          reserve(u, 0, unit == null ? null : unit * 6);
+          db.imageStudioUsage = [...(db.imageStudioUsage || []), { kind: 'generate', provider: 'google', model: 'google/gemini-nano-banana-3/layers', images: n, usd: unit == null ? 0 : unit * n, status: 'completed', at: Date.now(), userId: u.id }];
           const src = (db.imageStudioImages || []).find((x) => x.id === sourceId && x.userId === u.id);
           const saved = saveImages(u.id, { kind: 'layer', provider: 'google', model: 'google/gemini-nano-banana-3/layers', sourceId: src ? sourceId : null, input: { prompt: elements || null, split, layers, image_size, aspect_ratio, dedupe_key: dedupeKey } }, urls);
-          return { ok: true, layers: saved.map((x, i) => ({ index: i, id: x.id, url: x.url, run: x.run, createdAt: x.createdAt })), usd: String(unit * n), preview: true };
+          return { ok: true, layers: saved.map((x, i) => ({ index: i, id: x.id, url: x.url, run: x.run, createdAt: x.createdAt })), usd: unit == null ? null : String(unit * n), preview: true };
         },
         async layers(sourceId) {
           await delay(80); const u = await guard();
@@ -776,38 +817,106 @@ export function createApi(getToken, { onUnauthorized } = {}) {
           await delay(150 + testDelay(`estimate:${input?.resolution || input?.image_size || ''}`)); await guard();
           // 示範價格（依官方價目；Grok、Recraft V4.1 未公布固定價，示範用 0.040）；Kling 系列＝張數 × 單價
           const kling = { '2k': 0.063, '4k': 0.094, '8k': 0.157 }[input?.resolution || '2k'] || 0.063;
-          if (/^google\//.test(model)) return { ok: true, model, input, estimate: { usd: String(GEMINI_PRICE[input?.image_size || '1K']) }, preview: true };
+          if (/^google\//.test(model)) { const p = limitsOf().prices?.google?.[input?.image_size || '1K']; return { ok: true, model, input, estimate: { usd: p == null ? null : String(p) }, preview: true }; }
           const usd = /seedream/.test(model) ? (input?.resolution === '2k' ? '0.108' : '0.054')
             : /kling/.test(model) ? (kling * (Number(input?.series_amount) || 1)).toFixed(3)
               : /grok|recraft/.test(model) ? '0.040' : '0.010';
           return { ok: true, model, input, estimate: { usd }, preview: true };
         },
-        async submit(model, input, _key, meta = {}) {
+        // 冪等：同一個 Idempotency-Key 重送（含同時送出）回傳同一個結果，不重複建立、不重複扣費
+        submit(model, input, key, meta = {}) {
+          if (!key) return this.submitOnce(model, input, meta);
+          if (!idem.has(key)) { const p = this.submitOnce(model, input, meta); idem.set(key, p); p.catch(() => idem.delete(key)); }
+          return idem.get(key);
+        },
+        async submitOnce(model, input, meta = {}) {
           await delay(200); const u = await guard();
           if (!String(input?.prompt || '').trim()) throw new ApiError(422, '提示詞需為 1–4000 字', { code: 'BAD_PROMPT' });
-          // 帶入角色：檢查使用權限（與 Edge Function 相同）；預覽模式記下 character_id 與角色圖張數
-          let characterId = null;
+          const cfg = limitsOf();
+          checkTier(input);
+          // 帶入角色：檢查使用權限（與 Edge Function 相同）；依設定只帶 characterRefs 張（預設 1＝基準圖）
+          let characterId = null; let charN = 0;
           if (meta.characterId) {
             if (/text-to-image$/.test(model)) throw new ApiError(422, '這個模型不接受參考圖', { code: 'BAD_IMAGES' });
             const c = (db.imageStudioCharacters || []).find((x) => x.id === meta.characterId);
             if (!c || !chAccess(u.id, c)) throw new ApiError(404, '找不到這個角色', { code: 'NOT_FOUND' });
-            characterId = c.id; input = { ...input, character_refs: [c.base_image_id, ...(c.ref_ids || [])].filter(Boolean).slice(0, 3).length };
+            const avail = [...new Set([c.base_image_id, ...(c.ref_ids || [])].filter(Boolean))].length;
+            charN = Math.min(Math.max(1, Number(meta.characterRefs) || cfg.defaults.refs || 1), cfg.maxRefs, avail, 3);
+            characterId = c.id; input = { ...input, character_refs: charN };
           }
+          const userRefs = [...new Set(input?.image_urls || [])];
+          if (input?.image_urls) input = { ...input, image_urls: userRefs };
+          if (charN + userRefs.length > cfg.maxRefs) throw new ApiError(422, `參考圖最多 ${cfg.maxRefs} 張（含角色圖），請減少參考圖`, { code: 'TOO_MANY_REFS' });
+          const paramsHash = simKey(model, input, meta);
+          const est = await this.estimate(model, input);
+          const usd = est.estimate.usd == null ? null : Number(est.estimate.usd);
           // Nano Banana 3（Gemini）：同步回應，直接回傳圖片
           if (/^google\//.test(model)) {
-            await delay(900);
-            const est = await this.estimate(model, input);
-            db.imageStudioUsage = [...(db.imageStudioUsage || []), { kind: 'generate', provider: 'google', model, images: 1, usd: Number(est.estimate.usd), status: 'completed', at: Date.now() }];
+            const r = reserve(u, 1, usd);
+            const rec = { kind: 'generate', provider: 'google', model, images: 1, usd: usd ?? 0, status: 'in_progress', at: Date.now(), userId: u.id, paramsHash, inputTokens: null, outputTokens: null };
+            db.imageStudioUsage = [...(db.imageStudioUsage || []), rec];
             persist();
+            await delay(900 + testDelay('google'));
+            if (testDelay('googleFail')) { rec.status = 'failed'; rec.usd = 0; persist(); throw new ApiError(502, 'Gemini 錯誤（測試）', { code: 'GEMINI_ERROR' }); }
             const images = saveImages(u.id, { kind: 'generate', provider: 'google', model, mode: meta.mode, input: stripInput(input), characterId }, [demo(input)]);
-            return { ok: true, requestId: null, status: 'completed', imageUrls: images.map((x) => x.url), images, usd: est.estimate.usd, preview: true };
+            Object.assign(rec, { status: 'completed', usageId: images[0]?.run, durationMs: 900, inputTokens: 40 + 300 * charN, outputTokens: 1130, costSource: 'estimate' });
+            persist();
+            return ({ ok: true, requestId: null, status: 'completed', imageUrls: images.map((x) => x.url), images, usd: est.estimate.usd, warn: r.warn, preview: true });
           }
+          const images = Number(input?.series_amount) || 1;
+          const r = reserve(u, images, usd);
           const requestId = crypto.randomUUID(); jobs.set(requestId, { at: Date.now(), input, canceled: false, model, mode: meta.mode, userId: u.id, characterId });
           // 使用紀錄（與正式版 image_studio_usage 相同概念，平台費用估算用）
-          const est = await this.estimate(model, input);
-          db.imageStudioUsage = [...(db.imageStudioUsage || []), { requestId, kind: 'generate', model, images: Number(input?.series_amount) || 1, usd: Number(est.estimate.usd), status: 'queued', at: Date.now() }];
+          db.imageStudioUsage = [...(db.imageStudioUsage || []), { requestId, kind: 'generate', model, images, usd: usd ?? 0, status: 'queued', at: Date.now(), userId: u.id, paramsHash }];
           persist();
-          return { ok: true, requestId, status: 'queued', preview: true };
+          return ({ ok: true, requestId, status: 'queued', usd: est.estimate.usd, warn: r.warn, preview: true });
+        },
+        // ── 生成資源與成本控制 ──
+        async limits() {
+          await delay(60); const u = await guard();
+          return { ok: true, used: totals(u.id), limits: limitsOf(), canConfigure: permsOf(u).has('system.permissions'), preview: true };
+        },
+        async saveLimits(v) {
+          await delay(120); const u = await guard();
+          if (!permsOf(u).has('system.permissions')) throw new ApiError(403, '只有系統管理者可以調整資源設定', { code: 'FORBIDDEN' });
+          const bad = (m) => { throw new ApiError(422, m, { code: 'BAD_SETTING' }); };
+          const counts = [...new Set((v?.counts || []).map(Number))].filter((x) => Number.isInteger(x) && x >= 1 && x <= 10).sort((a, b) => a - b);
+          if (!counts.length) bad('至少要有一個可選張數');
+          const tiers = ['draft', 'standard', 'high', 'ultra'].filter((t) => (v?.tiers || []).includes(t));
+          if (!tiers.length) bad('至少要開放一種解析度');
+          if (!(Number(v.warnRatio) >= 0.5 && Number(v.warnRatio) <= 0.99)) bad('提醒門檻需為 0.5–0.99');
+          const maxRefs = Number(v.maxRefs); if (!(Number.isInteger(maxRefs) && maxRefs >= 1 && maxRefs <= 10)) bad('參考圖上限需為 1–10');
+          const maxPerRequest = v.maxPerRequest == null || v.maxPerRequest === '' ? null : Number(v.maxPerRequest);
+          if (maxPerRequest != null && counts.some((c) => c > maxPerRequest)) bad('可選張數不可超過單次張數上限');
+          if (!counts.includes(Number(v.defaults?.count))) bad('預設張數需在可選張數之中');
+          if (Number(v.defaults?.refs) > maxRefs) bad('預設參考圖數不可超過上限');
+          const nz = (x) => (x === '' || x == null ? null : Number(x));
+          const period = (o) => Object.fromEntries(['dailyImages', 'monthlyImages', 'dailyUsd', 'monthlyUsd'].map((k) => [k, nz(o?.[k])]));
+          db.imageStudioLimits = { ...limitsOf(), defaults: { count: Number(v.defaults.count), tier: tiers.includes(v.defaults?.tier) ? v.defaults.tier : tiers[0], refs: Number(v.defaults.refs) || 1 },
+            counts, maxPerRequest, maxRefs, recommendRefs: Math.min(Number(v.recommendRefs) || maxRefs, maxRefs), tiers, retry: Math.min(2, Math.max(0, Number(v.retry) || 0)), warnRatio: Number(v.warnRatio),
+            user: period(v.user), org: period(v.org), prices: v.prices || limitsOf().prices };
+          persist();
+          return db.imageStudioLimits;
+        },
+        async findSimilar(model, input, meta = {}) {
+          await delay(60); const u = await guard();
+          const k = simKey(model, input, meta);
+          const ids = (db.imageStudioUsage || []).filter((x) => x.userId === u.id && x.paramsHash === k && x.status === 'completed' && x.usageId).map((x) => x.usageId);
+          const cutoff = Date.now() - KEEP_DAYS * 864e5;
+          return (db.imageStudioImages || []).filter((x) => x.userId === u.id && ids.includes(x.usage_id) && (x.pinned || Date.parse(x.created_at) >= cutoff)).slice(0, 8)
+            .map((x) => ({ id: x.id, url: x.url, createdAt: x.created_at, model: x.model }));
+        },
+        // 放大示範（Recraft Crisp Upscale）：保留原圖內容（同一張圖放大成 2 倍），結果另存一張並標示來源
+        async upscale(imageId) {
+          await delay(500 + testDelay('upscale')); const u = await guard();
+          const src = (db.imageStudioImages || []).find((x) => x.id === imageId && x.userId === u.id);
+          if (!src) throw new ApiError(404, '找不到這張圖片', { code: 'NOT_FOUND' });
+          if (testDelay('upscaleFail')) throw new ApiError(503, 'Recraft 服務忙碌中，請稍後再試', { code: 'RECRAFT_BUSY' });
+          const est = limitsOf().prices?.recraft?.upscale ?? null;
+          const r = reserve(u, 0, est);
+          db.imageStudioUsage = [...(db.imageStudioUsage || []), { kind: 'upscale', provider: 'recraft', model: 'recraft/crisp-upscale', images: 1, usd: est ?? 0, status: 'completed', at: Date.now(), userId: u.id, costSource: 'actual' }];
+          const [saved] = saveImages(u.id, { kind: 'upscale', provider: 'recraft', model: 'recraft/crisp-upscale', sourceId: imageId }, [src.url]);
+          return { ok: true, id: saved.id, url: saved.url, dataUrl: null, usd: est, costSource: 'actual', warn: r.warn, preview: true };
         },
         async status(requestId) {
           await delay(100 + testDelay('status')); await guard();
@@ -818,15 +927,17 @@ export function createApi(getToken, { onUnauthorized } = {}) {
           if (t < 1800) return { ok: false, requestId, status: 'in_progress', imageUrl: null };
           const urls = Array.from({ length: Number(j.input?.series_amount) || 1 }, (_, i) => demo({ ...j.input, prompt: `${j.input.prompt}#${i}` }));
           const rec = (db.imageStudioUsage || []).find((x) => x.requestId === requestId);
-          if (rec && rec.status !== 'completed') { rec.status = 'completed'; persist(); }
           if (!j.saved) j.saved = saveImages(j.userId, { kind: 'generate', provider: 'higgsfield', model: j.model, mode: j.mode, input: stripInput(j.input), characterId: j.characterId }, urls);
+          if (rec && rec.status !== 'completed') { rec.status = 'completed'; rec.usageId = j.saved[0]?.run; persist(); }
           return { ok: true, requestId, status: 'completed', imageUrl: urls[0], imageUrls: urls, saved: j.saved, preview: true };
         },
         // 去背示範：回傳透明背景的示範圖
         async removeBg({ imageUrl, dataUrl, sourceId }) {
           await delay(600); const u = await guard();
           if (!imageUrl && !dataUrl) throw new ApiError(422, '沒有收到圖片', { code: 'NO_IMAGE' });
-          db.imageStudioUsage = [...(db.imageStudioUsage || []), { kind: 'remove_bg', model: 'recraft/remove-background', images: 1, usd: 0.01, status: 'completed', at: Date.now() }];
+          const est = limitsOf().prices?.recraft?.remove_bg ?? null;
+          reserve(u, 0, est);
+          db.imageStudioUsage = [...(db.imageStudioUsage || []), { kind: 'remove_bg', model: 'recraft/remove-background', images: 1, usd: est ?? 0, status: 'completed', at: Date.now(), userId: u.id, costSource: 'actual' }];
           persist();
           const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><circle cx="256" cy="256" r="128" fill="hsl(250,70%,55%)"/><text x="50%" y="488" font-size="20" text-anchor="middle" fill="#555">預覽模式去背示範</text></svg>';
           const src = (db.imageStudioImages || []).find((x) => x.id === sourceId && x.userId === u.id);

@@ -577,11 +577,18 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
         if (status === 401) throw unauthorized(er.message, er.code);
         throw new ApiError(status, er.message || (status ? 'AI 圖像服務暫時無法使用，請稍後再試' : '網路連線失敗，請稍後再試'), { code: er.code });
       };
+      const simMeta = (meta) => ({ ...(meta.characterId ? { characterId: meta.characterId, characterRefs: meta.characterRefs, view: meta.view } : {}), ...(meta.refHashes?.length ? { refHashes: meta.refHashes } : {}) });
       return {
         verify: () => call('verify'), // 驗證憑證＋費用預估（不生成圖片）
         upload: (dataUrl, contentType) => call('upload', { dataUrl, contentType }),
         estimate: (model, input) => call('estimate', { model, input }),
-        submit: (model, input, idempotencyKey, meta = {}) => call('submit', { model, input, idempotencyKey, mode: meta.mode, ...(meta.characterId ? { characterId: meta.characterId } : {}) }), // characterId：伺服器帶入角色基準圖與設定圖
+        // characterId：伺服器帶入角色（characterRefs 張、依 view 挑選）；refHashes：使用者參考圖的 SHA-256（比對相同參數用）
+        submit: (model, input, idempotencyKey, meta = {}) => call('submit', { model, input, idempotencyKey, mode: meta.mode, ...simMeta(meta) }),
+        // 生成資源與成本控制：用量與上限、相同參數的既有成果、放大、資源設定（系統管理者）
+        limits: () => call('limits'),
+        saveLimits: (limits) => call('limits_save', { limits }).then((r) => r.limits),
+        findSimilar: (model, input, meta = {}) => call('find_similar', { model, input, ...simMeta(meta) }).then((r) => r.items || []),
+        upscale: (imageId) => call('upscale', { imageId }),
         status: (requestId) => call('status', { requestId }),
         cancel: (requestId) => call('cancel', { requestId }),
         removeBg: ({ imageUrl, dataUrl, sourceId }) => call('remove_bg', { ...(imageUrl ? { imageUrl } : { dataUrl }), sourceId }), // 去背（Recraft，每次 US$0.01）

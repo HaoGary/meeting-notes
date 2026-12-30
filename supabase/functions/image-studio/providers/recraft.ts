@@ -1,8 +1,12 @@
-// 去背：Recraft Remove Background（沿用「AI 圖片向量化」已設定的 Supabase Secret RECRAFT_API_TOKEN）
-// US$0.01／次；開啟零資料保留（zdr）；回傳透明 PNG（data URL，不經第三方暫存網址）
+// Recraft（沿用「AI 圖片向量化」已設定的 Supabase Secret RECRAFT_API_TOKEN）；開啟零資料保留（zdr）；回傳 data URL（不經第三方暫存網址）
+// - 去背 Remove Background、放大 Crisp Upscale（官方：POST /v1/images/crispUpscale，保留原內容放大，不重新生成）
+// - 費用：回應的 credits 為實際扣點（官方 US$1 = 1,000 units）；單價設定在資源設定（prices.recraft），這裡的常數只供舊程式參考
 import { ApiError } from '../lib/http.ts';
 
 const RECRAFT_BG_URL = 'https://external.api.recraft.ai/v1/images/removeBackground';
+const RECRAFT_UPSCALE_URL = 'https://external.api.recraft.ai/v1/images/crispUpscale';
+// 官方：US$1 = 1,000 API units
+export const creditsToUsd = (credits: unknown) => (Number.isFinite(Number(credits)) && credits !== null ? Number(credits) / 1000 : null);
 export const REMOVE_BG_USD = 0.01;
 
 // 輸入：生成結果的 https 網址，或使用者上傳圖片的 data URL
@@ -18,14 +22,18 @@ export function bgSource(imageUrl: string, dataUrl: string) {
   throw new ApiError(422, '沒有收到圖片', 'NO_IMAGE');
 }
 
-export async function removeBackground(source: string) {
+export const removeBackground = (source: string) => recraftImage(RECRAFT_BG_URL, { image_url: source, image_format: 'png', response_format: 'b64_json', zdr: true }, '去背');
+// 放大：輸入 PNG、JPG、WEBP（官方上限 20 MB、1,600 萬像素）
+export const crispUpscale = (source: string) => recraftImage(RECRAFT_UPSCALE_URL, { image_url: source, response_format: 'b64_json', zdr: true }, '放大');
+
+async function recraftImage(url: string, payload: Record<string, unknown>, label: string) {
   const token = Deno.env.get('RECRAFT_API_TOKEN') || '';
-  if (!token) throw new ApiError(503, '去背尚未設定（缺少 Recraft API 金鑰），請聯絡系統管理員', 'NOT_CONFIGURED');
+  if (!token) throw new ApiError(503, `${label}尚未設定（缺少 Recraft API 金鑰），請聯絡系統管理員`, 'NOT_CONFIGURED');
   let res: Response;
   try {
-    res = await fetch(RECRAFT_BG_URL, {
+    res = await fetch(url, {
       method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ image_url: source, image_format: 'png', response_format: 'b64_json', zdr: true }), signal: AbortSignal.timeout(90_000),
+      body: JSON.stringify(payload), signal: AbortSignal.timeout(90_000),
     });
   } catch { throw new ApiError(504, 'Recraft 回應逾時，請稍後再試', 'RECRAFT_NETWORK'); }
   const text = await res.text();
@@ -41,5 +49,7 @@ export async function removeBackground(source: string) {
   let out: any = null; try { out = JSON.parse(text); } catch { out = null; }
   const b64 = out?.image?.b64_json;
   if (typeof b64 !== 'string' || !b64) throw new ApiError(502, 'Recraft 回傳格式不正確', 'RECRAFT_FORMAT');
-  return { dataUrl: `data:image/png;base64,${b64}`, credits: out.credits ?? null };
+  // 依內容判斷格式（放大的輸出格式依原圖而定）
+  const mime = b64.startsWith('/9j/') ? 'image/jpeg' : b64.startsWith('UklGR') ? 'image/webp' : 'image/png';
+  return { dataUrl: `data:${mime};base64,${b64}`, credits: out.credits ?? null };
 }

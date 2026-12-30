@@ -12,9 +12,8 @@ const SEEDREAM_AR = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '21:9'];
 const KLING_AR = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '21:9'];
 const RECRAFT_AR = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '5:4', '4:5', '2:1', '1:2', '14:10', '10:14', '6:10'];
 const RECRAFT_FMT = [['png', 'PNG'], ['jpg', 'JPG'], ['webp', 'WEBP']];
-// Nano Banana 3 官方價目（每張輸出圖片，Standard）；Edge Function image-studio/providers/gemini.ts 的 GEMINI_PRICE 需同步
-export const GEMINI_PRICE = { '1K': 0.0336, '2K': 0.0504, '4K': 0.113 };
-const usd3 = (n) => `US$${n.toFixed(3)}`;
+// Nano Banana 3 可用解析度（官方 image_size）；價格不寫在程式裡，由資源設定（limits.prices.google）提供
+export const GEMINI_SIZES = ['1K', '2K', '4K'];
 const NB_AR = ['1:1', '4:3', '3:4', '16:9', '9:16', '3:2', '2:3', '4:5', '5:4', '21:9'];
 
 // 圖層拆分（Nano Banana 3）：層數、解析度；比例取最接近原圖的（官方建議與原圖相同，避免圖層錯位）
@@ -30,9 +29,10 @@ export function nearestRatio(width, height, list = NB_AR) {
   const r = width / height;
   return list.reduce((best, x) => { const [a, b] = x.split(':').map(Number); return Math.abs(Math.log(a / b / r)) < Math.abs(Math.log(best.split(':').map(Number).reduce((p, q) => p / q) / r)) ? x : best; }, list[0]);
 }
-// 預估費用：每層算一張輸出圖；自動時以 3–6 層顯示區間
-export function layerCost(layers, size) {
-  const unit = GEMINI_PRICE[size] ?? GEMINI_PRICE['1K'];
+// 預估費用：每層算一張輸出圖；自動時以 3–6 層顯示區間；prices＝資源設定的 Nano Banana 3 單價（沒有時回傳 null）
+export function layerCost(layers, size, prices) {
+  const unit = prices?.[size];
+  if (!Number.isFinite(unit)) return null;
   return layers === 'auto' ? [unit * 3, unit * 6] : [unit * Number(layers), unit * Number(layers)];
 }
 
@@ -44,7 +44,7 @@ export const MODELS = [
   {
     id: 'muse-image-2.0',
     label: 'Muse Image 2.0',
-    note: 'Meta・文字生圖與多參考圖編輯，每張 US$0.01',
+    note: 'Meta・文字生圖與多參考圖編輯',
     endpoints: { text: 'meta/muse-image-2.0/text-to-image', character: 'meta/muse-image-2.0/edit' },
     maxRefs: 10, // 編輯模式 image_urls 1–10 張（角色參考圖＋姿勢參考圖合計）
     params: {
@@ -67,7 +67,7 @@ export const MODELS = [
   {
     id: 'seedream-5.0-pro',
     label: 'Seedream 5.0 Pro',
-    note: 'ByteDance・插畫、海報、產品圖；1K／1.5K 每張 US$0.054、2K US$0.108',
+    note: 'ByteDance・插畫、海報、產品圖',
     endpoints: { text: 'bytedance/seedream/v5.0/pro/text-to-image', character: 'bytedance/seedream/v5.0/pro/edit' },
     maxRefs: 10,
     params: {
@@ -78,7 +78,7 @@ export const MODELS = [
   {
     id: 'kling-image-4.0',
     label: 'Kling Image 4.0',
-    note: 'Kling・高解析度、細節與文字；每張 2K US$0.063、4K US$0.094、8K US$0.157；2 張以上一次生成系列圖',
+    note: 'Kling・高解析度（最高 8K）、細節與文字；2 張以上一次生成系列圖',
     endpoints: { text: 'kling-image/v4.0/text-to-image', character: 'kling-image/v4.0/edit' },
     refSyntax: 'at', // 官方：提示詞以 @image_1、@image_2… 指定參考圖
     series: { text: 'kling-image/v4.0/text-to-image/series', character: 'kling-image/v4.0/edit/series', min: 2, max: 10 },
@@ -93,7 +93,7 @@ export const MODELS = [
   {
     id: 'recraft-4.1',
     label: 'Recraft V4.1',
-    note: 'Recraft・插畫、品牌視覺；1K；僅文字生圖（不接受參考圖），價格以預估為準',
+    note: 'Recraft・插畫、品牌視覺；1K；僅文字生圖（不接受參考圖）',
     endpoints: { text: 'recraft/v4.1/text-to-image', character: null },
     maxRefs: 0,
     params: {
@@ -104,7 +104,7 @@ export const MODELS = [
   {
     id: 'recraft-4.1-pro',
     label: 'Recraft V4.1 Pro',
-    note: 'Recraft・2K 高解析度版；僅文字生圖（不接受參考圖），價格以預估為準',
+    note: 'Recraft・2K 高解析度版；僅文字生圖（不接受參考圖）',
     endpoints: { text: 'recraft/v4.1/pro/text-to-image', character: null },
     maxRefs: 0,
     params: {
@@ -119,12 +119,12 @@ export const MODELS = [
     label: 'Nano Banana 3',
     provider: 'google',
     sync: true,
-    note: `Google Gemini・可直接生成透明背景；每張 ${Object.entries(GEMINI_PRICE).map(([k, v]) => `${k} ${usd3(v)}`).join('、')}（另有少量思考與輸入費用，Google 帳單）`,
+    note: 'Google Gemini・可直接生成透明背景（另有少量思考與輸入費用，Google 帳單）',
     endpoints: { text: 'google/gemini-nano-banana-3', character: 'google/gemini-nano-banana-3' },
     omitAuto: ['aspect_ratio'], // 官方：不指定比例時跟參考圖同比例（文字生圖為 1:1）
     maxRefs: 10,
     params: {
-      image_size: { label: '解析度', options: Object.keys(GEMINI_PRICE).map((k) => [k, k]), default: '1K' },
+      image_size: { label: '解析度', options: GEMINI_SIZES.map((k) => [k, k]), default: '1K' },
       aspect_ratio: arParam(NB_AR),
       background: { label: '背景', options: [['auto', '自動'], ['transparent', '透明'], ['opaque', '不透明']], default: 'auto' },
       thinking_level: { label: '思考程度', options: [['medium', '標準'], ['minimal', '快速']], default: 'medium' },
@@ -138,6 +138,47 @@ export function buildParams(m, values) {
 }
 export const modelsFor = (mode) => MODELS.filter((m) => m.endpoints[mode]);
 export const maxCountOf = (m) => m.maxCount || 4;
+
+// ── 生成資源與成本控制（設定來自 Edge Function limits，與 lib/limits.ts 相同規則）──
+// 解析度等級：1K 草稿、2K 標準（1.5K 歸在標準）、4K 高畫質、8K 超高畫質；選單只列模型實際支援且管理員開放的
+export const TIERS = ['draft', 'standard', 'high', 'ultra'];
+export const TIER_LABEL = { draft: '草稿', standard: '標準', high: '高畫質', ultra: '超高畫質' };
+export const TIER_HINT = { draft: '快速預覽、測試', standard: '一般圖片', high: '正式成品', ultra: '特殊用途' };
+export function tierOf(v) {
+  const x = String(v ?? '').toLowerCase();
+  return x === '1k' ? 'draft' : x === '1.5k' || x === '2k' ? 'standard' : x === '4k' ? 'high' : x === '8k' ? 'ultra' : null;
+}
+export const resolutionKey = (m) => ['image_size', 'resolution'].find((k) => m.params[k]) || null;
+// [[值, 顯示文字]]；未開放的等級不列出
+export function tierOptions(m, enabled = TIERS) {
+  const k = resolutionKey(m); if (!k) return [];
+  return m.params[k].options.filter(([v]) => { const t = tierOf(v); return !t || enabled.includes(t); }).map(([v, l]) => { const t = tierOf(v); return [v, t ? `${TIER_LABEL[t]} ${l}` : l]; });
+}
+// 預設解析度：設定的預設等級（草稿）；模型沒有該等級時用最低的開放等級（例如 Kling 沒有 1K → 2K）。不會自動提高到使用者沒選的等級以上
+export function defaultResolution(m, cfg) {
+  const opts2 = tierOptions(m, cfg?.tiers || TIERS);
+  if (!opts2.length) return null;
+  const want = cfg?.defaults?.tier || 'draft';
+  return (opts2.find(([v]) => tierOf(v) === want) || opts2[0])[0];
+}
+// 可選張數：設定的選項（預設 1、2、4）中不超過模型與單次上限的
+export function countOptions(m, cfg) {
+  const max = Math.min(maxCountOf(m), cfg?.maxPerRequest ?? Infinity);
+  const list = (cfg?.counts || [1, 2, 4]).filter((c) => c <= max);
+  return list.length ? list : [1];
+}
+// 預算用量：回傳各項比例與是否達 80%（warn）／100%（blocked）；只看有設定上限的項目
+const PERIODS = [['user', 'dailyUsd', '個人今日預算'], ['user', 'monthlyUsd', '個人本月預算'], ['user', 'dailyImages', '個人今日張數'], ['user', 'monthlyImages', '個人本月張數'],
+  ['org', 'dailyUsd', '全公司今日預算'], ['org', 'monthlyUsd', '全公司本月預算'], ['org', 'dailyImages', '全公司今日張數'], ['org', 'monthlyImages', '全公司本月張數']];
+export function budgetStatus(q) {
+  const lim = q?.limits || {}; const used = q?.used || {}; const ratio = lim.warnRatio ?? 0.8;
+  const items = PERIODS.map(([scope, key, label]) => {
+    const limit = lim[scope]?.[key]; const u = Number(used[scope]?.[key] ?? 0);
+    return limit == null ? null : { scope, key, label, used: u, limit: Number(limit), ratio: Number(limit) > 0 ? u / Number(limit) : 1, usd: key.endsWith('Usd') };
+  }).filter(Boolean);
+  const top = items.reduce((a, b) => (!a || b.ratio > a.ratio ? b : a), null);
+  return { items, top, warn: !!top && top.ratio >= ratio, blocked: items.some((x) => x.ratio >= 1) };
+}
 // 送出計畫：系列模式一次請求 n 張；其他模型每張一個請求
 export function planRequests(m, mode, n) {
   if (m.series && n >= m.series.min) return { endpoint: m.series[mode], requests: 1, perRequest: Math.min(n, m.series.max), series: true };

@@ -261,15 +261,31 @@ export async function characterRefsOf(imageIds: string[]) {
 
 // ── 生成時帶入角色 ──
 // 回傳要放在最前面的角色參考圖網址（基準圖＋前 2 張參考圖）；Nano Banana 3 用簽名網址（伺服器自己下載），Higgsfield 先上傳取得網址
-export async function characterImageUrls(userId: string, idRaw: unknown, provider: 'google' | 'higgsfield') {
+// 依當次需求挑選角色圖：基準圖一定在第一張；其餘依視角（正面／側面／背面）與本次要求相符者優先，不送全部角色圖與歷史版本
+// count：本次要帶幾張（預設 1＝只帶基準圖，上限 MAX_CHARACTER_REFS 或資源設定）；內容相同的圖（同一個 SHA-256 檔案）只送一次
+export function pickCharacterRefs(ch: { base_image_id?: unknown; ref_ids?: unknown[]; ref_views?: unknown[] }, count: number, view = '') {
+  const want = /front/.test(view) ? 'front' : /side|three-quarter/.test(view) ? 'side' : /back/.test(view) ? 'back' : '';
+  const refs = (ch.ref_ids ?? []).map((id, i) => ({ id: String(id), view: String(ch.ref_views?.[i] ?? 'other'), i }));
+  refs.sort((a, b) => (Number(b.view === want) - Number(a.view === want)) || a.i - b.i);
+  const ids = [ch.base_image_id ? String(ch.base_image_id) : '', ...refs.map((r) => r.id)].filter(Boolean);
+  return [...new Set(ids)].slice(0, Math.max(1, count));
+}
+
+// 只讀取角色（含使用權限檢查），供「相同參數」比對挑選角色圖
+export async function characterForRefs(userId: string, idRaw: unknown) {
   const { ch } = await loadCharacter(userId, idOf(idRaw, '角色 id'));
-  const ids = [ch.base_image_id ? String(ch.base_image_id) : '', ...(ch.ref_ids ?? []).map(String)].filter(Boolean).slice(0, MAX_CHARACTER_REFS);
-  if (!ids.length) throw new ApiError(422, '這個角色還沒有基準圖', 'NEED_BASE');
+  return ch;
+}
+
+export async function characterImageUrls(userId: string, idRaw: unknown, provider: 'google' | 'higgsfield', opts: { count?: number; view?: string } = {}) {
+  const { ch } = await loadCharacter(userId, idOf(idRaw, '角色 id'));
+  const ids = pickCharacterRefs(ch, Math.min(opts.count ?? 1, MAX_CHARACTER_REFS), opts.view ?? '');
+  if (!ch.base_image_id || !ids.length) throw new ApiError(422, '這個角色還沒有基準圖', 'NEED_BASE');
   const paths = await imagePaths(ids);
-  const ordered = ids.map((id) => paths.get(id)).filter((p): p is string => !!p);
+  const ordered = [...new Set(ids.map((id) => paths.get(id)).filter((p): p is string => !!p))];
   if (provider === 'google') {
     const urls = await signUrls(ordered);
-    return { characterId: String(ch.id), urls: ordered.map((p) => urls.get(p)).filter((u): u is string => !!u) };
+    return { characterId: String(ch.id), ids, urls: ordered.map((p) => urls.get(p)).filter((u): u is string => !!u) };
   }
   const out: string[] = [];
   for (const p of ordered) {
@@ -280,5 +296,5 @@ export async function characterImageUrls(userId: string, idRaw: unknown, provide
     let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
     out.push(await higgsfield.upload(`data:${type};base64,${btoa(bin)}`, type));
   }
-  return { characterId: String(ch.id), urls: out };
+  return { characterId: String(ch.id), ids, urls: out };
 }

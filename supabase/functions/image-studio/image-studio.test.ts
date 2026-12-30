@@ -35,9 +35,23 @@ globalThis.fetch = (async (input: Request | URL | string, init: RequestInit = {}
 }) as typeof fetch;
 
 // 預設路由：Supabase 使用紀錄寫入／更新／查詢
+// 資源設定（與 migration 20270108090000_image_studio_limits.sql 的預設值相同）；測試可改 limitsCfg 或 reserveResult
+const DEFAULT_LIMITS = {
+  defaults: { count: 1, tier: 'draft', refs: 1 }, counts: [1, 2, 4], maxPerRequest: 4, maxRefs: 5, recommendRefs: 3,
+  tiers: ['draft', 'standard', 'high', 'ultra'], retry: 1, warnRatio: 0.8,
+  user: { dailyImages: 30, monthlyImages: 300, dailyUsd: 2, monthlyUsd: 20 }, org: { dailyImages: 300, monthlyImages: 3000, dailyUsd: 20, monthlyUsd: 200 },
+  prices: { google: { '1K': 0.0336, '2K': 0.0504, '4K': 0.113 }, flashLite: { input: 0.30, output: 2.50 }, recraft: { upscale: 0.004, remove_bg: 0.01 } },
+};
+let limitsCfg: any = structuredClone(DEFAULT_LIMITS);
+let reserveResult: ((c: Call) => any) | null = null;
+let quotaUsed: any = { user: {}, org: {} };
+let usageSeq = 0;
 const baseRoutes = (): typeof routes => [
   [/^POST https:\/\/sb\.test\/rest\/v1\/image_studio_usage/, () => new Response(null, { status: 201 })],
   [/^PATCH https:\/\/sb\.test\/rest\/v1\/image_studio_usage/, () => new Response(null, { status: 204 })],
+  [/^GET https:\/\/sb\.test\/rest\/v1\/app_settings/, () => j(200, limitsCfg ? [{ value: limitsCfg }] : [])],
+  [/^POST https:\/\/sb\.test\/rest\/v1\/rpc\/image_studio_quota/, () => j(200, { used: quotaUsed, limits: limitsCfg })],
+  [/^POST https:\/\/sb\.test\/rest\/v1\/rpc\/image_studio_reserve/, (c) => j(200, reserveResult ? reserveResult(c) : { ok: true, id: `usage-${++usageSeq}`, warn: false, used: {} })],
 ];
 
 let handler: (req: Request) => Promise<Response>;
@@ -48,8 +62,17 @@ await import('./index.ts');
 
 const call = (body: unknown, headers: Record<string, string> = { apikey: SERVICE }) =>
   handler(new Request('http://fn.test/functions/v1/image-studio', { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) }));
-const reset = (extra: typeof routes = []) => { calls = []; routes = [...extra, ...baseRoutes()]; };
-const usageRows = () => calls.filter((c) => c.url.startsWith(`${SB}/rest/v1/image_studio_usage`) && c.method === 'POST').map((c) => c.body);
+const reset = (extra: typeof routes = []) => { calls = []; routes = [...extra, ...baseRoutes()]; limitsCfg = structuredClone(DEFAULT_LIMITS); reserveResult = null; quotaUsed = { user: {}, org: {} }; };
+// 使用紀錄：送出前預留（RPC 的 p_row＋預估金額）合併之後的回寫（PATCH）
+const usageRows = () => {
+  const rows: any[] = [];
+  for (const c of calls) {
+    if (c.url.includes('/rpc/image_studio_reserve')) rows.push({ ...c.body.p_row, user_id: c.body.p_user, est_usd: c.body.p_usd, reserveImages: c.body.p_images });
+    else if (c.url.startsWith(`${SB}/rest/v1/image_studio_usage`) && c.method === 'POST') rows.push({ ...c.body });
+    else if (c.url.startsWith(`${SB}/rest/v1/image_studio_usage`) && c.method === 'PATCH' && /[?&]id=eq\./.test(c.url) && rows.length) Object.assign(rows[rows.length - 1], c.body);
+  }
+  return rows;
+};
 
 Deno.test('未登入：401 NOT_LOGGED_IN；apikey 不是服務金鑰時說明', async () => {
   reset();
@@ -76,11 +99,17 @@ Deno.test('estimate：Higgsfield 估價、帶 Key 標頭；不支援的參數 42
   assertEquals((await r.json()).error.code, 'BAD_MODEL');
 });
 
-Deno.test('Nano Banana 3 估價依官方價目、不呼叫外部服務', async () => {
+Deno.test('Nano Banana 3 估價依資源設定的單價、不呼叫外部服務；設定沒有價格時回傳 null（不寫死價格）', async () => {
   reset();
-  const r = await call({ action: 'estimate', model: 'google/gemini-nano-banana-3', input: { prompt: 'x', image_size: '2K' } });
+  let r = await call({ action: 'estimate', model: 'google/gemini-nano-banana-3', input: { prompt: 'x', image_size: '2K' } });
   assertEquals((await r.json()).estimate.usd, '0.0504');
-  assertEquals(calls.length, 0);
+  assertEquals(calls.map((c) => c.url.split('?')[0]), [`${SB}/rest/v1/app_settings`]); // 只讀設定
+  limitsCfg.prices.google['2K'] = 0.06;
+  r = await call({ action: 'estimate', model: 'google/gemini-nano-banana-3', input: { prompt: 'x', image_size: '2K' } });
+  assertEquals((await r.json()).estimate.usd, '0.06');
+  limitsCfg = null;
+  r = await call({ action: 'estimate', model: 'google/gemini-nano-banana-3', input: { prompt: 'x', image_size: '2K' } });
+  assertEquals((await r.json()).estimate.usd, null);
 });
 
 Deno.test('submit Kling 系列：帶 series_amount 與 Idempotency-Key，寫入使用紀錄（張數、預估金額）', async () => {
@@ -690,7 +719,6 @@ const shaHex = async (b: Uint8Array) => Array.from(new Uint8Array(await crypto.s
 const IMG_A = new TextEncoder().encode('PNG-CONTENT-AAAA');
 const IMG_B = new TextEncoder().encode('PNG-CONTENT-BBBB');
 const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
-let usageSeq = 0;
 // Nano Banana 3（同步）生成：每次一筆新的使用紀錄，回傳指定內容的圖
 const geminiSaveRoutes = (fake: ReturnType<typeof fakeSupabase>, img: () => Uint8Array): typeof routes => [
   [/^GET https:\/\/sb\.test\/auth\/v1\/user/, () => j(200, { id: USER, aud: 'authenticated', role: 'authenticated', email: 'u@test' })],
@@ -933,10 +961,22 @@ Deno.test('生成帶入角色（Nano Banana 3）：伺服器把基準圖與設�
   const ch = (await g({ action: 'character_save', name: '小藍', projectId: p.id, baseImageId: IMG1, refs: [{ id: IMG2, view: 'back' }] })).body.character;
   fake.objects.set('ext/pose.png', { bytes: new TextEncoder().encode('POSE'), created: 0 });
   const poseUrl = `${SB}/storage/v1/object/sign/image-studio/ext/pose.png?token=t`;
-  const r = await b({ action: 'submit', model: 'google/gemini-nano-banana-3', mode: 'character', characterId: ch.id, input: { prompt: '揮手', image_urls: [poseUrl] }, idempotencyKey: 'key-character-1' });
+  // 預設只帶基準圖（1 張）
+  let r = await b({ action: 'submit', model: 'google/gemini-nano-banana-3', mode: 'character', characterId: ch.id, input: { prompt: '揮手', image_urls: [poseUrl] }, idempotencyKey: 'key-character-0' });
+  assertEquals(r.status, 200);
+  assertEquals(calls.filter((x) => x.url.endsWith('interactions')).at(-1)!.body.input.slice(1).map((x: any) => atob(x.data)), ['BASE-IMAGE', 'POSE']);
+  // 指定 2 張：基準圖＋設定圖；相同的使用者參考圖網址只送一次
+  r = await b({ action: 'submit', model: 'google/gemini-nano-banana-3', mode: 'character', characterId: ch.id, characterRefs: 2, input: { prompt: '揮手', image_urls: [poseUrl, poseUrl] }, idempotencyKey: 'key-character-1' });
   assertEquals(r.status, 200);
   const g1 = calls.filter((x) => x.url.endsWith('interactions')).at(-1)!;
   assertEquals(g1.body.input.slice(1).map((x: any) => atob(x.data)), ['BASE-IMAGE', 'BACK-VIEW', 'POSE']); // 角色圖在前，使用者的姿勢圖在後
+  // 超過參考圖上限（含角色圖）：422，不呼叫生圖
+  limitsCfg.maxRefs = 2;
+  const before = calls.filter((x) => x.url.endsWith('interactions')).length;
+  const over = await b({ action: 'submit', model: 'google/gemini-nano-banana-3', mode: 'character', characterId: ch.id, characterRefs: 2, input: { prompt: '揮手', image_urls: [poseUrl] }, idempotencyKey: 'key-character-9' });
+  assertEquals([over.status, over.body.error.code], [422, 'TOO_MANY_REFS']);
+  assertEquals(calls.filter((x) => x.url.endsWith('interactions')).length, before);
+  limitsCfg.maxRefs = 3;
   const saved = fake.rows.find((x) => x.id === r.body.images[0].id)!;
   assertEquals([saved.user_id, saved.character_id], [B, ch.id]); // 存在生成者自己的紀錄
   assertEquals(usageRows().at(-1).input.character_id, ch.id);
@@ -983,7 +1023,7 @@ Deno.test('角色特徵分析：Flash-Lite 回傳結構化特徵與建議名稱�
   const fake = fakeSupabase(); let cached: any = null;
   reset([
     ...people(fake).filter(([re]) => !String(re).includes('image_studio_usage')),
-    [/^POST https:\/\/sb\.test\/rest\/v1\/image_studio_usage/, (c) => { if (c.body.status === 'completed') cached = c.body; return j(201, [{ id: 'u-an' }]); }],
+    [/^PATCH https:\/\/sb\.test\/rest\/v1\/image_studio_usage/, (c) => { if (c.body.status === 'completed') cached = c.body; return new Response(null, { status: 204 }); }],
     [/^GET https:\/\/sb\.test\/rest\/v1\/image_studio_usage/, () => j(200, cached ? [{ id: 'u-an', created_at: 'T', input: cached.input }] : [])],
     [/interactions$/, () => j(200, { steps: [{ type: 'model_output', content: [{ type: 'text', text: JSON.stringify({ summary: '藍色小熊吉祥物', face: '圓臉、大眼', hair: '', proportions: '二頭身', silhouette: '圓潤', palette: '藍色身體、白色肚子', outfit: '紅色圍巾', accessories: '', materials: '絨毛', style: '扁平插畫、粗黑邊線', suggested_name: '小藍熊', category: '吉祥物' }) }] }], usage: { total_input_tokens: 1500, total_output_tokens: 300, total_thought_tokens: 0 } })],
     ...fake.route,
@@ -996,4 +1036,154 @@ Deno.test('角色特徵分析：Flash-Lite 回傳結構化特徵與建議名稱�
   r = await as(asUser)({ action: 'character_analyze', dataUrl });
   assertEquals([r.body.cached, r.body.usd, r.body.features.style], [true, '0', '扁平插畫、粗黑邊線']);
   assertEquals(calls.filter((x) => x.url.endsWith('interactions')).length, 1);
+});
+
+// ── 生成資源與成本控制 ──
+const nbSubmit = (extra: Record<string, unknown> = {}, input: Record<string, unknown> = {}) =>
+  call({ action: 'submit', model: 'google/gemini-nano-banana-3', mode: 'text', input: { prompt: 'fox', image_size: '1K', ...input }, idempotencyKey: `key-${crypto.randomUUID()}`, ...extra }, asUser);
+const geminiOk = (usage = { total_input_tokens: 40, total_output_tokens: 1120, total_thought_tokens: 10 }) =>
+  j(200, { steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/png', data: b64(IMG_A) }] }], usage });
+const interactions = () => calls.filter((c) => c.url.endsWith('interactions')).length;
+
+Deno.test('預算：資料庫回報超過上限時 429 OVER_LIMIT、不呼叫生圖 API；已用完時在讀取角色圖前就擋下', async () => {
+  const fake = fakeSupabase(); reset([...authRoutes().slice(0, 2), [/interactions$/, () => geminiOk()], ...fake.route]);
+  reserveResult = () => ({ ok: false, code: 'OVER_LIMIT', scope: 'user', period: 'daily', metric: 'usd', used: 1.99, limit: 2, adding: 0.0336 });
+  let r = await nbSubmit();
+  let b = await r.json();
+  assertEquals([r.status, b.error.code], [429, 'OVER_LIMIT']);
+  assertMatch(b.error.message, /個人今日預算上限（US\$2\.00）/);
+  assertEquals(interactions(), 0);
+  // 全公司本月張數
+  reserveResult = () => ({ ok: false, code: 'OVER_LIMIT', scope: 'org', period: 'monthly', metric: 'images', used: 3000, limit: 3000, adding: 1 });
+  b = await (await nbSubmit()).json();
+  assertMatch(b.error.message, /全公司本月生成張數上限（3000 張）/);
+  // 已用完（precheck）：連預留都不呼叫
+  reserveResult = null; quotaUsed = { user: { dailyUsd: 2 }, org: {} }; calls = [];
+  r = await nbSubmit({ characterId: '0000000c-0000-4000-8000-00000000000c' });
+  assertEquals([r.status, (await r.json()).error.code], [429, 'OVER_LIMIT']);
+  assertEquals(calls.some((c) => c.url.includes('image_studio_reserve') || c.url.includes('image_studio_characters')), false);
+});
+
+Deno.test('預留與回寫：成功記錄實際 token、耗時、圖片數、預估金額與參數指紋；送出的預估以設定單價計算', async () => {
+  const fake = fakeSupabase(); reset([...authRoutes().slice(0, 2), [/interactions$/, () => geminiOk()], ...fake.route]);
+  const b = await (await nbSubmit({}, { image_size: '2K' })).json();
+  assertEquals(b.usd, '0.0504');
+  const row = usageRows().at(-1);
+  assertEquals([row.reserveImages, row.est_usd, row.status, row.images, row.input_tokens, row.output_tokens, row.cost_source], [1, 0.0504, 'completed', 1, 40, 1130, 'estimate']);
+  assert(Number.isInteger(row.duration_ms) && row.duration_ms >= 0, 'duration_ms');
+  assertMatch(row.params_hash, /^[0-9a-f]{64}$/);
+});
+
+Deno.test('重試：Gemini 429 重試一次後成功（retries 1）；Gemini 500 不重試（可能已計費）並記為失敗、金額 0', async () => {
+  const fake = fakeSupabase(); let n = 0;
+  reset([...authRoutes().slice(0, 2), [/interactions$/, () => (++n === 1 ? j(429, { error: { message: 'rate' } }) : geminiOk())], ...fake.route]);
+  let r = await nbSubmit();
+  assertEquals(r.status, 200);
+  assertEquals([n, usageRows().at(-1).retries], [2, 1]);
+  n = 0;
+  reset([...authRoutes().slice(0, 2), [/interactions$/, () => { n++; return j(500, { error: { message: 'boom' } }); }], ...fake.route]);
+  r = await nbSubmit();
+  assertEquals([r.status, n], [502, 1]);
+  const row = usageRows().at(-1);
+  assertEquals([row.status, row.est_usd], ['failed', 0]);
+  // 設定 retry 0：429 也不重試
+  n = 0;
+  reset([...authRoutes().slice(0, 2), [/interactions$/, () => { n++; return j(429, { error: { message: 'rate' } }); }], ...fake.route]);
+  limitsCfg.retry = 0;
+  r = await nbSubmit();
+  assertEquals([r.status, n], [503, 1]);
+});
+
+Deno.test('重試：Higgsfield 送出網路錯誤時以同一個 Idempotency-Key 重送（不會重複建立）；參數錯誤不重試', async () => {
+  let n = 0; const keys: string[] = [];
+  reset([
+    [/^POST https:\/\/api\.higgsfield\.ai\/estimate\//, () => j(200, { usd: 0.01 })],
+    [/^POST https:\/\/api\.higgsfield\.ai\/meta\/muse-image-2\.0\/text-to-image$/, (c) => { keys.push(c.headers.get('Idempotency-Key') || ''); if (++n === 1) throw new TypeError('network'); return j(200, { request_id: '44444444-4444-4444-4444-444444444444', status: 'queued' }); }],
+  ]);
+  const r = await call({ action: 'submit', model: 'meta/muse-image-2.0/text-to-image', input: { prompt: 'x', resolution: '1k' }, idempotencyKey: 'idem-12345678' });
+  assertEquals(r.status, 200);
+  assertEquals(keys, ['idem-12345678', 'idem-12345678']);
+  const row = usageRows().at(-1);
+  assertEquals([row.request_id, row.retries, row.est_usd, row.reserveImages], ['44444444-4444-4444-4444-444444444444', 1, 0.01, 1]);
+  n = 0;
+  reset([
+    [/^POST https:\/\/api\.higgsfield\.ai\/estimate\//, () => j(200, { usd: 0.01 })],
+    [/^POST https:\/\/api\.higgsfield\.ai\/meta\//, () => { n++; return j(422, { detail: 'bad' }); }],
+  ]);
+  const bad = await call({ action: 'submit', model: 'meta/muse-image-2.0/text-to-image', input: { prompt: 'x' }, idempotencyKey: 'idem-87654321' });
+  assertEquals([bad.status, n, usageRows().at(-1).status], [422, 1, 'failed']);
+});
+
+Deno.test('解析度：未開放的等級 422 TIER_DISABLED（不會自動改用其他解析度、不呼叫生圖）', async () => {
+  const fake = fakeSupabase(); reset([...authRoutes().slice(0, 2), [/interactions$/, () => geminiOk()], ...fake.route]);
+  limitsCfg.tiers = ['draft', 'standard'];
+  const r = await nbSubmit({}, { image_size: '4K' });
+  assertEquals([r.status, (await r.json()).error.code], [422, 'TIER_DISABLED']);
+  assertEquals(interactions(), 0);
+  assertEquals((await nbSubmit({}, { image_size: '2K' })).status, 200);
+});
+
+Deno.test('相同參數：find_similar 只查資料庫並回傳既有圖片；指紋與送出時相同；參數不同或參考圖內容不同就不相符', async () => {
+  const fake = fakeSupabase(); let usage: any[] = [];
+  reset([...authRoutes().slice(0, 2), [/interactions$/, () => geminiOk()],
+    [/^GET https:\/\/sb\.test\/rest\/v1\/image_studio_usage/, (c) => { const h = new URL(c.url).searchParams.get('params_hash')?.slice(3); return j(200, usage.filter((u) => u.params_hash === h).map((u) => ({ id: u.id }))); }],
+    ...fake.route]);
+  const refHashes = ['a'.repeat(64)];
+  const s = await (await nbSubmit({ refHashes }, { aspect_ratio: '1:1' })).json();
+  const row = usageRows().at(-1);
+  usage = [{ id: fake.rows[0].usage_id, params_hash: row.params_hash }];
+  calls = [];
+  const f = await (await call({ action: 'find_similar', model: 'google/gemini-nano-banana-3', input: { prompt: 'fox', image_size: '1K', aspect_ratio: '1:1' }, refHashes }, asUser)).json();
+  assertEquals(f.items.map((x: any) => x.id), [s.images[0].id]);
+  assert(f.items[0].url.includes('/object/sign/'), 'signed url');
+  assertEquals(interactions(), 0);
+  const other = await (await call({ action: 'find_similar', model: 'google/gemini-nano-banana-3', input: { prompt: 'fox', image_size: '2K', aspect_ratio: '1:1' }, refHashes }, asUser)).json();
+  assertEquals(other.items, []);
+  const otherRef = await (await call({ action: 'find_similar', model: 'google/gemini-nano-banana-3', input: { prompt: 'fox', image_size: '1K', aspect_ratio: '1:1' }, refHashes: ['b'.repeat(64)] }, asUser)).json();
+  assertEquals(otherRef.items, []);
+});
+
+Deno.test('放大（Recraft Crisp Upscale）：只接受自己的圖片；實際費用依回傳扣點；結果另存並標示來源；不重新生成', async () => {
+  const fake = fakeSupabase(); let body: any = null;
+  reset([...people(fake), [/crispUpscale$/, (c) => { body = c.body; return j(200, { image: { b64_json: b64(IMG_B) }, credits: 4 }); }], ...fake.route]);
+  img(fake, USER, '0000000f-0000-4000-8000-00000000000f');
+  img(fake, B, '0000000e-0000-4000-8000-00000000000e');
+  const r = await as(asUser)({ action: 'upscale', imageId: '0000000f-0000-4000-8000-00000000000f' });
+  assertEquals(r.status, 200);
+  assertMatch(body.image_url, /^data:image\/png;base64,/);
+  assertEquals([body.zdr, body.response_format], [true, 'b64_json']);
+  assertEquals([r.body.usd, r.body.costSource], [0.004, 'actual']);
+  const saved = fake.rows.find((x) => x.id === r.body.id)!;
+  assertEquals([saved.kind, saved.provider, saved.source_id], ['upscale', 'recraft', '0000000f-0000-4000-8000-00000000000f']);
+  const row = usageRows().at(-1);
+  assertEquals([row.kind, row.reserveImages, row.est_usd, row.actual_usd, row.cost_source], ['upscale', 0, 0.004, 0.004, 'actual']);
+  assertEquals(calls.filter((c) => c.url.endsWith('interactions')).length, 0);
+  const other = await as(asUser)({ action: 'upscale', imageId: '0000000e-0000-4000-8000-00000000000e' });
+  assertEquals([other.status, other.body.error.code], [404, 'NOT_FOUND']);
+});
+
+Deno.test('去背：實際費用依 Recraft 回傳扣點（credits 10 → US$0.01）', async () => {
+  reset([[/removeBackground$/, () => j(200, { image: { b64_json: b64(IMG_A) }, credits: 10 })]]);
+  const r = await call({ action: 'remove_bg', imageUrl: 'https://cdn.example.com/a.png' });
+  assertEquals(r.status, 200);
+  const row = usageRows().at(-1);
+  assertEquals([row.kind, row.est_usd, row.actual_usd, row.cost_source, row.status], ['remove_bg', 0.01, 0.01, 'actual', 'completed']);
+});
+
+Deno.test('資源設定：limits 回傳用量與上限（含 canConfigure）；非系統管理者不可儲存；儲存時逐項驗證', async () => {
+  const fake = fakeSupabase(); let saved: any = null;
+  reset([...people(fake), [/^POST https:\/\/sb\.test\/rest\/v1\/app_settings/, (c) => { saved = c.body; return new Response(null, { status: 201 }); }], ...fake.route]);
+  quotaUsed = { user: { dailyUsd: 1.6 }, org: {} };
+  let r = await as(asB)({ action: 'limits' });
+  assertEquals([r.body.canConfigure, r.body.used.user.dailyUsd, r.body.limits.user.dailyUsd], [false, 1.6, 2]);
+  r = await as(asB)({ action: 'limits_save', limits: DEFAULT_LIMITS });
+  assertEquals([r.status, r.body.error.code], [403, 'FORBIDDEN']);
+  assertEquals((await as(asUser)({ action: 'limits' })).body.canConfigure, true);
+  r = await as(asUser)({ action: 'limits_save', limits: { ...DEFAULT_LIMITS, warnRatio: 2 } });
+  assertEquals([r.status, r.body.error.code], [422, 'BAD_SETTING']);
+  r = await as(asUser)({ action: 'limits_save', limits: { ...DEFAULT_LIMITS, counts: [1, 2, 8] } });
+  assertEquals(r.status, 422); // 可選張數超過單次上限
+  r = await as(asUser)({ action: 'limits_save', limits: { ...DEFAULT_LIMITS, user: { ...DEFAULT_LIMITS.user, dailyUsd: '' }, evil: 1 } });
+  assertEquals(r.status, 200);
+  assertEquals([saved.key, saved.value.user.dailyUsd, saved.value.evil, saved.updated_by], ['image_studio_limits', null, undefined, USER]);
 });

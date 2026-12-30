@@ -1,16 +1,14 @@
 // Nano Banana 3：Google 官方 Gemini Interactions API（POST /v1beta/interactions，x-goog-api-key、Api-Revision 2026-05-20）
 // - 金鑰：Supabase Secret GEMINI_API_KEY；同步回應 base64 圖片，以 data URL 回傳前端
-// - 費用依官方每張圖片 token 換算（不含思考與輸入 token）
+// - 費用：每張圖片單價來自資源設定（app_settings.image_studio_limits.prices.google，管理員可調整）；另回傳實際 token 用量
 import { ApiError, withDetail } from '../lib/http.ts';
 import { splitElements } from '../lib/specs.ts';
 
 const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 const GEMINI_REVISION = '2026-05-20';
-// 官方價目：每張輸出圖片（Standard）；前端 src/features/image-studio/models.js 的 GEMINI_PRICE 需同步（單元測試會比對）
-export const GEMINI_PRICE: Record<string, number> = { '1K': 0.0336, '2K': 0.0504, '4K': 0.113 };
-
-export const estimate = (input: Record<string, unknown>) =>
-  ({ usd: String(GEMINI_PRICE[String(input.image_size || '1K')] ?? GEMINI_PRICE['1K']), raw: { source: 'Google 官方價目（每張輸出圖片，不含思考與輸入 token）' } });
+// 預估：單價由呼叫端依資源設定傳入（設定沒有價格時為 null）
+export const estimate = (unit: number | null) =>
+  ({ usd: unit == null ? null : String(unit), raw: { source: '資源設定的每張輸出圖片單價（不含思考與輸入 token）' } });
 
 function geminiKey() {
   const key = (Deno.env.get('GEMINI_API_KEY') || '').trim();
@@ -126,17 +124,14 @@ async function interact(body: Record<string, unknown>) {
     if (step?.type !== 'model_output') continue;
     for (const c of step.content ?? []) if (c?.type === 'image' && typeof c.data === 'string') images.push(`data:${c.mime_type || 'image/png'};base64,${c.data}`);
   }
-  return { images, interactionId: typeof data?.id === 'string' ? data.id : null };
+  return { images, interactionId: typeof data?.id === 'string' ? data.id : null, usage: data?.usage ?? null };
 }
 
 // ── 智慧拆圖層：辨識元素（Gemini 3.5 Flash-Lite，結構化 JSON 輸出）──
-// 官方價目（Paid Tier, Standard，每百萬 token）：輸入 US$0.30、輸出（含思考）US$2.50；費用依回應的實際 token 計算
+// 費用依回應的實際 token × 資源設定的單價（prices.flashLite）計算，由呼叫端換算
 export const FLASH_LITE = 'gemini-3.5-flash-lite';
-export const FLASH_LITE_PRICE = { input: 0.30, output: 2.50 };
 export const CATEGORIES = ['人物', '商品', '文字', '背景', '裝飾', '其他'];
 const MAX_NAME = 12;
-// deno-lint-ignore no-explicit-any
-const usdOf = (u: any) => ((Number(u?.total_input_tokens) || 0) * FLASH_LITE_PRICE.input + ((Number(u?.total_output_tokens) || 0) + (Number(u?.total_thought_tokens) || 0)) * FLASH_LITE_PRICE.output) / 1e6;
 const cleanName = (v: unknown) => { const n = Array.from(String(v ?? '').trim()).slice(0, MAX_NAME).join(''); return n || null; };
 const cleanCategory = (v: unknown) => (CATEGORIES.includes(String(v)) ? String(v) : '其他');
 
@@ -146,7 +141,7 @@ async function jsonCall(parts: Record<string, unknown>[], schema: Record<string,
   for (const step of data?.steps ?? []) if (step?.type === 'model_output') for (const c of step.content ?? []) if (c?.type === 'text') text += c.text ?? '';
   // deno-lint-ignore no-explicit-any
   let out: any = null; try { out = JSON.parse(text); } catch { throw new ApiError(502, 'Gemini 回傳的辨識結果無法解析，請重試', 'GEMINI_BAD_JSON'); }
-  return { out, usd: usdOf(data?.usage) };
+  return { out, usage: data?.usage ?? null };
 }
 
 const ANALYZE_PROMPT = 'List the distinct visual elements of this image so it can be split into layers: people or characters, products or objects, text blocks, decorations or effects, and the background. ' +
@@ -164,14 +159,14 @@ const ANALYZE_SCHEMA = {
 
 // 辨識元素：回傳整理後的結果（依深度由後到前），費用依 token
 export async function analyzeElements(source: { bytes: Uint8Array; mime: string }) {
-  const { out, usd } = await jsonCall([{ type: 'text', text: ANALYZE_PROMPT }, { type: 'image', mime_type: source.mime, data: toB64(source.bytes) }], ANALYZE_SCHEMA);
+  const { out, usage } = await jsonCall([{ type: 'text', text: ANALYZE_PROMPT }, { type: 'image', mime_type: source.mime, data: toB64(source.bytes) }], ANALYZE_SCHEMA);
   // deno-lint-ignore no-explicit-any
   const elements = (Array.isArray(out?.elements) ? out.elements : []).map((e: any, i: number) => ({
     name: cleanName(e?.name) ?? `元素 ${i + 1}`, category: cleanCategory(e?.category),
     box_2d: Array.isArray(e?.box_2d) && e.box_2d.length === 4 ? e.box_2d.map((n: unknown) => Math.max(0, Math.min(1000, Math.round(Number(n) || 0)))) : null,
     depth: Number.isFinite(Number(e?.depth)) ? Number(e.depth) : i, main_character: e?.main_character === true,
   })).sort((a: { depth: number }, b: { depth: number }) => a.depth - b.depth);
-  return { result: { background: ['transparent', 'plain', 'scene'].includes(out?.background) ? out.background : null, elements }, usd };
+  return { result: { background: ['transparent', 'plain', 'scene'].includes(out?.background) ? out.background : null, elements }, usage };
 }
 
 // 依辨識結果建議拆分設定：有主角 → 角色拆件（元素不含主角本身）；元素依由後到前、取自動拆分可分離的上限
@@ -199,7 +194,7 @@ const CHARACTER_SCHEMA = {
 const clip = (v: unknown, n: number) => Array.from(String(v ?? '').trim()).slice(0, n).join('');
 
 export async function analyzeCharacter(source: { bytes: Uint8Array; mime: string }) {
-  const { out, usd } = await jsonCall([{ type: 'text', text: CHARACTER_PROMPT }, { type: 'image', mime_type: source.mime, data: toB64(source.bytes) }], CHARACTER_SCHEMA);
+  const { out, usage } = await jsonCall([{ type: 'text', text: CHARACTER_PROMPT }, { type: 'image', mime_type: source.mime, data: toB64(source.bytes) }], CHARACTER_SCHEMA);
   const features = Object.fromEntries(CHARACTER_FIELDS.map((k) => [k, clip(out?.[k], 120)]));
-  return { result: { features, name: clip(out?.suggested_name, 20) || null, category: clip(out?.category, 12) || null }, usd };
+  return { result: { features, name: clip(out?.suggested_name, 20) || null, category: clip(out?.category, 12) || null }, usage };
 }

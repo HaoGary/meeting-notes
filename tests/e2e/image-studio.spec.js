@@ -60,12 +60,12 @@ test('AI 圖像工作室：模型選單有 Muse、Grok、Seedream、Kling、Recr
   await page.getByRole('option', { name: 'Seedream 5.0 Pro' }).click();
   await expect(page.getByLabel('品質')).toHaveCount(0);
   await page.getByLabel('解析度').click();
-  await expect(page.getByRole('option')).toHaveText(['1K', '1.5K', '2K']);
+  await expect(page.getByRole('option')).toHaveText(['草稿 1K', '標準 1.5K', '標準 2K']);
   await page.getByRole('option', { name: '2K' }).click();
   await expect(page.getByTestId('is-estimate')).toContainText('US$0.108');
   // 切到 Muse：不支援 1.5K／2K 以外的值時改用預設；Muse 支援 2K，保留
   await page.getByLabel('AI 模型').click(); await page.getByRole('option', { name: 'Muse Image 2.0' }).click();
-  await expect(page.getByLabel('解析度')).toHaveText('2K');
+  await expect(page.getByLabel('解析度')).toHaveText('標準 2K');
   await expect(page.getByTestId('is-estimate')).toContainText('US$0.010');
   // Grok：多一個「品質」
   await page.getByLabel('AI 模型').click(); await page.getByRole('option', { name: 'Grok Imagine 2.0' }).click();
@@ -117,17 +117,17 @@ test('AI 圖像工作室：Kling 2 張以上改為系列一次生成（預估為
   await page.locator('input[type=file][multiple]').setInputFiles({ name: 'tiny.png', mimeType: 'image/png', buffer: png1 });
   await expect(page.getByTestId('is-estimate')).toHaveText('Kling Image 4.0 的參考圖邊長需至少 300 px');
   await expect(page.getByRole('button', { name: /^生成/ })).toBeDisabled();
-  // 文字生圖：Kling 解析度 2K／4K／8K、數量最多 10 張
+  // 文字生圖：Kling 解析度 2K／4K／8K（沒有 1K 草稿，預設最低的 2K）；數量依資源設定 1、2、4 張
   await page.getByRole('button', { name: '文字生圖' }).click();
   await page.getByLabel('提示詞').fill('海邊咖啡店的四格分鏡');
   await page.getByLabel('解析度').click();
-  await expect(page.getByRole('option')).toHaveText(['2K', '4K', '8K']);
+  await expect(page.getByRole('option')).toHaveText(['標準 2K', '高畫質 4K', '超高畫質 8K']);
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('is-estimate')).toContainText('預估 US$0.063');
   await page.getByLabel('生成數量').click();
-  await expect(page.getByRole('option')).toHaveCount(10);
+  await expect(page.getByRole('option')).toHaveText(['1 張', '2 張', '4 張']);
   await page.getByRole('option', { name: '4 張' }).click();
-  await expect(page.getByTestId('is-estimate')).toContainText('預估 US$0.252（系列 4 張，一次生成）');
+  await expect(page.getByTestId('is-estimate')).toContainText('4 張・標準 2K・預估 US$0.252（系列一次生成）');
   await page.getByRole('button', { name: '生成 4 張' }).click();
   await expect(page.getByTestId('is-canvas-image')).toBeVisible({ timeout: 15_000 });
   await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(4);
@@ -149,10 +149,10 @@ test('AI 圖像工作室：生圖與去背會記入平台費用（Higgsfield 依
   await page.getByRole('button', { name: '文字生圖' }).click();
   await page.getByLabel('AI 模型').click(); await page.getByRole('option', { name: 'Kling Image 4.0' }).click();
   await page.getByLabel('提示詞').fill('海邊咖啡店');
-  await page.getByLabel('生成數量').click(); await page.getByRole('option', { name: '3 張' }).click();
-  await expect(page.getByTestId('is-estimate')).toContainText('US$0.189');
-  await page.getByRole('button', { name: '生成 3 張' }).click();
-  await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(3, { timeout: 15_000 });
+  await page.getByLabel('生成數量').click(); await page.getByRole('option', { name: '4 張' }).click();
+  await expect(page.getByTestId('is-estimate')).toContainText('US$0.252');
+  await page.getByRole('button', { name: '生成 4 張' }).click();
+  await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(4, { timeout: 15_000 });
   await page.getByRole('button', { name: '去背', exact: true }).click();
   await expect(page.getByTestId('is-compare')).toBeVisible();
   // 平台費用：進入頁面時自動同步
@@ -167,7 +167,7 @@ test('AI 圖像工作室：生圖與去背會記入平台費用（Higgsfield 依
   await expect(hf).toHaveCount(1);
   await expect(hf).toContainText('Higgsfield');
   await expect(hf).toContainText('kling-image/v4.0/text-to-image/series');
-  await expect(hf).toContainText('0.189');
+  await expect(hf).toContainText('0.252');
   await expect(async () => {
     await page.getByRole('combobox', { name: 'AI 模型' }).click();
     await page.getByRole('option', { name: 'Recraft Remove Background' }).click({ timeout: 1000 });
@@ -183,7 +183,7 @@ test('AI 圖像工作室：Nano Banana 3（Gemini）同步生成，可選背景�
   await page.getByLabel('AI 模型').click(); await page.getByRole('option', { name: 'Nano Banana 3' }).click();
   await page.getByLabel('提示詞').fill('透明背景的橘色狐狸貼紙');
   await page.getByLabel('解析度').click();
-  await expect(page.getByRole('option')).toHaveText(['1K', '2K', '4K']);
+  await expect(page.getByRole('option')).toHaveText(['草稿 1K', '標準 2K', '高畫質 4K']);
   await page.getByRole('option', { name: '2K' }).click();
   await page.getByLabel('背景').click(); await page.getByRole('option', { name: '透明', exact: true }).click();
   await expect(page.getByLabel('思考程度')).toHaveText('標準');
@@ -210,11 +210,11 @@ test('AI 圖像工作室：查詢進度很慢時不重複查詢，系列圖不�
   await page.getByRole('button', { name: '文字生圖' }).click();
   await page.getByLabel('AI 模型').click(); await page.getByRole('option', { name: 'Kling Image 4.0' }).click();
   await page.getByLabel('提示詞').fill('四格分鏡');
-  await page.getByLabel('生成數量').click(); await page.getByRole('option', { name: '3 張' }).click();
-  await page.getByRole('button', { name: '生成 3 張' }).click();
-  await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(3, { timeout: 20_000 });
+  await page.getByLabel('生成數量').click(); await page.getByRole('option', { name: '4 張' }).click();
+  await page.getByRole('button', { name: '生成 4 張' }).click();
+  await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(4, { timeout: 20_000 });
   await page.waitForTimeout(9000); // 讓重疊的查詢都回來
-  await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(3);
+  await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(4);
   errors.assertNone();
 });
 

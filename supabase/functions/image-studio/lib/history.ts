@@ -19,7 +19,7 @@ const COLUMNS = 'id,kind,source_id,provider,model,mode,prompt,params,mime,bytes,
 
 export type ImageBlob = { bytes: Uint8Array; mime: string };
 export type SaveMeta = {
-  userId: string | null; usageId?: string | null; kind: 'generate' | 'remove_bg' | 'layer' | 'reference'; provider: 'higgsfield' | 'google' | 'recraft' | 'user';
+  userId: string | null; usageId?: string | null; kind: 'generate' | 'remove_bg' | 'layer' | 'reference' | 'upscale'; provider: 'higgsfield' | 'google' | 'recraft' | 'user';
   model: string; mode?: string | null; input?: Record<string, unknown> | null; sourceId?: string | null; characterId?: string | null;
 };
 

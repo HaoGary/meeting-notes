@@ -4,7 +4,7 @@
 // 生成紀錄：生成與去背結果由 Edge Function 存進 Storage，保存 30 天（加星號保留）；只看得到自己的
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert, Box, Button, Chip, CircularProgress, Collapse, Dialog, DialogActions, DialogContent, DialogTitle, Divider, Drawer, FormControlLabel, IconButton, InputBase, ListItemIcon, ListItemText, Menu, MenuItem, Paper, Popover, Select as MuiSelect, Skeleton, Stack, Switch, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography, useMediaQuery,
+  Alert, Box, Button, Chip, CircularProgress, Collapse, Dialog, DialogActions, DialogContent, DialogTitle, Drawer, FormControlLabel, IconButton, InputBase, ListItemIcon, ListItemText, Menu, MenuItem, Paper, Popover, Select as MuiSelect, Skeleton, Stack, Switch, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography, useMediaQuery,
 } from '@mui/material';
 import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import AddPhotoAlternateOutlined from '@mui/icons-material/AddPhotoAlternateOutlined';
@@ -43,6 +43,9 @@ import ProjectsDialog from '../../features/image-studio/ProjectsDialog';
 import ImagePreview from '../../features/image-studio/ImagePreview';
 import ZoomInIcon from '@mui/icons-material/ZoomIn';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
+import OpenInFullOutlined from '@mui/icons-material/OpenInFullOutlined';
+import TuneOutlined from '@mui/icons-material/TuneOutlined';
+import ResourceSettingsDialog from '../../features/image-studio/ResourceSettingsDialog';
 import GestureOutlined from '@mui/icons-material/GestureOutlined';
 import PortraitOutlined from '@mui/icons-material/PortraitOutlined';
 import LockOutlined from '@mui/icons-material/LockOutlined';
@@ -53,7 +56,7 @@ import SortableList from '../../features/forms/Sortable';
 import PageHeader from '../../components/common/PageHeader';
 import { useToast } from '../../components/common/ui';
 import {
-  MODELS, modelsFor, maxCountOf, defaultOf, buildParams, planRequests, refProblem, ACTIONS, EXPRESSIONS, VIEWS, SCENES, FRAMINGS, STYLES, characterPrompt, textPrompt, prepareImage, shrinkDataUrl, newKey, LAYER_COUNTS, LAYER_SIZES, LAYER_SPLITS, splitElements, maxLayerElements, nearestRatio, layerCost, groupLayerRuns, LOCK_ITEMS, DEFAULT_LOCKS, lockConflicts, lockedCount,
+  MODELS, modelsFor, defaultOf, countOptions, tierOptions, tierOf, resolutionKey, defaultResolution, budgetStatus, TIER_LABEL, TIER_HINT, buildParams, planRequests, refProblem, ACTIONS, EXPRESSIONS, VIEWS, SCENES, FRAMINGS, STYLES, characterPrompt, textPrompt, prepareImage, shrinkDataUrl, newKey, LAYER_COUNTS, LAYER_SIZES, LAYER_SPLITS, splitElements, maxLayerElements, nearestRatio, layerCost, groupLayerRuns, LOCK_ITEMS, DEFAULT_LOCKS, lockConflicts, lockedCount,
 } from '../../features/image-studio/models';
 
 const TERMINAL = ['completed', 'failed', 'nsfw', 'canceled'];
@@ -143,11 +146,17 @@ function expandImages(job, urls, totalUsd, saved = []) {
   if (urls.length === 1) return [{ ...job, status: 'completed', ...at(0), estUsd: totalUsd ?? job.estUsd }];
   return urls.map((u, i) => ({ ...job, key: i ? `${job.key}-${i + 1}` : job.key, status: 'completed', ...at(i), estUsd: each, images: 1, seriesIndex: i + 1, seriesTotal: urls.length }));
 }
-const modelLabel = (endpoint) => (endpoint === 'recraft/remove-background' ? 'Recraft 去背'
+const modelLabel = (endpoint) => (endpoint === 'recraft/remove-background' ? 'Recraft 去背' : endpoint === 'recraft/crisp-upscale' ? 'Recraft 放大'
   : MODELS.find((m) => Object.values(m.endpoints).includes(endpoint) || Object.values(m.series || {}).includes(endpoint))?.label || endpoint);
+const priceTip = (p) => (Number.isFinite(p) ? `・預估 US$${p.toFixed(3)}／次` : '');
+// 內容雜湊（SHA-256，十六進位）：參考圖去重、比對相同參數
+const sha256Text = async (text) => {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
+};
 // 生成紀錄（伺服器）→ 畫面上的紀錄格式
 const fromHistory = (h) => ({
-  key: `h:${h.id}`, historyId: h.id, kind: h.kind === 'remove_bg' ? 'cutout' : 'gen', sourceKey: h.source_id ? `h:${h.source_id}` : null, requestId: null, status: 'completed',
+  key: `h:${h.id}`, historyId: h.id, kind: h.kind === 'remove_bg' ? 'cutout' : h.kind === 'upscale' ? 'upscaled' : 'gen', sourceKey: h.source_id ? `h:${h.source_id}` : null, requestId: null, status: 'completed',
   imageUrl: h.url, error: '', createdAt: Date.parse(h.created_at), estUsd: null, model: modelLabel(h.model), endpoint: h.model, input: { ...(h.params || {}), ...(h.prompt ? { prompt: h.prompt } : {}) },
   mode: h.mode, pinned: !!h.pinned, seriesIndex: h.series_index, seriesTotal: h.series_total,
 });
@@ -160,7 +169,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
   const available = modelsFor(mode); // Recraft 沒有參考圖編輯，只出現在「文字生圖」
   const model = available.find((m) => m.id === modelId) || available[0];
   const [params, setParams] = useState({}); // 使用者選過的值；沒選過的用模型（依模式）的預設值
-  const [count, setCount] = useState(1);
+  const [count, setCount] = useState(null); // 未選時用資源設定的預設張數（1）
   const [refs, setRefs] = useState([]); // { id, preview, url, uploading, error, width, height }
   const [pose, setPose] = useState(null);
   const [ch, setCh] = useState({ features: '', action: '', expression: '', view: '', scene: '', framing: '', custom: '' });
@@ -247,20 +256,42 @@ export default function ImageStudioPage({ api, currentUserId }) {
   };
   useEffect(() => { if (api.imageStudio.history) loadHistory(); }, [api]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 生成資源與成本控制：用量、上限、單價（只做提示；上限與預算由伺服器加鎖檢查）
+  const [quota, setQuota] = useState(null);
+  const cfg = quota?.limits || null;
+  const refreshQuota = () => { if (api.imageStudio.limits) api.imageStudio.limits().then(setQuota).catch(() => {}); };
+  useEffect(refreshQuota, [api]);
+  const budget = budgetStatus(quota);
+  const [resAnchor, setResAnchor] = useState(null); // 進階資源設定（預設收合）
+  const [charRefPick, setCharRefPick] = useState(null); // 角色圖帶入張數；未選時用設定預設（1＝只帶基準圖）
+  const [similar, setSimilar] = useState(null); // 相同參數已有成果：{ items, opts }
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [upBusy, setUpBusy] = useState(false);
+  const submitLock = useRef(false); // 防止連點：狀態更新前的第二次點擊直接忽略
+
   // 切換模型：只保留新模型支援的值（例如比例 1:1），其他改用該模型的預設值；不支援的參數不會送出
   // 延伸設計的比例預設「自動（同參考圖）」，文字生圖預設 1:1
-  const eff = useMemo(() => Object.fromEntries(Object.entries(model.params).map(([k, p]) => [k, p.options.some(([v]) => v === params[k]) ? params[k] : defaultOf(p, mode)])), [model, params, mode]);
+  // 解析度：預設草稿 1K（模型沒有時用最低的開放等級）；只列開放的等級；不會自動提高
+  const resKey = resolutionKey(model);
+  const resOpts = tierOptions(model, cfg?.tiers);
+  const eff = useMemo(() => Object.fromEntries(Object.entries(model.params).map(([k, p]) => {
+    if (k === resKey) return [k, resOpts.some(([v]) => v === params[k]) ? params[k] : (defaultResolution(model, cfg) ?? defaultOf(p, mode))];
+    return [k, p.options.some(([v]) => v === params[k]) ? params[k] : defaultOf(p, mode)];
+  })), [model, params, mode, cfg]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 角色庫：選了角色時，伺服器把基準圖＋前 2 張設定圖（最多 3 張）放在參考圖最前面；lockOv＝這次生成的鎖定（null＝角色預設）
   const useChar = mode === 'character' && charSel?.id ? charSel : null;
-  const charRefs = useChar ? Math.min(3, (useChar.baseImageId ? 1 : 0) + (useChar.refs?.length || 0)) : 0;
+  const charAvail = useChar ? Math.min(3, (useChar.baseImageId ? 1 : 0) + (useChar.refs?.length || 0)) : 0;
+  const refCap = Math.min(model.maxRefs, cfg?.maxRefs ?? model.maxRefs); // 參考圖上限（含角色圖、姿勢圖）：模型上限與資源設定取小
+  const charRefs = useChar ? Math.max(1, Math.min(charAvail, charRefPick ?? cfg?.defaults?.refs ?? 1, cfg?.maxRefs ?? 3)) : 0; // 預設只帶基準圖
   const effLocks = useChar ? { ...DEFAULT_LOCKS, ...(lockOv || useChar.locks), ...Object.fromEntries(tempUnlock.map((k) => [k, false])) } : null;
   // 參考圖：角色圖在前、姿勢圖固定最後一張（超過上限時先減角色圖，不會把姿勢圖擠掉）
-  const readyRefs = refs.filter((r) => r.url).slice(0, Math.max(0, model.maxRefs - charRefs - (pose?.url ? 1 : 0)));
+  const readyRefs = refs.filter((r) => r.url).slice(0, Math.max(0, refCap - charRefs - (pose?.url ? 1 : 0)));
   const failedRefs = refs.filter((r) => r.error && !r.url).length + (pose?.error && !pose.url ? 1 : 0);
   const imageUrls = [...readyRefs.map((r) => r.url), ...(pose?.url ? [pose.url] : [])];
   const prompt = mode === 'character' ? characterPrompt({ ...ch, hasPose: !!pose?.url, refCount: readyRefs.length, refSyntax: model.refSyntax, character: useChar, locks: effLocks, charRefs }) : textPrompt(tx);
-  const n = Math.min(maxCountOf(model), Math.max(1, count));
+  const counts = countOptions(model, cfg);
+  const n = counts.includes(count) ? count : counts.includes(cfg?.defaults?.count) ? cfg.defaults.count : counts[0];
   const plan = planRequests(model, mode, n); // Kling 2 張以上：系列模式一次請求；其他模型每張一個請求
   const endpoint = plan.endpoint;
   const input = useMemo(() => ({ prompt, ...buildParams(model, eff), ...(mode === 'character' ? { image_urls: imageUrls } : {}), ...(plan.series ? { series_amount: plan.perRequest } : {}) }), [prompt, model, eff, mode, imageUrls.join('|'), plan.series, plan.perRequest]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -282,14 +313,20 @@ export default function ImageStudioPage({ api, currentUserId }) {
   }, [api, endpoint, estInput, canGenerate]);
 
   // 參考圖上傳（縮圖後上傳到 Higgsfield，取得 image_urls 用的網址）
+  // refsRef／poseRef：同一次選多張時，比對前面剛加入的（state 尚未更新）
+  const refsRef = useRef(refs); refsRef.current = refs; const poseRef = useRef(pose); poseRef.current = pose;
   const addRefFiles = async (files, asPose = false) => {
-    const list = [...(files || [])].slice(0, asPose ? 1 : Math.max(0, model.maxRefs - charRefs - (pose ? 1 : 0) - refs.length));
-    if (!list.length) { if (!asPose) toast(`參考圖最多 ${model.maxRefs - charRefs - (pose ? 1 : 0)} 張${charRefs ? `（已帶入 ${charRefs} 張角色圖）` : ''}`, 'warning'); return; }
+    const list = [...(files || [])].slice(0, asPose ? 1 : Math.max(0, refCap - charRefs - (pose ? 1 : 0) - refs.length));
+    if (!list.length) { if (!asPose) toast(`參考圖最多 ${refCap - charRefs - (pose ? 1 : 0)} 張${charRefs ? `（已帶入 ${charRefs} 張角色圖）` : ''}`, 'warning'); return; }
     for (const f of list) {
       const id = newKey();
       let img;
       try { img = await prepareImage(f); } catch (e) { toast(e.message, 'error'); continue; }
-      const item = { id, preview: img.dataUrl, url: null, uploading: true, error: '', width: img.width, height: img.height };
+      // 完全相同的圖片（內容雜湊相同）不重複加入、不重複傳送
+      const sha = await sha256Text(img.dataUrl);
+      if ([...refsRef.current, poseRef.current].some((r) => r?.sha === sha)) { toast('這張圖已經加入，不重複傳送', 'info'); continue; }
+      const item = { id, sha, preview: img.dataUrl, url: null, uploading: true, error: '', width: img.width, height: img.height };
+      if (asPose) poseRef.current = item; else refsRef.current = [...refsRef.current, item];
       if (asPose) setPose(item); else setRefs((x) => [...x, item]);
       const done = (patch) => (asPose ? setPose((p) => (p?.id === id ? { ...p, ...patch } : p)) : setRefs((x) => x.map((r) => (r.id === id ? { ...r, ...patch } : r))));
       try { const r = await api.imageStudio.upload(img.dataUrl, img.type); done({ url: r.url, uploading: false }); }
@@ -297,18 +334,34 @@ export default function ImageStudioPage({ api, currentUserId }) {
     }
   };
 
+  const refTotal = charRefs + readyRefs.length + (pose?.url ? 1 : 0);
+  const refHashes = [...readyRefs, ...(pose?.url ? [pose] : [])].map((r) => r.sha).filter(Boolean);
+  const simMeta = { mode, characterId: useChar?.id || null, characterRefs: charRefs, view: ch.view, refHashes };
+  const warned = useRef(false);
+  const afterSubmit = (r) => { if (r?.warn && !warned.current) { warned.current = true; toast('已使用預算或張數上限的 80% 以上', 'warning'); } };
   const generate = async (opts = {}) => {
-    if (!canGenerate || generating) return;
+    if (!canGenerate || generating || submitLock.current || budget.blocked) return;
     // 修改要求碰到鎖定的特徵：先讓使用者選「這次解除」或「保持鎖定」
     if (useChar && !opts.checked) {
       const keys = lockConflicts(`${ch.features}\n${ch.custom}`, effLocks);
       if (keys.length) { setConflict({ keys }); return; }
     }
+    submitLock.current = true;
+    try {
+      // 相同參數已有成果：先問要直接使用或重新生成（只查資料庫，不呼叫生圖 API）
+      if (!opts.force && api.imageStudio.findSimilar) {
+        const items = await api.imageStudio.findSimilar(endpoint, input, simMeta).catch(() => []);
+        if (items.length) { setSimilar({ items, opts }); return; }
+      }
+      await runGenerate();
+    } finally { submitLock.current = false; refreshQuota(); }
+  };
+  const runGenerate = async () => {
     setBusy(true);
     // 平板、手機：送出後捲到作品牆，看得到生成中的作品
     if (!isLg) galleryRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     const snapshot = { model: model.label, endpoint, input, mode, characterId: useChar?.id || null, characterName: useChar?.name || null };
-    const meta = { mode, characterId: useChar?.id || null };
+    const meta = simMeta;
     if (tempUnlock.length) setTempUnlock([]); // 「這次解除」只用於這一次
     // 同步回應的模型（Nano Banana 3）：每張一個請求、同時送出，回應即為成果，不需輪詢
     if (model.sync) {
@@ -318,6 +371,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
       await Promise.all(keys.map(async (key) => {
         try {
           const r = await api.imageStudio.submit(endpoint, input, key, meta);
+          afterSubmit(r);
           const urls = r.imageUrls || [];
           replaceJob(key, (j) => expandImages(j, urls, r.usd != null ? Number(r.usd) : null, r.images || []));
           if (urls.length) setSelected((cur) => cur || key);
@@ -335,7 +389,8 @@ export default function ImageStudioPage({ api, currentUserId }) {
         setJobs((x) => [job, ...x]);
         try {
           const r = await api.imageStudio.submit(endpoint, input, key, meta);
-          patchJob(key, { requestId: r.requestId, status: r.status || 'queued' });
+          afterSubmit(r);
+          patchJob(key, { requestId: r.requestId, status: r.status || 'queued', ...(r.usd != null ? { estUsd: Number(r.usd) } : {}) });
         } catch (e) {
           patchJob(key, { status: 'error', error: e.message });
           toast(e.message, 'error');
@@ -343,6 +398,19 @@ export default function ImageStudioPage({ api, currentUserId }) {
         }
       }
     } finally { setBusy(false); }
+  };
+  // 相同參數：直接使用既有圖片（已在作品牆的直接開啟；不在的加入作品牆）
+  const applyExisting = (items) => {
+    const keys = items.map((it) => `h:${it.id}`);
+    setJobs((x) => {
+      const have = new Set(x.map((j) => j.historyId).filter(Boolean));
+      const add = items.filter((it) => !have.has(it.id)).map((it) => ({ key: `h:${it.id}`, historyId: it.id, kind: 'gen', requestId: null, status: 'completed', imageUrl: it.url, error: '', createdAt: Date.parse(it.createdAt) || Date.now(), estUsd: null, model: modelLabel(it.model), endpoint: it.model, input: { prompt: input.prompt }, mode }));
+      return [...add, ...x];
+    });
+    const hit = jobs.find((j) => keys.includes(j.key) || items.some((it) => it.id === j.historyId));
+    openDetail(hit?.key || keys[0]);
+    setSimilar(null);
+    toast('已使用既有圖片（未重新生成、未扣費）');
   };
   // 衝突時選「這次解除」：等鎖定更新後再生成
   useEffect(() => { if (runAfter) { setRunAfter(false); generate({ checked: true }); } }, [runAfter]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -629,7 +697,9 @@ export default function ImageStudioPage({ api, currentUserId }) {
   };
   const addAsRef = async (j) => {
     if (!j?.imageUrl) return;
-    if (refs.length + (pose ? 1 : 0) >= model.maxRefs) { toast(`參考圖最多 ${model.maxRefs} 張`, 'warning'); return; }
+    const sha = j.historyId ? await sha256Text(`history:${j.historyId}`) : await sha256Text(j.imageUrl);
+    if ([...refs, pose].some((r) => r?.sha === sha)) { toast('這張圖已經是參考圖，不重複傳送', 'info'); return; }
+    if (refs.length + (pose ? 1 : 0) >= refCap) { toast(`參考圖最多 ${refCap} 張`, 'warning'); return; }
     const id = newKey();
     let local = j.imageUrl.startsWith('data:'); // 去背結果、上傳的圖片：先上傳到 Higgsfield 取得網址
     // 網址圖若是 WEBP（Kling 只收 JPG／PNG）：先抓下來轉成 PNG 再上傳；抓不到時沿用原網址
@@ -637,7 +707,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
     if (!local) {
       try { const blob = await (await fetch(j.imageUrl)).blob(); if (blob.type === 'image/webp') { srcUrl = (await prepareImage(blob)).dataUrl; local = true; } } catch { /* 沿用原網址 */ }
     }
-    setRefs((x) => [...x, { id, preview: j.imageUrl, url: local ? null : j.imageUrl, uploading: local, error: '' }]);
+    setRefs((x) => [...x, { id, sha, preview: j.imageUrl, url: local ? null : j.imageUrl, uploading: local, error: '' }]);
     setMode('character'); toast('已加入角色參考圖');
     if (local) {
       try {
@@ -647,6 +717,21 @@ export default function ImageStudioPage({ api, currentUserId }) {
         setRefs((x) => x.map((y) => (y.id === id ? { ...y, preview: img.dataUrl, url: r.url, uploading: false, width: img.width, height: img.height } : y)));
       } catch (e) { setRefs((x) => x.map((y) => (y.id === id ? { ...y, uploading: false, error: e.message } : y))); toast(`上傳失敗：${e.message}`, 'error'); }
     }
+  };
+
+  // 放大（Recraft Crisp Upscale）：保留原圖內容放大、不重新生成（角色與構圖不變）；結果另存一張，標示來源
+  const upscale = async () => {
+    const src = current;
+    if (!src?.historyId || upBusy) return;
+    setUpBusy(true);
+    try {
+      const r = await api.imageStudio.upscale(src.historyId);
+      const key = r.id ? `h:${r.id}` : newKey();
+      setJobs((x) => [{ key, kind: 'upscaled', sourceKey: src.key, historyId: r.id || null, requestId: null, status: 'completed', imageUrl: r.url || r.dataUrl, error: '', createdAt: Date.now(), estUsd: r.usd != null ? Number(r.usd) : null, model: 'Recraft 放大', endpoint: 'recraft/crisp-upscale', input: src.input || {}, mode: src.mode }, ...x]);
+      setSelected(key);
+      afterSubmit(r);
+      toast('已完成放大（保留原圖內容，未重新生成）');
+    } catch (e) { toast(e.message, 'error'); } finally { setUpBusy(false); refreshQuota(); }
   };
 
   // 去背（Recraft）：生成結果傳網址、上傳的圖片傳 data URL；結果以新的紀錄加入，可與原圖對照
@@ -659,8 +744,9 @@ export default function ImageStudioPage({ api, currentUserId }) {
       const key = newKey();
       setJobs((x) => [{ key, kind: 'cutout', sourceKey: src.key, historyId: r.id || null, requestId: null, status: 'completed', imageUrl: r.url || r.dataUrl, error: '', createdAt: Date.now(), estUsd: Number(r.usd ?? 0.01), model: 'Recraft 去背', input: src.input || {}, mode: src.mode }, ...x]);
       setSelected(key); setView('compare');
+      afterSubmit(r);
       toast('已完成去背');
-    } catch (e) { toast(e.message, 'error'); } finally { setBgBusy(false); }
+    } catch (e) { toast(e.message, 'error'); } finally { setBgBusy(false); refreshQuota(); }
   };
 
   // 上傳外部圖片到畫布（可直接去背或用來延伸）；長邊縮到 4096 以內
@@ -725,6 +811,32 @@ export default function ImageStudioPage({ api, currentUserId }) {
       <IconButton size="small" aria-label={alt === '參考姿勢圖' ? '移除姿勢圖' : '移除參考圖'} onClick={onRemove} disabled={generating} sx={{ position: 'absolute', top: 1, right: 1, bgcolor: 'rgba(255,255,255,.9)', p: 0.125, '&:hover': { bgcolor: '#fff' } }}><CloseIcon sx={{ fontSize: 14 }} /></IconButton>
     </Box>
   );
+  // 進階資源設定（預設收合）：角色圖帶入張數、參考圖數量、目前用量與上限
+  const fmtUse = (x) => (x.usd ? `US$${x.used.toFixed(2)}／${x.limit.toFixed(2)}` : `${x.used}／${x.limit} 張`);
+  const resPopover = cfg && (
+    <Popover open={!!resAnchor} anchorEl={resAnchor} onClose={() => setResAnchor(null)} anchorOrigin={{ vertical: 'top', horizontal: 'left' }} transformOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+      slotProps={{ paper: { role: 'dialog', 'aria-label': '進階資源設定', sx: { p: 2, width: 340, maxWidth: 'calc(100vw - 24px)', borderRadius: 2, mt: -1 } } }}>
+      <Stack gap={1.5}>
+        <Stack direction="row" alignItems="center"><Typography fontSize={14} fontWeight={700} sx={{ flex: 1 }}>進階資源設定</Typography>
+          {quota?.canConfigure && <Button size="small" startIcon={<TuneOutlined />} onClick={() => { setResAnchor(null); setSettingsOpen(true); }}>管理設定</Button>}</Stack>
+        {mode === 'character' && useChar && charAvail > 1 && (
+          <Box>
+            <Typography fontSize={12.5} color="text.secondary" mb={0.75}>角色圖帶入張數（基準圖優先，其次依視角挑選設定圖）</Typography>
+            <Segmented label="角色圖帶入張數" fullWidth value={String(charRefs)} onChange={(v) => setCharRefPick(Number(v))}
+              options={Array.from({ length: Math.min(charAvail, cfg.maxRefs) }, (_, i) => [String(i + 1), `${i + 1} 張`])} />
+          </Box>
+        )}
+        <Box component="dl" m={0} data-testid="is-quota" sx={{ fontSize: 13, '& > div': { display: 'flex', justifyContent: 'space-between', py: 0.5 }, '& > div + div': { borderTop: 1, borderColor: 'divider' } }}>
+          {mode === 'character' && <div><Box component="dt" color="text.secondary">參考圖</Box><Box component="dd" m={0}>{refTotal} 張（建議 {cfg.recommendRefs} 張內，上限 {refCap} 張）</Box></div>}
+          {budget.items.filter((x) => x.scope === 'user' || quota?.canConfigure).map((x) => (
+            <div key={x.scope + x.key}><Box component="dt" color="text.secondary">{x.label}</Box>
+              <Box component="dd" m={0} sx={{ color: x.ratio >= 1 ? 'error.main' : x.ratio >= (cfg.warnRatio ?? 0.8) ? 'warning.dark' : 'text.primary', fontWeight: 500 }}>{fmtUse(x)}</Box></div>
+          ))}
+        </Box>
+        <Typography fontSize={12} color="text.secondary">預估金額依各服務官方預估或管理員設定的單價；實際金額以帳單為準。</Typography>
+      </Stack>
+    </Popover>
+  );
   const chCount = ['action', 'expression', 'view', 'framing', 'scene'].filter((k) => ch[k]).length + (ch.custom.trim() ? 1 : 0);
   const chPopover = (
     <Popover open={!!chAnchor} anchorEl={chAnchor} onClose={() => setChAnchor(null)} anchorOrigin={{ vertical: 'top', horizontal: 'left' }} transformOrigin={{ vertical: 'bottom', horizontal: 'left' }}
@@ -755,7 +867,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
       </Box>
       <IconButton size="small" aria-hidden tabIndex={-1} onClick={() => setComposer(false)}><KeyboardArrowUpIcon fontSize="small" /></IconButton>
       <Tooltip describeChild title={refIssue || (!canGenerate ? (mode === 'character' ? '請先上傳角色參考圖' : '請輸入提示詞') : est.usd != null ? `預估 ${usd(plan.series ? est.usd : est.usd * n)}` : '生成')}>
-        <span><Button variant="contained" aria-label={generating ? '生成中' : `生成${n > 1 ? ` ${n} 張` : ''}`} disabled={!canGenerate || generating} onClick={generate} sx={{ minWidth: 0, width: 48, height: 48, borderRadius: 2.5 }}>
+        <span><Button variant="contained" aria-label={generating ? '生成中' : `生成${n > 1 ? ` ${n} 張` : ''}`} disabled={!canGenerate || generating || budget.blocked} onClick={() => generate()} sx={{ minWidth: 0, width: 48, height: 48, borderRadius: 2.5 }}>
           {generating ? <CircularProgress size={20} color="inherit" /> : <AutoAwesomeOutlined />}
         </Button></span>
       </Tooltip>
@@ -788,17 +900,17 @@ export default function ImageStudioPage({ api, currentUserId }) {
             </span></Tooltip>
           ))}
           {mode === 'character' && (
-            <Stack direction="row" alignItems="center" gap={0.75} sx={{ overflowX: 'auto', py: 0.25, minWidth: 0, flex: 1 }} aria-label={`角色參考圖（${refs.length}／${model.maxRefs - (pose ? 1 : 0)}）`} role="group">
+            <Stack direction="row" alignItems="center" gap={0.75} sx={{ overflowX: 'auto', py: 0.25, minWidth: 0, flex: 1 }} aria-label={`角色參考圖（${refs.length}／${refCap - (pose ? 1 : 0)}）`} role="group">
               {refs.map((r) => thumb(r, '角色參考圖', () => setRefs((x) => x.filter((y) => y.id !== r.id))))}
-              {refs.length + (pose ? 1 : 0) < model.maxRefs && (
-                <Tooltip describeChild title={`角色參考圖（${refs.length}／${model.maxRefs - (pose ? 1 : 0)}）`}><span>
+              {refs.length + (pose ? 1 : 0) < refCap && (
+                <Tooltip describeChild title={`角色參考圖（${refs.length}／${refCap - (pose ? 1 : 0)}）`}><span>
                   <Button variant="outlined" onClick={() => refInput.current?.click()} disabled={generating} aria-label="新增角色參考圖" sx={{ width: 52, height: 52, minWidth: 0, flexShrink: 0, borderStyle: 'dashed', borderColor: 'grey.400', borderRadius: 1.5, flexDirection: 'column', gap: 0.25, p: 0, fontSize: 11, whiteSpace: 'nowrap', color: 'text.secondary', lineHeight: 1.2, '&:hover': { borderColor: 'primary.main', color: 'primary.main' } }}>
                     <AddPhotoAlternateOutlined fontSize="small" />{useChar ? '參考' : '角色'}
                   </Button>
                 </span></Tooltip>
               )}
               {pose ? thumb(pose, '參考姿勢圖', () => setPose(null)) : (
-                <Tooltip describeChild title="參考姿勢圖（選填）"><span><Button variant="outlined" onClick={() => poseInput.current?.click()} disabled={generating || refs.length >= model.maxRefs} aria-label="上傳姿勢圖"
+                <Tooltip describeChild title="參考姿勢圖（選填）"><span><Button variant="outlined" onClick={() => poseInput.current?.click()} disabled={generating || refs.length >= refCap} aria-label="上傳姿勢圖"
                   sx={{ width: 52, height: 52, minWidth: 0, flexShrink: 0, borderStyle: 'dashed', borderColor: 'grey.400', borderRadius: 1.5, flexDirection: 'column', gap: 0.25, p: 0, fontSize: 11, whiteSpace: 'nowrap', color: 'text.secondary', lineHeight: 1.2, '&:hover': { borderColor: 'primary.main', color: 'primary.main' } }}><AccessibilityNewOutlined fontSize="small" />姿勢</Button></span></Tooltip>
               )}
             </Stack>
@@ -822,8 +934,15 @@ export default function ImageStudioPage({ api, currentUserId }) {
           <Stack ref={paramRow} onScroll={updateParamArrows} direction="row" alignItems="center" gap={1} data-testid="is-param-row"
             sx={{ flexWrap: 'nowrap', overflowX: 'auto', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' }, scrollBehavior: 'smooth', '@media (prefers-reduced-motion: reduce)': { scrollBehavior: 'auto' } }}>
             <ChipSelect label="AI 模型" value={model.id} onChange={setModelId} options={available.map((m) => [m.id, m.label])} hint={model.note} strong disabled={generating} />
-            {Object.entries(model.params).map(([k, p]) => <ChipSelect key={k} label={p.label} value={eff[k]} onChange={(v) => setParams({ ...params, [k]: v })} options={p.options} disabled={generating} />)}
-            <ChipSelect label="生成數量" value={String(n)} onChange={(v) => setCount(Number(v))} options={Array.from({ length: maxCountOf(model), }, (_, i) => [String(i + 1), `${i + 1} 張`])} disabled={generating} />
+            {Object.entries(model.params).map(([k, p]) => (k === resKey
+              ? <ChipSelect key={k} label={p.label} value={eff[k]} onChange={(v) => setParams({ ...params, [k]: v })} options={resOpts} disabled={generating}
+                hint={`預設草稿 1K 快速預覽；滿意後再選高解析度，或在成果用「放大」（不重新生成）。${tierOf(eff[k]) ? `${TIER_LABEL[tierOf(eff[k])]}：${TIER_HINT[tierOf(eff[k])]}` : ''}`} />
+              : <ChipSelect key={k} label={p.label} value={eff[k]} onChange={(v) => setParams({ ...params, [k]: v })} options={p.options} disabled={generating} />))}
+            <ChipSelect label="生成數量" value={String(n)} onChange={(v) => setCount(Number(v))} options={counts.map((c) => [String(c), `${c} 張`])} disabled={generating} />
+            {cfg && (
+              <Button size="small" onClick={(e) => setResAnchor(e.currentTarget)} aria-haspopup="dialog" aria-expanded={!!resAnchor} endIcon={<ArrowDropDownIcon sx={{ fontSize: '20px !important' }} />}
+                sx={{ ...pillSx(!budget.warn), flexShrink: 0, pr: 1, '& .MuiButton-endIcon': { ml: 0.25 }, ...(budget.warn ? { color: budget.blocked ? 'error.main' : 'warning.dark' } : {}) }}>資源</Button>
+            )}
             {mode === 'character' ? (
               <>
                 <Button size="small" onClick={(e) => setChAnchor(e.currentTarget)} disabled={generating} aria-haspopup="dialog" aria-expanded={!!chAnchor} endIcon={<ArrowDropDownIcon sx={{ fontSize: '20px !important' }} />}
@@ -852,13 +971,21 @@ export default function ImageStudioPage({ api, currentUserId }) {
             {mode === 'character' && failedRefs > 0 && (
               <Typography fontSize={12.5} color="warning.main" data-testid="is-ref-warning">{failedRefs} 張參考圖上傳失敗，不會送出；請移除後重新上傳</Typography>
             )}
+            {budget.blocked ? (
+              <Typography fontSize={12.5} color="error.main" data-testid="is-budget" textAlign={{ md: 'right' }}>已達{budget.items.find((x) => x.ratio >= 1)?.label}上限，已停止新增付費工作</Typography>
+            ) : budget.warn && (
+              <Typography fontSize={12.5} color="warning.dark" data-testid="is-budget" textAlign={{ md: 'right' }}>{budget.top.label}已使用 {Math.floor(budget.top.ratio * 100)}%</Typography>
+            )}
+            {mode === 'character' && cfg && refTotal > (cfg.recommendRefs ?? 3) && (
+              <Typography fontSize={12.5} color="warning.dark" data-testid="is-ref-advice" textAlign={{ md: 'right' }}>參考圖 {refTotal} 張，超過建議的 {cfg.recommendRefs ?? 3} 張，可能增加費用</Typography>
+            )}
             <Typography fontSize={12.5} color={est.error || refIssue ? 'error.main' : 'text.secondary'} aria-live="polite" data-testid="is-estimate" textAlign={{ md: 'right' }}>
               {refIssue ? refIssue : !canGenerate ? ''
                 : est.loading ? '預估費用中…' : est.error ? `無法預估：${est.error}`
-                  : est.usd != null ? (plan.series ? `預估 ${usd(est.usd)}（系列 ${n} 張，一次生成）` : `預估 ${usd(est.usd)}${n > 1 ? ` × ${n} = ${usd(est.usd * n)}` : ''}`) : '—'}
+                  : `${n} 張・${tierOf(eff[resKey]) ? `${TIER_LABEL[tierOf(eff[resKey])]} ${String(eff[resKey]).toUpperCase()}` : '預設解析度'}${mode === 'character' ? `・參考圖 ${refTotal} 張` : ''}・${est.usd != null ? (plan.series ? `預估 ${usd(est.usd)}（系列一次生成）` : `預估 ${usd(est.usd)}${n > 1 ? ` × ${n} = ${usd(est.usd * n)}` : ''}`) : '預估金額未知'}`}
             </Typography>
             <Tooltip describeChild disableTouchListener title="Ctrl／⌘ + Enter 也可生成">
-              <span><Button variant="contained" size="large" fullWidth startIcon={generating ? <CircularProgress size={18} color="inherit" /> : <AutoAwesomeOutlined />} disabled={!canGenerate || generating} onClick={generate} sx={{ borderRadius: 2.5, px: 3, py: 1.1, fontWeight: 700 }}>
+              <span><Button variant="contained" size="large" fullWidth startIcon={generating ? <CircularProgress size={18} color="inherit" /> : <AutoAwesomeOutlined />} disabled={!canGenerate || generating || budget.blocked} onClick={() => generate()} sx={{ borderRadius: 2.5, px: 3, py: 1.1, fontWeight: 700 }}>
                 {busy ? '送出中…' : generating ? '生成中…' : `生成${n > 1 ? ` ${n} 張` : ''}`}
               </Button></span>
             </Tooltip>
@@ -956,7 +1083,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
   const stackOn = panelTab === 'edit' && stackEntries.length > 0;
 
   // 檢視面板（參考 Higgsfield 作品檢視）：標題列 → 大圖（右上角最愛／刪除）→ 操作 → 提示詞 → 詳細資訊 → 圖層
-  const kindLabel = current ? (current.kind === 'cutout' ? '去背結果' : current.kind === 'upload' ? '上傳的圖片' : current.mode === 'character' ? '延伸設計' : '文字生圖') : '';
+  const kindLabel = current ? (current.kind === 'cutout' ? '去背結果' : current.kind === 'upscaled' ? '放大結果' : current.kind === 'upload' ? '上傳的圖片' : current.mode === 'character' ? '延伸設計' : '文字生圖') : '';
   const props = current ? (current.kind === 'cutout' || current.kind === 'upload'
     ? [['類型', current.kind === 'cutout' ? '去背結果（透明 PNG）' : '使用者上傳'], ['處理', current.model], ...(current.input?.size ? [['尺寸', current.input.size]] : []), ['費用', current.estUsd != null ? usd(current.estUsd) : '—']]
     : [['模式', current.mode === 'character' ? '延伸設計' : '文字生圖'], ['模型', current.model], ['比例', current.input.aspect_ratio || '預設'], ['解析度', current.input.resolution ? String(current.input.resolution).toUpperCase() : '預設'],
@@ -1083,9 +1210,11 @@ export default function ImageStudioPage({ api, currentUserId }) {
       {panelTab === 'edit' && (
       <Stack gap={1}>
         <Tooltip describeChild title="加入角色參考圖，繼續延伸設計"><span><Button fullWidth variant="contained" size="large" startIcon={<ReplayOutlined />} disabled={!current.imageUrl} onClick={() => addAsRef(current)} sx={{ borderRadius: 2, py: 1 }}>延伸</Button></span></Tooltip>
-        <Box sx={{ display: 'grid', gridTemplateColumns: `repeat(${hasChars ? 4 : 3}, 1fr)`, gap: 1, '& > span': { minWidth: 0 }, '& .MuiButton-startIcon': { mr: 0.5 }, '& .MuiButton-root': { width: '100%', minWidth: 0, borderRadius: 2, borderColor: 'divider', color: 'text.primary', '&:hover': { borderColor: 'text.secondary', bgcolor: 'grey.50' } } }}>
-          <Tooltip describeChild title={current.kind === 'cutout' ? '這張已經去背' : 'Recraft 去背・每次 US$0.01'}><span><Button variant="outlined" startIcon={bgBusy ? <CircularProgress size={16} /> : <ContentCutOutlined />} disabled={!current.imageUrl || current.kind === 'cutout' || bgBusy} onClick={removeBg}>{bgBusy ? '去背中' : '去背'}</Button></span></Tooltip>
+        <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1, '& > span': { minWidth: 0 }, '& .MuiButton-startIcon': { mr: 0.5 }, '& .MuiButton-root': { width: '100%', minWidth: 0, borderRadius: 2, borderColor: 'divider', color: 'text.primary', '&:hover': { borderColor: 'text.secondary', bgcolor: 'grey.50' } } }}>
+          <Tooltip describeChild title={current.kind === 'cutout' ? '這張已經去背' : `Recraft 去背${priceTip(cfg?.prices?.recraft?.remove_bg)}`}><span><Button variant="outlined" startIcon={bgBusy ? <CircularProgress size={16} /> : <ContentCutOutlined />} disabled={!current.imageUrl || current.kind === 'cutout' || bgBusy} onClick={removeBg}>{bgBusy ? '去背中' : '去背'}</Button></span></Tooltip>
           <Tooltip describeChild title="用 Nano Banana 3 拆成 3–6 層（背景＋各元素）"><span><Button variant="outlined" startIcon={layerBusy ? <CircularProgress size={16} /> : <LayersOutlined />} disabled={!current.imageUrl || layerBusy} onClick={() => { setLayerDialog({ split: 'scene', layers: 'auto', elements: '', image_size: '1K' }); }}>{layerBusy ? '拆分中' : '圖層'}</Button></span></Tooltip>
+          {api.imageStudio.upscale && <Tooltip describeChild title={current.historyId ? `保留原圖內容放大，不重新生成（角色、構圖不變）${priceTip(cfg?.prices?.recraft?.upscale)}；要用更高解析度重新生成，請在輸入列選「高畫質」` : '已保存的圖片才能放大'}><span>
+            <Button variant="outlined" startIcon={upBusy ? <CircularProgress size={16} /> : <OpenInFullOutlined />} disabled={!current.historyId || upBusy || budget.blocked} onClick={upscale}>{upBusy ? '放大中' : '放大'}</Button></span></Tooltip>}
           <span><Button variant="outlined" startIcon={<FileDownloadOutlined />} disabled={!current.imageUrl} onClick={() => download(current)}>下載</Button></span>
           {hasChars && <Tooltip describeChild title={current.historyId ? '用這張圖建立角色（AI 自動分析特徵）' : '已保存的圖片才能建立角色'}><span><Button variant="outlined" startIcon={<PersonAddAltOutlined />} disabled={!current.historyId}
             onClick={() => setEditor({ initial: { baseImageId: current.historyId, baseUrl: current.imageUrl } })}>角色</Button></span></Tooltip>}
@@ -1218,12 +1347,13 @@ export default function ImageStudioPage({ api, currentUserId }) {
 
   return (
     <Box ref={pageRef} sx={{ flex: 1, overflow: 'auto', display: 'flex', flexDirection: 'column' }}>
-      <PageHeader crumbs={[{ label: 'AI工具' }, { label: 'AI 圖像工作室' }]} title="AI 圖像工作室" />
+      <PageHeader crumbs={[{ label: 'AI工具' }, { label: 'AI 圖像工作室' }]} title="AI 圖像工作室"
+        actions={quota?.canConfigure ? <Button variant="outlined" size="small" startIcon={<TuneOutlined />} onClick={() => setSettingsOpen(true)}>資源設定</Button> : null} />
       {/* 版面撐滿頁面高度：圖片少時生成控制面板仍在畫面底部，捲動時吸附在底部 */}
       <Box sx={{ flex: '1 0 auto', px: { xs: 1.5, sm: 2, md: 3 }, pb: { xs: 2, md: 3 }, display: 'grid', gap: 2.5, gridTemplateColumns: { xs: '1fr', lg: showDetail ? 'minmax(0, 1fr) 400px' : '1fr' }, alignItems: 'start' }}>
         <Stack gap={2} sx={{ minWidth: 0, alignSelf: 'stretch' }}>
           <Box sx={{ flex: 1 }}>{wall}</Box>
-          {composer}{chPopover}
+          {composer}{chPopover}{resPopover}
         </Stack>
         {isLg && showDetail && detail}
       </Box>
@@ -1281,6 +1411,22 @@ export default function ImageStudioPage({ api, currentUserId }) {
           </Dialog>
         </>
       )}
+      {/* 相同參數已有成果：直接使用（不呼叫生圖 API、不扣費）或重新生成 */}
+      <Dialog open={!!similar} onClose={() => setSimilar(null)} maxWidth="xs" fullWidth>
+        <DialogTitle>已有相同設定的成果</DialogTitle>
+        <DialogContent>
+          <Typography fontSize={14} mb={1.5}>這組提示詞與參數生成過，可以直接使用既有圖片，不會重新扣費。</Typography>
+          <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 1 }} data-testid="is-similar">
+            {(similar?.items || []).slice(0, 8).map((it) => <Box key={it.id} component="img" src={it.url} alt="既有成果" loading="lazy" sx={{ width: '100%', aspectRatio: '1', objectFit: 'cover', borderRadius: 1, bgcolor: 'grey.100' }} />)}
+          </Box>
+        </DialogContent>
+        <DialogActions>
+          <Button color="inherit" onClick={() => setSimilar(null)}>取消</Button>
+          <Button onClick={() => { const o = similar.opts; setSimilar(null); generate({ ...o, checked: true, force: true }); }}>重新生成</Button>
+          <Button variant="contained" onClick={() => applyExisting(similar.items)}>使用既有圖片</Button>
+        </DialogActions>
+      </Dialog>
+      {settingsOpen && <ResourceSettingsDialog open onClose={() => setSettingsOpen(false)} value={cfg} onSave={async (v) => { await api.imageStudio.saveLimits(v); refreshQuota(); toast('已儲存資源設定'); setSettingsOpen(false); }} />}
       <Dialog open={!!layerDialog} onClose={() => setLayerDialog(null)} maxWidth="xs" fullWidth>
         <DialogTitle>{layerDialog?.target ? `再次拆解「${layerDialog.target.name}」` : '拆分圖層'}</DialogTitle>
         {layerDialog && (
@@ -1315,7 +1461,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
               })()}
               <Select label="解析度" value={layerDialog.image_size} onChange={(v) => setLayerDialog({ ...layerDialog, image_size: v })} options={LAYER_SIZES} />
               <Typography fontSize={13} color="text.secondary" data-testid="is-layer-estimate">
-                {(() => { const [a, b] = layerCost(layerDialog.layers, layerDialog.image_size); return a === b ? `預估 ${usd(a)}（每層算一張圖）` : `預估 ${usd(a)}–${usd(b)}（依實際層數，每層算一張圖）`; })()}
+                {(() => { const c = layerCost(layerDialog.layers, layerDialog.image_size, cfg?.prices?.google); if (!c) return '預估金額未知'; const [a, b] = c; return a === b ? `預估 ${usd(a)}（每層算一張圖）` : `預估 ${usd(a)}–${usd(b)}（依實際層數，每層算一張圖）`; })()}
               </Typography>
               <Typography fontSize={12} color="text.disabled">使用 Nano Banana 3（Google Gemini）；背景層為重新補畫，文字會變成圖片。</Typography>
             </Stack>
