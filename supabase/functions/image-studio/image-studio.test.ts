@@ -1286,3 +1286,14 @@ Deno.test('readLimited：Content-Length 超過上限不下載；沒有長度時�
   assertEquals((await readLimited(new Response(stream()), 500))?.length, 200);
   assertEquals((await readLimited(new Response(new Uint8Array([1, 2, 3])), 10))?.length, 3);
 });
+
+Deno.test('排程補查：X-Cron-Secret 正確才執行，且只能補查（body 指定其他 action 也一樣）；密鑰錯誤 401', async () => {
+  const pending = [/^GET https:\/\/sb\.test\/rest\/v1\/image_studio_usage/, () => j(200, [{ request_id: '33333333-3333-3333-3333-333333333333' }])] as const;
+  const hf = [/^GET https:\/\/api\.higgsfield\.ai\/requests\/33333333-3333-3333-3333-333333333333\/status$/, () => j(200, { status: 'canceled' })] as const;
+  reset([[/\/rpc\/is_cron_ok/, (c: any) => j(200, c.body?.p_secret === 'good-secret')], pending as any, hf as any]);
+  const bad = await call({ action: 'reconcile' }, { 'X-Cron-Secret': 'wrong' });
+  assertEquals([bad.status, (await bad.json()).error.code], [401, 'BAD_CRON_SECRET']);
+  const ok = await call({ action: 'delete', id: 'x' }, { 'X-Cron-Secret': 'good-secret' });
+  assertEquals(await ok.json(), { ok: true, checked: 1, updated: 1 });
+  assert(!calls.some((c) => c.method === 'DELETE'), '不可執行其他動作');
+});

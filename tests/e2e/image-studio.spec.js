@@ -1101,3 +1101,27 @@ test('AI 圖像工作室：成果預覽「資訊／編輯」分頁 — 預設編
   const fx = await page.getByTestId('is-faithful').evaluate((e) => { const r = e.getBoundingClientRect(); const sw = e.querySelector('.MuiSwitch-root').getBoundingClientRect(); return sw.left - r.left; });
   expect(fx).toBeGreaterThanOrEqual(6);
 });
+
+test('AI 圖像工作室：記憶體控制 — 看過超過 6 張後，較早的圖釋放圖層與合成結果；再選回時自動重新載入圖層', async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors = trackErrors(page);
+  await page.setViewportSize({ width: 1366, height: 860 });
+  await login(page, 'image-studio');
+  await page.getByRole('button', { name: '文字生圖' }).click();
+  for (const p of ['狐狸', '小屋']) {
+    await page.getByLabel('提示詞').fill(p);
+    await page.getByLabel('生成數量').click(); await page.getByRole('option', { name: '4 張' }).click();
+    await page.getByRole('button', { name: '生成 4 張' }).click();
+    await expect(page.getByTestId('is-history').getByRole('button', { name: /完成/ })).toHaveCount(p === '狐狸' ? 4 : 8, { timeout: 20_000 });
+  }
+  const cards = page.getByTestId('is-history').getByRole('button', { name: /完成/ });
+  await cards.last().click();
+  await page.getByRole('button', { name: '圖層', exact: true }).click();
+  await page.getByRole('dialog', { name: '拆分圖層' }).getByRole('button', { name: '開始拆分' }).click();
+  await expect(page.getByTestId('is-layers').locator('img')).toHaveCount(4, { timeout: 10_000 });
+  for (let i = 0; i < 7; i++) { await cards.nth(i).click(); await expect(page.getByTestId('is-canvas-frame')).toBeVisible(); }
+  await cards.last().click(); // 已被釋放：重新載入圖層
+  await expect(page.getByTestId('is-layers').locator('img')).toHaveCount(4, { timeout: 10_000 });
+  await expect(page.getByTestId('is-layer-stack')).toBeVisible();
+  errors.assertNone();
+});

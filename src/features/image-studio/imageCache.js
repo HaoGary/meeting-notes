@@ -83,6 +83,18 @@ export async function evict(ids, thumbs = [480]) {
   try { const cache = await open(); await Promise.all(keys.map((k) => cache.delete(reqOf(k)))); } catch { /* 清不掉也不影響使用 */ }
 }
 
+// 釋放記憶體（不刪本機 Cache Storage）：原圖與圖層的 blob 網址每張 1–5 MB，看過就一直留在記憶體會越用越多
+// - release(ids)：釋放指定紀錄／圖層的原圖（作品牆縮圖保留，回到作品牆不閃）
+// - releaseFull()：離開 AI 圖像工作室時釋放全部原圖與圖層小縮圖；再進來時從本機快取讀取，不重新下載
+export function release(ids) {
+  for (const id of ids) { const k = keyOf(id); const u = mem.get(k); if (u) { URL.revokeObjectURL(u); mem.delete(k); } }
+}
+export function releaseFull() {
+  for (const [k, u] of mem) if (!k.includes('@')) { URL.revokeObjectURL(u); mem.delete(k); }
+  for (const [k, p] of smalls) { smalls.delete(k); p.then((u) => { if (u?.startsWith('blob:')) URL.revokeObjectURL(u); }); }
+}
+export const memStats = () => ({ full: [...mem.keys()].filter((k) => !k.includes('@')).length, thumbs: [...mem.keys()].filter((k) => k.includes('@')).length, smalls: smalls.size });
+
 // 小縮圖（圖層列表用）：大圖（2K）縮成最長邊 size 的 WebP，避免捲動時重繪、重新解碼大圖；依網址記住結果
 const smalls = new Map();
 export function smallThumb(url, size = 96) {

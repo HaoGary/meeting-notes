@@ -78,3 +78,27 @@ describe('imageCache：以紀錄 ID 快取圖片（簽名網址每次不同，�
     expect(await mod.smallThumb('', 80)).toBe('');
   });
 });
+
+describe('imageCache：釋放記憶體（不刪本機快取）', () => {
+  it('release 釋放指定原圖、保留縮圖；再要同一張時從本機快取讀取，不重新下載', async () => {
+    const revoke = vi.spyOn(URL, 'revokeObjectURL');
+    const a = await mod.cachedUrl('r1', 'https://x.test/r1.png');
+    await mod.cachedUrl('r2', 'https://x.test/r2.png');
+    expect(mod.memStats().full).toBe(2);
+    mod.release(['r1']);
+    expect(revoke).toHaveBeenCalledWith(a);
+    expect(mod.peek('r1')).toBeNull();
+    expect(mod.peek('r2')).not.toBeNull();
+    const again = await mod.cachedUrl('r1', 'https://x.test/r1.png?token=new');
+    expect(again).toMatch(/^blob:/);
+    expect(fetchMock).toHaveBeenCalledTimes(2); // r1、r2 各下載一次，釋放後重讀不下載
+    revoke.mockRestore();
+  });
+  it('releaseFull 釋放全部原圖（離開頁面），作品牆縮圖保留', async () => {
+    await mod.cachedUrl('f1', 'https://x.test/f1.png');
+    await mod.cachedUrl('f2', 'https://x.test/f2.png');
+    mod.releaseFull();
+    expect(mod.memStats().full).toBe(0);
+    expect(mod.peek('f1')).toBeNull();
+  });
+});

@@ -449,6 +449,13 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   try {
     if (req.method !== 'POST') throw new ApiError(405, '只接受 POST', 'METHOD');
+    // 排程補查（pg_cron，標頭 X-Cron-Secret，見 20270115090000_image_studio_reconcile.sql）：密鑰只能執行 reconcile
+    const cron = req.headers.get('X-Cron-Secret');
+    if (cron) {
+      const { data: ok } = await admin.rpc('is_cron_ok', { p_secret: cron });
+      if (ok !== true) throw new ApiError(401, '密鑰錯誤', 'BAD_CRON_SECRET');
+      return json(200, await handle('reconcile', {}, null));
+    }
     const { userId, canConfigure } = await authorize(req);
     const body = await req.json().catch(() => ({}));
     return json(200, await handle(String(body.action || 'verify'), body, userId, canConfigure));

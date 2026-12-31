@@ -116,11 +116,12 @@ export default function AppShell({ page, onNavigate, badges = {}, user, permissi
           const hasActive = g.items.some((it) => (it.match || [it.key]).includes(page));
           const groupBadge = g.items.reduce((n, it) => n + ((it.badgeKey && badges[it.badgeKey]) || 0), 0);
           return (
-          <List key={g.section} dense
+          // 選單群組不用 <ul>：群組標題與收合容器不是清單項目（無障礙檢查要求 ul 只含 li）
+          <List key={g.section} component="div" dense
             subheader={!collapsed && (
-              <ListSubheader disableSticky disableGutters sx={{ bgcolor: 'transparent', lineHeight: '18px', mb: 0.5 }}>
+              <ListSubheader component="div" disableSticky disableGutters sx={{ bgcolor: 'transparent', lineHeight: '18px', mb: 0.5 }}>
                 <ButtonBase onClick={() => toggleGroup(g.section)} aria-expanded={open} aria-controls={listId}
-                  sx={{ width: '100%', justifyContent: 'flex-start', gap: 0.5, py: 0.75, px: 1.25, borderRadius: 1, fontSize: 12, fontWeight: 600, color: !open && hasActive ? 'primary.main' : 'text.disabled', '&:hover': { bgcolor: 'action.hover', color: 'text.secondary' }, '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main' } }}>
+                  sx={{ width: '100%', justifyContent: 'flex-start', gap: 0.5, py: 0.75, px: 1.25, borderRadius: 1, fontSize: 12, fontWeight: 600, color: !open && hasActive ? 'primary.main' : 'text.hint', '&:hover': { bgcolor: 'action.hover', color: 'text.secondary' }, '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main' } }}>
                   <Box component="span" sx={{ flex: 1, textAlign: 'left' }}>{g.section}</Box>
                   {!open && groupBadge > 0 && <Badge badgeContent={groupBadge} color="primary" sx={{ mr: 1.25, '& .MuiBadge-badge': { position: 'static', transform: 'none' } }} />}
                   <KeyboardArrowDown sx={{ fontSize: 18, transition: 'transform .2s', transform: open ? 'none' : 'rotate(-90deg)' }} />
@@ -176,7 +177,7 @@ export default function AppShell({ page, onNavigate, badges = {}, user, permissi
             <Avatar sx={{ width: 32, height: 32, fontSize: 13, bgcolor: user.color }}>{user.name.replace(/[A-Za-z]+ /, '').slice(0, 1)}</Avatar>
             <Box sx={{ display: { xs: 'none', sm: 'block' }, lineHeight: 1.2 }}>
               <Typography fontSize={14} fontWeight={600}>{user.name}</Typography>
-              <Typography fontSize={11} color="text.disabled">{user.roleName}</Typography>
+              <Typography fontSize={11} color="text.hint">{user.roleName}</Typography>
             </Box>
             <KeyboardArrowDown fontSize="small" sx={{ color: 'text.disabled', display: { xs: 'none', sm: 'block' } }} />
           </Stack>
@@ -184,7 +185,7 @@ export default function AppShell({ page, onNavigate, badges = {}, user, permissi
             <Box sx={{ px: 2, py: 1.25, minWidth: 220 }}>
               <Typography fontWeight={600} fontSize={14}>{user.name}</Typography>
               <Typography fontSize={12.5} color="text.secondary">{user.email}</Typography>
-              <Stack direction="row" alignItems="center" gap={0.5} mt={0.75}><AdminPanelSettingsOutlined sx={{ fontSize: 15, color: 'text.disabled' }} /><Typography fontSize={12} color="text.disabled">{user.roleName}</Typography></Stack>
+              <Stack direction="row" alignItems="center" gap={0.5} mt={0.75}><AdminPanelSettingsOutlined sx={{ fontSize: 15, color: 'text.disabled' }} /><Typography fontSize={12} color="text.hint">{user.roleName}</Typography></Stack>
             </Box>
             <Divider />
             <MenuItem onClick={() => { setUserEl(null); onNavigate('account'); }} sx={{ fontSize: 14, py: 1.1 }}><ManageAccountsOutlined fontSize="small" sx={{ mr: 1.25, color: 'text.secondary' }} />帳號設定</MenuItem>

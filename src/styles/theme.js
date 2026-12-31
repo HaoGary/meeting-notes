@@ -10,7 +10,8 @@ const theme = createTheme({
     warning: { main: '#d97706' },
     error: { main: '#dc2626' },
     background: { default: '#f6f7f9', paper: '#ffffff' },
-    text: { primary: '#111827', secondary: '#4b5563' },
+    // hint：說明、麵包屑、空狀態等次要文字（白底與淺灰底對比 ≥ 4.5:1，符合 WCAG AA）；text.disabled 只用於停用狀態
+    text: { primary: '#111827', secondary: '#4b5563', hint: '#6b7280' },
     divider: '#e5e7eb',
   },
   shape: { borderRadius: 8 },

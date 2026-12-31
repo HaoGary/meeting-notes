@@ -35,7 +35,7 @@ import CallSplitOutlined from '@mui/icons-material/CallSplitOutlined';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import { alpha } from '@mui/material/styles';
-import { peek, evict } from '../../features/image-studio/imageCache';
+import { peek, evict, release, releaseFull } from '../../features/image-studio/imageCache';
 import { CharacterLibraryDialog, CharacterEditorDialog } from '../../features/image-studio/CharacterLibrary';
 import ProjectsDialog from '../../features/image-studio/ProjectsDialog';
 import ImagePreview from '../../features/image-studio/ImagePreview';
@@ -61,8 +61,7 @@ import { useWallet, fmtTwd, notifyWallet } from '../../features/wallet/wallet';
 import { CachedImg, LayerThumb, Section, Select, Segmented, pillSx, ChipSelect, StageChip, LayerNameCell } from '../../features/image-studio/studioControls';
 import { TERMINAL, STATUS_LABEL, STATUS_COLOR, POLL_MS, MAX_WAIT_MS, usd, usdTimes, cacheLayers, expandImages, modelLabel, priceTip, sha256Text, fromHistory, isPending } from '../../features/image-studio/studioJobs';
 
-// 說明與空狀態文字：比 text.disabled 深，白底對比 4.8:1（符合 WCAG AA）
-const HINT = '#6b7280';
+const KEEP_VIEWED = 6; // 記憶體中保留最近看過的幾張圖（含圖層）
 
 export default function ImageStudioPage({ api, currentUserId }) {
   const toast = useToast();
@@ -466,7 +465,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
   const layerName = (l) => l.name || (l.index === 0 ? '背景' : `圖層 ${l.index}`);
   // 像素保真合成：每次拆分（run）在背景執行緒計算一次；看得到的部分換回原圖像素，被遮住處保留 AI 補畫並可標示
   // faithful[`${圖片 key}|${run}`] = { status: running | done | error, byIndex: { [層序]: { url, aiUrl, aiRatio, warn } }, stats, error }
-  const { faithful, faithfulOn, setFaithfulOn, startFaithful } = useFaithful();
+  const { faithful, faithfulOn, setFaithfulOn, startFaithful, dropFaithful } = useFaithful();
   const decodedRef = useRef(new Set()); const decodingRef = useRef(new Set()); const shownRef = useRef({ key: null, entries: null }); const [, setDecodeTick] = useState(0); // 疊合圖解碼狀態
   const [propsOpen, setPropsOpen] = useState(true); // 成果預覽：詳細資訊展開
   // 成果預覽：資訊／編輯分頁（預設編輯；切換後換圖仍保留）
@@ -521,6 +520,23 @@ export default function ImageStudioPage({ api, currentUserId }) {
     setSub((x) => Object.fromEntries(Object.entries(x).map(([k, st]) => [k, mapSt(st)])));
   };
   const findLayer = (id) => [...(currentLayers?.items || []), ...Object.values(sub).flatMap((st) => st?.runs?.flatMap((r) => r.items) || [])].find((l) => l.id === id);
+  // 記憶體控制：只保留最近看過的 KEEP_VIEWED 張已保存圖片的原圖、圖層與像素保真結果；更早的釋放
+  // （每張原圖、圖層 1–5 MB；再次選取時從本機快取與伺服器重新載入，不重新下載、不扣點）；離開頁面時釋放全部原圖
+  const viewed = useRef([]);
+  useEffect(() => {
+    const k = current?.key; if (!k || !current.historyId) return;
+    viewed.current = [k, ...viewed.current.filter((x) => x !== k)];
+    const old = viewed.current.slice(KEEP_VIEWED); if (!old.length) return;
+    viewed.current = viewed.current.slice(0, KEEP_VIEWED);
+    const parents = old.flatMap((key) => (layers[key]?.runs || []).flatMap((r) => r.items.map((l) => l.id).filter(Boolean)));
+    const subIds = parents.flatMap((pid) => (sub[pid]?.runs || []).flatMap((r) => r.items.map((l) => l.id).filter(Boolean)));
+    const historyIds = jobsRef.current.filter((j) => old.includes(j.key) && j.historyId).map((j) => j.historyId);
+    release([...historyIds, ...parents, ...subIds]);
+    setLayers((x) => Object.fromEntries(Object.entries(x).filter(([key]) => !old.includes(key))));
+    setSub((x) => Object.fromEntries(Object.entries(x).filter(([pid]) => !parents.includes(pid))));
+    dropFaithful((fk) => old.some((key) => fk.startsWith(`${key}|`)) || parents.some((pid) => fk.startsWith(`sub:${pid}|`)));
+  }, [current?.key]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => releaseFull(), []);
   // 合成階段：該次拆分的像素保真完成（或失敗）後收起進度
   const jobCompose = layerJob?.stage === 'compose' ? (faithfulOn ? faithful[layerJob.runKey]?.status || 'running' : 'done') : null;
   useEffect(() => { if (jobCompose === 'done' || jobCompose === 'error') setLayerJob(null); }, [jobCompose]);
@@ -890,7 +906,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
       ) : (
         <Stack alignItems="center" justifyContent="center" gap={1} color="text.disabled" sx={{ minHeight: 280, border: 1, borderStyle: 'dashed', borderColor: 'divider', borderRadius: 2 }}>
           <ImageOutlined sx={{ fontSize: 48 }} />
-          <Typography fontSize={14} color={HINT}>{filter === 'pinned' && jobs.length ? '無圖片資料' : '生成的圖片會顯示在這裡'}</Typography>
+          <Typography fontSize={14} color="text.hint">{filter === 'pinned' && jobs.length ? '無圖片資料' : '生成的圖片會顯示在這裡'}</Typography>
         </Stack>
       )}
       {jobs.some((j) => j.error) && <Alert severity="warning" sx={{ mt: 1.5, py: 0, fontSize: 12.5 }}>{jobs.find((j) => j.error).error}</Alert>}
@@ -1004,7 +1020,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
         ) : bgBusy || layerBusy || pendingCount ? (
           <Stack alignItems="center" gap={1.5}><CircularProgress /><Typography fontSize={14} color="text.secondary">{bgBusy ? '去背中…' : layerBusy ? '拆分圖層中，約需 30 秒到 2 分鐘' : '生成中，通常需要 10–60 秒'}</Typography></Stack>
         ) : (
-          <Stack alignItems="center" gap={1} color="text.disabled"><ImageOutlined sx={{ fontSize: 48 }} /><Typography fontSize={14} color={HINT}>生成的圖片會顯示在這裡</Typography></Stack>
+          <Stack alignItems="center" gap={1} color="text.disabled"><ImageOutlined sx={{ fontSize: 48 }} /><Typography fontSize={14} color="text.hint">生成的圖片會顯示在這裡</Typography></Stack>
         )}
         {current.imageUrl && !(current.kind === 'cutout' && view === 'compare' && !stackOn && source?.imageUrl) && (
           <Tooltip placement="left" title="放大檢視（滾輪縮放、拖曳移動、← → 切換）">
@@ -1170,7 +1186,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
                                       );
                                     })}
                                   </Stack>
-                                ) : <Typography fontSize={12} color={HINT}>沒有子圖層</Typography>}
+                                ) : <Typography fontSize={12} color="text.hint">沒有子圖層</Typography>}
                               </Box>
                             )}
                           </Box>
@@ -1178,7 +1194,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
                       }} />
                   </Stack>
                 </Stack>
-              ) : !layerJob && <Typography fontSize={13} color={HINT}>{current?.imageUrl ? '按「圖層」把這張圖拆成背景與各元素（3–6 層）' : '選擇圖片後可拆分圖層'}</Typography>}
+              ) : !layerJob && <Typography fontSize={13} color="text.hint">{current?.imageUrl ? '按「圖層」把這張圖拆成背景與各元素（3–6 層）' : '選擇圖片後可拆分圖層'}</Typography>}
         </Section>
       )}
       <Menu anchorEl={layerMenu?.anchor} open={!!layerMenu} onClose={() => setLayerMenu(null)} disableRestoreFocus
@@ -1299,7 +1315,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
               <Typography fontSize={13} color="text.secondary" data-testid="is-layer-estimate">
                 {(() => { const c = layerCost(layerDialog.layers, layerDialog.image_size, cfg?.prices?.google); if (!c) return '預估金額未知'; const [a, b] = c; return a === b ? `預估 ${usd(a)}（每層算一張圖）` : `預估 ${usd(a)}–${usd(b)}（依實際層數，每層算一張圖）`; })()}
               </Typography>
-              <Typography fontSize={12} color={HINT}>使用 Nano Banana 3（Google Gemini）；背景層為重新補畫，文字會變成圖片。</Typography>
+              <Typography fontSize={12} color="text.hint">使用 Nano Banana 3（Google Gemini）；背景層為重新補畫，文字會變成圖片。</Typography>
             </Stack>
         )}
       </AppDialog>

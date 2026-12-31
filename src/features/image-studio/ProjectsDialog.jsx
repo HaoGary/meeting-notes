@@ -88,7 +88,7 @@ export default function ProjectsDialog({ open, onClose, api, toast, onChanged, c
                       <Typography fontSize={12} color="text.secondary">{ROLE_LABEL[p.role]}・{p.members} 人・{p.characters} 個角色</Typography>
                     </Box>
                   </Box>
-                )) : <Typography fontSize={13} color="#6b7280" sx={{ px: 1 }}>還沒有專案</Typography>}
+                )) : <Typography fontSize={13} color="text.hint" sx={{ px: 1 }}>還沒有專案</Typography>}
               </Stack>
             </Stack>
 
