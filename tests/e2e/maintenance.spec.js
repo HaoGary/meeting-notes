@@ -60,7 +60,7 @@ test('全部頁面：一般使用者任何頁面都被擋住，只能重新檢�
   await expect(dlg).toBeVisible();
   await expect(dlg.getByRole('button')).toHaveText(['登出', '重新檢查']); // 全部頁面：沒有回會議紀錄，改為登出
   // 關閉公告（模擬管理員在其他裝置關閉）→ 重新檢查後恢復
-  await page.evaluate(() => { const k = 'meeting-notes-preview-db-v6'; const db = JSON.parse(localStorage.getItem(k)); db.settings.maintenance.enabled = false; localStorage.setItem(k, JSON.stringify(db)); });
+  await page.evaluate(() => { const k = 'meeting-notes-preview-db-v7'; const db = JSON.parse(localStorage.getItem(k)); db.settings.maintenance.enabled = false; localStorage.setItem(k, JSON.stringify(db)); });
   await page.reload();
   await expect(dlg).toHaveCount(0);
 });

@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { login, trackErrors } from './helpers';
 
 // AI 圖像工作室 第 1 階段：角色庫、特徵鎖定、專案分享（預覽模式，不連線 AI）
-const db = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('meeting-notes-preview-db-v6')));
+const db = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('meeting-notes-preview-db-v7')));
 const logout = async (page) => { await page.getByRole('banner').getByText(/Gary Chen|林怡君|王大明/).click(); await page.getByRole('menuitem', { name: '登出' }).click(); };
 
 async function makeCharacter(page) {

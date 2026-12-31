@@ -8,15 +8,15 @@
 import { buildSeed, PERMISSIONS, DEMO_PASSWORD } from './seed';
 import { validateAll, registerSchema, resetSchema, EMAIL_RE, changePasswordSchema, profileSchema, adminUserSchema } from '../utils/validators';
 
-const KEY = 'meeting-notes-preview-db-v6';
+const KEY = 'meeting-notes-preview-db-v7';
 let db = load();
 import { devFlags } from './devFlags';
 import { createFormsApi } from './mockForms';
 import { createCostsApi } from './mockCosts';
 import { createWalletApi } from './mockWallet';
 import { createAiUsageApi } from './mockAiUsage';
-import { createFraudApi } from './mockFraud';
 import { createCompetitorApi } from './mockCompetitor';
+import { createIntelApi } from './mockIntel';
 import { createMarketApi } from './mockMarket';
 import { createNotionSyncApi } from './mockNotionSync';
 import { suggestSplit, tierOf } from '../features/image-studio/models';
@@ -228,7 +228,6 @@ export function createApi(getToken, { onUnauthorized } = {}) {
   });
   return {
     wallet: walletApi,
-    fraud: createFraudApi({ getDb: () => db, persist, me: () => me(), delay, ApiError, can: (u, key) => permsOf(u).has(key), walletOps, userName: (id) => db.users.find((x) => x.id === id)?.name ?? null }),
     // 維修公告（預覽模式；規則同 migration 20270111090000_maintenance_notice.sql）
     maintenance: {
       async get() {
@@ -535,7 +534,8 @@ export function createApi(getToken, { onUnauthorized } = {}) {
     costs: createCostsApi({ getDb: () => db, persist, me: () => me(), delay, ApiError }),
     competitor: createCompetitorApi({ getDb: () => db, persist, me: () => me(), can: (u, key) => permsOf(u).has(key), delay, ApiError }),
     // 市場數據（預覽模式：示範資料，非真實統計）
-    market: createMarketApi({ guard: async () => requirePerm(await me(), 'ai.competitor_view'), delay }),
+    market: createMarketApi({ guard: async () => { const u = await me(); if (!permsOf(u).has('market.view') && !permsOf(u).has('market.manage')) requirePerm(u, 'ai.competitor_view'); }, delay }),
+    intel: createIntelApi({ getDb: () => db, persist, me: () => me(), delay, ApiError, can: (u, key) => permsOf(u).has(key), userName: (id) => db.users.find((x) => x.id === id)?.name ?? null }),
     notionSync: createNotionSyncApi({ getDb: () => db, persist, me: () => me(), can: (u, key) => permsOf(u).has(key), delay, ApiError }),
 
     // AI 圖像工作室（預覽模式：不連線 Higgsfield，回傳示範結果）

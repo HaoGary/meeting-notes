@@ -568,7 +568,7 @@ test('依據已更新：分析後重新擷取使依據頁面不存在時，提�
     db.competitor.pages = db.competitor.pages.filter((p) => p.id !== id);
     localStorage.setItem(key, JSON.stringify(db));
     return id;
-  }, 'meeting-notes-preview-db-v6');
+  }, 'meeting-notes-preview-db-v7');
   expect(removed).toBeTruthy();
   await page.reload();
   await page.getByRole('tab', { name: '分析結果', exact: true }).click();
@@ -581,7 +581,7 @@ test('依據已更新：分析後重新擷取使依據頁面不存在時，提�
     const used = new Set([...JSON.stringify(db.competitor.results || []).matchAll(/"pageId":"([^"]+)"/g)].map((m) => m[1]));
     db.competitor.pages = db.competitor.pages.filter((p) => !used.has(p.id));
     localStorage.setItem(key, JSON.stringify(db));
-  }, 'meeting-notes-preview-db-v6');
+  }, 'meeting-notes-preview-db-v7');
   await page.reload();
   await page.getByRole('tab', { name: '分析結果', exact: true }).click();
   await expect(page.getByTestId('ca-stale-notice')).toContainText('依據頁面都已更新');

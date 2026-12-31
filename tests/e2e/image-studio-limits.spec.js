@@ -2,7 +2,7 @@
 import { test, expect } from '@playwright/test';
 import { login, trackErrors } from './helpers';
 
-const DB_KEY = 'meeting-notes-preview-db-v6';
+const DB_KEY = 'meeting-notes-preview-db-v7';
 const usage = (page) => page.evaluate((k) => JSON.parse(localStorage.getItem(k)).imageStudioUsage || [], DB_KEY);
 const genUsage = async (page) => (await usage(page)).filter((u) => u.kind === 'generate' && !/layers|analyze/.test(u.model));
 const YIJUN = { id: 'yijun', password: 'Demo1234' };

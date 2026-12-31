@@ -379,7 +379,7 @@ test('AI 圖像工作室：圖層拆分（預估費用、疊合預覽、個別�
   await page.getByRole('button', { name: '刪除這張圖' }).click();
   await page.getByRole('dialog').getByRole('button', { name: '刪除' }).click();
   await expect(page.getByTestId('is-history').getByRole('button')).toHaveCount(0);
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('meeting-notes-preview-db-v6')).imageStudioImages.map((x) => `${x.kind}:${x.source_id}:${x.id}`))).toEqual([]);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('meeting-notes-preview-db-v7')).imageStudioImages.map((x) => `${x.kind}:${x.source_id}:${x.id}`))).toEqual([]);
   errors.assertNone();
 });
 
@@ -455,7 +455,7 @@ test('AI 圖像工作室（新版面）：底部輸入列可 Ctrl+Enter 生成�
   await page.getByRole('button', { name: /^生成/ }).click();
   const tiles = page.getByTestId('is-history').getByRole('button');
   await expect(tiles).toHaveCount(2);
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('meeting-notes-preview-db-v6')).imageStudioImages.length), { timeout: 15_000 }).toBe(2);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('meeting-notes-preview-db-v7')).imageStudioImages.length), { timeout: 15_000 }).toBe(2);
   // 加入最愛後篩選
   await page.getByRole('button', { name: '加入最愛' }).click();
   await expect(page.getByRole('button', { name: '移除最愛' })).toBeVisible();
@@ -591,7 +591,7 @@ test('AI 圖像工作室：圖層匯出 ZIP／PSD（名稱、由下到上順序�
   const { readPsd, initializeCanvas } = await import('ag-psd');
   initializeCanvas(() => { throw new Error('no canvas'); }, (width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }));
   const readDownload = async (d) => { const chunks = []; for await (const c of await d.createReadStream()) chunks.push(c); return new Uint8Array(Buffer.concat(chunks)); };
-  const usageCount = () => page.evaluate(() => (JSON.parse(localStorage.getItem('meeting-notes-preview-db-v6')).imageStudioUsage || []).filter((u) => u.model.endsWith('/layers')).length);
+  const usageCount = () => page.evaluate(() => (JSON.parse(localStorage.getItem('meeting-notes-preview-db-v7')).imageStudioUsage || []).filter((u) => u.model.endsWith('/layers')).length);
   await login(page, 'image-studio');
   await page.getByRole('button', { name: '文字生圖' }).click();
   await page.getByLabel('提示詞').fill('海報');
@@ -649,7 +649,7 @@ test('AI 圖像工作室：智慧拆圖層 — AI 辨識元素並帶入設定（
   const errors = trackErrors(page);
   const { unzipSync } = await import('fflate');
   const readDownload = async (d) => { const chunks = []; for await (const c of await d.createReadStream()) chunks.push(c); return new Uint8Array(Buffer.concat(chunks)); };
-  const usage = (suffix) => page.evaluate((s) => (JSON.parse(localStorage.getItem('meeting-notes-preview-db-v6')).imageStudioUsage || []).filter((u) => u.model.endsWith(s)).length, suffix);
+  const usage = (suffix) => page.evaluate((s) => (JSON.parse(localStorage.getItem('meeting-notes-preview-db-v7')).imageStudioUsage || []).filter((u) => u.model.endsWith(s)).length, suffix);
   await login(page, 'image-studio');
   await page.getByRole('button', { name: '文字生圖' }).click();
   await page.getByLabel('提示詞').fill('海報');
@@ -697,7 +697,7 @@ test('AI 圖像工作室：智慧拆圖層 — AI 辨識元素並帶入設定（
   const [dz] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: '下載 ZIP' }).click()]);
   expect(Object.keys(unzipSync(await readDownload(dz))).sort()).toEqual(['01_背景.png', '02_圖層 1.png', '03_帽子.png', '04_圖層 3.png', 'layers.json']);
   // 重新整理：名稱從伺服器讀回（先等最後一次改名存進伺服器：改名依序送出，每次約 0.1 秒）
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('meeting-notes-preview-db-v6')).imageStudioImages.filter((x) => x.kind === 'layer').map((x) => x.params?.name ?? null).filter(Boolean))).toEqual(['帽子']);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('meeting-notes-preview-db-v7')).imageStudioImages.filter((x) => x.kind === 'layer').map((x) => x.params?.name ?? null).filter(Boolean))).toEqual(['帽子']);
   await page.reload();
   await page.getByTestId('is-history').getByRole('button').first().click();
   await expect.poll(names).toEqual(['圖層 3', '帽子', '圖層 1', '背景']);
@@ -719,7 +719,7 @@ test('AI 圖像工作室：生成過程中不能再按「生成」、參數選�
   for (const label of ['AI 模型', '解析度', '圖片比例', '生成數量', '藝術風格', '構圖']) await expect(page.getByRole('combobox', { name: label })).toHaveAttribute('aria-disabled', 'true');
   await expect(page.getByRole('button', { name: '延伸設計' })).toBeDisabled();
   // Ctrl+Enter 也不會再送出
-  const subs = () => page.evaluate(() => (JSON.parse(localStorage.getItem('meeting-notes-preview-db-v6')).imageStudioUsage || []).length);
+  const subs = () => page.evaluate(() => (JSON.parse(localStorage.getItem('meeting-notes-preview-db-v7')).imageStudioUsage || []).length);
   await page.getByLabel('提示詞').press('Control+Enter');
   // 完成後恢復
   await expect(page.getByTestId('is-saved-actions')).toBeVisible({ timeout: 20_000 });
@@ -834,7 +834,7 @@ test('AI 圖像工作室：智慧拆圖層 — 單一圖層再次拆解：子圖
   const errors = trackErrors(page);
   const { unzipSync } = await import('fflate');
   const readDownload = async (d) => { const chunks = []; for await (const c of await d.createReadStream()) chunks.push(c); return new Uint8Array(Buffer.concat(chunks)); };
-  const db = () => page.evaluate(() => JSON.parse(localStorage.getItem('meeting-notes-preview-db-v6')));
+  const db = () => page.evaluate(() => JSON.parse(localStorage.getItem('meeting-notes-preview-db-v7')));
   await login(page, 'image-studio');
   await page.getByRole('button', { name: '文字生圖' }).click();
   await page.getByLabel('提示詞').fill('海報');

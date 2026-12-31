@@ -209,6 +209,8 @@ export function createSupabaseStore({ url, key }) {
       async upsert(table, rows, onConflict) { if (rows.length) ok(await withRetry(() => sb.from(table).upsert(rows, { onConflict })), `${table} upsert`); },
       async industries() { return ok(await sb.from('mk_industries').select('code, name, level, parent_code').in('level', ['mid', 'group']), 'mk_industries'); },
       async hasPopulation(month) { const r = await sb.from('mk_population').select('*', { count: 'exact', head: true }).eq('stat_month', month); ok(r, 'mk_population count'); return (r.count || 0) > 0; },
+      // 市場情報指標：某個指標的最新日期（增量同步用）
+      async seriesLatest(key) { const r = ok(await sb.from('mi_series').select('date').eq('key', key).order('date', { ascending: false }).limit(1), 'mi_series latest'); return r[0]?.date || null; },
       async count(table) { const r = await sb.from(table).select('*', { count: 'exact', head: true }); ok(r, `${table} count`); return r.count || 0; },
       async setHasConsumption(codes) {
         ok(await sb.from('mk_industries').update({ has_consumption: true }).in('code', codes), 'has_consumption on');

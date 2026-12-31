@@ -23,7 +23,6 @@ export function createAiUsageApi({ getDb, me, delay, ApiError, can }) {
       out.push({ tool: 'image_studio', ref: `i${i}-${u.at}`, user_id: u.userId ?? null, at: u.at, item: itemOf(u), model: u.model, qty: u.images || 1,
         tokens: u.inputTokens != null ? u.inputTokens + (u.outputTokens || 0) : null, status, usd: Number(u.usd) || 0 });
     });
-    (db.fraud?.log || []).forEach((q, i) => { if (!q.cached) out.push({ tool: 'fraud', ref: `f${i}-${q.at}`, user_id: q.userId, at: q.at, item: '智慧防詐查詢', model: 'tavily-search', qty: 1, tokens: null, status: 'completed', usd: Number(q.usd) || 0 }); });
     const c = db.competitor;
     (c?.agentRuns || []).forEach((r) => {
       const p = c.projects?.find((x) => x.id === r.projectId);
@@ -45,7 +44,7 @@ export function createAiUsageApi({ getDb, me, delay, ApiError, can }) {
   return {
     async history({ userId = null, tool = null, from = null, to = null, limit = 50, offset = 0 } = {}) {
       await delay(120); const s = await scope(userId);
-      if (tool && !['vectorize', 'image_studio', 'competitor', 'fraud'].includes(tool)) throw new ApiError(422, '不支援的工具', { code: 'BAD_TOOL' });
+      if (tool && !['vectorize', 'image_studio', 'competitor'].includes(tool)) throw new ApiError(422, '不支援的工具', { code: 'BAD_TOOL' });
       const t = filter(rows(), { target: s.target, from, to }).filter((x) => !tool || x.tool === tool).sort((x, y) => y.at.localeCompare(x.at) || x.ref.localeCompare(y.ref));
       const done = t.filter((x) => x.status === 'completed');
       return {
@@ -59,7 +58,7 @@ export function createAiUsageApi({ getDb, me, delay, ApiError, can }) {
       const by = new Map();
       for (const x of filter(rows(), { target: s.target, from, to })) {
         const k = x.user_id ?? '';
-        const g = by.get(k) || { user_id: x.user_id, user_name: x.user_name, count: 0, vectorize: 0, image_studio: 0, competitor: 0, fraud: 0, usd: 0, twd: 0, last_at: x.at };
+        const g = by.get(k) || { user_id: x.user_id, user_name: x.user_name, count: 0, vectorize: 0, image_studio: 0, competitor: 0, usd: 0, twd: 0, last_at: x.at };
         g.count += 1; g[x.tool] += 1; if (x.status === 'completed') g.usd = r4(g.usd + x.usd); g.twd = r2(g.twd + (x.twd || 0)); if (x.at > g.last_at) g.last_at = x.at;
         by.set(k, g);
       }

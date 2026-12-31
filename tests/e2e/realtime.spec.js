@@ -44,7 +44,7 @@ test('被管理員強制登出（session 撤銷）後，這台會自動登出', 
   await login(page, 'meetings');
   await expect(page.getByText('2027 Q1 日本線產品規劃會議')).toBeVisible();
   // 模擬後端撤銷所有登入 session（等同管理員按「強制登出所有裝置」）
-  await page.evaluate((key) => { const db = JSON.parse(localStorage.getItem(key)); db.sessions = []; localStorage.setItem(key, JSON.stringify(db)); }, 'meeting-notes-preview-db-v6');
+  await page.evaluate((key) => { const db = JSON.parse(localStorage.getItem(key)); db.sessions = []; localStorage.setItem(key, JSON.stringify(db)); }, 'meeting-notes-preview-db-v7');
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(page.getByText(/你已被登出/)).toBeVisible({ timeout: 10_000 });
   await expect(page.locator('#login-password')).toBeVisible();

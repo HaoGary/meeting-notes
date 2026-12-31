@@ -1,6 +1,6 @@
 # 會議紀錄系統
 
-以 **React 18 + MUI 6 + Tiptap 2 + Supabase** 製作的後台系統：會議紀錄、表單中心、文件工具（向量化、多媒體轉檔、像素圖修復、Notion 同步）、AI 工具（圖像工作室、競品分析、智慧防詐查詢、AI 使用歷程）、帳號權限、平台費用與 AI 點數、維修公告。
+以 **React 18 + MUI 6 + Tiptap 2 + Supabase** 製作的後台系統：會議紀錄、表單中心、文件工具（向量化、多媒體轉檔、像素圖修復、Notion 同步）、AI 工具（圖像工作室、競品分析、AI 使用歷程）、AI 市場情報中心、帳號權限、平台費用與 AI 點數、維修公告。
 
 **各功能的操作與設計說明以「建置手冊」為準**：`docs/build-manual/index.html`（同步發布為 Artifact），含功能說明、變更紀錄與上線步驟。本文件只放開發與部署需要的資訊。
 
@@ -58,11 +58,12 @@ Edge Function 金鑰（只存在 Supabase → Edge Functions → Secrets，**不
 | `accounts` | `APP_URL` |
 | `vectorize-ai` | `RECRAFT_API_TOKEN` |
 | `image-studio` | `GEMINI_API_KEY`、`RECRAFT_API_TOKEN`、`HF_API_KEY_SECRET` |
-| `fraud-check` | `TAVILY_API_KEY`、`GEMINI_API_KEY`（`FRAUD_PROVIDER_URL`／`KEY` 預留） |
 | `competitor-dispatch` | `CA_TRIGGER_URL`、`CA_TRIGGER_SECRET`、`CA_JOB_NAME`、`GCP_PROJECT_ID`、`GCP_REGION`、`GCP_SA_KEY` |
 | `notion-sync-*` | `NOTION_CLIENT_ID`、`NOTION_CLIENT_SECRET`、`GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`、`GOOGLE_PICKER_API_KEY`、`GOOGLE_PROJECT_NUMBER`、`NS_ALLOWED_ORIGINS` |
 
 `SUPABASE_URL`、`SUPABASE_SECRET_KEYS` 由 Supabase 自動提供。
+
+競品分析與市場情報的 Worker 金鑰（Cloud Run Secret）：`OPENAI_API_KEY`、`TAVILY_API_KEY`、`SERPER_API_KEY`、`FINMIND_TOKEN`（選填，市場情報的匯率、原油、黃金），設定方式見 `docs/worker-deploy.md`。
 
 ## 專案結構
 

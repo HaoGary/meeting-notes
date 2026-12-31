@@ -90,6 +90,19 @@ gcloud run jobs update ca-worker --region=$REGION --update-secrets=SERPER_API_KE
 
 選填環境變數：`CA_SERPER_MONTHLY_MAX`（每月搜尋上限，預設 500）、`CA_PRICE_DOMAINS`（官方線上點餐平台網域，逗號分隔，預設 `nidin.shop`；外送平台不採用）。不設定金鑰時只統計官網價格，其他功能照常。
 
+### 市場情報指標（FinMind，選填）
+
+AI 市場情報中心的匯率、原油、黃金由 Worker 每天從 FinMind 同步（上市公司月營收來自臺灣證券交易所 OpenAPI，不需要金鑰）。FinMind 不設定 Token 也能使用，但次數上限較低；建議到 FinMind 免費註冊取得 Token：
+
+```bash
+printf '%s' '你的 FinMind Token' | gcloud secrets create ca-finmind-token --data-file=-
+gcloud secrets add-iam-policy-binding ca-finmind-token \
+  --member="serviceAccount:ca-worker@$PROJECT_ID.iam.gserviceaccount.com" --role="roles/secretmanager.secretAccessor"
+gcloud run jobs update ca-worker --region=$REGION --update-secrets=FINMIND_TOKEN=ca-finmind-token:latest
+```
+
+同步沿用市場數據佇列（`mk_sync_runs`）：匯率商品每 20 小時、月營收每 3 天檢查一次；只在 Worker 執行時處理（由競品任務或「7. 市場數據定期同步」排程喚醒）。
+
 ## 5. 建立 Cloud Run Job
 
 ```bash
@@ -335,6 +348,7 @@ unset TRIGGER_SECRET
 - 0.13.1：功能分析輸出上限 5,000 → 8,000 tokens（實際用量已達 4,500–4,900，超過時 JSON 被截斷，顯示「模型輸出不符合格式」）；輸出被截斷時重試會把上限加大 1.6 倍，仍失敗則顯示「模型輸出超過長度上限」；格式錯誤的原因寫入 Cloud Run 記錄
 - 0.13.0：頁面分類修正（搜尋欄不算表單、有「報名／立即訂購」按鈕為詳情頁、有分頁為列表；同標題詳情頁與 0 字頁標為略過）；P0 階段 B：未驗證項目與缺點分開、比較模式的建議改為必要欄位（我方現況、競品做法、差距、影響任務、驗證指標）並由程式計算優先順序、剔除假設語氣，PDF 建議附縮圖
 - 0.12.0：功能檢核表改為通用清單（20 項：站內搜尋、篩選與排序、商品／服務詳情、價格資訊、最新消息／公告、線上購買／預訂、線上付款、詢問／聯絡表單、優惠／促銷、會員登入／註冊、訂單／紀錄查詢、收藏／比較、即時客服／聊天、客服電話／門市資訊、常見問題、評價／口碑、保障／認證資訊、電子報／社群訂閱、App 下載、多語系），不再限定旅遊業；舊報告保留原本的項目名稱
+- 0.53.0：AI 市場情報中心第 1 階段：市場數據佇列新增 fx_commodity（FinMind 匯率、原油、黃金，每 20 小時）與 twse_revenue（TWSE 上市公司月營收與產業合計，每 3 天），寫入 mi_series；需執行 SQL 20270116100000_market_intel.sql，FINMIND_TOKEN 選填。
 - 「分析結果」與報告／PDF 同一順序：1 整體分析摘要 → 2 競品關鍵差異比較 → 3 各競品主要優勢與待改善 → 4 響應式、功能及流程重點發現 → 5 優先改善建議；PDF 附錄 A 網站概覽、B 評分理由與依據、C 完整功能檢核、D 資料不足與分析限制
 - AI 輸出精簡：摘要 1–3 句＋最多 3 個重點；矩陣 3–6 個有差異的面向、每格 20 字內；優劣各最多 3 條；建議 3–8 條、標題相同自動合併
 - 不重複：compare 結果記錄已引用的單站發現（cited），第 4 節不再列出

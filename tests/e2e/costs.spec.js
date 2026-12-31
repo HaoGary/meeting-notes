@@ -112,7 +112,7 @@ test('平台獲取點數：顯示本月與累計向使用者扣的點數', async
   await expect(page.getByRole('button', { name: /^AI 點數 / })).toBeVisible();
   await page.waitForLoadState('networkidle');
   await page.evaluate(() => {
-    const k = 'meeting-notes-preview-db-v6'; const db = JSON.parse(localStorage.getItem(k)); const now = Date.now();
+    const k = 'meeting-notes-preview-db-v7'; const db = JSON.parse(localStorage.getItem(k)); const now = Date.now();
     db.aiUsage = [{ userId: 'u2', at: now - 60e3 }, { userId: 'u2', at: now - 400 * 864e5 }]; // 本月 1 次、一年多前 1 次
     db.imageStudioUsage = [];
     localStorage.setItem(k, JSON.stringify(db));

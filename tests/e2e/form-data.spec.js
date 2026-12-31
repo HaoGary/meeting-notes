@@ -215,7 +215,7 @@ test('子表格欄位多（超過 3 欄）改為收合列：檢視時展開看�
   await expect(rows(page)).toHaveCount(8);
   // 前置：同行旅客加到 5 欄
   await page.evaluate(() => {
-    const k = 'meeting-notes-preview-db-v6'; const db = JSON.parse(localStorage.getItem(k));
+    const k = 'meeting-notes-preview-db-v7'; const db = JSON.parse(localStorage.getItem(k));
     const a = db.forms.attributes.find((x) => x.id === 'a_travelers');
     a.config.columns = [...a.config.columns, { attributeId: 'a_phone' }, { attributeId: 'a_email' }];
     localStorage.setItem(k, JSON.stringify(db));

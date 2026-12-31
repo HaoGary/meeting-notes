@@ -2,7 +2,7 @@
 import { test, expect } from '@playwright/test';
 import { login, trackErrors } from './helpers';
 
-const DB_KEY = 'meeting-notes-preview-db-v6';
+const DB_KEY = 'meeting-notes-preview-db-v7';
 const YIJUN = { id: 'yijun', password: 'Demo1234' };
 const chip = (page) => page.getByRole('button', { name: /^AI 點數 / });
 const textMode = async (page, prompt) => {

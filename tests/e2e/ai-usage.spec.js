@@ -2,7 +2,7 @@
 import { test, expect } from '@playwright/test';
 import { login, trackErrors } from './helpers';
 
-const DB_KEY = 'meeting-notes-preview-db-v6';
+const DB_KEY = 'meeting-notes-preview-db-v7';
 const YIJUN = { id: 'yijun', password: 'Demo1234' };
 const VIEWER = { id: 'xiaohua', password: 'Demo1234' };
 // 前置：林怡君 2 次圖轉向量、Gary 1 次生圖（今天）

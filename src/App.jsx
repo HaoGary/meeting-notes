@@ -32,7 +32,7 @@ const VectorizePage = lazy(() => import('./pages/tools/VectorizePage'));
 const PixelFixPage = lazy(() => import('./pages/tools/PixelFixPage'));
 const ImageStudioPage = lazy(() => import('./pages/tools/ImageStudioPage'));
 const AiUsagePage = lazy(() => import('./pages/ai/AiUsagePage'));
-const FraudCheckPage = lazy(() => import('./pages/ai/FraudCheckPage'));
+const MarketIntelPage = lazy(() => import('./pages/ai/MarketIntelPage'));
 const ConvertPage = lazy(() => import('./pages/tools/ConvertPage'));
 const NotionSyncPage = lazy(() => import('./pages/tools/NotionSyncPage'));
 const CostsPage = lazy(() => import('./pages/admin/CostsPage'));
@@ -338,7 +338,7 @@ export default function App() {
 
   return (
     <AppShell page={route.page} onNavigate={(key) => navigate({ page: key })} user={currentUser} permissions={isSysAdmin ? [...me.permissions, '__sysadmin'] : me.permissions} onLogout={logout}
-      wallet={(can('tools.vectorize_ai') || can('ai.image_studio') || can('tools.fraud_check') || can('system.permissions')) && <WalletChip key={currentUser.id} api={api} onOpen={() => navigate({ page: 'account' })} />}
+      wallet={(can('tools.vectorize_ai') || can('ai.image_studio') || can('system.permissions')) && <WalletChip key={currentUser.id} api={api} onOpen={() => navigate({ page: 'account' })} />}
       notifications={<NotificationBell key={currentUser.id} api={api} onOpenMeeting={openMeeting} />}>
       {/* 維修公告：影響目前頁面時，一般使用者被擋住；系統管理員只看到提醒條 */}
       <MaintenanceGate api={api} routePage={route.page} isSysAdmin={isSysAdmin} onLogout={logout}
@@ -390,10 +390,10 @@ export default function App() {
       {route.page === 'competitor' && (features.aiCompetitor && can('ai.competitor_view')
         ? <CompetitorProjectsPage key={currentUser.id + reloadKey} api={api} canManage={can('ai.competitor_manage')} onOpen={(id) => navigate({ page: 'competitor-project', id })} />
         : noAccess('檢視競品分析', features.aiCompetitor ? null : '競品分析將在資料庫與 Worker 建立完成後開放。'))}
-      {route.page === 'fraud-check' && (can('tools.fraud_check')
-        ? <FraudCheckPage key={currentUser.id} api={api} isAdmin={isSysAdmin} />
-        : noAccess('智慧防詐查詢'))}
-      {route.page === 'ai-usage' && ((can('ai.usage_view') || can('tools.vectorize_ai') || can('ai.image_studio') || can('ai.competitor_manage') || can('tools.fraud_check') || can('system.permissions'))
+      {route.page === 'market-intel' && ((can('market.view') || can('market.manage'))
+        ? <MarketIntelPage key={currentUser.id} api={api} canManage={can('market.manage')} />
+        : noAccess('AI 市場情報中心'))}
+      {route.page === 'ai-usage' && ((can('ai.usage_view') || can('tools.vectorize_ai') || can('ai.image_studio') || can('ai.competitor_manage') || can('system.permissions'))
         ? <AiUsagePage key={currentUser.id} api={api} users={users} />
         : noAccess('使用 AI 工具'))}
       {route.page === 'competitor-project' && (features.aiCompetitor && can('ai.competitor_view')
@@ -406,7 +406,7 @@ export default function App() {
       {route.page === 'costs' && (isSysAdmin
         ? <CostsPage key={currentUser.id + reloadKey} api={api} />
         : noAccess('平台費用管理', '「平台費用管理」僅開放系統管理員使用，如需查看請聯絡系統管理員。'))}
-      {route.page === 'account' && <AccountSettingsPage key={currentUser.id} api={api} user={currentUser} onUpdated={() => { loadMe(); }} showWallet={can('tools.vectorize_ai') || can('ai.image_studio') || can('tools.fraud_check') || can('system.permissions')} />}
+      {route.page === 'account' && <AccountSettingsPage key={currentUser.id} api={api} user={currentUser} onUpdated={() => { loadMe(); }} showWallet={can('tools.vectorize_ai') || can('ai.image_studio') || can('system.permissions')} />}
       </Suspense>
 
       {/* 新增會議對話框：第一次開啟時才下載，之後保留以維持關閉動畫 */}

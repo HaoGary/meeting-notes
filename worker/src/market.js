@@ -8,6 +8,8 @@
 //   * 不推估、不補值：API 沒有的資料就不寫入。
 //   * 筆數比資料庫現有少 30% 以上時不覆蓋（政府資料偶有缺漏），同步標記 warning。
 //   * 稅籍資料只彙總家數，不保存個別營業人。
+import { syncFxCommodity, syncTwseRevenue } from './intel/series.js';
+
 export const EINVOICE_API = 'https://dataset.einvoice.nat.gov.tw/ods/portal/api/v1';
 export const TAX_CSV_URL = 'https://eip.fia.gov.tw/data/BGMOPEN1.csv';
 export const POP_API = 'https://www.ris.gov.tw/rs-opendata/api/v1/datastore/ODRP014';
@@ -299,7 +301,7 @@ export async function* fetchLines(url, { fetchImpl = fetch } = {}) {
 }
 
 // ── 同步迴圈 ────────────────────────────────────────────────────────
-export async function runMarketSync({ db, deadline, workerId, log = console.log, fetchImpl = fetch, sleep }) {
+export async function runMarketSync({ db, deadline, workerId, log = console.log, fetchImpl = fetch, sleep, finmindToken = process.env.FINMIND_TOKEN || '' }) {
   let handled = 0;
   try { const q = await db.enqueueDue(); if (q?.queued?.length) log(`[market] 排入同步：${q.queued.join('、')}`); } catch (e) { log('[market] 排程檢查失敗', e.message); }
   while (Date.now() < deadline) {
@@ -309,7 +311,9 @@ export async function runMarketSync({ db, deadline, workerId, log = console.log,
     const touch = () => db.touch(run.id).catch(() => {});
     const deps = { fetchImpl, touch, ...(sleep ? { sleep } : {}) };
     try {
-      const r = run.dataset === 'industries' ? await syncIndustries({ db, deps })
+      const r = run.dataset === 'fx_commodity' ? await syncFxCommodity({ db, deps: { ...deps, token: finmindToken } })
+        : run.dataset === 'twse_revenue' ? await syncTwseRevenue({ db, deps })
+        : run.dataset === 'industries' ? await syncIndustries({ db, deps })
         : run.dataset === 'consumption' ? await syncConsumption({ db, deps, runId: run.id })
           : run.dataset === 'population' ? await syncPopulation({ db, deps, runId: run.id })
             : await syncBusinessCounts({ db, deps, runId: run.id, lines: fetchLines(TAX_CSV_URL, { fetchImpl }) });

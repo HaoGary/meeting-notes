@@ -1,0 +1,115 @@
+// 市場情報中心 › 市場數據：指標時間序列同步（寫入 mi_series，見 migration 20270116100000_market_intel.sql）
+//   fx_commodity  FinMind：臺灣銀行即期賣出匯率、布蘭特／西德州原油現貨價、黃金（每日取最後一筆）
+//   twse_revenue  臺灣證券交易所 OpenAPI：上市公司每月營業收入（千元）與產業合計
+// 規則：
+//   * 只寫入官方提供的數值，不推估、不補值；無效值（例如 -99）略過。
+//   * 增量更新：從資料庫最新日期的隔天開始抓；第一次匯率與原油回補 3 年、黃金 1 年（黃金為 5 分鐘報價，資料量大）。
+//   * FinMind Token 選填（環境變數 FINMIND_TOKEN，Cloud Run Secret），不寫入程式或資料庫。
+import { getJson } from '../market.js';
+
+export const FINMIND_API = 'https://api.finmindtrade.com/api/v4/data';
+export const TWSE_REVENUE_API = 'https://openapi.twse.com.tw/v1/opendata/t187ap05_L';
+export const FX = ['USD', 'JPY', 'CNY', 'EUR', 'KRW', 'HKD', 'THB', 'SGD'];
+export const OIL = ['Brent', 'WTI'];
+const BACKFILL_DAYS = { fx: 3 * 365, oil: 3 * 365, gold: 365 };
+
+const day = (d) => d.toISOString().slice(0, 10);
+const addDays = (s, n) => day(new Date(Date.parse(`${s}T00:00:00Z`) + n * 864e5));
+const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : null; };
+
+async function finmind(dataset, params, deps) {
+  const q = new URLSearchParams({ dataset, ...params });
+  const headers = deps.token ? { Authorization: `Bearer ${deps.token}` } : {};
+  const fetchImpl = (url, opts = {}) => deps.fetchImpl(url, { ...opts, headers: { ...(opts.headers || {}), ...headers } });
+  const j = await getJson(`${FINMIND_API}?${q}`, { ...deps, fetchImpl });
+  if (j?.status && Number(j.status) !== 200) throw new Error(`FinMind ${dataset}：${j.msg || j.status}`);
+  return Array.isArray(j?.data) ? j.data : [];
+}
+
+// 匯率：即期賣出（spot_sell）；沒有即期報價（-99）的日子略過
+export const fxRows = (rows, currency) => rows
+  .map((r) => ({ key: `fx:${currency}`, date: String(r.date).slice(0, 10), value: num(r.spot_sell), source: 'FinMind TaiwanExchangeRate' }))
+  .filter((r) => r.value != null && r.value > 0 && /^\d{4}-\d{2}-\d{2}$/.test(r.date));
+export const oilRows = (rows, name) => rows
+  .map((r) => ({ key: `oil:${name}`, date: String(r.date).slice(0, 10), value: num(r.price), source: 'FinMind CrudeOilPrices' }))
+  .filter((r) => r.value != null && r.value > 0);
+// 黃金：每 5 分鐘一筆 → 每日取最後一筆
+export function goldRows(rows) {
+  const last = new Map();
+  for (const r of rows) {
+    const t = String(r.date); const d = t.slice(0, 10); const v = num(r.Price ?? r.price);
+    if (v == null || v <= 0 || !/^\d{4}-\d{2}-\d{2}/.test(t)) continue;
+    const cur = last.get(d);
+    if (!cur || t > cur.t) last.set(d, { t, v });
+  }
+  return [...last].sort(([a], [b]) => a.localeCompare(b)).map(([date, x]) => ({ key: 'gold', date, value: x.v, source: 'FinMind GoldPrice' }));
+}
+
+export async function syncFxCommodity({ db, deps, now = new Date() }) {
+  const today = day(now);
+  const startOf = async (key, kind) => { const l = await db.seriesLatest(key); return l ? addDays(l, 1) : addDays(today, -BACKFILL_DAYS[kind]); };
+  let rows = 0; const detail = {}; const skipped = [];
+  for (const c of FX) {
+    const start = await startOf(`fx:${c}`, 'fx');
+    if (start > today) continue;
+    const out = fxRows(await finmind('TaiwanExchangeRate', { data_id: c, start_date: start, end_date: today }, deps), c);
+    await db.upsert('mi_series', out, 'key,date'); rows += out.length; detail[`fx:${c}`] = out.length; await deps.touch?.();
+  }
+  for (const o of OIL) {
+    const start = await startOf(`oil:${o}`, 'oil');
+    if (start > today) continue;
+    const out = oilRows(await finmind('CrudeOilPrices', { data_id: o, start_date: start, end_date: today }, deps), o);
+    await db.upsert('mi_series', out, 'key,date'); rows += out.length; detail[`oil:${o}`] = out.length; await deps.touch?.();
+  }
+  // 黃金按月分段抓（資料量大）
+  for (let start = await startOf('gold', 'gold'); start <= today;) {
+    const end = [addDays(start, 30), today].sort()[0];
+    try {
+      const out = goldRows(await finmind('GoldPrice', { start_date: start, end_date: end }, deps));
+      await db.upsert('mi_series', out, 'key,date'); rows += out.length; detail.gold = (detail.gold || 0) + out.length;
+    } catch (e) { skipped.push(`黃金 ${start}～${end}：${e.message}`); break; }
+    await deps.touch?.();
+    start = addDays(end, 1);
+  }
+  return { rows, latest: today, detail, warning: skipped.length ? skipped.join('；').slice(0, 300) : null };
+}
+
+// ── 上市公司月營收 ──
+const rocMonth = (s) => { const m = /^(\d{3})(\d{2})$/.exec(String(s || '').trim()); return m ? `${Number(m[1]) + 1911}-${m[2]}-01` : null; };
+const pct = (v) => { const n = num(v); return n == null ? null : Math.round(n * 100) / 100; };
+
+export function revenueRows(list) {
+  const rows = []; const byInd = new Map();
+  for (const r of Array.isArray(list) ? list : []) {
+    const date = rocMonth(r['資料年月']); const code = String(r['公司代號'] || '').trim(); const cur = num(r['營業收入-當月營收']);
+    if (!date || !/^[0-9A-Z]{4,6}$/.test(code) || cur == null) continue;
+    const industry = String(r['產業別'] || '').trim() || '其他';
+    const prev = num(r['營業收入-上月營收']); const ly = num(r['營業收入-去年當月營收']);
+    rows.push({ key: `rev:${code}`, date, value: cur, source: 'TWSE t187ap05_L', extra: {
+      name: String(r['公司名稱'] || '').trim(), industry, mom: pct(r['營業收入-上月比較增減(%)']), yoy: pct(r['營業收入-去年同月增減(%)']),
+      ytd: num(r['累計營業收入-當月累計營收']), ytdYoy: pct(r['累計營業收入-前期比較增減(%)']) } });
+    // 產業合計：同一批公司當月、上月、去年同月都有數值才計入，增減率才可比較
+    const k = `${industry}|${date}`; const g = byInd.get(k) || { industry, date, cur: 0, prev: 0, ly: 0, n: 0, nPrev: 0, nLy: 0 };
+    g.cur += cur; g.n++;
+    if (prev != null && prev > 0) { g.prev += prev; g.nPrev++; }
+    if (ly != null && ly > 0) { g.ly += ly; g.nLy++; }
+    byInd.set(k, g);
+  }
+  for (const g of byInd.values()) {
+    rows.push({ key: `revind:${g.industry}`, date: g.date, value: g.cur, source: 'TWSE t187ap05_L（產業合計）', extra: {
+      companies: g.n,
+      mom: g.nPrev === g.n && g.prev > 0 ? Math.round(((g.cur - g.prev) / g.prev) * 10000) / 100 : null,
+      yoy: g.nLy === g.n && g.ly > 0 ? Math.round(((g.cur - g.ly) / g.ly) * 10000) / 100 : null } });
+  }
+  return rows;
+}
+
+export async function syncTwseRevenue({ db, deps }) {
+  const list = await getJson(TWSE_REVENUE_API, deps);
+  const rows = revenueRows(list);
+  if (!rows.length) throw new Error('TWSE 月營收沒有資料或格式不符');
+  for (let i = 0; i < rows.length; i += 500) { await db.upsert('mi_series', rows.slice(i, i + 500), 'key,date'); await deps.touch?.(); }
+  const latest = rows.map((r) => r.date).sort().pop();
+  const companies = rows.filter((r) => r.key.startsWith('rev:')).length;
+  return { rows: rows.length, latest, detail: { companies, industries: rows.length - companies } };
+}
