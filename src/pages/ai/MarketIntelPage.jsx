@@ -1,15 +1,18 @@
-// AI 市場情報中心：情報總覽／產業趨勢／市場數據／機會與風險／AI 深度研究
+// AI 市場情報：情報總覽／產業趨勢／市場數據／機會與風險／AI 深度研究
 // - 依追蹤主題顯示；主題可自己建立或與同事共用
 // - 情報總覽、產業趨勢（第 2 階段）、市場數據（第 1 階段）；機會與風險、AI 深度研究在後續階段上線（顯示說明，不顯示假資料）
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Box, Button, CircularProgress, IconButton, ListItemIcon, Menu, MenuItem, Stack, Tab, Tabs, TextField, Tooltip, Typography } from '@mui/material';
+import { Alert, Box, Button, CircularProgress, IconButton, ListItemIcon, Menu, MenuItem, Paper, Stack, Tab, Tabs, TextField, Tooltip, Typography } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import EditOutlined from '@mui/icons-material/EditOutlined';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import InsightsOutlined from '@mui/icons-material/InsightsOutlined';
 import PageHeader from '../../components/common/PageHeader';
+import FilterBar from '../../components/common/FilterBar';
+import { IS_SUPABASE } from '../../services/config';
 import { ConfirmDialog, useToast } from '../../components/common/ui';
+import { Empty } from '../../features/competitor/common';
 import TopicDialog from '../../features/market-intel/TopicDialog';
 import MarketDataTab from '../../features/market-intel/MarketDataTab';
 import OverviewTab from '../../features/market-intel/OverviewTab';
@@ -41,49 +44,50 @@ export default function MarketIntelPage({ api, canManage }) {
   const summary = topic ? [topic.regions.map((r) => REGION_LABEL[r] || r).join('、'), ...topic.industries.map((c) => industryName[c] || c), ...topic.brands].filter(Boolean).slice(0, 6).join('・') : '';
   return (
     <Box sx={{ flex: 1, overflow: 'auto' }}>
-      <PageHeader crumbs={[{ label: '市場情報' }, { label: 'AI 市場情報中心' }]} title="AI 市場情報中心"
-        actions={<Button variant="contained" startIcon={<AddIcon />} onClick={() => setDialog({ topic: null })}>新增追蹤主題</Button>} />
-      <Box sx={{ px: { xs: 1.5, sm: 2, md: 3 }, pb: 12, maxWidth: 1200 }}>
-        {err && <Alert severity="error" sx={{ mb: 2 }}>{err}</Alert>}
-        {!topics ? <Stack alignItems="center" py={6}><CircularProgress size={24} /></Stack> : !topics.length ? (
-          <Stack alignItems="center" textAlign="center" gap={1.5} sx={{ py: 8, px: 2, border: 1, borderStyle: 'dashed', borderColor: 'divider', borderRadius: 2 }}>
-            <InsightsOutlined sx={{ fontSize: 44, color: 'text.hint' }} />
-            <Typography fontWeight={650}>先建立追蹤主題</Typography>
-            <Typography fontSize={13.5} color="text.hint" maxWidth={460}>選擇要追蹤的產業、地區、品牌與關鍵字，系統會自動蒐集新聞、以 AI 整理市場情報與趨勢，並依主題整理市場數據。</Typography>
-            <Button variant="contained" startIcon={<AddIcon />} onClick={() => setDialog({ topic: null })}>新增追蹤主題</Button>
-          </Stack>
-        ) : (
-          <>
-            <Stack direction="row" alignItems="center" gap={1} mb={1}>
-              <TextField select size="small" label="追蹤主題" value={selected} onChange={(e) => setSelected(e.target.value)} sx={{ minWidth: 220, maxWidth: '70%' }}>
-                {topics.map((t) => <MenuItem key={t.id} value={t.id}>{t.name}{t.mine ? '' : `（${t.ownerName || '共用'}）`}</MenuItem>)}
-              </TextField>
-              {canEdit && (
-                <Tooltip title="主題操作"><IconButton aria-label="主題操作" onClick={(e) => setMenu(e.currentTarget)}><MoreVertIcon /></IconButton></Tooltip>
-              )}
-              <Menu anchorEl={menu} open={!!menu} onClose={() => setMenu(null)}>
-                <MenuItem onClick={() => { setMenu(null); setDialog({ topic }); }}><ListItemIcon><EditOutlined fontSize="small" /></ListItemIcon>編輯</MenuItem>
-                <MenuItem onClick={() => { setMenu(null); setConfirm(topic); }} sx={{ color: 'error.main' }}><ListItemIcon><DeleteOutline fontSize="small" color="error" /></ListItemIcon>刪除</MenuItem>
-              </Menu>
-            </Stack>
-            {summary && <Typography fontSize={12.5} color="text.hint" mb={1.5} noWrap>{summary}</Typography>}
+      <PageHeader crumbs={[{ label: '市場情報' }, { label: 'AI 市場情報' }]} title="AI 市場情報"
+        subtitle="依追蹤主題自動蒐集新聞，以 AI 整理市場情報、產業趨勢與市場數據。" />
+      <Stack gap={2} sx={{ px: { xs: 1.5, sm: 2, md: 3 }, pb: 12 }}>
+        {!IS_SUPABASE && <Alert severity="warning" sx={{ '& .MuiAlert-message': { fontSize: 13.5 } }}><b>預覽模式</b>・不連線新聞與金融資料來源，情報與指標數值為示範資料。</Alert>}
+        {err && <Alert severity="error">{err}</Alert>}
+        <Paper variant="outlined" sx={{ borderRadius: 1.5, overflow: 'hidden' }}>
+          <FilterBar
+            search={topics?.length ? (
+              <Stack direction="row" alignItems="center" gap={0.5}>
+                <TextField select fullWidth label="追蹤主題" value={selected} onChange={(e) => setSelected(e.target.value)}>
+                  {topics.map((t) => <MenuItem key={t.id} value={t.id}>{t.name}{t.mine ? '' : `（${t.ownerName || '共用'}）`}</MenuItem>)}
+                </TextField>
+                {canEdit && <Tooltip title="主題操作"><IconButton aria-label="主題操作" onClick={(e) => setMenu(e.currentTarget)}><MoreVertIcon /></IconButton></Tooltip>}
+              </Stack>
+            ) : null}
+            action={<Button variant="contained" startIcon={<AddIcon />} onClick={() => setDialog({ topic: null })}>新增主題</Button>} />
+          <Menu anchorEl={menu} open={!!menu} onClose={() => setMenu(null)}>
+            <MenuItem onClick={() => { setMenu(null); setDialog({ topic }); }}><ListItemIcon><EditOutlined fontSize="small" /></ListItemIcon>編輯</MenuItem>
+            <MenuItem onClick={() => { setMenu(null); setConfirm(topic); }} sx={{ color: 'error.main' }}><ListItemIcon><DeleteOutline fontSize="small" color="error" /></ListItemIcon>刪除</MenuItem>
+          </Menu>
+          {!topics ? <Stack alignItems="center" py={5} sx={{ borderTop: 1, borderColor: 'divider' }}><CircularProgress size={24} /></Stack>
+            : !topics.length ? (
+              <Box sx={{ borderTop: 1, borderColor: 'divider' }}>
+                <Empty icon={InsightsOutlined} title="還沒有追蹤主題">選擇要追蹤的產業、地區、品牌與關鍵字，系統會自動蒐集新聞、以 AI 整理市場情報與趨勢，並依主題整理市場數據。</Empty>
+              </Box>
+            ) : summary && <Typography fontSize={12.5} color="text.secondary" noWrap sx={{ px: 1.5, pb: 1.25, mt: -0.5 }}>{summary}</Typography>}
+        </Paper>
+        {topic && (
+          <Box>
             <Tabs value={tab} onChange={(_, x) => setTab(x)} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2, borderBottom: 1, borderColor: 'divider', '& .MuiTab-root': { minWidth: 0, px: 1.5 } }}>
               {TABS.map(([k, l]) => <Tab key={k} value={k} label={l} />)}
             </Tabs>
             {tab === 'data' ? <MarketDataTab api={api} topic={topic} canManage={canManage} industryName={industryName} />
               : tab === 'overview' ? <OverviewTab api={api} topic={topic} canManage={canManage} />
               : tab === 'trends' ? <TrendsTab api={api} topic={topic} canManage={canManage} /> : (
-              <Stack alignItems="center" textAlign="center" gap={1} sx={{ py: 6, px: 2, bgcolor: 'background.paper', border: 1, borderColor: 'divider', borderRadius: 2 }} data-testid="mi-next">
-                <Typography fontWeight={650}>{NEXT[tab][0]}</Typography>
-                <Typography fontSize={13.5} color="text.secondary" maxWidth={520}>{NEXT[tab][1]}</Typography>
-                <Typography fontSize={12} color="text.hint">開發中（{NEXT[tab][2]}）</Typography>
-              </Stack>
+              <Paper variant="outlined" sx={{ borderRadius: 1.5 }} data-testid="mi-next">
+                <Empty title={NEXT[tab][0]}>{NEXT[tab][1]}<Typography component="span" display="block" fontSize={12} color="text.hint" mt={1}>開發中（{NEXT[tab][2]}）</Typography></Empty>
+              </Paper>
             )}
-          </>
+          </Box>
         )}
-      </Box>
+      </Stack>
       <TopicDialog open={!!dialog} topic={dialog?.topic} api={api} onClose={() => setDialog(null)}
-        onSaved={(t) => { setDialog(null); toast(dialog?.topic ? '已更新追蹤主題' : '已建立追蹤主題'); setSelected(t.id); load(); }} />
+        onSaved={(t) => { setDialog(null); toast(dialog?.topic ? '已更新主題' : '已建立主題'); setSelected(t.id); load(); }} />
       <ConfirmDialog open={!!confirm} title="刪除追蹤主題" onClose={() => setConfirm(null)} onConfirm={remove}>
         確定刪除「{confirm?.name}」？這個主題的情報與更新紀錄會一併刪除；指標與新聞文章是全站共用的，不會被刪除。
       </ConfirmDialog>

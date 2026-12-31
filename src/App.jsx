@@ -392,7 +392,7 @@ export default function App() {
         : noAccess('檢視競品分析', features.aiCompetitor ? null : '競品分析將在資料庫與 Worker 建立完成後開放。'))}
       {route.page === 'market-intel' && ((can('market.view') || can('market.manage'))
         ? <MarketIntelPage key={currentUser.id} api={api} canManage={can('market.manage')} />
-        : noAccess('AI 市場情報中心'))}
+        : noAccess('AI 市場情報'))}
       {route.page === 'ai-usage' && ((can('ai.usage_view') || can('tools.vectorize_ai') || can('ai.image_studio') || can('ai.competitor_manage') || can('system.permissions'))
         ? <AiUsagePage key={currentUser.id} api={api} users={users} />
         : noAccess('使用 AI 工具'))}

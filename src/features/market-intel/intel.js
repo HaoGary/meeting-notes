@@ -1,4 +1,4 @@
-// AI 市場情報中心：共用常數與數值計算（程式計算，不經 AI；資料不足時回傳 null，由畫面標示）
+// AI 市場情報：共用常數與數值計算（程式計算，不經 AI；資料不足時回傳 null，由畫面標示）
 export const REGIONS = [['TW', '台灣'], ['JP', '日本'], ['CN', '中國'], ['US', '美國'], ['KR', '韓國'], ['SEA', '東南亞'], ['EU', '歐洲'], ['GLOBAL', '國際']];
 export const REGION_LABEL = Object.fromEntries(REGIONS);
 export const SOURCES = [['news', '新聞（Tavily）'], ['web', 'Google 搜尋補充（Serper）'], ['gov', '政府開放資料'], ['finance', '金融數據（FinMind、TWSE）']];

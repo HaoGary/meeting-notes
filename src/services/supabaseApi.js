@@ -427,7 +427,7 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
       population: (county, ageFrom, ageTo) => rpc('mk_population', { p_county: county || null, p_age_from: ageFrom ?? 0, p_age_to: ageTo ?? null }),
       status: () => rpc('mk_sync_status'),
     },
-    // ── AI 市場情報中心（RPC：mi_*，見 migration 20270116100000_market_intel.sql；指標由 Worker 同步） ──
+    // ── AI 市場情報（RPC：mi_*，見 migration 20270116100000_market_intel.sql；指標由 Worker 同步） ──
     intel: {
       topics: () => rpc('mi_topics_list'),
       saveTopic: (t) => rpc('mi_topic_save', { p: t }),

@@ -53,7 +53,7 @@ export default function TopicDialog({ open, topic, api, onClose, onSaved }) {
   return (
     <Dialog open={open} onClose={busy ? undefined : onClose} maxWidth="sm" fullWidth aria-labelledby="mi-topic-title">
       <DialogTitle id="mi-topic-title" sx={{ pr: 6 }}>
-        {topic ? '編輯追蹤主題' : '新增追蹤主題'}
+        {topic ? '編輯主題' : '新增主題'}
         <IconButton aria-label="關閉" onClick={onClose} disabled={busy} sx={{ position: 'absolute', right: 10, top: 10 }}><CloseIcon fontSize="small" /></IconButton>
       </DialogTitle>
       <DialogContent>

@@ -55,7 +55,7 @@ export const NAV = [
     { key: 'attributes', label: '屬性管理', icon: DataObjectOutlined, perm: 'forms.design' },
   ] },
   { section: '市場情報', items: [
-    { key: 'market-intel', label: 'AI 市場情報中心', icon: InsightsOutlined, perm: ['market.view', 'market.manage'] },
+    { key: 'market-intel', label: 'AI 市場情報', icon: InsightsOutlined, perm: ['market.view', 'market.manage'] },
   ] },
   { section: 'AI工具', items: [
     { key: 'competitor', label: '競品分析', icon: TravelExploreOutlined, perm: 'ai.competitor_view', match: ['competitor', 'competitor-project'], hidden: !features.aiCompetitor },

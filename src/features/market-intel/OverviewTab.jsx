@@ -105,7 +105,7 @@ export default function OverviewTab({ api, topic, canManage }) {
         {sel('category', '類別', CATEGORIES)}
       </Stack>
       {err && <Alert severity="error">{err}</Alert>}
-      <Box component="section" aria-label="情報列表" sx={{ bgcolor: 'background.paper', borderRadius: 2, border: 1, borderColor: 'divider', overflow: 'hidden', '& > div:first-of-type': { borderTop: 0 } }}>
+      <Box component="section" aria-label="情報列表" sx={{ bgcolor: 'background.paper', borderRadius: 1.5, border: 1, borderColor: 'divider', overflow: 'hidden', '& > div:first-of-type': { borderTop: 0 } }}>
         {!items ? <Stack alignItems="center" py={3}><CircularProgress size={20} /></Stack> : !items.length ? (
           <Typography fontSize={13.5} color="text.secondary" textAlign="center" py={4} px={2}>{Object.values(f).some(Boolean) ? '沒有符合篩選條件的情報。' : '這段期間沒有情報。'}</Typography>
         ) : items.map((i) => <ItemRow key={i.id} item={i} open={!!open[i.id]} onToggle={() => setOpen((o) => ({ ...o, [i.id]: !o[i.id] }))} canManage={canManage} onHide={hide} />)}

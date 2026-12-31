@@ -12,7 +12,7 @@ export const MAINTENANCE_PAGES = [
   { group: '表單中心', key: 'data', label: '表單資料', routes: ['data', 'data-list', 'data-record'] },
   { group: '表單中心', key: 'forms', label: '表單管理', routes: ['forms', 'form-design'] },
   { group: '表單中心', key: 'attributes', label: '屬性管理', routes: ['attributes'] },
-  { group: '市場情報', key: 'market-intel', label: 'AI 市場情報中心', routes: ['market-intel'] },
+  { group: '市場情報', key: 'market-intel', label: 'AI 市場情報', routes: ['market-intel'] },
   { group: 'AI工具', key: 'competitor', label: '競品分析', routes: ['competitor', 'competitor-project'] },
   { group: 'AI工具', key: 'image-studio', label: 'AI 圖像工作室', routes: ['image-studio'] },
   { group: 'AI工具', key: 'ai-usage', label: 'AI 使用歷程', routes: ['ai-usage'] },

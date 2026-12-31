@@ -4,7 +4,7 @@ import KeyboardArrowDown from '@mui/icons-material/KeyboardArrowDown';
 
 export const tone = (v) => (v == null ? 'text.secondary' : v > 0 ? 'success.main' : v < 0 ? 'error.main' : 'text.secondary');
 export const Panel = ({ title, hint, children, action }) => (
-  <Box component="section" aria-label={title} sx={{ bgcolor: 'background.paper', borderRadius: 2, border: 1, borderColor: 'divider', overflow: 'hidden' }}>
+  <Box component="section" aria-label={title} sx={{ bgcolor: 'background.paper', borderRadius: 1.5, border: 1, borderColor: 'divider', overflow: 'hidden' }}>
     <Stack direction="row" alignItems="center" gap={1} sx={{ px: 2, pt: 1.75, pb: hint ? 0.25 : 1 }}>
       <Typography fontWeight={650} fontSize={15} flex={1}>{title}</Typography>{action}
     </Stack>
@@ -35,7 +35,7 @@ export function Row({ id, open, onToggle, name, sub, value, delta, deltaLabel, c
 
 export function Conclusions({ loading, items, empty, note }) {
   return (
-    <Box component="section" aria-label="核心結論" sx={{ bgcolor: 'primary.light', borderRadius: 2, px: 2, py: 1.5 }}>
+    <Box component="section" aria-label="核心結論" sx={{ bgcolor: 'primary.light', borderRadius: 1.5, px: 2, py: 1.5 }}>
       <Typography fontSize={13} fontWeight={650} color="primary.dark" mb={0.5}>核心結論</Typography>
       {loading ? <CircularProgress size={16} /> : items.length ? (
         <Box component="ol" sx={{ m: 0, pl: 2.5, '& li': { fontSize: 14, lineHeight: 1.7 } }}>{items.slice(0, 3).map((c) => <li key={typeof c === 'string' ? c : c.key}>{typeof c === 'string' ? c : c.node}</li>)}</Box>

@@ -2,7 +2,7 @@
 // Hash 路由：網址形如 #meetings、#meeting-<id>。
 // 使用 hash 可直接部署在 GitHub Pages 等靜態主機，重新整理或分享連結都不需要伺服器轉址設定。
 // 公開：#login #register #forgot-password #verify-email #confirm-<token> #reset-<token> #share-<token>
-// 需登入：#meetings（後台首頁） #meeting-<id> #accounts #permissions #account（個人帳號設定） #vectorize（文件工具 › 圖片向量化） #convert（文件工具 › 多媒體轉檔） #notion-sync（文件工具 › Notion 文件同步） #costs（系統設定 › 平台費用管理，僅系統管理員） #forms #attributes #form-design-<id> #data #data-<formId>[-<recordId>|-new]（表單中心） #competitor #competitor-<id>[~<tab>]（AI工具 › 競品分析） #image-studio（AI工具 › AI 圖像工作室，需「使用 AI 圖像工作室」權限） #ai-usage（AI工具 › AI 使用歷程） #market-intel（市場情報 › AI 市場情報中心）
+// 需登入：#meetings（後台首頁） #meeting-<id> #accounts #permissions #account（個人帳號設定） #vectorize（文件工具 › 圖片向量化） #convert（文件工具 › 多媒體轉檔） #notion-sync（文件工具 › Notion 文件同步） #costs（系統設定 › 平台費用管理，僅系統管理員） #forms #attributes #form-design-<id> #data #data-<formId>[-<recordId>|-new]（表單中心） #competitor #competitor-<id>[~<tab>]（AI工具 › 競品分析） #image-studio（AI工具 › AI 圖像工作室，需「使用 AI 圖像工作室」權限） #ai-usage（AI工具 › AI 使用歷程） #market-intel（市場情報 › AI 市場情報）
 export const AUTH_PAGES = ['login', 'register', 'forgot-password', 'verify-email', 'confirm', 'reset'];
 export const PUBLIC_PAGES = [...AUTH_PAGES, 'share'];
 export const HOME = { page: 'meetings' };
