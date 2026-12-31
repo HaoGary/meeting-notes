@@ -316,7 +316,8 @@ export async function runMarketSync({ db, deadline, workerId, log = console.log,
         : run.dataset === 'industries' ? await syncIndustries({ db, deps })
         : run.dataset === 'consumption' ? await syncConsumption({ db, deps, runId: run.id })
           : run.dataset === 'population' ? await syncPopulation({ db, deps, runId: run.id })
-            : await syncBusinessCounts({ db, deps, runId: run.id, lines: fetchLines(TAX_CSV_URL, { fetchImpl }) });
+            : run.dataset === 'business_counts' ? await syncBusinessCounts({ db, deps, runId: run.id, lines: fetchLines(TAX_CSV_URL, { fetchImpl }) })
+              : (() => { throw new Error(`這個 Worker 版本不支援資料集 ${run.dataset}，請更新 Worker`); })();
       await db.finish(run.id, 'done', { rows: r.rows, latest: r.latest, warning: r.warning || null, detail: r.detail });
       log(`[market] ${run.dataset} 完成：${r.rows} 筆${r.warning ? `（${r.warning}）` : ''}`);
     } catch (e) {

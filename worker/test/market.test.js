@@ -227,3 +227,10 @@ test('人口同步：找最近已公布的月份（往前最多 4 個月）、�
   // 都沒有資料：失敗
   await assert.rejects(syncPopulation({ db, deps: { fetchImpl: async () => json({}, 404), sleep: async () => {} }, runId: 'r3', now: new Date(Date.UTC(2026, 11, 18)) }), /近 4 個月沒有可用的人口資料/);
 });
+
+test('同步迴圈：不認得的資料集標為失敗並說明（不會誤跑營業家數同步）', async () => {
+  const finished = []; let n = 0;
+  const db = { enqueueDue: async () => ({ queued: [] }), claim: async () => (n++ ? null : { id: 'r1', dataset: 'future_dataset', attempts: 1 }), touch: async () => {}, finish: async (id, status, p) => finished.push([id, status, p.error]) };
+  await runMarketSync({ db, deadline: Date.now() + 60_000, workerId: 'w', log: () => {}, fetchImpl: async () => { throw new Error('不應連線'); } });
+  assert.deepEqual(finished, [['r1', 'failed', '這個 Worker 版本不支援資料集 future_dataset，請更新 Worker']]);
+});

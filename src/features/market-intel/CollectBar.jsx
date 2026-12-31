@@ -53,8 +53,10 @@ export default function CollectBar({ api, topic, onDone, children }) {
   const last = st?.runs?.find((r) => r.status === 'done');
   const latest = st?.runs?.[0];
   const noSearch = !topic.sources.includes('news') && !topic.sources.includes('web');
-  const text = !st ? '' : st.pending ? '更新中…' : last ? `更新於 ${fmtTpeShort(last.finishedAt)}` : noSearch ? '未勾選新聞來源' : '尚未更新';
-  const warn = latest && !st?.pending && ['failed', 'skipped'].includes(latest.status) ? `最近一次${STATUS[latest.status]}：${latest.error || latest.note || ''}` : '';
+  // 排隊超過 5 分鐘仍沒有 Worker 領取：多半是 Worker 版本過舊（0.54.0 以前不處理新聞收集）或喚醒服務未設定
+  const stale = st?.pending && latest?.status === 'queued' && Date.now() - latest.createdAt > 5 * 60_000;
+  const text = !st ? '' : stale ? '等待 Worker 處理' : st.pending ? '更新中…' : last ? `更新於 ${fmtTpeShort(last.finishedAt)}` : noSearch ? '未勾選新聞來源' : '尚未更新';
+  const warn = stale ? `已排隊 ${Math.round((Date.now() - latest.createdAt) / 60_000)} 分鐘仍未執行：請確認 Worker 已更新到 0.54.0 以上` : latest && !st?.pending && ['failed', 'skipped'].includes(latest.status) ? `最近一次${STATUS[latest.status]}：${latest.error || latest.note || ''}` : '';
   const usage = st?.usage;
   const detail = [
     last && `新文章 ${last.newArticles}・新情報 ${last.itemsNew}・更新 ${last.itemsUpdated}`,
