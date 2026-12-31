@@ -61,6 +61,9 @@ import { useWallet, fmtTwd, notifyWallet } from '../../features/wallet/wallet';
 import { CachedImg, LayerThumb, Section, Select, Segmented, pillSx, ChipSelect, StageChip, LayerNameCell } from '../../features/image-studio/studioControls';
 import { TERMINAL, STATUS_LABEL, STATUS_COLOR, POLL_MS, MAX_WAIT_MS, usd, usdTimes, cacheLayers, expandImages, modelLabel, priceTip, sha256Text, fromHistory, isPending } from '../../features/image-studio/studioJobs';
 
+// 說明與空狀態文字：比 text.disabled 深，白底對比 4.8:1（符合 WCAG AA）
+const HINT = '#6b7280';
+
 export default function ImageStudioPage({ api, currentUserId }) {
   const toast = useToast();
   useWallet(api); // 點數摘要變動（匯率、倍率、餘額）時重繪台幣預估
@@ -865,7 +868,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
     <Box component="section" aria-label="作品" ref={galleryRef} sx={{ scrollMarginTop: 16 }}>
       <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap" mb={1.5}>
         <Typography fontSize={15} fontWeight={700} sx={{ mr: 'auto' }}>生成紀錄{jobs.length ? `（${jobs.length}）` : ''}</Typography>
-        <ToggleButtonGroup exclusive size="small" value={filter} onChange={(_, v) => v && setFilter(v)} aria-label="篩選" sx={{ '& .MuiToggleButton-root': { px: 1.25, py: 0.25, fontSize: 13 } }}>
+        <ToggleButtonGroup exclusive size="small" value={filter} onChange={(_, v) => v && setFilter(v)} aria-label="篩選" sx={{ '& .MuiToggleButton-root': { px: 1.25, py: 0.25, fontSize: 13, color: 'text.secondary' } }}>
           <ToggleButton value="all">全部</ToggleButton>
           <ToggleButton value="pinned">最愛</ToggleButton>
         </ToggleButtonGroup>
@@ -887,7 +890,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
       ) : (
         <Stack alignItems="center" justifyContent="center" gap={1} color="text.disabled" sx={{ minHeight: 280, border: 1, borderStyle: 'dashed', borderColor: 'divider', borderRadius: 2 }}>
           <ImageOutlined sx={{ fontSize: 48 }} />
-          <Typography fontSize={14}>{filter === 'pinned' && jobs.length ? '無圖片資料' : '生成的圖片會顯示在這裡'}</Typography>
+          <Typography fontSize={14} color={HINT}>{filter === 'pinned' && jobs.length ? '無圖片資料' : '生成的圖片會顯示在這裡'}</Typography>
         </Stack>
       )}
       {jobs.some((j) => j.error) && <Alert severity="warning" sx={{ mt: 1.5, py: 0, fontSize: 12.5 }}>{jobs.find((j) => j.error).error}</Alert>}
@@ -1001,7 +1004,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
         ) : bgBusy || layerBusy || pendingCount ? (
           <Stack alignItems="center" gap={1.5}><CircularProgress /><Typography fontSize={14} color="text.secondary">{bgBusy ? '去背中…' : layerBusy ? '拆分圖層中，約需 30 秒到 2 分鐘' : '生成中，通常需要 10–60 秒'}</Typography></Stack>
         ) : (
-          <Stack alignItems="center" gap={1} color="text.disabled"><ImageOutlined sx={{ fontSize: 48 }} /><Typography fontSize={14}>生成的圖片會顯示在這裡</Typography></Stack>
+          <Stack alignItems="center" gap={1} color="text.disabled"><ImageOutlined sx={{ fontSize: 48 }} /><Typography fontSize={14} color={HINT}>生成的圖片會顯示在這裡</Typography></Stack>
         )}
         {current.imageUrl && !(current.kind === 'cutout' && view === 'compare' && !stackOn && source?.imageUrl) && (
           <Tooltip placement="left" title="放大檢視（滾輪縮放、拖曳移動、← → 切換）">
@@ -1167,7 +1170,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
                                       );
                                     })}
                                   </Stack>
-                                ) : <Typography fontSize={12} color="text.disabled">沒有子圖層</Typography>}
+                                ) : <Typography fontSize={12} color={HINT}>沒有子圖層</Typography>}
                               </Box>
                             )}
                           </Box>
@@ -1175,7 +1178,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
                       }} />
                   </Stack>
                 </Stack>
-              ) : !layerJob && <Typography fontSize={13} color="text.disabled">{current?.imageUrl ? '按「圖層」把這張圖拆成背景與各元素（3–6 層）' : '選擇圖片後可拆分圖層'}</Typography>}
+              ) : !layerJob && <Typography fontSize={13} color={HINT}>{current?.imageUrl ? '按「圖層」把這張圖拆成背景與各元素（3–6 層）' : '選擇圖片後可拆分圖層'}</Typography>}
         </Section>
       )}
       <Menu anchorEl={layerMenu?.anchor} open={!!layerMenu} onClose={() => setLayerMenu(null)} disableRestoreFocus
@@ -1296,7 +1299,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
               <Typography fontSize={13} color="text.secondary" data-testid="is-layer-estimate">
                 {(() => { const c = layerCost(layerDialog.layers, layerDialog.image_size, cfg?.prices?.google); if (!c) return '預估金額未知'; const [a, b] = c; return a === b ? `預估 ${usd(a)}（每層算一張圖）` : `預估 ${usd(a)}–${usd(b)}（依實際層數，每層算一張圖）`; })()}
               </Typography>
-              <Typography fontSize={12} color="text.disabled">使用 Nano Banana 3（Google Gemini）；背景層為重新補畫，文字會變成圖片。</Typography>
+              <Typography fontSize={12} color={HINT}>使用 Nano Banana 3（Google Gemini）；背景層為重新補畫，文字會變成圖片。</Typography>
             </Stack>
         )}
       </AppDialog>

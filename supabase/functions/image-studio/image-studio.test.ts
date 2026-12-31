@@ -1277,3 +1277,12 @@ Deno.test('AI 點數：資料庫尚未執行點數 SQL 時 503 DB_NOT_MIGRATED �
   assertEquals([r.status, b.error.code], [503, 'NO_RATE']);
   assertEquals(interactions(), 0);
 });
+
+Deno.test('readLimited：Content-Length 超過上限不下載；沒有長度時邊讀邊算，超過就停止；正常大小完整回傳', async () => {
+  const { readLimited } = await import('./lib/http.ts');
+  assertEquals(await readLimited(new Response(new Uint8Array(10), { headers: { 'content-length': '999' } }), 100), null);
+  const stream = () => new ReadableStream({ start(c) { for (let i = 0; i < 5; i++) c.enqueue(new Uint8Array(40)); c.close(); } });
+  assertEquals(await readLimited(new Response(stream()), 100), null);
+  assertEquals((await readLimited(new Response(stream()), 500))?.length, 200);
+  assertEquals((await readLimited(new Response(new Uint8Array([1, 2, 3])), 10))?.length, 3);
+});

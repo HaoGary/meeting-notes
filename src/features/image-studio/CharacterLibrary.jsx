@@ -271,7 +271,7 @@ export function CharacterEditorDialog({ open, initial, api, projects, toast, onC
                                 <input type="color" aria-label="新增色碼" style={{ position: 'absolute', inset: 0, opacity: 0, cursor: 'pointer' }} onChange={(e) => setForm((f) => ({ ...f, features: { ...f.features, colors: [...new Set([...(f.features.colors || []), e.target.value.toLowerCase()])].slice(0, 8) } }))} />
                               </Box></Tooltip>
                             )}
-                            <Typography fontSize={11.5} color="text.disabled">色碼由基準圖自動計算</Typography>
+                            <Typography fontSize={11.5} color="#6b7280">色碼由基準圖自動計算</Typography>
                           </Stack>
                         )}
                       </Stack>

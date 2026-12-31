@@ -5,7 +5,7 @@
 // - 刪除／過期：先刪紀錄，確認沒有其他紀錄引用才刪檔；孤立檔案（沒有紀錄引用、超過 1 天、新機制建立的）在清除時一併處理
 // - 前端只拿到簽名網址（1 小時有效）；30 天前、未加星號的圖在有人使用時順便清除
 // - 存檔失敗不影響生成，只記錄錯誤代碼
-import { ApiError } from './http.ts';
+import { ApiError, readLimited } from './http.ts';
 import { admin } from './supabase.ts';
 import { isPublicHost } from '../providers/gemini.ts';
 import { characterRefsOf } from './characters.ts';
@@ -99,8 +99,8 @@ export async function downloadImage(url: string): Promise<ImageBlob | null> {
     const res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(60_000) });
     const mime = (res.headers.get('content-type') || '').split(';')[0].trim();
     if (!res.ok || !EXT[mime]) return null;
-    const bytes = new Uint8Array(await res.arrayBuffer());
-    return bytes.length && bytes.length <= MAX_BYTES ? { bytes, mime } : null;
+    const bytes = await readLimited(res, MAX_BYTES);
+    return bytes?.length ? { bytes, mime } : null;
   } catch { return null; }
 }
 

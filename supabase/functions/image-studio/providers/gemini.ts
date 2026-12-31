@@ -1,7 +1,7 @@
 // Nano Banana 3：Google 官方 Gemini Interactions API（POST /v1beta/interactions，x-goog-api-key、Api-Revision 2026-05-20）
 // - 金鑰：Supabase Secret GEMINI_API_KEY；同步回應 base64 圖片，以 data URL 回傳前端
 // - 費用：每張圖片單價來自資源設定（app_settings.image_studio_limits.prices.google，管理員可調整）；另回傳實際 token 用量
-import { ApiError, withDetail } from '../lib/http.ts';
+import { ApiError, readLimited, withDetail } from '../lib/http.ts';
 import { splitElements } from '../lib/specs.ts';
 
 const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
@@ -30,9 +30,9 @@ async function fetchRefImages(urls: string[]) {
     try { res = await fetch(u, { redirect: 'error', signal: AbortSignal.timeout(30_000) }); } catch { throw new ApiError(422, '無法下載參考圖（逾時或網址轉址）', 'REF_FETCH'); }
     const type = (res.headers.get('content-type') || '').split(';')[0].trim();
     if (!res.ok || !['image/png', 'image/jpeg', 'image/webp'].includes(type)) throw new ApiError(422, '參考圖無法讀取（需為 PNG、JPG、WEBP）', 'REF_FETCH');
-    const buf = new Uint8Array(await res.arrayBuffer());
-    total += buf.length;
-    if (total > 18 * 1024 * 1024) throw new ApiError(422, '參考圖合計超過 18 MB，請減少張數', 'REF_TOO_LARGE');
+    const buf = await readLimited(res, 18 * 1024 * 1024 - total);
+    total += buf ? buf.length : Infinity;
+    if (!buf || total > 18 * 1024 * 1024) throw new ApiError(422, '參考圖合計超過 18 MB，請減少張數', 'REF_TOO_LARGE');
     out.push({ type: 'image', mime_type: type, data: toB64(buf) });
   }
   return out;
