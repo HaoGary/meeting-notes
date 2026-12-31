@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Box, List, ListItem, ListItemAvatar, ListItemText, Paper, Skeleton, Tab, Tabs } from '@mui/material';
 import PageHeader from '../../components/common/PageHeader';
 import RolesTab from './RolesTab';
+import MaintenanceTab from '../../features/maintenance/MaintenanceTab';
 import { UserAvatar, fmtRel, useToast } from '../../components/common/ui';
 
 function AuditTab({ api }) {
@@ -30,8 +31,8 @@ function AuditTab({ api }) {
   );
 }
 
-export default function PermissionsPage({ api, currentUser, onChanged }) {
-  const [tab, setTab] = useState('roles');
+export default function PermissionsPage({ api, currentUser, onChanged, isSysAdmin = false, initialTab = 'roles' }) {
+  const [tab, setTab] = useState(initialTab === 'maintenance' && !isSysAdmin ? 'roles' : initialTab);
   return (
     <Box sx={{ flex: 1, overflow: 'auto' }}>
       <PageHeader crumbs={[{ label: '系統設定' }, { label: '權限管理' }]} title="權限管理"
@@ -41,9 +42,11 @@ export default function PermissionsPage({ api, currentUser, onChanged }) {
           <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ px: { xs: 1, sm: 1.5 }, borderBottom: 1, borderColor: 'divider', '& .MuiTabs-flexContainer': { gap: 0.5 }, '& .MuiTab-root': { minHeight: 48, px: 1.5, minWidth: 0 } }}>
             <Tab value="roles" label="角色權限" />
             <Tab value="audit" label="異動紀錄" />
+            {isSysAdmin && <Tab value="maintenance" label="維修公告" />}
           </Tabs>
           {tab === 'roles' && <RolesTab api={api} onChanged={onChanged} />}
           {tab === 'audit' && <AuditTab api={api} />}
+          {tab === 'maintenance' && isSysAdmin && <MaintenanceTab api={api} />}
         </Paper>
       </Box>
     </Box>

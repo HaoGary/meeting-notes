@@ -227,6 +227,25 @@ export function createApi(getToken, { onUnauthorized } = {}) {
   });
   return {
     wallet: walletApi,
+    // 維修公告（預覽模式；規則同 migration 20270111090000_maintenance_notice.sql）
+    maintenance: {
+      async get() {
+        await delay(40); await me();
+        const n = db.settings?.maintenance || { enabled: false, title: '系統維修中', message: '系統正在進行維修，暫時無法使用，造成不便敬請見諒。', pages: [] };
+        return { ...n, updatedBy: n.updatedBy ? db.users.find((x) => x.id === n.updatedBy)?.name ?? null : null };
+      },
+      async save({ enabled, title, message, pages = [] }) {
+        await delay(100); const u = await me();
+        if (u.roleId !== 'admin') throw new ApiError(403, '只有系統管理員可以設定維修公告', { code: 'FORBIDDEN' });
+        const t = String(title || '').trim(); const m = String(message || '').trim();
+        if (!t || t.length > 60) throw new ApiError(422, '標題需為 1–60 字', { code: 'BAD_TITLE' });
+        if (!m || m.length > 1000) throw new ApiError(422, '公告內容需為 1–1000 字', { code: 'BAD_MESSAGE' });
+        if (pages.length > 50 || pages.some((x) => !/^[a-z][a-z-]{1,30}$/.test(x))) throw new ApiError(422, '影響頁面格式不正確', { code: 'BAD_PAGES' });
+        db.settings = { ...(db.settings || {}), maintenance: { enabled: !!enabled, title: t, message: m, pages: [...pages], updatedAt: new Date().toISOString(), updatedBy: u.id } };
+        persist();
+        return this.get();
+      },
+    },
     aiUsage: createAiUsageApi({ getDb: () => db, me: () => me(), delay, ApiError, can: (u, key) => permsOf(u).has(key) }),
     // 目前登入者與其權限（前端只用來決定顯示，真正的檢查都在後端）
     async me() {

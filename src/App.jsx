@@ -10,6 +10,7 @@ import { deviceLabel } from './utils/device';
 import AppShell from './components/layout/AppShell';
 import NotificationBell from './components/layout/NotificationBell';
 import WalletChip from './features/wallet/WalletChip';
+import MaintenanceGate from './features/maintenance/MaintenanceGate';
 import { resetWallet } from './features/wallet/wallet';
 import MeetingListPage from './pages/meetings/MeetingListPage';
 import { AppDialog, useToast } from './components/common/ui';
@@ -80,6 +81,7 @@ export default function App() {
   useEffect(() => { if (newOpen) setNewMounted(true); }, [newOpen]);
   const [leaveTarget, setLeaveTarget] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [permTab, setPermTab] = useState('roles'); // 權限管理開啟的分頁（從維修提醒條進入時為「維修公告」）
   const [returnTo, setReturnTo] = useState(null);
   const pageRef = useRef(null);
   const can = (p) => !!me?.permissions?.includes(p);
@@ -207,6 +209,7 @@ export default function App() {
 
   // 不開放自行註冊時，註冊頁一律導回登入頁
   useEffect(() => { if (route.page === 'register' && !features.selfSignup) setRoute({ page: 'login' }); }, [route.page]);
+  useEffect(() => { if (route.page !== 'permissions') setPermTab('roles'); }, [route.page]);
 
   // ── 網址同步 ──
   useEffect(() => { const h = toHash(route); if (location.hash.slice(1) !== h) location.hash = h; }, [route]);
@@ -336,6 +339,9 @@ export default function App() {
     <AppShell page={route.page} onNavigate={(key) => navigate({ page: key })} user={currentUser} permissions={isSysAdmin ? [...me.permissions, '__sysadmin'] : me.permissions} onLogout={logout}
       wallet={(can('tools.vectorize_ai') || can('ai.image_studio') || can('system.permissions')) && <WalletChip key={currentUser.id} api={api} onOpen={() => navigate({ page: 'account' })} />}
       notifications={<NotificationBell key={currentUser.id} api={api} onOpenMeeting={openMeeting} />}>
+      {/* 維修公告：影響目前頁面時，一般使用者被擋住；系統管理員只看到提醒條 */}
+      <MaintenanceGate api={api} routePage={route.page} isSysAdmin={isSysAdmin} onLogout={logout}
+        onOpenSettings={() => { setPermTab('maintenance'); navigate({ page: 'permissions' }); }} onGoHome={() => navigate({ page: 'meetings' })} />
       <Suspense fallback={<PageLoading />}>
       {route.page === 'meetings' && (
         <MeetingListPage api={api} onOpenShare={openShare} meetings={meetings} loading={loading} users={users} canCreate={can('meeting.create')}
@@ -347,7 +353,7 @@ export default function App() {
           onDeleted={() => { pageRef.current = null; setRoute(HOME); loadList(); }} />
       )}
       {route.page === 'permissions' && (can('system.permissions')
-        ? <PermissionsPage key={currentUser.id + reloadKey} api={api} currentUser={currentUser} onChanged={() => { loadMe(); }} />
+        ? <PermissionsPage key={currentUser.id + reloadKey + permTab} api={api} currentUser={currentUser} onChanged={() => { loadMe(); }} isSysAdmin={isSysAdmin} initialTab={permTab} />
         : noAccess('權限管理'))}
       {route.page === 'accounts' && (can('system.accounts')
         ? <AccountsPage key={currentUser.id + reloadKey} api={api} currentUser={currentUser} canSetRole={can('system.permissions')} canWallet={can('ai.wallet_topup')} />

@@ -631,6 +631,12 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
       async topupTotals() { const r = await rpc('wallet_topup_totals'); return { month: Number(r.month) || 0, all: Number(r.all) || 0, count: Number(r.count) || 0 }; },
     },
 
+    // ── 維修公告（RPC 見 migration 20270111090000_maintenance_notice.sql） ──
+    maintenance: {
+      async get() { return rpc('maintenance_notice'); },
+      async save({ enabled, title, message, pages }) { return rpc('maintenance_notice_save', { p_enabled: enabled, p_title: title, p_message: message, p_pages: pages }); },
+    },
+
     // ── AI 使用歷程（RPC 見 migration 20270110090000_ai_usage_history.sql） ──
     aiUsage: {
       async history({ userId = null, tool = null, from = null, to = null, limit = 50, offset = 0 } = {}) {
