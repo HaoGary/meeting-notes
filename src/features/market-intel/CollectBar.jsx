@@ -1,11 +1,12 @@
-// 新聞收集狀態列：最後更新、立即更新（管理者）、用量與上限設定（管理者）
+// 新聞收集狀態列：左側放篩選（children）；右側最後更新（細節在提示框）、用量上限與立即更新（管理者）
 // - 更新中每 5 秒查詢一次狀態；排隊超過 2 分鐘仍沒有 Worker 執行時再喚醒一次（每分鐘最多一次）
 import { useEffect, useRef, useState } from 'react';
-import { Button, IconButton, Stack, TextField, Tooltip, Typography } from '@mui/material';
+import { Box, Button, IconButton, Stack, TextField, Tooltip, Typography } from '@mui/material';
+import WarningAmberOutlined from '@mui/icons-material/WarningAmberOutlined';
 import SyncIcon from '@mui/icons-material/Sync';
 import TuneOutlined from '@mui/icons-material/TuneOutlined';
 import { AppDialog, useToast } from '../../components/common/ui';
-import { fmtTpe } from '../../utils/format';
+import { fmtTpeShort } from '../../utils/format';
 
 const STATUS = { queued: '排隊中', running: '更新中', done: '完成', failed: '失敗', skipped: '未執行' };
 
@@ -31,7 +32,7 @@ function SettingsDialog({ open, usage, api, onClose, onSaved }) {
   );
 }
 
-export default function CollectBar({ api, topic, onDone }) {
+export default function CollectBar({ api, topic, onDone, children }) {
   const toast = useToast();
   const [st, setSt] = useState(null);
   const [dlg, setDlg] = useState(false);
@@ -52,19 +53,31 @@ export default function CollectBar({ api, topic, onDone }) {
   const last = st?.runs?.find((r) => r.status === 'done');
   const latest = st?.runs?.[0];
   const noSearch = !topic.sources.includes('news') && !topic.sources.includes('web');
-  const text = !st ? '' : st.pending ? `${STATUS[latest?.status] || '更新中'}…` : last
-    ? `新聞更新：${fmtTpe(last.finishedAt)}（新文章 ${last.newArticles}、新情報 ${last.itemsNew}、更新 ${last.itemsUpdated}）`
-    : noSearch ? '這個主題沒有勾選新聞來源' : topic.frequency === 'manual' ? '手動更新的主題，尚未收集' : '尚未收集，等待排程更新';
+  const text = !st ? '' : st.pending ? '更新中…' : last ? `更新於 ${fmtTpeShort(last.finishedAt)}` : noSearch ? '未勾選新聞來源' : '尚未更新';
   const warn = latest && !st?.pending && ['failed', 'skipped'].includes(latest.status) ? `最近一次${STATUS[latest.status]}：${latest.error || latest.note || ''}` : '';
   const usage = st?.usage;
+  const detail = [
+    last && `新文章 ${last.newArticles}・新情報 ${last.itemsNew}・更新 ${last.itemsUpdated}`,
+    warn,
+    st?.canManage && usage && `今日搜尋 ${usage.searchesToday}/${usage.dailySearchCap} 次・本月 US$${Number(usage.costMonth).toFixed(2)}/${Number(usage.monthlyCostCap)}`,
+  ].filter(Boolean);
   return (
     <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap" sx={{ minHeight: 32 }}>
-      <Typography fontSize={12.5} color="text.hint" sx={{ flex: '1 1 260px', minWidth: 0 }}>
-        {text}{warn && <Typography component="span" display="block" fontSize={12} color="warning.dark">{warn}</Typography>}
-      </Typography>
-      {st?.canManage && usage && <Typography fontSize={12} color="text.hint">今日 {usage.searchesToday}/{usage.dailySearchCap} 次・本月 US${Number(usage.costMonth).toFixed(2)}/{Number(usage.monthlyCostCap)}</Typography>}
-      {st?.canManage && <Tooltip title="用量上限"><IconButton size="small" aria-label="用量上限" onClick={() => setDlg(true)}><TuneOutlined fontSize="small" /></IconButton></Tooltip>}
-      {st?.canManage && !noSearch && <Button size="small" startIcon={<SyncIcon />} onClick={request} disabled={st.pending}>{st.pending ? '更新中' : '立即更新'}</Button>}
+      {children}
+      <Stack direction="row" alignItems="center" gap={1} sx={{ ml: 'auto', width: { xs: children ? '100%' : 'auto', sm: 'auto' }, justifyContent: { xs: 'space-between', sm: 'flex-end' } }}>
+        <Tooltip title={detail.length ? <Box sx={{ whiteSpace: 'pre-line' }}>{detail.join('\n')}</Box> : ''}>
+          <Stack direction="row" alignItems="center" gap={0.5} tabIndex={detail.length ? 0 : -1} aria-label={[text, ...detail].join('；')}>
+            {warn && <WarningAmberOutlined sx={{ fontSize: 16, color: 'warning.main' }} />}
+            <Typography fontSize={12.5} color="text.hint" noWrap>{text}</Typography>
+          </Stack>
+        </Tooltip>
+        {st?.canManage && (
+          <Stack direction="row" alignItems="center" gap={0.5}>
+            <Tooltip title="用量上限"><IconButton size="small" aria-label="用量上限" onClick={() => setDlg(true)}><TuneOutlined fontSize="small" /></IconButton></Tooltip>
+            {!noSearch && <Button size="small" startIcon={<SyncIcon />} onClick={request} disabled={st.pending}>{st.pending ? '更新中' : '立即更新'}</Button>}
+          </Stack>
+        )}
+      </Stack>
       <SettingsDialog open={dlg} usage={usage} api={api} onClose={() => setDlg(false)} onSaved={(u) => { setDlg(false); setSt((s) => ({ ...s, usage: u })); }} />
     </Stack>
   );

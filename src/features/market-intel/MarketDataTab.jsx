@@ -64,7 +64,7 @@ export default function MarketDataTab({ api, topic, canManage, industryName = {}
   const nothing = !keys.length && !companies.length && !topic.industries.length;
   return (
     <Stack gap={2}>
-      <Conclusions loading={!series} items={conclusions} empty={nothing ? '這個主題還沒有選擇指標、上市公司或產業，請編輯追蹤主題。' : '資料不足，尚無法比較期間變化。'} note="依實際數值計算的期間變化，不含預測。" />
+      <Conclusions loading={!series} items={conclusions} empty={nothing ? '這個主題還沒有選擇指標、上市公司或產業，請編輯追蹤主題。' : '資料不足，尚無法比較期間變化。'} />
 
       <Stack direction="row" alignItems="center" gap={1.5} flexWrap="wrap">
         <ToggleButtonGroup exclusive size="small" value={period} onChange={(_, x) => x && setPeriod(x)} aria-label="期間">

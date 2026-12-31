@@ -17,11 +17,11 @@ import TopicDialog from '../../features/market-intel/TopicDialog';
 import MarketDataTab from '../../features/market-intel/MarketDataTab';
 import OverviewTab from '../../features/market-intel/OverviewTab';
 import TrendsTab from '../../features/market-intel/TrendsTab';
-import { REGION_LABEL, TABS } from '../../features/market-intel/intel';
+import { TABS } from '../../features/market-intel/intel';
 
 const NEXT = {
-  opportunity: ['機會與風險', '彙整未被滿足的需求、消費者痛點、進入機會與政策、經濟、供應鏈風險，以象限圖與風險矩陣呈現並提出具體行動。', '第 3 階段'],
-  research: ['AI 深度研究', '輸入自訂研究主題，由 Manus 規劃研究方向、蒐集多個來源交叉查證，產出結構化研究結果，可儲存、重新研究並匯出 PDF。', '第 4 階段'],
+  opportunity: ['機會與風險', '以象限圖與風險矩陣呈現市場機會與風險。', '第 3 階段'],
+  research: ['AI 深度研究', '輸入研究主題，交叉查證多個來源並匯出 PDF。', '第 4 階段'],
 };
 
 export default function MarketIntelPage({ api, canManage }) {
@@ -41,7 +41,6 @@ export default function MarketIntelPage({ api, canManage }) {
   const remove = async () => {
     try { await api.intel.deleteTopic(confirm.id); toast('已刪除追蹤主題'); setConfirm(null); load(); } catch (e) { toast(e.message, 'error'); }
   };
-  const summary = topic ? [topic.regions.map((r) => REGION_LABEL[r] || r).join('、'), ...topic.industries.map((c) => industryName[c] || c), ...topic.brands].filter(Boolean).slice(0, 6).join('・') : '';
   return (
     <Box sx={{ flex: 1, overflow: 'auto' }}>
       <PageHeader crumbs={[{ label: '市場情報' }, { label: 'AI 市場情報' }]} title="AI 市場情報" />
@@ -51,14 +50,16 @@ export default function MarketIntelPage({ api, canManage }) {
         <Paper variant="outlined" sx={{ borderRadius: 1.5, overflow: 'hidden' }}>
           <FilterBar
             search={topics?.length ? (
+              <TextField select fullWidth label="追蹤主題" value={selected} onChange={(e) => setSelected(e.target.value)}>
+                {topics.map((t) => <MenuItem key={t.id} value={t.id}>{t.name}{t.mine ? '' : `（${t.ownerName || '共用'}）`}</MenuItem>)}
+              </TextField>
+            ) : null}
+            action={(
               <Stack direction="row" alignItems="center" gap={0.5}>
-                <TextField select fullWidth label="追蹤主題" value={selected} onChange={(e) => setSelected(e.target.value)}>
-                  {topics.map((t) => <MenuItem key={t.id} value={t.id}>{t.name}{t.mine ? '' : `（${t.ownerName || '共用'}）`}</MenuItem>)}
-                </TextField>
+                <Button variant="contained" startIcon={<AddIcon />} onClick={() => setDialog({ topic: null })} sx={{ flex: { xs: 1, sm: 'none' } }}>新增主題</Button>
                 {canEdit && <Tooltip title="主題操作"><IconButton aria-label="主題操作" onClick={(e) => setMenu(e.currentTarget)}><MoreVertIcon /></IconButton></Tooltip>}
               </Stack>
-            ) : null}
-            action={<Button variant="contained" startIcon={<AddIcon />} onClick={() => setDialog({ topic: null })}>新增主題</Button>} />
+            )} />
           <Menu anchorEl={menu} open={!!menu} onClose={() => setMenu(null)}>
             <MenuItem onClick={() => { setMenu(null); setDialog({ topic }); }}><ListItemIcon><EditOutlined fontSize="small" /></ListItemIcon>編輯</MenuItem>
             <MenuItem onClick={() => { setMenu(null); setConfirm(topic); }} sx={{ color: 'error.main' }}><ListItemIcon><DeleteOutline fontSize="small" color="error" /></ListItemIcon>刪除</MenuItem>
@@ -68,7 +69,7 @@ export default function MarketIntelPage({ api, canManage }) {
               <Box sx={{ borderTop: 1, borderColor: 'divider' }}>
                 <Empty icon={InsightsOutlined} title="還沒有追蹤主題">選擇要追蹤的產業、地區、品牌與關鍵字，系統會自動蒐集新聞、以 AI 整理市場情報與趨勢，並依主題整理市場數據。</Empty>
               </Box>
-            ) : summary && <Typography fontSize={12.5} color="text.secondary" noWrap sx={{ px: 1.5, pb: 1.25, mt: -0.5 }}>{summary}</Typography>}
+            ) : null}
         </Paper>
         {topic && (
           <Box>

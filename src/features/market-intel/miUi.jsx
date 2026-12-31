@@ -33,7 +33,7 @@ export function Row({ id, open, onToggle, name, sub, value, delta, deltaLabel, c
 }
 
 
-export function Conclusions({ loading, items, empty, note }) {
+export function Conclusions({ loading, items = [], empty, note }) {
   return (
     <Box component="section" aria-label="核心結論" sx={{ bgcolor: 'primary.light', borderRadius: 1.5, px: 2, py: 1.5 }}>
       <Typography fontSize={13} fontWeight={650} color="primary.dark" mb={0.5}>核心結論</Typography>

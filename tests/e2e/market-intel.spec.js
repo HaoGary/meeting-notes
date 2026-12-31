@@ -114,25 +114,26 @@ test('情報總覽與產業趨勢：立即更新、核心結論最多 3 則、�
   await dlg.getByLabel('品牌及企業').fill('雄獅'); await page.keyboard.press('Enter');
   await dlg.getByRole('checkbox', { name: /與其他有市場情報權限的同事共用/ }).check();
   await dlg.getByRole('button', { name: '儲存' }).click();
-  await expect(page.getByText('尚未收集，等待排程更新')).toBeVisible();
-  await expect(page.getByText('近 30 天沒有中高重要性的情報。')).toBeVisible();
+  await expect(page.getByText('尚未更新')).toBeVisible();
+  await expect(page.getByRole('region', { name: '核心結論' })).toHaveCount(0);
+  await expect(page.getByText('這段期間沒有情報')).toBeVisible();
   // 用量上限
   await page.getByRole('button', { name: '用量上限' }).click();
   const st = page.getByRole('dialog', { name: '用量上限' });
   await st.getByLabel('每日搜尋上限（次）').fill('5000'); await st.getByRole('button', { name: '儲存' }).click();
   await expect(page.getByText(/上限需介於/)).toBeVisible();
   await st.getByLabel('每日搜尋上限（次）').fill('30'); await st.getByRole('button', { name: '儲存' }).click();
-  await expect(page.getByText('今日 0/30 次', { exact: false })).toBeVisible();
+  await expect(st).toBeHidden();
   // 更新
   await page.getByRole('button', { name: '立即更新' }).click();
-  await expect(page.getByText(/新聞更新：.*新情報/)).toBeVisible();
+  await expect(page.getByText(/^更新於 /)).toBeVisible();
   const concl = page.getByRole('region', { name: '核心結論' }).locator('li');
   await expect(concl.first()).toBeVisible();
   expect(await concl.count()).toBeLessThanOrEqual(3);
   const list = page.getByRole('region', { name: '情報列表' });
   const first = list.getByRole('button', { name: /【示範】/ }).first();
   await first.click();
-  await expect(list.getByText('事實・摘自來源').first()).toBeVisible();
+  await expect(list.getByText('事實', { exact: true }).first()).toBeVisible();
   await expect(list.getByText('AI 推論').first()).toBeVisible();
   await expect(list.getByRole('link', { name: /示範報導/ }).first()).toHaveAttribute('rel', /noopener/);
   // 篩選：重要性低 → 都是低；未確認標示
@@ -158,7 +159,7 @@ test('情報總覽與產業趨勢：立即更新、核心結論最多 3 則、�
   await expect(heat.getByText(/升溫|持平|新出現|降溫/).first()).toBeVisible();
   await heat.getByRole('button').first().click();
   await expect(heat.getByRole('button', { name: /【示範】/ }).first()).toBeVisible();
-  await expect(page.getByText('不等於市場需求', { exact: false })).toBeVisible();
+  await expect(heat.getByText('不代表市場需求', { exact: false })).toBeVisible();
   // 會議管理者（只有檢視權限）：看得到共用主題的情報，沒有更新與上限設定
   await page.getByRole('banner').getByText('Gary Chen').click(); await page.getByRole('menuitem', { name: '登出' }).click();
   await login(page, 'market-intel', YIJUN);

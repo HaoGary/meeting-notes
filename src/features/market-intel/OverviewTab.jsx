@@ -6,6 +6,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Alert, Box, Button, ButtonBase, Chip, CircularProgress, Collapse, Link, MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import KeyboardArrowDown from '@mui/icons-material/KeyboardArrowDown';
 import VisibilityOffOutlined from '@mui/icons-material/VisibilityOffOutlined';
+import ArticleOutlined from '@mui/icons-material/ArticleOutlined';
+import { Empty } from '../competitor/common';
 import CollectBar from './CollectBar';
 import { Conclusions } from './miUi';
 import { CATEGORIES, CATEGORY_LABEL, ITEM_DAYS, LEVELS, LEVEL_LABEL, REGION_LABEL, STANCE_LABEL, topItems } from './intel';
@@ -42,7 +44,7 @@ export function ItemRow({ item, open, onToggle, canManage, onHide }) {
       <Collapse in={open} unmountOnExit id={`${id}-detail`}>
         <Box sx={{ px: 2, pl: { xs: 2, sm: 4.25 }, pb: 2, display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' } }}>
           <Stack gap={1.25}>
-            <Section label="發生什麼" tag="事實・摘自來源">{item.fact}</Section>
+            <Section label="發生什麼" tag="事實">{item.fact}</Section>
             {item.gap && <Section label="未確認" tag="資料不足之處">{item.gap}</Section>}
             <Box>
               <Typography fontSize={12} fontWeight={650} color="text.secondary" mb={0.25}>來源</Typography>
@@ -83,31 +85,31 @@ export default function OverviewTab({ api, topic, canManage }) {
     api.intel.items(topic.id, { days, ...f }).then(setItems).catch((e) => { setErr(e.message || '讀取失敗'); setItems([]); });
     api.intel.items(topic.id, { days: 30 }).then((l) => setTop(topItems(l))).catch(() => setTop([]));
   }, [api, topic.id, days, f]);
-  useEffect(() => { setItems(null); load(); }, [load]);
+  useEffect(() => { setItems(null); setOpen({}); load(); }, [load]);
   const hide = async (item) => { try { await api.intel.hideItem(item.id, !item.hidden); toast(item.hidden ? '已恢復顯示' : '已標為不相關，不再顯示'); load(); } catch (e) { toast(e.message, 'error'); } };
   const sel = (k, label, options) => (
     <TextField select size="small" label={label} value={f[k]} onChange={(e) => setF((x) => ({ ...x, [k]: e.target.value }))}
-      SelectProps={{ displayEmpty: true }} InputLabelProps={{ shrink: true }} sx={{ minWidth: 104, '& .MuiInputBase-root': { height: 32, fontSize: 13 } }}>
+      SelectProps={{ displayEmpty: true }} InputLabelProps={{ shrink: true }} sx={{ minWidth: { xs: 0, sm: 104 }, '& .MuiInputBase-root': { height: 32, fontSize: 13 } }}>
       <MenuItem value="">全部</MenuItem>{options.map(([v, l]) => <MenuItem key={v} value={v}>{l}</MenuItem>)}
     </TextField>
   );
   return (
     <Stack gap={2}>
-      <Conclusions loading={!top} items={(top || []).map((i) => ({ key: i.id, node: <><b>{i.title}</b>{i.why ? `：${i.why}` : ''}{!i.confirmed && <Typography component="span" fontSize={12} color="warning.dark">（未確認）</Typography>}</> }))}
-        empty="近 30 天沒有中高重要性的情報。" note="由重要性與日期挑選；「：」後為 AI 推論。新聞數量不代表市場需求。" />
-      <CollectBar api={api} topic={topic} onDone={load} />
-      <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap">
+      {!!top?.length && <Conclusions items={top.map((i) => ({ key: i.id, node: <><b>{i.title}</b>{i.why ? `：${i.why}` : ''}{!i.confirmed && <Typography component="span" fontSize={12} color="warning.dark">（未確認）</Typography>}</> }))} />}
+      <CollectBar api={api} topic={topic} onDone={load}>
         <ToggleButtonGroup exclusive size="small" value={days} onChange={(_, x) => x && setDays(x)} aria-label="期間">
           {ITEM_DAYS.map(([v, l]) => <ToggleButton key={v} value={v} sx={{ px: 1.25, py: 0.25, fontSize: 13 }}>{l}</ToggleButton>)}
         </ToggleButtonGroup>
-        {topic.regions.length > 1 && sel('region', '地區', topic.regions.map((r) => [r, REGION_LABEL[r] || r]))}
-        {sel('importance', '重要性', LEVELS)}
-        {sel('category', '類別', CATEGORIES)}
-      </Stack>
+        <Box sx={{ display: { xs: 'grid', sm: 'flex' }, gridTemplateColumns: `repeat(${topic.regions.length > 1 ? 3 : 2}, 1fr)`, gap: 1, width: { xs: '100%', sm: 'auto' } }}>
+          {topic.regions.length > 1 && sel('region', '地區', topic.regions.map((r) => [r, REGION_LABEL[r] || r]))}
+          {sel('importance', '重要性', LEVELS)}
+          {sel('category', '類別', CATEGORIES)}
+        </Box>
+      </CollectBar>
       {err && <Alert severity="error">{err}</Alert>}
       <Box component="section" aria-label="情報列表" sx={{ bgcolor: 'background.paper', borderRadius: 1.5, border: 1, borderColor: 'divider', overflow: 'hidden', '& > div:first-of-type': { borderTop: 0 } }}>
         {!items ? <Stack alignItems="center" py={3}><CircularProgress size={20} /></Stack> : !items.length ? (
-          <Typography fontSize={13.5} color="text.secondary" textAlign="center" py={4} px={2}>{Object.values(f).some(Boolean) ? '沒有符合篩選條件的情報。' : '這段期間沒有情報。'}</Typography>
+          <Empty icon={ArticleOutlined} title={Object.values(f).some(Boolean) ? '沒有符合條件的情報' : '這段期間沒有情報'} />
         ) : items.map((i) => <ItemRow key={i.id} item={i} open={!!open[i.id]} onToggle={() => setOpen((o) => ({ ...o, [i.id]: !o[i.id] }))} canManage={canManage} onHide={hide} />)}
       </Box>
     </Stack>
