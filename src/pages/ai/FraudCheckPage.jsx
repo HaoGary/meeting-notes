@@ -1,4 +1,4 @@
-// 智慧防詐查詢：查詢（結果卡片：等級、分數、通報、類型、來源、AI 結論與建議、165 入口、該號碼的通報紀錄）／通報紀錄（自己的；系統管理員看全部）
+// 智慧防詐查詢：電話查詢（結果卡片：等級、分數、通報、類型、來源、AI 結論與建議、165 入口、該號碼的通報紀錄）／簡訊對話分析／網址查詢（FraudTextUrl.jsx）／通報紀錄（自己的；系統管理員看全部）
 // - 查無資料只顯示「資料不足」，不顯示安全
 // - 來源分官方、第三方公開網頁、使用者通報；每筆證據附來源、日期與判斷原因
 import { useEffect, useState } from 'react';
@@ -14,33 +14,8 @@ import Close from '@mui/icons-material/Close';
 import PageHeader from '../../components/common/PageHeader';
 import { AppDialog, useToast } from '../../components/common/ui';
 import { fmtTwd, notifyWallet } from '../../features/wallet/wallet';
-
-const LEVEL = {
-  high: { color: '#b91c1c', bg: '#fef2f2', border: '#fecaca' },
-  medium: { color: '#b45309', bg: '#fffbeb', border: '#fde68a' },
-  low: { color: '#a16207', bg: '#fefce8', border: '#fef08a' },
-  insufficient: { color: '#4b5563', bg: '#f9fafb', border: '#e5e7eb' },
-};
-const CATEGORIES = [['impersonation', '假冒機關／親友'], ['investment', '假投資'], ['shopping', '假網購／解除分期'], ['loan', '假貸款'], ['romance', '假交友'], ['phishing', '釣魚簡訊／連結'], ['harassment', '騷擾／推銷'], ['other', '其他']];
-const CAT_LABEL = Object.fromEntries(CATEGORIES);
-const SOURCE = { official: { label: '官方紀錄', color: 'primary' }, third_party: { label: '第三方公開資訊', color: 'default' } };
-const when = (t) => (t ? new Date(t).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : '—');
-const OFFICIAL_165 = 'https://165.npa.gov.tw/';
-
-function Card({ title, action, children, sx }) {
-  return (
-    <Paper variant="outlined" sx={{ borderRadius: 2, p: { xs: 2, sm: 2.5 }, minWidth: 0, ...sx }}>
-      {title && <Stack direction="row" alignItems="center" mb={1.5} gap={1}><Typography fontWeight={650} fontSize={15} flex={1}>{title}</Typography>{action}</Stack>}
-      {children}
-    </Paper>
-  );
-}
-const Stat = ({ label, children }) => (
-  <Box minWidth={0}>
-    <Typography fontSize={12.5} color="text.secondary">{label}</Typography>
-    <Box sx={{ fontSize: 15, fontWeight: 600, mt: 0.25 }}>{children}</Box>
-  </Box>
-);
+import { CAT_LABEL, CATEGORIES, Card, OFFICIAL_165, Overview, SOURCE, Stat, when } from './fraudUi';
+import { TextTab, UrlTab } from './FraudTextUrl';
 
 function ReportDialog({ open, kind, number, api, onClose }) {
   const toast = useToast();
@@ -76,40 +51,21 @@ function ReportDialog({ open, kind, number, api, onClose }) {
 }
 
 function Result({ r, onReport, records }) {
-  const lv = LEVEL[r.level];
   const reportsText = `${r.reports.approved} 筆${r.reports.disputes ? `・申訴 ${r.reports.disputes}` : ''}`;
   return (
     <Stack gap={2} data-testid="fraud-result">
       {r.searchError && <Alert severity="warning">{r.searchError}</Alert>}
-      {/* 風險總覽 */}
-      <Paper variant="outlined" sx={{ borderRadius: 2, p: { xs: 2, sm: 2.5 }, borderColor: lv.border, bgcolor: lv.bg }}>
-        <Stack direction={{ xs: 'column', sm: 'row' }} alignItems={{ sm: 'center' }} gap={{ xs: 1.5, sm: 3 }}>
-          <Box flex={1} minWidth={0}>
-            <Typography fontSize={13} color="text.secondary">{r.number.type}{r.number.country && r.number.country !== 'TW' ? `・${r.number.country}` : ''}</Typography>
-            <Typography fontSize={{ xs: 22, sm: 26 }} fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums', letterSpacing: 0.5 }}>{r.number.national}</Typography>
-            <Typography fontSize={12.5} color="text.secondary">{r.number.international}</Typography>
-          </Box>
-          <Stack direction="row" alignItems="center" gap={2}>
-            <Box textAlign={{ sm: 'right' }}>
-              <Typography fontSize={12.5} color="text.secondary">風險等級</Typography>
-              <Typography fontSize={22} fontWeight={700} sx={{ color: lv.color }} data-testid="fraud-level">{r.levelLabel}</Typography>
-            </Box>
-            <Box sx={{ width: 64, height: 64, borderRadius: '50%', border: 3, borderColor: lv.color, display: 'grid', placeItems: 'center', bgcolor: 'background.paper', flex: 'none' }}>
-              <Box textAlign="center"><Typography fontSize={20} fontWeight={700} lineHeight={1.1} sx={{ color: lv.color }} data-testid="fraud-score">{r.score ?? '—'}</Typography><Typography fontSize={10} color="text.secondary">分</Typography></Box>
-            </Box>
-          </Stack>
-        </Stack>
-        <Box sx={{ mt: 2, pt: 2, borderTop: 1, borderColor: lv.border, display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, minmax(0, 1fr))' }, gap: 2 }}>
-          <Stat label="使用者通報">{reportsText}</Stat>
-          <Stat label="資料來源">{[r.signals.official && `官方 ${r.signals.official}`, r.signals.thirdParty && `網站 ${r.signals.thirdParty}`].filter(Boolean).join('・') || '無'}</Stat>
-          <Stat label="最近更新"><Box component="span" sx={{ fontSize: 13.5 }}>{when(r.searchedAt)}</Box>{r.cached && <Chip size="small" label="快取" sx={{ ml: 0.75, height: 20, fontSize: 11 }} />}</Stat>
-          <Stat label="疑似類型">
-            {r.types.length ? <Stack direction="row" gap={0.5} flexWrap="wrap">{r.types.map((t) => <Chip key={t.key} size="small" label={t.label} sx={{ height: 22, fontSize: 12, bgcolor: 'background.paper' }} />)}</Stack>
-              : <Box component="span" sx={{ color: 'text.secondary', fontWeight: 500, fontSize: 13.5 }}>無</Box>}
-          </Stat>
-        </Box>
-        {r.wallet && <Typography fontSize={12} color="text.secondary" mt={1.5}>本次查詢扣 {fmtTwd(r.wallet.charged)}（餘額 {fmtTwd(r.wallet.balance)}）；7 天內再查同一號碼不扣點。</Typography>}
-      </Paper>
+      <Overview level={r.level} levelLabel={r.levelLabel} score={r.score} caption={`${r.number.type}${r.number.country && r.number.country !== 'TW' ? `・${r.number.country}` : ''}`}
+        title={r.number.national} subtitle={r.number.international}
+        footer={r.wallet && <Typography fontSize={12} color="text.secondary" mt={1.5}>本次查詢扣 {fmtTwd(r.wallet.charged)}（餘額 {fmtTwd(r.wallet.balance)}）；7 天內再查同一號碼不扣點。</Typography>}>
+        <Stat label="使用者通報">{reportsText}</Stat>
+        <Stat label="資料來源">{[r.signals.official && `官方 ${r.signals.official}`, r.signals.thirdParty && `網站 ${r.signals.thirdParty}`].filter(Boolean).join('・') || '無'}</Stat>
+        <Stat label="最近更新"><Box component="span" sx={{ fontSize: 13.5 }}>{when(r.searchedAt)}</Box>{r.cached && <Chip size="small" label="快取" sx={{ ml: 0.75, height: 20, fontSize: 11 }} />}</Stat>
+        <Stat label="疑似類型">
+          {r.types.length ? <Stack direction="row" gap={0.5} flexWrap="wrap">{r.types.map((t) => <Chip key={t.key} size="small" label={t.label} sx={{ height: 22, fontSize: 12, bgcolor: 'background.paper' }} />)}</Stack>
+            : <Box component="span" sx={{ color: 'text.secondary', fontWeight: 500, fontSize: 13.5 }}>無</Box>}
+        </Stat>
+      </Overview>
 
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 3fr) minmax(0, 2fr)' }, gap: 2, alignItems: 'start' }}>
         <Stack gap={2} minWidth={0}>
@@ -213,11 +169,12 @@ export default function FraudCheckPage({ api, isAdmin = false }) {
   const [dialog, setDialog] = useState(null);
   const [records, setRecords] = useState(null);
   const loadRecords = (e164) => { setRecords(null); api.fraud.records({ e164 }).then(setRecords).catch(() => setRecords([])); };
-  const search = async (e) => {
+  const [urlReq, setUrlReq] = useState(null);
+  const search = async (e, value = q) => {
     e?.preventDefault();
-    if (!q.trim() || busy) return;
+    if (!value.trim() || busy) return;
     setBusy(true); setErr('');
-    try { const r = await api.fraud.lookup(q.trim()); setResult(r); loadRecords(r.number.e164); if (r.wallet) notifyWallet(r.wallet); }
+    try { const r = await api.fraud.lookup(value.trim()); setResult(r); loadRecords(r.number.e164); if (r.wallet) notifyWallet(r.wallet); }
     catch (x) { setErr(x.message || '查詢失敗'); setResult(null); if (x.status === 402) notifyWallet(); }
     finally { setBusy(false); }
   };
@@ -226,10 +183,15 @@ export default function FraudCheckPage({ api, isAdmin = false }) {
     <Box sx={{ flex: 1, overflow: 'auto' }}>
       <PageHeader crumbs={[{ label: 'AI工具' }, { label: '智慧防詐查詢' }]} title="智慧防詐查詢" />
       <Box sx={{ px: { xs: 1.5, sm: 2, md: 3 }, pb: 12, maxWidth: 1200 }}>
-        <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ mb: 2, borderBottom: 1, borderColor: 'divider', '& .MuiTab-root': { minWidth: 0, px: 1.5 } }}>
-          <Tab value="check" label="查詢" /><Tab value="records" label="通報紀錄" />
+        <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" allowScrollButtonsMobile sx={{ mb: 2, borderBottom: 1, borderColor: 'divider', '& .MuiTab-root': { minWidth: 0, px: 1.5 } }}>
+          <Tab value="check" label="電話查詢" /><Tab value="text" label="簡訊對話分析" /><Tab value="url" label="網址查詢" /><Tab value="records" label="通報紀錄" />
         </Tabs>
-        {tab === 'records' ? <RecordsTab api={api} isAdmin={isAdmin} /> : (
+        {/* 各分頁保留狀態（切換分頁不清除結果） */}
+        <Box role="tabpanel" aria-label="簡訊對話分析" hidden={tab !== 'text'}><TextTab api={api} isAdmin={isAdmin}
+          onPhone={(v) => { setTab('check'); setQ(v); search(null, v); }} onUrl={(v) => { setTab('url'); setUrlReq({ value: v, n: Date.now() }); }} /></Box>
+        <Box role="tabpanel" aria-label="網址查詢" hidden={tab !== 'url'}><UrlTab api={api} request={urlReq} /></Box>
+        {tab === 'records' && <RecordsTab api={api} isAdmin={isAdmin} />}
+        {tab === 'check' && (
           <Stack gap={2}>
             <Paper variant="outlined" component="form" onSubmit={search} sx={{ borderRadius: 2, p: { xs: 1.5, sm: 2 } }}>
               <Stack direction={{ xs: 'column', sm: 'row' }} gap={1}>

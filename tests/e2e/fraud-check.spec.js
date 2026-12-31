@@ -84,7 +84,7 @@ test('通報：送出即計分並留存紀錄（一般人看不到通報人）�
   await expect(page.getByRole('list', { name: '通報紀錄' })).toContainText('林怡君');
   await page.getByRole('tab', { name: '我的通報' }).click();
   await expect(page.getByText('你還沒有送出通報或申訴')).toBeVisible();
-  await page.getByRole('tab', { name: '查詢' }).click();
+  await page.getByRole('tab', { name: '電話查詢' }).click();
   await search(page, '0987654321');
   await expect(page.getByTestId('fraud-score')).toHaveText('10');
   await expect(page.getByTestId('fraud-result')).toContainText('假貸款');
@@ -107,4 +107,66 @@ test('手機版：結果卡片不爆版', async ({ page }) => {
   await expect(page.getByTestId('fraud-level')).toHaveText('中風險');
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
+});
+
+test('簡訊對話分析：規則找出特徵、訊息內網址比對政府清單 → 高風險；一鍵帶入網址查詢；一般訊息 → 資料不足；預覽不扣點', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, 'fraud-check', YIJUN);
+  await page.getByRole('tab', { name: '簡訊對話分析' }).click();
+  const panel = page.getByRole('tabpanel', { name: '簡訊對話分析' });
+  await expect(page.getByText('近 30 天常見手法')).toHaveCount(0); // 一般使用者看不到手法統計
+  await panel.getByLabel('簡訊或對話內容').fill('【PChome】您的帳戶異常即將停用，請於24小時內點擊連結重新驗證 https://tobuyersepc24.com/57vgaqk 客服 0912-345-678');
+  await panel.getByRole('button', { name: '分析' }).click();
+  await expect(panel.getByTestId('fraud-level')).toHaveText('高風險');
+  const flags = panel.getByRole('list', { name: '可疑特徵' });
+  await expect(flags).toContainText('帳戶異常、即將停用');
+  await expect(flags).toContainText('製造急迫感或要求保密');
+  await expect(flags).toContainText('「'); // 附上原文片段
+  await expect(panel).toContainText('列於「數位產業署停止解析網址清單」');
+  await expect(panel).toContainText('0912 345 678');
+  await expect(panel).toContainText('預覽模式不呼叫 AI');
+  await expect(chip(page)).toHaveAccessibleName('AI 點數 NT$500.00');
+  // 一鍵帶入網址查詢
+  await panel.getByRole('button', { name: '查詢' }).nth(1).click();
+  const urlPanel = page.getByRole('tabpanel', { name: '網址查詢' });
+  await expect(page.getByRole('tab', { name: '網址查詢' })).toHaveAttribute('aria-selected', 'true');
+  await expect(urlPanel.getByTestId('fraud-level')).toHaveText('高風險');
+  await expect(urlPanel).toContainText('連至PChome 24H購物網站首頁');
+  await expect(urlPanel.getByRole('link', { name: '數位產業署停止解析網址清單' })).toHaveAttribute('href', 'https://data.gov.tw/dataset/165027');
+  // 切回簡訊分頁，結果仍在；一般訊息 → 資料不足
+  await page.getByRole('tab', { name: '簡訊對話分析' }).click();
+  await expect(panel.getByTestId('fraud-level')).toHaveText('高風險');
+  await panel.getByLabel('簡訊或對話內容').fill('明天下午三點開會，記得帶筆電');
+  await panel.getByRole('button', { name: '分析' }).click();
+  await expect(panel.getByTestId('fraud-level')).toHaveText('資料不足');
+  await expect(panel.getByTestId('fraud-summary')).toContainText('不代表訊息安全');
+  errors.assertNone();
+});
+
+test('網址查詢：仿冒品牌＋濫用尾碼 → 中風險；查無訊號 → 資料不足；格式錯誤提示；系統管理員看得到手法統計', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, 'fraud-check', YIJUN);
+  await page.getByRole('tab', { name: '網址查詢' }).click();
+  const panel = page.getByRole('tabpanel', { name: '網址查詢' });
+  const go = async (u) => { await panel.getByLabel('網址', { exact: true }).fill(u); await panel.getByRole('button', { name: '查詢', exact: true }).click(); };
+  await go('https://shopee-tw-pay.top/login?id=1');
+  await expect(panel.getByTestId('fraud-level')).toHaveText('中風險');
+  await expect(panel.getByTestId('fraud-score')).toHaveText('40');
+  await expect(panel.getByRole('list', { name: '網址特徵' })).toContainText('疑似仿冒「蝦皮」');
+  await expect(panel).toContainText('沒有列在政府清單中');
+  await go('example.com');
+  await expect(panel.getByTestId('fraud-level')).toHaveText('資料不足');
+  await expect(panel.getByTestId('fraud-summary')).toContainText('不代表網站安全');
+  await go('javascript:alert(1)');
+  await expect(panel.getByText('網址格式不正確')).toBeVisible();
+  // 系統管理員：分析後手法統計更新
+  await page.getByRole('banner').getByText('林怡君').click(); await page.getByRole('menuitem', { name: '登出' }).click();
+  await login(page, 'fraud-check');
+  await page.getByRole('tab', { name: '簡訊對話分析' }).click();
+  const tp = page.getByRole('tabpanel', { name: '簡訊對話分析' });
+  await expect(tp.getByText('最近 30 天還沒有簡訊分析紀錄。')).toBeVisible();
+  await tp.getByLabel('簡訊或對話內容').fill('您的包裹地址不完整無法配送，請點擊連結補繳運費');
+  await tp.getByRole('button', { name: '分析' }).click();
+  await expect(tp.getByRole('list', { name: '手法統計' })).toContainText('釣魚簡訊／連結');
+  errors.assertNone();
 });

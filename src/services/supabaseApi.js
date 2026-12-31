@@ -95,6 +95,16 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
     return res.data;
   };
   const rpc = (name, args) => run(sb.rpc(name, args));
+  // 智慧防詐查詢 Edge Function：錯誤轉成 ApiError（含狀態碼與錯誤代碼）
+  const fraudInvoke = async (body) => {
+    const { data, error } = await sb.functions.invoke('fraud-check', { body });
+    if (!error) return data;
+    let res = null;
+    try { res = await error.context?.json(); } catch { /* 非 JSON 回應 */ }
+    const status = error.context?.status || 0; const er = res?.error || {};
+    if (status === 401) throw unauthorized(er.message, er.code);
+    throw new ApiError(status, er.message || (status ? '查詢失敗，請稍後再試' : '網路連線失敗，請稍後再試'), { code: er.code });
+  };
 
   // Edge Function：accounts
   const fn = async (action, params = {}) => {
@@ -631,17 +641,14 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
       async topupTotals() { const r = await rpc('wallet_topup_totals'); return { month: Number(r.month) || 0, all: Number(r.all) || 0, count: Number(r.count) || 0 }; },
     },
 
-    // ── 智慧防詐查詢（Edge Function fraud-check；RPC 見 migration 20270112090000_fraud_check.sql） ──
+    // ── 智慧防詐查詢（Edge Function fraud-check；RPC 見 migration 20270112090000_fraud_check.sql、20270114090000_fraud_text_url.sql） ──
     fraud: {
-      async lookup(number) {
-        const { data, error } = await sb.functions.invoke('fraud-check', { body: { number } });
-        if (!error) return data;
-        let res = null;
-        try { res = await error.context?.json(); } catch { /* 非 JSON 回應 */ }
-        const status = error.context?.status || 0; const er = res?.error || {};
-        if (status === 401) throw unauthorized(er.message, er.code);
-        throw new ApiError(status, er.message || (status ? '查詢失敗，請稍後再試' : '網路連線失敗，請稍後再試'), { code: er.code });
-      },
+      async lookup(number) { return fraudInvoke({ number }); },
+      // 簡訊與對話分析（原文不保存）／可疑網址查詢（不開啟網址）
+      async text(text) { return fraudInvoke({ kind: 'text', text }); },
+      async url(url) { return fraudInvoke({ kind: 'url', url }); },
+      // 近 30 天簡訊分析手法統計（系統管理員）
+      async trends(days = 30) { return rpc('fraud_text_trends', { p_days: days }); },
       async report({ e164, kind, category = null, note = '' }) { return rpc('fraud_report_submit', { p_e164: e164, p_kind: kind, p_category: category, p_note: note }); },
       // 通報紀錄：e164＝某號碼；未指定時 scope＝mine（自己的）或 all（系統管理員）
       async records({ e164 = null, scope = 'mine', limit = 100 } = {}) { return rpc('fraud_report_list', { p_e164: e164, p_scope: scope, p_limit: limit }); },
