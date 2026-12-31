@@ -17,6 +17,6 @@ export function useStableMediaQuery(query) {
     mql.addEventListener('change', update);
     window.addEventListener('afterprint', update);
     return () => { mql.removeEventListener('change', update); window.removeEventListener('afterprint', update); };
-  }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [q]);  
   return matches;
 }

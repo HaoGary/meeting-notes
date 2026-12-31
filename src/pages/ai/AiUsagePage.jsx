@@ -14,6 +14,7 @@ import { tableHeadCellSx } from '../../components/common/tableStyles';
 import { UserAvatar } from '../../components/common/ui';
 import { useDevice } from '../../hooks/useDevice';
 import { fmtTwd, TOOL_LABEL } from '../../features/wallet/wallet';
+import { fmtTpeFull, fmtTpeShort } from '../../utils/format';
 
 const STATUS = { completed: ['完成', 'success'], failed: ['失敗', 'error'], error: ['錯誤', 'error'], nsfw: ['內容不符規範', 'warning'], canceled: ['已取消', 'default'], in_progress: ['處理中', 'info'], queued: ['排隊中', 'info'] };
 const TOOLS = [['', '所有工具'], ['image_studio', 'AI 圖像工作室'], ['vectorize', '圖轉向量'], ['competitor', '競品分析'], ['fraud', '智慧防詐查詢']];
@@ -29,7 +30,7 @@ function rangeOf(key, custom) {
   if (key === 'custom') return { from: custom.from || null, to: custom.to || null };
   return { from: null, to: null };
 }
-const when = (t) => new Date(t).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+const when = fmtTpeShort;
 // 表格欄位名稱帶單位（例如「扣點（NT$）」），數值不重複單位
 const usdNum = (n) => Number(n || 0).toFixed(4).replace(/(\.\d{2}\d*?)0+$/, '$1');
 const twdNum = (n) => Number(n || 0).toLocaleString('zh-TW', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -212,7 +213,7 @@ export default function AiUsagePage({ api, users = [] }) {
                         <TableCell colSpan={span} sx={{ py: 0, borderBottom: on ? undefined : 0 }}>
                           <Collapse in={on} unmountOnExit>
                             <Box component="dl" sx={{ m: 0, py: 1.5, pl: 6, display: 'grid', gridTemplateColumns: '96px minmax(0, 1fr)', columnGap: 2, rowGap: 0.75, fontSize: 13 }}>
-                              {[['模型', r.model], ['Token', r.tokens != null ? r.tokens.toLocaleString() : null], ['完整時間', new Date(r.at).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false })], ['紀錄編號', r.ref]]
+                              {[['模型', r.model], ['Token', r.tokens != null ? r.tokens.toLocaleString() : null], ['完整時間', fmtTpeFull(r.at)], ['紀錄編號', r.ref]]
                                 .filter(([, v]) => v).flatMap(([k, v]) => [
                                   <Typography key={`${k}-k`} component="dt" fontSize={13} color="text.secondary">{k}</Typography>,
                                   <Typography key={`${k}-v`} component="dd" fontSize={13} sx={{ m: 0, overflowWrap: 'anywhere', fontFamily: k === '模型' || k === '紀錄編號' ? 'ui-monospace,Menlo,monospace' : undefined }}>{v}</Typography>,

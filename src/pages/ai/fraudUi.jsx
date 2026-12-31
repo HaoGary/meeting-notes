@@ -10,7 +10,7 @@ export const LEVEL = {
 export const CATEGORIES = [['impersonation', '假冒機關／親友'], ['investment', '假投資'], ['shopping', '假網購／解除分期'], ['loan', '假貸款'], ['romance', '假交友'], ['phishing', '釣魚簡訊／連結'], ['harassment', '騷擾／推銷'], ['other', '其他']];
 export const CAT_LABEL = Object.fromEntries(CATEGORIES);
 export const SOURCE = { official: { label: '官方紀錄', color: 'primary' }, third_party: { label: '第三方公開資訊', color: 'default' } };
-export const when = (t) => (t ? new Date(t).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : '—');
+export { fmtTpe as when } from '../../utils/format';
 export const OFFICIAL_165 = 'https://165.npa.gov.tw/';
 
 export function Card({ title, action, children, sx }) {

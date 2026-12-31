@@ -55,14 +55,3 @@ export function computeVisibility(schema, values) {
   return visible;
 }
 
-export function describeCondition(visibleIf, attrsById) {
-  const rules = visibleIf?.rules || [];
-  if (!rules.length) return '';
-  const parts = rules.map((r) => {
-    const a = attrsById[r.attributeId]; if (!a) return '?';
-    let val = r.value;
-    if (a.config?.options) val = a.config.options.find((o) => o.value === r.value)?.label ?? r.value;
-    return `${a.name}${CONDITION_OPS[r.op]?.label || ''}${CONDITION_OPS[r.op]?.needsValue ? `「${val ?? ''}」` : ''}`;
-  });
-  return `當 ${parts.join(visibleIf.logic === 'or' ? ' 或 ' : ' 且 ')} 時顯示`;
-}

@@ -25,24 +25,8 @@ export const TASKS = [
   { key: 'member', label: '會員', desc: '登入、註冊（不擷取需登入的頁面）', cats: ['auth'], need: '登入或會員頁' },
 ];
 export const TASK = Object.fromEntries(TASKS.map((t) => [t.key, t]));
-// 功能檢核項目需要的頁面類型（保留供其他程式使用；畫面不再據此顯示「未驗證」）
-export const FEATURE_NEEDS = { '篩選與排序': ['listing', 'search'], '商品／服務詳情': ['detail'], '價格資訊': ['detail', 'listing'], '線上購買／預訂': ['detail', 'form'], '線上付款': ['form'], '詢問／聯絡表單': ['form', 'contact'], '會員登入／註冊': ['auth'], '訂單／紀錄查詢': ['auth'] };
-// 畫面只顯示 有／部分／無：AI 依頁面文字與截圖判定，找不到即為「無」（not_found）
-export const featureValue = (feature, value) => value;
-// 未驗證項目：比較與建議兩處合併（每站去重）
-// 與 Worker agents/verify.js 一致：看不到、無法確認的內容不是缺點（舊的分析結果也在畫面上套用）
-export const UNVERIFIED_RE = /(未確認|無法確認|未能確認|無法驗證|無法核實|未驗證|無法判斷|證據不足|資料不足|無從得知|無法得知|看不到|未擷取|未能擷取|未被擷取|擷取未發現|擷取中未|未在擷取|擷取資料中未|擷取內容中未|資料缺口|未觀察到|不確定|unverified)/i;
 // AI 說明裡的來源備註（例如「（依頁面截圖）」「（依手動截圖）」）不顯示
 export const cleanSourceNote = (t) => String(t ?? '').replace(/[（(]依[^（）()]{0,8}截圖[）)]/g, '').trim();
-export const cleanUnverified = (t, n = 80) => {
-  const s = cleanSourceNote(t).replace(/[（(]\s*(unverified|observed)\s*[)）]/gi, '').replace(/\b(unverified|observed)\s*[:：]\s*/gi, '').replace(/\s{2,}/g, ' ').trim();
-  return s.length > n ? `${s.slice(0, n - 1)}…` : s;
-};
-export function unverifiedOf(...maps) {
-  const out = {};
-  for (const m of maps) for (const [id, list] of Object.entries(m || {})) for (const raw of list || []) { const t = cleanUnverified(raw); const cur = (out[id] ||= []); if (t && !cur.includes(t)) cur.push(t); }
-  return out;
-}
 export const MAX_KEY_PAGES = 5;
 // 手動上傳截圖（與資料庫 ca_add_manual_page、Storage bucket 限制一致）
 // 手動截圖的格式、張數、大小檢查放在 manualFiles.js（登入後就會載入的 API 層只需要這部分，不必帶進整個常數檔）
@@ -127,7 +111,6 @@ export const AGENTS = [
   // 流程規劃：Worker 記在 agent = function、site_id = null（資料表的 agent 欄位有固定清單）
   { key: 'flowplan', label: 'Flow Planning Agent', desc: '跨競品功能整合與建議流程', scope: 'project', focus: 'function', runAgent: 'function' },
 ];
-export const AGENT = Object.fromEntries(AGENTS.map((a) => [a.key, a]));
 
 export const AGENT_STATUS = {
   pending: { label: '等待中', color: TONE.neutral.fg, bg: TONE.neutral.bg },

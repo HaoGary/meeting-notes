@@ -35,16 +35,6 @@ function Tooltip({ tip }) {
 const HATCH_ID = 'cost-hatch';
 const hatchSwatch = { backgroundColor: '#dbe8fa', backgroundImage: `repeating-linear-gradient(135deg, ${ACTUAL_COLOR} 0 2px, transparent 2px 5px)` };
 
-export function Legend({ items }) {
-  return (
-    <Stack direction="row" gap={2} flexWrap="wrap" sx={{ fontSize: 12, color: 'text.secondary' }}>
-      {items.map(([label, swatch]) => (
-        <Stack key={label} direction="row" alignItems="center" gap={0.75}><Box sx={{ width: 12, height: 12, borderRadius: '3px', ...swatch }} />{label}</Stack>
-      ))}
-    </Stack>
-  );
-}
-export const TREND_LEGEND = [['實際', { bgcolor: ACTUAL_COLOR }], ['估算', hatchSwatch]];
 
 // 直條圖：data = [{ label, tipTitle, actual, estimated }]
 function useWidth(ref) {

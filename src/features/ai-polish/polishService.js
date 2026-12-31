@@ -126,9 +126,6 @@ export function parseJsonLoose(text) {
 
 export const CLAUDE_LOGIN_URL = 'https://claude.ai/login';
 
-// 是否可以呼叫 Claude（以登入的 Claude 帳號身分）；不可用時應請使用者先登入 Claude
-export async function checkClaude() { return !!(await getSample()); }
-
 // 逐區塊潤飾：每完成一個區塊就回報進度；中途失敗（例如額度用完）時，
 // 錯誤會附上 partial：已完成區塊套用後的文件、完成數量與可接續的結果
 export async function polishDocument(doc, { signal, onStep, fresh = false, resume = {}, classify = false } = {}) {

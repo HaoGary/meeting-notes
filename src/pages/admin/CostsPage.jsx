@@ -145,7 +145,7 @@ export default function CostsPage({ api }) {
     })();
     return () => { alive = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setRows(null); loadRows().catch(fail); setPage(0); }, [loadRows]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setRows(null); loadRows().catch(fail); setPage(0); }, [loadRows]);  
 
   const refreshAll = () => Promise.all([loadOverview(), loadRows(), loadMeta(), loadPoints(), loadTopups()]).catch(fail);
   const sync = async () => {

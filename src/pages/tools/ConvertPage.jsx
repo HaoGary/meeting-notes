@@ -28,6 +28,8 @@ const STATUS_COLOR = { empty: 'default', analyzing: 'default', uploaded: 'info',
 const ACCEPT = Object.fromEntries(CATEGORIES.map((c) => [c.key, [...c.inputs.flatMap((f) => [`.${FORMATS[f].ext}`, FORMATS[f].mime]), ...(c.key === 'image' ? ['.jpeg'] : [])].join(',')]));
 const fmtMs = (ms) => (ms >= 60000 ? `${Math.floor(ms / 60000)} 分 ${Math.round((ms % 60000) / 1000)} 秒` : ms >= 1000 ? `${(ms / 1000).toFixed(1)} 秒` : `${Math.round(ms)} ms`);
 
+const EMPTY_CAT = { inputs: [], targets: {}, label: '', maxSize: 0 };
+
 function infoLine(category, info = {}, src) {
   const out = [];
   if (category === 'image' && info.width) out.push(`${info.width} × ${info.height} px`);
@@ -175,7 +177,7 @@ export default function ConvertPage() {
   const pending = useRef(null);
   const [framesFile, setFramesFile] = useState(null);
   const replaceInput = useRef(null);
-  const cat = categoryOf(category) || { inputs: [], targets: {}, label: '', maxSize: 0 };
+  const cat = categoryOf(category) || EMPTY_CAT;
 
   useEffect(() => { setParams(DEFAULT_PARAMS[category] || {}); setTarget(null); if (category !== 'frames') setFramesFile(null); if (pending.current) { const f = pending.current; pending.current = null; job.setFile(f); } }, [category]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setTarget(null); }, [job.file]);

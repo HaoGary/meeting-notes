@@ -2,6 +2,9 @@
 // - 來源分三類：官方（政府網域）、第三方公開網頁、使用者通報（送出即計入、同一人只算一次）
 // - 同一網域只算一次；超過 1 年的外部資料權重減半並標示
 // - 查無資料或沒有涉詐證據 → 「資料不足」，永遠不顯示「安全」
+// 外部服務（搜尋、AI）失敗：流程會退點並改用其他資料
+export class SearchError extends Error { constructor(message: string, public code: string) { super(message); } }
+
 export type Evidence = { url: string; domain: string; title: string; date: string | null; category: 'official' | 'third_party'; fraud: boolean; type: string | null; reason: string | null; stale?: boolean };
 export type Reports = { approved: number; disputes: number; pending: number; categories: string[] };
 export type Level = 'high' | 'medium' | 'low' | 'insufficient';

@@ -19,7 +19,7 @@ export default function ResetPasswordPage({ api, go, token }) {
       .then((r) => setState({ form: true, maskedEmail: r.maskedEmail }))
       .catch((e) => setState(e.status === 503 ? { network: e } : { invalid: e }));
   };
-  useEffect(check, [api, token]); // eslint-disable-line
+  useEffect(check, [api, token]);  
 
   const submit = form.handleSubmit(async (v) => {
     setAlert(null);

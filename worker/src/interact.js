@@ -1,4 +1,4 @@
-// 方案 2：安全互動探索（規格見 docs/competitor-interact-spec.md）
+// 方案 2：安全互動探索（規格見 docs/ai-competitor-analysis.md 第 9.3 節）
 // 在首頁、列表頁、搜尋頁做「不會在對方系統產生資料」的互動，取得互動後才出現的網址與內容：
 // 1. 展開：<details>、分頁籤（role=tab）、手風琴（aria-expanded=false）→ 展開後的文字併入該頁內容
 // 2. 更多：「更多／查看更多／載入更多」按鈕（不是連到其他頁的連結），最多點 2 次 → 新出現的連結

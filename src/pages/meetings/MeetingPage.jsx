@@ -129,7 +129,8 @@ const MeetingPage = forwardRef(function MeetingPage({ api, meetingId, users, cur
     return api.realtime.presence(meetingId, currentUser, setViewers);
   }, [loaded, api, meetingId, currentUser]);
 
-  // 我的修改已存檔（或已處理衝突）後，提示自動消失
+  // 我的修改已存檔（或已處理衝突）後，提示自動消失；每次渲染都要比對 versionRef（ref 變動不會觸發 effect），條件成立才清除，不會無限更新
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { if (remote && (content.status === 'conflict' || versionRef.current >= remote.version)) setRemote(null); });
 
   const onUploadImage = useCallback((file) => api.uploadImage(meetingId, file), [api, meetingId]);

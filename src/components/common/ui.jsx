@@ -138,7 +138,6 @@ export function StatusChip({ status, size = 'small' }) {
   const [bg, fg] = STATUS_COLOR[status];
   return <Chip size={size} label={MEETING_STATUS[status]} sx={{ bgcolor: bg, color: fg, fontWeight: 600, height: 22, fontSize: 12 }} />;
 }
-export const STATUS_DOT = { draft: '#f59e0b', done: '#059669', archived: '#c4c8d0' };
 
 export const fmtDate = (d) => {
   if (!d) return '';

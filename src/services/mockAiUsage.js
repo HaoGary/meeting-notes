@@ -4,7 +4,6 @@
 // - 預覽資料的使用紀錄沒有對應預扣編號，扣點以目前匯率與倍率換算（正式版取自實際預扣與結算）
 import { walletTwd } from './mockWallet';
 
-const TPE = 8 * 3600e3;
 const dayStart = (d) => Date.parse(`${d}T00:00:00+08:00`);
 const r4 = (n) => Math.round(n * 1e4) / 1e4;
 const r2 = (n) => Math.round(n * 100) / 100;
@@ -68,5 +67,3 @@ export function createAiUsageApi({ getDb, me, delay, ApiError, can }) {
     },
   };
 }
-// 給測試：台北時間日期
-export const tpeDate = (t) => new Date(t + TPE).toISOString().slice(0, 10);

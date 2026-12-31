@@ -122,6 +122,3 @@ export function fmtUntil(ts, now = Date.now()) {
 
 export const RUN_TRIGGER = { schedule: '排程', manual: '手動', retry: '自動重試' };
 
-// 失敗重試：5、15、60 分鐘後各一次，連續失敗 3 次標記為「同步失敗」
-export const RETRY_MINUTES = [5, 15, 60];
-export const MAX_FAILURES = 3;

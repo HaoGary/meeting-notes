@@ -12,7 +12,6 @@ export const CATEGORIES = [
 export const CATEGORY = Object.fromEntries(CATEGORIES.map((c) => [c.key, c]));
 export const STATUS = { actual: { label: '實際', hint: '依帳單或服務回報的實際金額' }, estimated: { label: '估算', hint: '依使用量估算，不是帳單金額' } };
 export const SOURCE = { auto: '自動計算', manual: '手動登錄', import: 'CSV 匯入' };
-export const SYNC_SOURCE = { recraft_vectorize: 'Recraft（AI 向量化使用紀錄）' };
 export const CURRENCIES = ['TWD', 'USD', 'EUR', 'JPY', 'CNY', 'HKD'];
 export const ACTUAL_COLOR = '#257de0';
 

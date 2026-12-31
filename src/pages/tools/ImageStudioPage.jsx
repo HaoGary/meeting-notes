@@ -4,7 +4,7 @@
 // 生成紀錄：生成與去背結果由 Edge Function 存進 Storage，保存 30 天（加星號保留）；只看得到自己的
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert, Box, Button, Chip, CircularProgress, Collapse, Drawer, FormControlLabel, IconButton, InputBase, ListItemIcon, ListItemText, Menu, MenuItem, Paper, Popover, Select as MuiSelect, Skeleton, Stack, Switch, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography, useMediaQuery,
+  Alert, Box, Button, Chip, CircularProgress, Collapse, Drawer, FormControlLabel, IconButton, InputBase, ListItemIcon, ListItemText, Menu, MenuItem, Paper, Popover,  Skeleton, Stack, Switch, TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography, useMediaQuery,
 } from '@mui/material';
 import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import AddPhotoAlternateOutlined from '@mui/icons-material/AddPhotoAlternateOutlined';
@@ -32,15 +32,14 @@ import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown';
 import EditOutlined from '@mui/icons-material/EditOutlined';
 import WarningAmberOutlined from '@mui/icons-material/WarningAmberOutlined';
 import CallSplitOutlined from '@mui/icons-material/CallSplitOutlined';
-import CheckIcon from '@mui/icons-material/Check';
-import ErrorOutline from '@mui/icons-material/ErrorOutline';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import { alpha } from '@mui/material/styles';
-import { cachedUrl, cacheable, peek, evict, smallThumb } from '../../features/image-studio/imageCache';
+import { peek, evict } from '../../features/image-studio/imageCache';
 import { CharacterLibraryDialog, CharacterEditorDialog } from '../../features/image-studio/CharacterLibrary';
 import ProjectsDialog from '../../features/image-studio/ProjectsDialog';
 import ImagePreview from '../../features/image-studio/ImagePreview';
+import useFaithful from '../../features/image-studio/useFaithful';
 import ZoomInIcon from '@mui/icons-material/ZoomIn';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import OpenInFullOutlined from '@mui/icons-material/OpenInFullOutlined';
@@ -58,118 +57,9 @@ import { AppDialog, ConfirmDialog, useToast } from '../../components/common/ui';
 import {
   MODELS, modelsFor, defaultOf, countOptions, tierOptions, tierOf, resolutionKey, defaultResolution, budgetStatus, TIER_LABEL, TIER_HINT, buildParams, planRequests, refProblem, ACTIONS, EXPRESSIONS, VIEWS, SCENES, FRAMINGS, STYLES, characterPrompt, textPrompt, prepareImage, shrinkDataUrl, newKey, LAYER_COUNTS, LAYER_SIZES, LAYER_SPLITS, splitElements, maxLayerElements, nearestRatio, layerCost, groupLayerRuns, LOCK_ITEMS, DEFAULT_LOCKS, lockConflicts, lockedCount,
 } from '../../features/image-studio/models';
-import { useWallet, walletData, usdToTwd, fmtTwd, notifyWallet } from '../../features/wallet/wallet';
-
-const TERMINAL = ['completed', 'failed', 'nsfw', 'canceled'];
-const STATUS_LABEL = { queued: '排隊中', in_progress: '生成中', completed: '完成', failed: '失敗', nsfw: '內容不符規範', canceled: '已取消', error: '錯誤' };
-const STATUS_COLOR = { completed: 'success', failed: 'error', nsfw: 'warning', canceled: 'default', error: 'error' };
-const POLL_MS = 3000; const MAX_WAIT_MS = 5 * 60 * 1000;
-// 金額：AI 點數已啟用時顯示台幣扣點（美金 × 匯率 × 加成倍率），否則顯示美金
-const usd = (n) => { const t = usdToTwd(n, walletData()); return t != null ? fmtTwd(t) : `US$${Number(n).toFixed(3)}`; };
-// n 個請求各自扣點（每次四捨五入後再相加，與實際預扣相同）
-const usdTimes = (n, k) => { const t = usdToTwd(n, walletData()); return t != null ? fmtTwd(Math.round(t * k * 100) / 100) : `US$${(Number(n) * k).toFixed(3)}`; };
-// 已保存的圖：以紀錄 ID 從本機快取讀取（簽名網址每次不同，瀏覽器快取用不上）；thumb＝縮圖最長邊；讀取中顯示骨架
-// placeholderThumb：原圖還沒好時先顯示作品牆已有的縮圖（不會出現空白骨架）
-function CachedImg({ cacheId, thumb = 0, placeholderThumb = 0, src, sx, ...rest }) {
-  const on = !!cacheId && cacheable(src);
-  const first = () => peek(cacheId, thumb) || (placeholderThumb ? peek(cacheId, placeholderThumb) : null);
-  const [url, setUrl] = useState(() => (on ? first() : src));
-  useEffect(() => {
-    if (!on) { setUrl(src); return undefined; }
-    let alive = true;
-    setUrl(first());
-    cachedUrl(cacheId, src, { thumb }).then((u) => alive && setUrl(u));
-    return () => { alive = false; };
-  }, [cacheId, thumb, src, on]); // eslint-disable-line react-hooks/exhaustive-deps
-  return url ? <Box component="img" src={url} sx={sx} {...rest} /> : <Skeleton variant="rectangular" animation="wave" aria-hidden sx={{ width: '100%', height: thumb ? '100%' : 260, borderRadius: 1 }} />;
-}
-// 圖層列表縮圖：用縮小後的圖顯示（大圖縮成 40px 會讓捲動卡頓）；縮好前先顯示原圖
-function LayerThumb({ src, size = 40, sx, ...rest }) {
-  const [url, setUrl] = useState(src);
-  useEffect(() => { let alive = true; setUrl(src); smallThumb(src, size * 2).then((u) => alive && setUrl(u)); return () => { alive = false; }; }, [src, size]);
-  return <Box component="img" src={url} alt="" decoding="async" sx={{ width: size, height: size, flexShrink: 0, ...sx }} {...rest} />;
-}
-// 圖層網址換成本機快取（以圖層 ID）；疊合、像素保真、匯出都會用到，第二次開啟不必重下載
-const cacheLayers = (list) => Promise.all((list || []).map(async (l) => (l.id && cacheable(l.url) ? { ...l, url: await cachedUrl(l.id, l.url) } : l)));
-
-function Section({ title, extra, children }) {
-  return (
-    <Box>
-      <Stack direction="row" alignItems="center" justifyContent="space-between" mb={1}>
-        <Typography fontSize={13} fontWeight={600} color="text.secondary">{title}</Typography>{extra}
-      </Stack>
-      {children}
-    </Box>
-  );
-}
-const Select = ({ label, value, onChange, options }) => (
-  <TextField select size="small" label={label} value={value} onChange={(e) => onChange(e.target.value)} fullWidth slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true } }}>
-    {options.map(([k, l]) => <MenuItem key={k || 'none'} value={k}>{l}</MenuItem>)}
-  </TextField>
-);
-// 分段切換（灰底膠囊、選中項白底）：各項等寬；白底指示塊以 transform 滑動（系統設定減少動態效果時不動畫）
-// fullWidth：滿版均分；保留 ToggleButton 的按鈕語意（aria-pressed）
-function Segmented({ label, value, onChange, options, fullWidth, disabled }) {
-  const idx = Math.max(0, options.findIndex(([v]) => v === value));
-  return (
-    <ToggleButtonGroup exclusive size="small" value={value} onChange={(_, v) => v != null && onChange(v)} disabled={disabled} aria-label={label}
-      sx={{ position: 'relative', display: fullWidth ? 'grid' : 'inline-grid', gridTemplateColumns: `repeat(${options.length}, 1fr)`, width: fullWidth ? '100%' : 'auto', bgcolor: 'grey.100', borderRadius: 999, p: '3px',
-        '& .MuiToggleButton-root': { position: 'relative', zIndex: 1, border: 0, borderRadius: '999px !important', px: 1.75, height: 30, fontSize: 13, color: 'text.secondary', m: '0 !important', whiteSpace: 'nowrap', bgcolor: 'transparent !important', transition: 'color .2s' },
-        '& .MuiToggleButton-root.Mui-selected': { color: 'text.primary', fontWeight: 600 }, '& .MuiToggleButton-root:hover:not(.Mui-selected)': { color: 'text.primary' } }}>
-      <Box data-testid="seg-thumb" aria-hidden sx={{ position: 'absolute', zIndex: 0, top: 3, bottom: 3, left: 3, width: `calc((100% - 6px) / ${options.length})`, borderRadius: 999, bgcolor: 'background.paper', boxShadow: '0 1px 2px rgba(0,0,0,.12)', opacity: disabled ? 0.6 : 1,
-        transform: `translateX(${idx * 100}%)`, transition: 'transform .22s cubic-bezier(.2,.8,.2,1)', '@media (prefers-reduced-motion: reduce)': { transition: 'none' } }} />
-      {options.map(([v, l]) => <ToggleButton key={v} value={v}>{l}</ToggleButton>)}
-    </ToggleButtonGroup>
-  );
-}
-
-// 輸入列的參數小按鈕（膠囊樣式的下拉選單）：顯示目前的值；未選（空值）時顯示名稱、較淡；滑過顯示名稱與說明
-// 膠囊狀態（下拉選單與按鈕共用）：預設灰底；滑過深一階；展開時淡主色底＋主色字；鍵盤聚焦只有一圈 2px 主色框
-const pillOpen = { bgcolor: (t) => alpha(t.palette.primary.main, 0.1), color: 'primary.main' };
-const pillFocus = { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 }; // 內縮：參數列可橫向捲動，外框畫在膠囊內才不會被裁切
-const pillSx = (muted) => ({ height: 32, minHeight: 32, py: 0, lineHeight: 1, borderRadius: 999, bgcolor: 'grey.100', color: muted ? 'text.secondary' : 'text.primary', fontSize: 13, fontWeight: muted ? 400 : 500, px: 1.5, whiteSpace: 'nowrap',
-  '&:hover': { bgcolor: 'grey.200' }, '&[aria-expanded="true"], &[aria-expanded="true"]:hover': pillOpen, '&.Mui-focusVisible': pillFocus });
-function ChipSelect({ label, value, onChange, options, hint, strong, disabled }) {
-  const empty = value === '' || value == null;
-  return (
-    <Tooltip describeChild placement="top" disableInteractive title={hint ? `${label}：${hint}` : label}>
-      <MuiSelect size="small" value={value ?? ''} onChange={(e) => onChange(e.target.value)} displayEmpty disabled={disabled} inputProps={{ 'aria-label': label }}
-        renderValue={(v) => (v === '' || v == null ? label : options.find(([k]) => k === v)?.[1] ?? v)}
-        sx={{ ...pillSx(empty), px: 0, flexShrink: 0, ...(strong ? { bgcolor: (t) => alpha(t.palette.primary.main, 0.08), color: 'primary.main', fontWeight: 600, '&:hover': { bgcolor: (t) => alpha(t.palette.primary.main, 0.14) } } : {}),
-          '& .MuiOutlinedInput-notchedOutline, &:hover .MuiOutlinedInput-notchedOutline, &.Mui-focused .MuiOutlinedInput-notchedOutline': { border: 0 }, '& .MuiSelect-select': { py: 0, pl: 1.5, pr: '28px !important', height: '32px !important', minHeight: 'auto', boxSizing: 'border-box', display: 'flex', alignItems: 'center' }, '& .MuiSelect-icon': { right: 4, fontSize: 20, color: 'inherit' },
-          // 與膠囊按鈕相同：展開時淡主色、鍵盤聚焦一圈外框；滑鼠點選後不留外框（不再出現雙層框）
-          '& .MuiSelect-select:focus': { bgcolor: 'transparent' }, '&:has(.MuiSelect-select[aria-expanded="true"])': pillOpen, '&:has(.MuiSelect-select:focus-visible)': pillFocus }}>
-        {options.map(([k, l]) => <MenuItem key={k || 'none'} value={k} sx={{ fontSize: 14 }}>{l}</MenuItem>)}
-      </MuiSelect>
-    </Tooltip>
-  );
-}
-
-// 一個請求回傳的圖片拆成多筆紀錄（系列模式、多張回傳）；費用平均分攤；沒有圖片時標示失敗
-// saved：已存進生成紀錄的 [{ id, url }]（張數相同時改用保存後的網址，並記下紀錄 ID）
-function expandImages(job, urls, totalUsd, saved = []) {
-  if (!urls.length) return [{ ...job, status: 'failed', imageUrl: null, error: job.error || '沒有回傳圖片' }];
-  const useSaved = saved.length === urls.length;
-  const at = (i) => (useSaved ? { imageUrl: saved[i].url, historyId: saved[i].id } : { imageUrl: urls[i] });
-  const each = totalUsd != null ? totalUsd / urls.length : null;
-  if (urls.length === 1) return [{ ...job, status: 'completed', ...at(0), estUsd: totalUsd ?? job.estUsd }];
-  return urls.map((u, i) => ({ ...job, key: i ? `${job.key}-${i + 1}` : job.key, status: 'completed', ...at(i), estUsd: each, images: 1, seriesIndex: i + 1, seriesTotal: urls.length }));
-}
-const modelLabel = (endpoint) => (endpoint === 'recraft/remove-background' ? 'Recraft 去背' : endpoint === 'recraft/crisp-upscale' ? 'Recraft 放大'
-  : MODELS.find((m) => Object.values(m.endpoints).includes(endpoint) || Object.values(m.series || {}).includes(endpoint))?.label || endpoint);
-const priceTip = (p) => (Number.isFinite(p) ? `・預估 ${usd(p)}／次` : '');
-// 內容雜湊（SHA-256，十六進位）：參考圖去重、比對相同參數
-const sha256Text = async (text) => {
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
-};
-// 生成紀錄（伺服器）→ 畫面上的紀錄格式
-const fromHistory = (h) => ({
-  key: `h:${h.id}`, historyId: h.id, kind: h.kind === 'remove_bg' ? 'cutout' : h.kind === 'upscale' ? 'upscaled' : 'gen', sourceKey: h.source_id ? `h:${h.source_id}` : null, requestId: null, status: 'completed',
-  imageUrl: h.url, error: '', createdAt: Date.parse(h.created_at), estUsd: null, model: modelLabel(h.model), endpoint: h.model, input: { ...(h.params || {}), ...(h.prompt ? { prompt: h.prompt } : {}) },
-  mode: h.mode, pinned: !!h.pinned, seriesIndex: h.series_index, seriesTotal: h.series_total,
-});
-const isPending = (j) => j.requestId && !TERMINAL.includes(j.status) && j.status !== 'error';
+import { useWallet, fmtTwd, notifyWallet } from '../../features/wallet/wallet';
+import { CachedImg, LayerThumb, Section, Select, Segmented, pillSx, ChipSelect, StageChip, LayerNameCell } from '../../features/image-studio/studioControls';
+import { TERMINAL, STATUS_LABEL, STATUS_COLOR, POLL_MS, MAX_WAIT_MS, usd, usdTimes, cacheLayers, expandImages, modelLabel, priceTip, sha256Text, fromHistory, isPending } from '../../features/image-studio/studioJobs';
 
 export default function ImageStudioPage({ api, currentUserId }) {
   const toast = useToast();
@@ -552,15 +442,6 @@ export default function ImageStudioPage({ api, currentUserId }) {
     try { const r = await req; if (latest()) patchLayer(ed.id, (l) => ({ ...l, name: r.name })); }
     catch (e) { if (latest()) patchLayer(ed.id, (l) => ({ ...l, name: prev })); toast(`重新命名失敗：${e.message}`, 'error'); }
   };
-  // 圖層名稱（第一層與子圖層共用）：雙擊或按鉛筆就地編輯
-  const nameCell = (l, name) => (renaming?.id === l.id ? (
-    <InputBase autoFocus value={renaming.value} onChange={(e) => setRenaming({ ...renaming, value: e.target.value.slice(0, 30) })} onBlur={saveRename}
-      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); saveRename(); } else if (e.key === 'Escape') { e.preventDefault(); setRenaming(null); } e.stopPropagation(); }}
-      inputProps={{ 'aria-label': '圖層名稱', onFocus: (e) => e.target.select() }} sx={{ flex: 1, ml: 0.5, fontSize: 13, px: 0.75, borderRadius: 1, border: 1, borderColor: 'primary.main', bgcolor: 'background.paper' }} />
-  ) : (
-    <Typography fontSize={13} sx={{ flex: 1, ml: 0.5, minWidth: 0, cursor: l.id ? 'text' : 'default' }} color={l.visible ? 'text.primary' : 'text.disabled'} noWrap data-testid="is-layer-name"
-      title={l.id ? '雙擊可重新命名' : undefined} onDoubleClick={() => l.id && setRenaming({ id: l.id, value: name })}>{name}</Typography>
-  ));
   // 拆分前：AI 辨識元素，帶入拆分方式、層數與元素（由後到前）
   const analyzeForLayers = async () => {
     const d = layerDialog; const srcUrl = d?.target ? d.target.url : current?.imageUrl;
@@ -582,8 +463,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
   const layerName = (l) => l.name || (l.index === 0 ? '背景' : `圖層 ${l.index}`);
   // 像素保真合成：每次拆分（run）在背景執行緒計算一次；看得到的部分換回原圖像素，被遮住處保留 AI 補畫並可標示
   // faithful[`${圖片 key}|${run}`] = { status: running | done | error, byIndex: { [層序]: { url, aiUrl, aiRatio, warn } }, stats, error }
-  const [faithful, setFaithful] = useState({});
-  const [faithfulOn, setFaithfulOn] = useState(true);
+  const { faithful, faithfulOn, setFaithfulOn, startFaithful } = useFaithful();
   const decodedRef = useRef(new Set()); const decodingRef = useRef(new Set()); const shownRef = useRef({ key: null, entries: null }); const [, setDecodeTick] = useState(0); // 疊合圖解碼狀態
   const [propsOpen, setPropsOpen] = useState(true); // 成果預覽：詳細資訊展開
   // 成果預覽：資訊／編輯分頁（預設編輯；切換後換圖仍保留）
@@ -591,24 +471,8 @@ export default function ImageStudioPage({ api, currentUserId }) {
   const menuAction = useRef(null);
   const [layerMenu, setLayerMenu] = useState(null); // { anchor, label, items: [[key, label, icon, onClick, disabled]] }
   const [showAi, setShowAi] = useState(false);
-  const blobUrls = useRef([]);
-  useEffect(() => () => blobUrls.current.forEach((u) => URL.revokeObjectURL(u)), []);
   const runKey = current && currentLayers?.items?.length ? `${current.key}|${currentLayers.items[0].run}` : null;
   const fr = runKey ? faithful[runKey] : null;
-  // 計算一次拆分（key）的像素保真結果：originalUrl 為原圖（再次拆解時為父圖層），items 為該次的圖層
-  const startFaithful = (key, originalUrl, list) => {
-    const items = [...list].sort((a, b) => a.index - b.index);
-    if (!originalUrl || items.some((l) => !l.url)) return;
-    setFaithful((x) => ({ ...x, [key]: { status: 'running' } }));
-    import('../../features/image-studio/composeClient')
-      .then(({ composeFaithful }) => composeFaithful(originalUrl, items.map((l) => l.url)))
-      .then((r) => {
-        blobUrls.current.push(...r.urls, ...r.aiUrls.filter(Boolean));
-        const byIndex = Object.fromEntries(items.map((l, i) => [l.index, { url: r.urls[i], aiUrl: r.aiUrls[i], aiRatio: r.stats.layers[i].aiRatio, warn: r.stats.layers[i].warn }]));
-        setFaithful((x) => ({ ...x, [key]: { status: 'done', byIndex, stats: r.stats } }));
-      })
-      .catch((e) => setFaithful((x) => ({ ...x, [key]: { status: 'error', error: e.message } })));
-  };
   useEffect(() => {
     if (!runKey || faithful[runKey] || !current?.imageUrl) return;
     startFaithful(runKey, current.imageUrl, currentLayers.items);
@@ -658,13 +522,6 @@ export default function ImageStudioPage({ api, currentUserId }) {
   const jobCompose = layerJob?.stage === 'compose' ? (faithfulOn ? faithful[layerJob.runKey]?.status || 'running' : 'done') : null;
   useEffect(() => { if (jobCompose === 'done' || jobCompose === 'error') setLayerJob(null); }, [jobCompose]);
   // 處理進度：辨識（若使用）→ 拆層 → 合成；失敗顯示原因與重試（沿用設定）
-  const stageChip = (key, label, status) => (
-    <Box key={key} data-testid={`job-stage-${key}`} data-status={status} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, px: 1, height: 24, borderRadius: 999, fontSize: 12,
-      bgcolor: status === 'error' ? (t) => alpha(t.palette.warning.main, 0.12) : status === 'running' ? (t) => alpha(t.palette.primary.main, 0.08) : 'grey.100',
-      color: status === 'error' ? 'warning.dark' : status === 'pending' ? 'text.disabled' : 'text.primary' }}>
-      {status === 'running' ? <CircularProgress size={11} /> : status === 'done' ? <CheckIcon sx={{ fontSize: 14 }} color="success" /> : status === 'error' ? <ErrorOutline sx={{ fontSize: 14 }} /> : null}{label}
-    </Box>
-  );
   const jobBox = layerJob && (
     <Box data-testid="is-layer-job" sx={{ p: 1.25, borderRadius: 1.5, border: 1, borderColor: layerJob.stage === 'error' ? 'warning.light' : 'divider', bgcolor: 'background.paper' }} aria-live="polite">
       <Stack direction="row" alignItems="center" gap={1}>
@@ -672,9 +529,9 @@ export default function ImageStudioPage({ api, currentUserId }) {
         {layerJob.stage === 'error' && <IconButton size="small" aria-label="關閉進度" onClick={() => setLayerJob(null)}><CloseIcon fontSize="small" /></IconButton>}
       </Stack>
       <Stack direction="row" gap={0.75} mt={0.75} flexWrap="wrap">
-        {layerJob.analyzed && stageChip('analyze', '辨識', 'done')}
-        {stageChip('decompose', '拆層', layerJob.stage === 'decompose' ? 'running' : layerJob.stage === 'error' ? 'error' : 'done')}
-        {stageChip('compose', '合成', layerJob.stage === 'compose' ? (jobCompose === 'done' ? 'done' : 'running') : 'pending')}
+        {layerJob.analyzed && <StageChip id="analyze" label="辨識" status="done" />}
+        <StageChip id="decompose" label="拆層" status={layerJob.stage === 'decompose' ? 'running' : layerJob.stage === 'error' ? 'error' : 'done'} />
+        <StageChip id="compose" label="合成" status={layerJob.stage === 'compose' ? (jobCompose === 'done' ? 'done' : 'running') : 'pending'} />
       </Stack>
       {layerJob.stage === 'decompose' && <Typography fontSize={12} color="text.secondary" mt={0.75}>約需 30 秒到 2 分鐘</Typography>}
       {layerJob.stage === 'error' && (
@@ -1263,7 +1120,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
                                 </IconButton>
                               ) : anyNested ? <Box sx={{ width: 24, ml: -0.5, flexShrink: 0 }} /> : null}
                               <LayerThumb src={displayUrl(l)} size={40} sx={{ objectFit: 'contain', borderRadius: 0.5, border: 1, borderColor: 'divider', bgcolor: 'grey.100', opacity: l.visible ? 1 : 0.4, ml: 0.5 }} />
-                              {nameCell(l, layerName(l))}
+                              <LayerNameCell layer={l} name={layerName(l)} renaming={renaming} setRenaming={setRenaming} onSave={saveRename} />
                               {faithfulReady && fr.byIndex[l.index]?.warn && (
                                 <Tooltip title="這一層看得到的部分與原圖差異大，可能錯位或內容不同"><WarningAmberOutlined fontSize="small" color="warning" aria-label={`${layerName(l)} 可能錯位`} /></Tooltip>
                               )}
@@ -1296,7 +1153,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
                                       return (
                                         <Stack key={layerKey(c)} direction="row" alignItems="center" gap={0.5} data-testid="is-sublayer-row">
                                           <LayerThumb src={displaySubUrl(l.id, c)} size={32} sx={{ objectFit: 'contain', borderRadius: 0.5, border: 1, borderColor: 'divider', bgcolor: 'grey.100', opacity: c.visible ? 1 : 0.4 }} />
-                                          {nameCell(c, layerName(c))}
+                                          <LayerNameCell layer={c} name={layerName(c)} renaming={renaming} setRenaming={setRenaming} onSave={saveRename} />
                                           {sf?.warn && <Tooltip title="這一層與父圖層對不上，可能錯位"><WarningAmberOutlined fontSize="small" color="warning" aria-label={`${full} 可能錯位`} /></Tooltip>}
                                           {sf?.aiRatio >= 0.005 && renaming?.id !== c.id && <Typography fontSize={11} color="text.secondary" sx={{ flexShrink: 0 }}>AI {Math.round(sf.aiRatio * 100)}%</Typography>}
                                           {renaming?.id !== c.id && <>

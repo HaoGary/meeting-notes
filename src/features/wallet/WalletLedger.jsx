@@ -2,9 +2,10 @@
 import { useEffect, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, Stack, Typography } from '@mui/material';
 import { KIND_LABEL, TOOL_LABEL, fmtTwd } from './wallet';
+import { fmtTpe } from '../../utils/format';
 
 const PAGE = 30;
-const when = (t) => new Date(t).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+const when = fmtTpe;
 
 export default function WalletLedger({ api, userId = null, refreshKey = 0, maxHeight }) {
   const [rows, setRows] = useState(null);

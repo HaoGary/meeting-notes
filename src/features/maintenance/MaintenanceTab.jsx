@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Alert, Box, Button, Checkbox, CircularProgress, FormControlLabel, Radio, RadioGroup, Stack, Switch, TextField, Typography } from '@mui/material';
 import { useToast } from '../../components/common/ui';
 import { MAINTENANCE_PAGES, setMaintenance } from './maintenance';
+import { fmtTpeFull } from '../../utils/format';
 
 const Label = ({ htmlFor, children, hint }) => (
   <Box mb={0.75}>
@@ -47,7 +48,7 @@ export default function MaintenanceTab({ api }) {
             <Typography fontWeight={650}>{saved.enabled ? '維修公告啟動中' : '維修公告未啟動'}</Typography>
             <Typography fontSize={12.5} color="text.secondary">
               啟動後，選定頁面會跳出公告並擋住操作；系統管理員不受影響，只會看到提醒條。
-              {saved.updatedAt ? `最後更新：${new Date(saved.updatedAt).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false })}${saved.updatedBy ? `・${saved.updatedBy}` : ''}` : ''}
+              {saved.updatedAt ? `最後更新：${fmtTpeFull(saved.updatedAt)}${saved.updatedBy ? `・${saved.updatedBy}` : ''}` : ''}
             </Typography>
           </Box>
           <FormControlLabel sx={{ m: 0 }} labelPlacement="start" label={<Typography fontSize={13} mr={0.5}>{v.enabled ? '啟動' : '關閉'}</Typography>}

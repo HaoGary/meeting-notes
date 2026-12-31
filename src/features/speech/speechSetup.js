@@ -77,4 +77,3 @@ export function resetRecognizer() {
   if (speechDev.mode === 'real' || speechDev.mode === 'unsupported') SpeechRecognition.removePolyfill();
   else SpeechRecognition.applyPolyfill(makeDemoRecognition(speechDev.mode));
 }
-export function setSpeechMode(mode) { speechDev.mode = mode; resetRecognizer(); }

@@ -92,7 +92,7 @@ export function useSpeechToText({ language = 'zh-TW' } = {}) {
     setPhase('starting');
     try { await SpeechRecognition.startListening({ continuous: true, language }); }
     catch { setError(toError('not-allowed')); setPhase('stopped'); }
-  }, [supported, language]); // eslint-disable-line
+  }, [supported, language]);  
 
   const stop = useCallback(async () => {
     setPhase('finishing'); // 等待最後一段辨識結果

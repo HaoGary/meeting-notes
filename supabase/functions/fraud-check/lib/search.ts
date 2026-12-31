@@ -2,9 +2,10 @@
 // - 金鑰只從 Supabase Secrets 讀取（TAVILY_API_KEY、GEMINI_API_KEY），不回傳、不寫入日誌
 // - Tavily：basic（1 credit）、最多 8 筆、exact_match 只回傳含號碼的結果；逾時 8 秒
 // - Gemini 3.5 Flash-Lite：結構化 JSON、思考程度 minimal；搜尋結果只當資料，不得產生結果以外的內容，不得寫出姓名、地址
-import { categoryOf, domainOf, type Evidence, FRAUD_TYPES, keywordFraud } from './rules.ts';
+import { categoryOf, domainOf, type Evidence, FRAUD_TYPES, keywordFraud, SearchError } from './rules.ts';
+import { geminiJson } from './gemini.ts';
 
-export class SearchError extends Error { constructor(message: string, public code: string) { super(message); } }
+export { SearchError } from './rules.ts';
 
 export const TAVILY = { maxResults: 8, timeoutMs: 8_000, snippet: 300 };
 export type Hit = { id: string; url: string; domain: string; title: string; content: string; date: string | null };
@@ -36,9 +37,6 @@ export async function tavilySearch(variants: string[], country: string | null, {
 }
 
 // ── Gemini 分類 ──
-const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
-const GEMINI_REVISION = '2026-05-20';
-export const FLASH_LITE = 'gemini-3.5-flash-lite';
 const SCHEMA = {
   type: 'object', required: ['items', 'summary', 'advice'],
   properties: {
@@ -56,24 +54,7 @@ const prompt = (phone: string, hits: Hit[]) => [
   '', ...hits.map((h) => `${h.id}｜${h.domain}｜${h.date || '日期不明'}｜${h.title}｜${h.content.replace(/\s+/g, ' ')}`),
 ].join('\n');
 
-export async function classify(phone: string, hits: Hit[], { apiKey, fetchImpl = fetch }: { apiKey: string; fetchImpl?: typeof fetch }) {
-  const res = await fetchImpl(GEMINI_URL, {
-    method: 'POST', headers: { 'x-goog-api-key': apiKey, 'Content-Type': 'application/json', 'Api-Revision': GEMINI_REVISION },
-    body: JSON.stringify({ model: FLASH_LITE, input: [{ type: 'text', text: prompt(phone, hits) }], response_format: { type: 'text', mime_type: 'application/json', schema: SCHEMA },
-      generation_config: { thinking_level: 'minimal', max_output_tokens: 1200 } }),
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!res.ok) throw new SearchError(`AI 分析暫時無法使用（HTTP ${res.status}）`, 'AI_ERROR');
-  // deno-lint-ignore no-explicit-any
-  const data: any = await res.json();
-  let text = '';
-  for (const step of data?.steps ?? []) if (step?.type === 'model_output') for (const c of step.content ?? []) if (c?.type === 'text') text += c.text ?? '';
-  // deno-lint-ignore no-explicit-any
-  let out: any; try { out = JSON.parse(text); } catch { throw new SearchError('AI 分析結果無法解析', 'AI_BAD_JSON'); }
-  const usage = data?.usage ?? null;
-  const tokens = usage ? { input: Number(usage.total_input_tokens) || 0, output: (Number(usage.total_output_tokens) || 0) + (Number(usage.total_thought_tokens) || 0) } : null;
-  return { out, tokens };
-}
+export const classify = (phone: string, hits: Hit[], opts: { apiKey: string; fetchImpl?: typeof fetch }) => geminiJson(prompt(phone, hits), SCHEMA, opts);
 
 // 個資遮蔽：AI 文字中若出現其他電話號碼、Email、身分證字號一律遮蔽（第二道防線）
 export const maskPii = (s: unknown, max: number) => String(s ?? '').replace(/[A-Z][12]\d{8}/g, '＊＊＊').replace(/\S+@\S+\.\S+/g, '＊＊＊').replace(/\+?\d[\d\s-]{7,}\d/g, '＊＊＊').slice(0, max);

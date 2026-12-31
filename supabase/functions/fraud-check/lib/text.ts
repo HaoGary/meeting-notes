@@ -3,7 +3,8 @@
 // - AI 引用的句子必須真的出現在（遮蔽後的）原文中，否則捨棄，避免捏造
 // - 沒有可疑特徵時顯示「未發現常見詐騙特徵」，不顯示安全
 import { CATEGORY_LABEL, FRAUD_TYPES } from './rules.ts';
-import { SearchError } from './search.ts';
+import { geminiJson } from './gemini.ts';
+export { FLASH_LITE } from './gemini.ts';
 import { parseUrl } from './url.ts';
 
 export const TEXT_MAX = 2000;
@@ -60,9 +61,6 @@ export function ruleFlags(masked: string): Flag[] {
 }
 
 // ── Gemini 判讀 ──
-const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
-const GEMINI_REVISION = '2026-05-20';
-export const FLASH_LITE = 'gemini-3.5-flash-lite';
 export const LIKELIHOOD = ['likely', 'possible', 'unlikely', 'unclear'] as const;
 const SCHEMA = {
   type: 'object', required: ['likelihood', 'tactics', 'red_flags', 'summary', 'advice', 'pattern'],
@@ -84,22 +82,8 @@ const prompt = (masked: string) => [
 
 export type AiText = { likelihood: typeof LIKELIHOOD[number]; tactics: string[]; red_flags: { quote: string; why: string }[]; summary: string; advice: string; pattern: string };
 
-export async function analyzeAi(masked: string, { apiKey, fetchImpl = fetch }: { apiKey: string; fetchImpl?: typeof fetch }) {
-  const res = await fetchImpl(GEMINI_URL, {
-    method: 'POST', headers: { 'x-goog-api-key': apiKey, 'Content-Type': 'application/json', 'Api-Revision': GEMINI_REVISION },
-    body: JSON.stringify({ model: FLASH_LITE, input: [{ type: 'text', text: prompt(masked) }], response_format: { type: 'text', mime_type: 'application/json', schema: SCHEMA },
-      generation_config: { thinking_level: 'minimal', max_output_tokens: 1000 } }),
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!res.ok) throw new SearchError(`AI 分析暫時無法使用（HTTP ${res.status}）`, 'AI_ERROR');
-  // deno-lint-ignore no-explicit-any
-  const data: any = await res.json();
-  let text = '';
-  for (const step of data?.steps ?? []) if (step?.type === 'model_output') for (const c of step.content ?? []) if (c?.type === 'text') text += c.text ?? '';
-  // deno-lint-ignore no-explicit-any
-  let out: any; try { out = JSON.parse(text); } catch { throw new SearchError('AI 分析結果無法解析', 'AI_BAD_JSON'); }
-  const usage = data?.usage ?? null;
-  const tokens = usage ? { input: Number(usage.total_input_tokens) || 0, output: (Number(usage.total_output_tokens) || 0) + (Number(usage.total_thought_tokens) || 0) } : null;
+export async function analyzeAi(masked: string, opts: { apiKey: string; fetchImpl?: typeof fetch }) {
+  const { out, tokens } = await geminiJson(prompt(masked), SCHEMA, { ...opts, maxTokens: 1000 });
   return { out: sanitizeAi(out, masked), tokens };
 }
 

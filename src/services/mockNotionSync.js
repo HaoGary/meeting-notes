@@ -2,7 +2,7 @@
 // - 不會連線到 Notion 或 Google：授權、網址驗證、資料夾選擇、同步都是模擬流程
 // - 規則（驗證、權限、執行鎖、重試、內容沒變不更新）與正式版 RPC／Edge Function 相同
 // - 「模擬 Notion 內容異動」只在預覽模式提供，用來展示「有變更才更新文件」
-import { cleanSchedule, nextRunAt, parseDriveFolderUrl, parseNotionUrl, validateTask } from '../features/notion-sync/constants';
+import { cleanSchedule, docUrl, nextRunAt, parseDriveFolderUrl, parseNotionUrl, validateTask } from '../features/notion-sync/constants';
 
 const RUN_MS = 1400; // 模擬：一次同步的時間
 const uid = (p) => `${p}${Math.random().toString(36).slice(2, 10)}`;
@@ -81,7 +81,7 @@ export function createNotionSyncApi({ getDb, persist, me, can, delay, ApiError }
     const last = s.runs.find((r) => r.taskId === t.id);
     return {
       id: t.id, name: t.name, notionPageId: t.notionPageId, notionUrl: t.notionUrl, notionTitle: t.notionTitle,
-      folderId: t.folderId, folderName: t.folderName, docId: t.docId, docUrl: t.docId ? `https://docs.google.com/document/d/${t.docId}/edit` : null,
+      folderId: t.folderId, folderName: t.folderName, docId: t.docId, docUrl: docUrl(t.docId),
       schedule: t.schedule, status: t.status, nextRunAt: t.nextRunAt, runRequested: !!t.runRequested,
       running: !!(t.lockUntil && t.lockUntil > Date.now()), lockUntil: t.lockUntil, failures: t.failures, lastError: t.lastError,
       lastRunAt: t.lastRunAt, lastSuccessAt: t.lastSuccessAt, lastChangedAt: t.lastChangedAt, createdAt: t.createdAt, updatedAt: t.updatedAt,
