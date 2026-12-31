@@ -27,3 +27,24 @@ test('側邊選單：類別可收合展開、重新整理後保留、前往該�
   await expect(nav.getByText('像素圖修復')).toBeVisible();
   errors.assertNone();
 });
+
+test('側邊選單：可捲動但不顯示捲軸、沒有水平捲動（桌機矮螢幕與手機）', async ({ page }) => {
+  for (const vp of [{ width: 1280, height: 520 }, { width: 390, height: 600 }]) {
+    await page.setViewportSize(vp);
+    await login(page);
+    await expect(page.getByRole('heading', { name: '會議紀錄' })).toBeVisible();
+    if (vp.width < 600) await page.getByRole('button', { name: '開啟選單' }).click();
+    const nav = page.getByRole('navigation', { name: '主選單' }).last();
+    await expect(nav).toBeVisible();
+    const m = await nav.evaluate((el) => {
+      const sc = [...el.querySelectorAll('*')].find((x) => getComputedStyle(x).overflowY === 'auto');
+      const paper = el.closest('.MuiDrawer-paper');
+      return { bar: sc.offsetWidth - sc.clientWidth, scrollable: sc.scrollHeight > sc.clientHeight, hx: sc.scrollWidth - sc.clientWidth, paperOverflow: getComputedStyle(paper).overflow };
+    });
+    expect(m.scrollable).toBe(true);
+    expect(m.bar).toBe(0);
+    expect(m.hx).toBeLessThanOrEqual(0);
+    expect(m.paperOverflow).toBe('hidden');
+    await page.context().clearCookies(); await page.evaluate(() => localStorage.clear());
+  }
+});

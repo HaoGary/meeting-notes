@@ -90,7 +90,7 @@ export default function AppShell({ page, onNavigate, badges = {}, user, permissi
   }, [page]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const nav = (
-    <Box component="nav" aria-label="主選單" sx={{ width: desktop ? width : FULL_W, transition: 'width .2s', overflowX: 'hidden', height: '100%', display: 'flex', flexDirection: 'column' }}>
+    <Box component="nav" aria-label="主選單" sx={{ width: desktop ? width : '100%', transition: 'width .2s', overflowX: 'hidden', height: '100%', display: 'flex', flexDirection: 'column' }}>
       {!desktop && (
         <Stack direction="row" alignItems="center" gap={1.25} sx={{ height: APPBAR_H, pl: 2.5, pr: 1, borderBottom: 1, borderColor: 'divider' }}>
           <Typography fontWeight={600} fontSize={15}>選單</Typography>
@@ -98,7 +98,8 @@ export default function AppShell({ page, onNavigate, badges = {}, user, permissi
           <IconButton onClick={() => setMobileOpen(false)} aria-label="關閉選單"><CloseIcon /></IconButton>
         </Stack>
       )}
-      <Box sx={{ flex: 1, overflowY: 'auto', py: 2 }}>
+      {/* 選單可捲動但不顯示捲軸（捲軸占空間）；不出現水平捲動 */}
+      <Box sx={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', py: 2, scrollbarWidth: 'none', msOverflowStyle: 'none', '&::-webkit-scrollbar': { display: 'none' } }}>
         {NAV.map((g) => ({ ...g, items: g.items.filter((it) => !it.hidden && (!it.perm || [].concat(it.perm).some((k) => permissions.includes(k)))) })).filter((g) => g.items.length).map((g) => {
           const open = collapsed || !closed.has(g.section);
           const listId = `nav-group-${g.section}`;
@@ -184,12 +185,12 @@ export default function AppShell({ page, onNavigate, badges = {}, user, permissi
 
       {desktop ? (
         <Drawer variant="permanent"
-          sx={{ width, flexShrink: 0, transition: 'width .2s', '& .MuiDrawer-paper': { width, transition: 'width .2s', top: APPBAR_H, height: `calc(100% - ${APPBAR_H}px)`, borderColor: 'divider', bgcolor: '#fbfbfc' } }}>
+          sx={{ width, flexShrink: 0, transition: 'width .2s', '& .MuiDrawer-paper': { width, transition: 'width .2s', top: APPBAR_H, height: `calc(100% - ${APPBAR_H}px)`, borderColor: 'divider', bgcolor: '#fbfbfc', overflow: 'hidden' } }}>
           {nav}
         </Drawer>
       ) : (
         <Drawer open={mobileOpen} onClose={() => setMobileOpen(false)} ModalProps={{ keepMounted: true }} sx={{ zIndex: (t) => t.zIndex.drawer + 2 }}
-          slotProps={{ paper: { sx: { width: FULL_W, maxWidth: '85vw' } } }}>{nav}</Drawer>
+          slotProps={{ paper: { sx: { width: FULL_W, maxWidth: '85vw', overflow: 'hidden' } } }}>{nav}</Drawer>
       )}
 
       <Box component="main" sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', pt: `${APPBAR_H}px`, height: '100vh' }}>

@@ -29,7 +29,9 @@ function rangeOf(key, custom) {
   return { from: null, to: null };
 }
 const when = (t) => new Date(t).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
-const usdText = (n) => `US$${Number(n || 0).toFixed(4).replace(/(\.\d{2}\d*?)0+$/, '$1')}`;
+// 表格欄位名稱帶單位（例如「扣點（NT$）」），數值不重複單位
+const usdNum = (n) => Number(n || 0).toFixed(4).replace(/(\.\d{2}\d*?)0+$/, '$1');
+const twdNum = (n) => Number(n || 0).toLocaleString('zh-TW', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const qtyText = (r) => (r.tool === 'image_studio' && r.item !== '圖片辨識' ? `${r.qty} 張` : r.tool === 'competitor' && r.tokens != null ? `${r.tokens.toLocaleString()} tokens` : `${r.qty} 次`);
 
 function Stat({ label, value, hint }) {
@@ -106,8 +108,8 @@ export default function AiUsagePage({ api, users = [] }) {
         {error && <Alert severity="error">{error}</Alert>}
         <Stack direction="row" flexWrap="wrap" gap={1.5} data-testid="usage-stats">
           <Stat label="使用次數" value={t ? t.count.toLocaleString() : '—'} hint={t?.images ? `生成 ${t.images} 張圖` : null} />
-          <Stat label="扣點" value={t ? fmtTwd(t.twd) : '—'} hint="完成依實際費用；失敗已退回" />
-          {all && <Stat label="美金成本" value={t ? usdText(t.usd) : '—'} hint="只計完成的工作" />}
+          <Stat label="扣點（NT$）" value={t ? twdNum(t.twd) : '—'} hint="完成依實際費用；失敗已退回" />
+          {all && <Stat label="美金成本（US$）" value={t ? usdNum(t.usd) : '—'} hint="只計完成的工作" />}
         </Stack>
 
         {showUser && summary && summary.length > 0 && (
@@ -120,8 +122,8 @@ export default function AiUsagePage({ api, users = [] }) {
                   {!isMobile && <TableCell sx={tableHeadCellSx} align="right">圖像工作室</TableCell>}
                   {!isMobile && <TableCell sx={tableHeadCellSx} align="right">圖轉向量</TableCell>}
                   {!isMobile && <TableCell sx={tableHeadCellSx} align="right">競品分析</TableCell>}
-                  <TableCell sx={tableHeadCellSx} align="right">扣點</TableCell>
-                  {!isMobile && <TableCell sx={tableHeadCellSx} align="right">美金成本</TableCell>}
+                  <TableCell sx={tableHeadCellSx} align="right">扣點（NT$）</TableCell>
+                  {!isMobile && <TableCell sx={tableHeadCellSx} align="right">美金成本（US$）</TableCell>}
                 </TableRow></TableHead>
                 <TableBody>
                   {summary.map((s) => {
@@ -134,8 +136,8 @@ export default function AiUsagePage({ api, users = [] }) {
                         {!isMobile && <TableCell align="right">{s.image_studio}</TableCell>}
                         {!isMobile && <TableCell align="right">{s.vectorize}</TableCell>}
                         {!isMobile && <TableCell align="right">{s.competitor}</TableCell>}
-                        <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>{fmtTwd(s.twd)}</TableCell>
-                        {!isMobile && <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', color: 'text.secondary' }}>{usdText(s.usd)}</TableCell>}
+                        <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>{twdNum(s.twd)}</TableCell>
+                        {!isMobile && <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', color: 'text.secondary' }}>{usdNum(s.usd)}</TableCell>}
                       </TableRow>
                     );
                   })}
@@ -177,8 +179,8 @@ export default function AiUsagePage({ api, users = [] }) {
                   <TableCell sx={tableHeadCellSx}>項目</TableCell>
                   <TableCell sx={{ ...tableHeadCellSx, width: 120 }} align="right">數量</TableCell>
                   <TableCell sx={{ ...tableHeadCellSx, width: 120 }}>狀態</TableCell>
-                  <TableCell sx={{ ...tableHeadCellSx, width: 110 }} align="right">扣點</TableCell>
-                  {all && <TableCell sx={{ ...tableHeadCellSx, width: 110 }} align="right">美金成本</TableCell>}
+                  <TableCell sx={{ ...tableHeadCellSx, width: 120 }} align="right">扣點（NT$）</TableCell>
+                  {all && <TableCell sx={{ ...tableHeadCellSx, width: 140 }} align="right">美金成本（US$）</TableCell>}
                 </TableRow></TableHead>
                 <TableBody>
                   {!data && [0, 1, 2].map((i) => <TableRow key={i}><TableCell colSpan={8}><Skeleton /></TableCell></TableRow>)}
@@ -195,8 +197,8 @@ export default function AiUsagePage({ api, users = [] }) {
                         </TableCell>
                         <TableCell align="right" sx={{ fontSize: 13.5, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{qtyText(r)}</TableCell>
                         <TableCell>{statusChip(r.status)}</TableCell>
-                        <TableCell align="right" sx={{ fontSize: 13.5, fontWeight: 600, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{charge(r)}</TableCell>
-                        {all && <TableCell align="right" sx={{ fontSize: 13, color: 'text.secondary', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{r.usd == null ? '—' : usdText(r.usd)}</TableCell>}
+                        <TableCell align="right" sx={{ fontSize: 13.5, fontWeight: 600, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{r.twd == null ? <Typography component="span" fontSize={13} color="text.disabled">不扣點</Typography> : twdNum(r.twd)}</TableCell>
+                        {all && <TableCell align="right" sx={{ fontSize: 13, color: 'text.secondary', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{r.usd == null ? '—' : usdNum(r.usd)}</TableCell>}
                       </TableRow>
                     );
                   })}

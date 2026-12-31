@@ -208,3 +208,50 @@ test('手機版：資料卡片與表單頁', async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
   err.assertNone();
 });
+
+test('子表格欄位多（超過 3 欄）改為收合列：檢視時展開看其他欄位；編輯時新增的列自動展開', async ({ page }) => {
+  const err = trackErrors(page);
+  await login(page, 'data-f_signup');
+  await expect(rows(page)).toHaveCount(8);
+  // 前置：同行旅客加到 5 欄
+  await page.evaluate(() => {
+    const k = 'meeting-notes-preview-db-v6'; const db = JSON.parse(localStorage.getItem(k));
+    const a = db.forms.attributes.find((x) => x.id === 'a_travelers');
+    a.config.columns = [...a.config.columns, { attributeId: 'a_phone' }, { attributeId: 'a_email' }];
+    localStorage.setItem(k, JSON.stringify(db));
+  });
+  await page.reload();
+  await expect(rows(page)).toHaveCount(8);
+  await rows(page).first().click();
+  await expect(page.getByRole('button', { name: '編輯' })).toBeVisible();
+  const list = field(page, 'a_travelers').getByRole('list', { name: '同行旅客' });
+  await expect(list.getByRole('listitem').first()).toBeVisible();
+  await expect(list.getByText('聯絡電話')).toHaveCount(0); // 預設收合
+  await list.getByRole('button', { name: '第 1 列，展開' }).click();
+  await expect(list.getByText('Email')).toBeVisible();
+  await expect(list.getByText('聯絡電話')).toBeVisible();
+  await page.getByRole('button', { name: '編輯' }).click();
+  const n = await field(page, 'a_travelers').getByRole('listitem').count();
+  await page.getByRole('button', { name: '新增一列' }).click();
+  await expect(page.getByLabel(`第 ${n + 1} 列 旅客姓名`)).toBeVisible();
+  await page.getByLabel(`第 ${n + 1} 列 旅客姓名`).fill('新旅客');
+  await page.getByRole('button', { name: '儲存', exact: true }).click();
+  await expect(page.getByText('已儲存')).toBeVisible();
+  await expect(field(page, 'a_travelers').getByRole('listitem')).toHaveCount(n + 1);
+  err.assertNone();
+});
+
+test('手機版：子表格改為收合列，新增的列自動展開可直接填寫', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const err = trackErrors(page);
+  await login(page, 'data-f_signup-new');
+  await page.getByRole('button', { name: '新增一列' }).click();
+  await expect(page.getByLabel('第 1 列 旅客姓名')).toBeVisible();
+  await page.getByLabel('第 1 列 旅客姓名').fill('手機旅客');
+  await page.getByRole('button', { name: '第 1 列，收合' }).click();
+  await expect(page.getByLabel('第 1 列 旅客姓名')).toHaveCount(0);
+  await expect(field(page, 'a_travelers').getByRole('listitem').first()).toContainText('手機旅客');
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  err.assertNone();
+});

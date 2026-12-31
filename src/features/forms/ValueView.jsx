@@ -4,6 +4,8 @@ import InsertDriveFileOutlined from '@mui/icons-material/InsertDriveFileOutlined
 import { isEmptyValue } from './conditions';
 import { valueText } from './records';
 import { fmtBytes } from './format';
+import SubtableRows, { shouldCollapse } from './SubtableRows';
+import { useDevice } from '../../hooks/useDevice';
 
 const Empty = () => <Typography component="span" fontSize={14} color="text.disabled">—</Typography>;
 
@@ -42,9 +44,17 @@ export default function ValueView({ attr, value, attrsById }) {
     case 'radio': case 'select': return <Typography fontSize={14}>{label(value)}</Typography>;
     case 'checkbox': return <Stack direction="row" flexWrap="wrap" gap={0.75}>{value.map((x) => <Chip key={x} size="small" label={label(x)} sx={{ height: 24 }} />)}</Stack>;
     case 'file': case 'image': return <FileList files={value} />;
-    case 'subtable': {
-      const cols = (attr.config.columns || []).map((c) => attrsById[c.attributeId]).filter(Boolean);
-      return (
+    case 'subtable': return <SubtableView attr={attr} value={value} attrsById={attrsById} />;
+    default: return <Typography fontSize={14} sx={{ wordBreak: 'break-word' }}>{valueText(attr, value, attrsById)}</Typography>;
+  }
+}
+
+// 子表格：欄位少用表格；欄位多或手機版改為收合列
+function SubtableView({ attr, value, attrsById }) {
+  const { isMobile } = useDevice();
+  const cols = (attr.config.columns || []).map((c) => attrsById[c.attributeId]).filter(Boolean);
+  if (shouldCollapse(cols, isMobile)) return <SubtableRows cols={cols} rows={value} attrsById={attrsById} isNarrow={isMobile} label={attr.name} />;
+  return (
         <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, overflowX: 'auto' }}>
           <Table size="small" sx={{ minWidth: cols.length * 120 + 40, '& th': { bgcolor: '#f9fafb', fontSize: 12, fontWeight: 600, color: 'text.secondary', whiteSpace: 'nowrap' }, '& td': { fontSize: 13.5 }, '& tr:last-child td': { borderBottom: 0 } }}>
             <TableHead><TableRow><TableCell sx={{ width: 36 }}>#</TableCell>{cols.map((c) => <TableCell key={c.id}>{c.name}</TableCell>)}</TableRow></TableHead>
@@ -58,8 +68,5 @@ export default function ValueView({ attr, value, attrsById }) {
             </TableBody>
           </Table>
         </Box>
-      );
-    }
-    default: return <Typography fontSize={14} sx={{ wordBreak: 'break-word' }}>{valueText(attr, value, attrsById)}</Typography>;
-  }
+  );
 }

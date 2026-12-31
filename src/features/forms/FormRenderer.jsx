@@ -17,6 +17,8 @@ import { computeVisibility } from './conditions';
 import { emptyRow, fieldMeta } from './validate';
 import { fmtBytes } from './format';
 import ValueView from './ValueView';
+import SubtableRows, { shouldCollapse } from './SubtableRows';
+import { useDevice } from '../../hooks/useDevice';
 
 // 12 欄格線；容器寬度小於 480px（手機或預覽的手機模式）時每個欄位滿版
 export const gridSx = {
@@ -91,6 +93,27 @@ function SubtableInput({ attr, attrsById, value = [], onChange, errors = {}, dis
   const rowsVal = Array.isArray(value) ? value : [];
   const setCell = (i, colId, v) => onChange(rowsVal.map((r, k) => (k === i ? { ...r, [colId]: v } : r)));
   const max = attr.config.validation?.maxRows;
+  const { isMobile } = useDevice();
+  const addBtn = !disabled && <Button size="small" startIcon={<Add />} sx={{ mt: 0.75 }} disabled={max != null && rowsVal.length >= max} onClick={() => onChange([...rowsVal, emptyRow(attr, attrsById)])}>新增一列</Button>;
+  // 欄位多或手機版：收合列（展開後編輯該列全部欄位）
+  if (cols.length && shouldCollapse(cols, isMobile)) {
+    const errorRows = rowsVal.map((_, i) => i).filter((i) => cols.some((c) => errors[`${attr.id}.${i}.${c.id}`]));
+    return (
+      <Box>
+        <SubtableRows cols={cols} rows={rowsVal} attrsById={attrsById} isNarrow={isMobile} label={attr.name} errorRows={errorRows}
+          onRemove={(i) => onChange(rowsVal.filter((_, k) => k !== i))}
+          renderInput={disabled ? null : (r, i, c) => (
+            <>
+              <Typography component="div" fontSize={13} fontWeight={600} sx={{ display: 'block', mb: 0.5 }}>{c.name}{c.config.required && <Box component="span" sx={{ color: 'error.main' }}> *</Box>}</Typography>
+              <FieldInput attr={c} meta={{ label: c.name, placeholder: c.config.placeholder, required: !!c.config.required }} value={r[c.id]} onChange={(v) => setCell(i, c.id, v)}
+                disabled={disabled} compact ariaLabel={`第 ${i + 1} 列 ${c.name}`} />
+              <FieldError>{errors[`${attr.id}.${i}.${c.id}`]}</FieldError>
+            </>
+          )} />
+        {addBtn}
+      </Box>
+    );
+  }
   if (!cols.length) return <Box sx={{ border: '1.5px dashed', borderColor: 'divider', borderRadius: 1.5, p: 2, textAlign: 'center' }}><Typography fontSize={13} color="text.disabled">子表格還沒有欄位，請在右側「共用屬性」加入欄位</Typography></Box>;
   return (
     <Box>
@@ -121,7 +144,7 @@ function SubtableInput({ attr, attrsById, value = [], onChange, errors = {}, dis
           </TableBody>
         </Table>
       </TableContainer>
-      {!disabled && <Button size="small" startIcon={<Add />} sx={{ mt: 0.75 }} disabled={max != null && rowsVal.length >= max} onClick={() => onChange([...rowsVal, emptyRow(attr, attrsById)])}>新增一列</Button>}
+      {addBtn}
     </Box>
   );
 }

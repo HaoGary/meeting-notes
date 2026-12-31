@@ -8,6 +8,9 @@ const VIEWER = { id: 'xiaohua', password: 'Demo1234' };
 // 前置：林怡君 2 次圖轉向量、Gary 1 次生圖（今天）
 const seed = async (page) => {
   await expect(page.getByRole('heading', { name: '會議紀錄' }).or(page.getByRole('heading', { name: 'AI 使用歷程' })).first()).toBeVisible();
+  // 等頁首點數載入（預覽資料第一次寫入完成），避免覆蓋下面寫入的前置資料
+  await expect(page.getByRole('button', { name: /^AI 點數 / })).toBeVisible();
+  await page.waitForLoadState('networkidle');
   await page.evaluate((k) => {
     const db = JSON.parse(localStorage.getItem(k)); const now = Date.now();
     db.aiUsage = [{ userId: 'u2', at: now - 60e3 }, { userId: 'u2', at: now - 120e3 }];
@@ -27,17 +30,19 @@ test('管理員：每人用量彙總、依使用者查詢、顯示美金成本',
   await page.getByRole('combobox', { name: '工具篩選' }).click(); await page.getByRole('option', { name: '圖轉向量' }).click();
   await expect(rows(page)).toHaveCount(2);
   await expect(rows(page).first()).toContainText('林怡君');
-  await expect(rows(page).first()).toContainText('NT$0.36'); // 0.01 × 32.6 × 1.1
-  await expect(rows(page).first()).toContainText('US$0.01');
+  await expect(rows(page).first()).toContainText('0.36'); // 0.01 × 32.6 × 1.1；單位在欄位名稱
+  await expect(rows(page).first()).not.toContainText('NT$');
+  await expect(page.getByRole('table', { name: '使用紀錄' }).getByRole('columnheader', { name: '扣點（NT$）' })).toBeVisible();
+  await expect(page.getByRole('table', { name: '使用紀錄' }).getByRole('columnheader', { name: '美金成本（US$）' })).toBeVisible();
   await page.getByRole('button', { name: '清除條件' }).click();
   const sum = page.getByRole('table', { name: '每人用量' });
-  await expect(sum.getByRole('row', { name: /林怡君/ })).toContainText('NT$0.72');
-  await expect(sum.getByRole('row', { name: /Gary Chen/ })).toContainText('NT$1.20');
+  await expect(sum.getByRole('row', { name: /林怡君/ })).toContainText('0.72');
+  await expect(sum.getByRole('row', { name: /Gary Chen/ })).toContainText('1.20');
   // 點彙總列 → 只看那位使用者
   await sum.getByRole('row', { name: /林怡君/ }).click();
   await expect(page.getByRole('combobox', { name: '使用者篩選' })).toHaveText('林怡君');
   await expect(rows(page)).toHaveCount(2);
-  await expect(page.getByTestId('usage-stats')).toContainText('NT$0.72');
+  await expect(page.getByTestId('usage-stats')).toContainText('0.72');
   errors.assertNone();
 });
 
@@ -50,7 +55,7 @@ test('一般使用者：只看得到自己的紀錄，沒有使用者篩選與�
   await expect(page.getByRole('combobox', { name: '使用者篩選' })).toHaveCount(0);
   await expect(page.getByRole('table', { name: '每人用量' })).toHaveCount(0);
   await expect(page.getByRole('columnheader', { name: '美金成本' })).toHaveCount(0);
-  await expect(page.getByTestId('usage-stats')).toContainText('NT$0.72');
+  await expect(page.getByTestId('usage-stats')).toContainText('0.72');
   errors.assertNone();
 });
 

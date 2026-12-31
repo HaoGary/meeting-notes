@@ -207,7 +207,7 @@ export default function AccountsPage({ api, currentUser, canSetRole, canWallet =
     return (
       <Button size="small" color="inherit" onClick={() => setWalletUser(u)} aria-label={`${u.name} 的 AI 點數 ${fmtTwd(w?.balance)}，加值或調整`}
         sx={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600, fontSize: 13.5, px: 1, minWidth: 0, color: low ? 'warning.dark' : 'text.primary' }}>
-        {w ? fmtTwd(w.balance) : '—'}
+        {w ? Number(w.balance).toLocaleString('zh-TW', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—'}
       </Button>
     );
   };
@@ -249,7 +249,7 @@ export default function AccountsPage({ api, currentUser, canSetRole, canWallet =
                     <Typography fontSize={12.5} color="text.disabled">登入狀態</Typography><Box>{statusCell(u)}</Box>
                     <Typography fontSize={12.5} color="text.disabled">最後登入</Typography><Typography fontSize={13.5} color="text.secondary">{u.lastLoginAt ? fmtRel(u.lastLoginAt) : '尚未登入'}</Typography>
                     <Typography fontSize={12.5} color="text.disabled">帳號</Typography><Box>{activeCell(u)}</Box>
-                    {wallets && <><Typography fontSize={12.5} color="text.disabled">AI 點數</Typography><Box sx={{ ml: -1 }}>{walletCell(u)}</Box></>}
+                    {wallets && <><Typography fontSize={12.5} color="text.disabled">AI 點數（NT$）</Typography><Box sx={{ ml: -1 }}>{walletCell(u)}</Box></>}
                   </Box>
                 </Box>
               ))}
@@ -265,7 +265,7 @@ export default function AccountsPage({ api, currentUser, canSetRole, canWallet =
                   <TableCell sx={{ width: 210 }}>登入狀態</TableCell>
                   <TableCell sx={{ width: 190 }}>最後登入</TableCell>
                   <TableCell sx={{ width: 120 }}>帳號</TableCell>
-                  {wallets && <TableCell sx={{ width: 130, whiteSpace: 'nowrap' }}>AI 點數</TableCell>}
+                  {wallets && <TableCell sx={{ width: 140, whiteSpace: 'nowrap' }}>AI 點數（NT$）</TableCell>}
                   <TableCell sx={{ width: 72 }} />
                 </TableRow>
               </TableHead>
