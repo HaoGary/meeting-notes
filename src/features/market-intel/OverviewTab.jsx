@@ -110,7 +110,6 @@ export default function OverviewTab({ api, topic, canManage }) {
           <Typography fontSize={13.5} color="text.secondary" textAlign="center" py={4} px={2}>{Object.values(f).some(Boolean) ? '沒有符合篩選條件的情報。' : '這段期間沒有情報。'}</Typography>
         ) : items.map((i) => <ItemRow key={i.id} item={i} open={!!open[i.id]} onToggle={() => setOpen((o) => ({ ...o, [i.id]: !o[i.id] }))} canManage={canManage} onHide={hide} />)}
       </Box>
-      <Typography fontSize={11.5} color="text.hint">事實摘自來源的標題與摘要；標示「AI 推論」的內容由 AI 依來源推論。相同事件與轉載已合併，只有單一來源的情報標示「未確認」，重要性最高為「中」。</Typography>
     </Stack>
   );
 }
