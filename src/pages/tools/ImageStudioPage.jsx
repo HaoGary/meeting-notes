@@ -272,8 +272,6 @@ export default function ImageStudioPage({ api, currentUserId }) {
   const refreshQuota = () => { if (api.imageStudio.limits) api.imageStudio.limits().then(setQuota).catch(() => {}); };
   useEffect(refreshQuota, [api]);
   const budget = budgetStatus(quota);
-  const [resAnchor, setResAnchor] = useState(null); // 進階資源設定（預設收合）
-  const [charRefPick, setCharRefPick] = useState(null); // 角色圖帶入張數；未選時用設定預設（1＝只帶基準圖）
   const [similar, setSimilar] = useState(null); // 相同參數已有成果：{ items, opts }
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [upBusy, setUpBusy] = useState(false);
@@ -293,7 +291,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
   const useChar = mode === 'character' && charSel?.id ? charSel : null;
   const charAvail = useChar ? Math.min(3, (useChar.baseImageId ? 1 : 0) + (useChar.refs?.length || 0)) : 0;
   const refCap = Math.min(model.maxRefs, cfg?.maxRefs ?? model.maxRefs); // 參考圖上限（含角色圖、姿勢圖）：模型上限與資源設定取小
-  const charRefs = useChar ? Math.max(1, Math.min(charAvail, charRefPick ?? cfg?.defaults?.refs ?? 1, cfg?.maxRefs ?? 3)) : 0; // 預設只帶基準圖
+  const charRefs = useChar ? Math.max(1, Math.min(charAvail, cfg?.defaults?.refs ?? 1, cfg?.maxRefs ?? 3)) : 0; // 預設只帶基準圖
   const effLocks = useChar ? { ...DEFAULT_LOCKS, ...(lockOv || useChar.locks), ...Object.fromEntries(tempUnlock.map((k) => [k, false])) } : null;
   // 參考圖：角色圖在前、姿勢圖固定最後一張（超過上限時先減角色圖，不會把姿勢圖擠掉）
   const readyRefs = refs.filter((r) => r.url).slice(0, Math.max(0, refCap - charRefs - (pose?.url ? 1 : 0)));
@@ -849,32 +847,6 @@ export default function ImageStudioPage({ api, currentUserId }) {
       <IconButton size="small" aria-label={alt === '參考姿勢圖' ? '移除姿勢圖' : '移除參考圖'} onClick={onRemove} disabled={generating} sx={{ position: 'absolute', top: 1, right: 1, bgcolor: 'rgba(255,255,255,.9)', p: 0.125, '&:hover': { bgcolor: '#fff' } }}><CloseIcon sx={{ fontSize: 14 }} /></IconButton>
     </Box>
   );
-  // 進階資源設定（預設收合）：角色圖帶入張數、參考圖數量、目前用量與上限
-  const fmtUse = (x) => (x.usd ? `US$${x.used.toFixed(2)}／${x.limit.toFixed(2)}` : `${x.used}／${x.limit} 張`);
-  const resPopover = cfg && (
-    <Popover open={!!resAnchor} anchorEl={resAnchor} onClose={() => setResAnchor(null)} anchorOrigin={{ vertical: 'top', horizontal: 'left' }} transformOrigin={{ vertical: 'bottom', horizontal: 'left' }}
-      slotProps={{ paper: { role: 'dialog', 'aria-label': '進階資源設定', sx: { p: 2, width: 340, maxWidth: 'calc(100vw - 24px)', borderRadius: 2, mt: -1 } } }}>
-      <Stack gap={1.5}>
-        <Stack direction="row" alignItems="center"><Typography fontSize={14} fontWeight={700} sx={{ flex: 1 }}>進階資源設定</Typography>
-          {quota?.canConfigure && <Button size="small" startIcon={<TuneOutlined />} onClick={() => { setResAnchor(null); setSettingsOpen(true); }}>管理設定</Button>}</Stack>
-        {mode === 'character' && useChar && charAvail > 1 && (
-          <Box>
-            <Typography fontSize={12.5} color="text.secondary" mb={0.75}>角色圖帶入張數（基準圖優先，其次依視角挑選設定圖）</Typography>
-            <Segmented label="角色圖帶入張數" fullWidth value={String(charRefs)} onChange={(v) => setCharRefPick(Number(v))}
-              options={Array.from({ length: Math.min(charAvail, cfg.maxRefs) }, (_, i) => [String(i + 1), `${i + 1} 張`])} />
-          </Box>
-        )}
-        <Box component="dl" m={0} data-testid="is-quota" sx={{ fontSize: 13, '& > div': { display: 'flex', justifyContent: 'space-between', py: 0.5 }, '& > div + div': { borderTop: 1, borderColor: 'divider' } }}>
-          {mode === 'character' && <div><Box component="dt" color="text.secondary">參考圖</Box><Box component="dd" m={0}>{refTotal} 張（建議 {cfg.recommendRefs} 張內，上限 {refCap} 張）</Box></div>}
-          {budget.items.filter((x) => x.scope === 'user' || quota?.canConfigure).map((x) => (
-            <div key={x.scope + x.key}><Box component="dt" color="text.secondary">{x.label}</Box>
-              <Box component="dd" m={0} sx={{ color: x.ratio >= 1 ? 'error.main' : x.ratio >= (cfg.warnRatio ?? 0.8) ? 'warning.dark' : 'text.primary', fontWeight: 500 }}>{fmtUse(x)}</Box></div>
-          ))}
-        </Box>
-        <Typography fontSize={12} color="text.secondary">預估金額依各服務官方預估或管理員設定的單價；實際金額以帳單為準。</Typography>
-      </Stack>
-    </Popover>
-  );
   const chCount = ['action', 'expression', 'view', 'framing', 'scene'].filter((k) => ch[k]).length + (ch.custom.trim() ? 1 : 0);
   const chPopover = (
     <Popover open={!!chAnchor} anchorEl={chAnchor} onClose={() => setChAnchor(null)} anchorOrigin={{ vertical: 'top', horizontal: 'left' }} transformOrigin={{ vertical: 'bottom', horizontal: 'left' }}
@@ -977,10 +949,6 @@ export default function ImageStudioPage({ api, currentUserId }) {
                 hint={`預設草稿 1K 快速預覽；滿意後再選高解析度，或在成果用「放大」（不重新生成）。${tierOf(eff[k]) ? `${TIER_LABEL[tierOf(eff[k])]}：${TIER_HINT[tierOf(eff[k])]}` : ''}`} />
               : <ChipSelect key={k} label={p.label} value={eff[k]} onChange={(v) => setParams({ ...params, [k]: v })} options={p.options} disabled={generating} />))}
             <ChipSelect label="生成數量" value={String(n)} onChange={(v) => setCount(Number(v))} options={counts.map((c) => [String(c), `${c} 張`])} disabled={generating} />
-            {cfg && (
-              <Button size="small" disableFocusRipple onClick={(e) => setResAnchor(e.currentTarget)} aria-haspopup="dialog" aria-expanded={!!resAnchor} endIcon={<ArrowDropDownIcon sx={{ fontSize: '20px !important' }} />}
-                sx={{ ...pillSx(!budget.warn), flexShrink: 0, pr: 1, '& .MuiButton-endIcon': { ml: 0.25 }, ...(budget.warn ? { color: budget.blocked ? 'error.main' : 'warning.dark' } : {}) }}>資源</Button>
-            )}
             {mode === 'character' ? (
               <>
                 <Button size="small" disableFocusRipple onClick={(e) => setChAnchor(e.currentTarget)} disabled={generating} aria-haspopup="dialog" aria-expanded={!!chAnchor} endIcon={<ArrowDropDownIcon sx={{ fontSize: '20px !important' }} />}
@@ -1374,7 +1342,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
       <Box sx={{ flex: '1 0 auto', px: { xs: 1.5, sm: 2, md: 3 }, pb: { xs: 2, md: 3 }, display: 'grid', gap: 2.5, gridTemplateColumns: { xs: '1fr', lg: showDetail ? 'minmax(0, 1fr) 400px' : '1fr' }, alignItems: 'start' }}>
         <Stack gap={2} sx={{ minWidth: 0, alignSelf: 'stretch' }}>
           <Box sx={{ flex: 1 }}>{wall}</Box>
-          {composer}{chPopover}{resPopover}
+          {composer}{chPopover}
         </Stack>
         {isLg && showDetail && detail}
       </Box>

@@ -36,12 +36,8 @@ test('預設 1 張、草稿 1K；生成前顯示張數、解析度與預估；�
   await expect(page.getByRole('option')).toHaveText(['1 張', '2 張', '4 張']);
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('is-estimate')).toHaveText('1 張・草稿 1K・預估 NT$1.20');
-  // 進階資源設定預設收合
-  await expect(page.getByRole('dialog', { name: '進階資源設定' })).toHaveCount(0);
-  await page.getByRole('button', { name: '資源', exact: true }).click();
-  const res = page.getByRole('dialog', { name: '進階資源設定' });
-  await expect(res.getByTestId('is-quota')).toContainText('個人今日張數');
-  await expect(res.getByTestId('is-quota')).not.toContainText('預算'); // 金額上限預設不設定
+  // 「資源」用量面板已移除
+  await expect(page.getByRole('button', { name: '資源', exact: true })).toHaveCount(0);
   await page.keyboard.press('Escape');
   // 連點三下：只建立一筆
   const btn = page.getByRole('button', { name: /^生成/ });
@@ -167,8 +163,6 @@ test('API 異常：生圖失敗時顯示原因、紀錄為失敗且金額 0、�
   await expect(page.getByText('Gemini 錯誤（測試）').first()).toBeVisible({ timeout: 10_000 });
   const rows = await genUsage(page);
   expect(rows.map((u) => [u.status, u.usd])).toEqual([['failed', 0]]);
-  await page.getByRole('button', { name: '資源', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: '進階資源設定' }).getByTestId('is-quota')).toContainText('0／30 張');
 });
 
 test('參考圖：完全相同的圖不重複加入；超過建議張數提示可能增加費用；角色預設只帶 1 張', async ({ page }) => {
@@ -191,10 +185,7 @@ test('參考圖：完全相同的圖不重複加入；超過建議張數提示�
 test('資源設定：非系統管理者看不到「資源設定」', async ({ page }) => {
   await login(page, 'image-studio', YIJUN);
   await expect(page.getByRole('heading', { name: 'AI 圖像工作室' })).toBeVisible();
-  await expect(page.getByRole('button', { name: '資源', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '資源設定' })).toHaveCount(0);
-  await page.getByRole('button', { name: '資源', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: '進階資源設定' }).getByRole('button', { name: '管理設定' })).toHaveCount(0);
 });
 
 test('資源設定：系統管理者修改後立即套用（可選張數、預設解析度）；不合法的值伺服器拒絕', async ({ page }) => {

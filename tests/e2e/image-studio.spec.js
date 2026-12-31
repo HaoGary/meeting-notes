@@ -167,7 +167,8 @@ test('AI 圖像工作室：生圖與去背會記入平台費用（Higgsfield 依
   await expect(hf).toHaveCount(1);
   await expect(hf).toContainText('Higgsfield');
   await expect(hf).toContainText('kling-image/v4.0/text-to-image/series');
-  await expect(hf).toContainText('0.252');
+  await hf.getByRole('button', { name: /^展開明細/ }).click(); // 原幣金額在展開明細
+  await expect(table.getByText('USD 0.252')).toBeVisible();
   await expect(async () => {
     await page.getByRole('combobox', { name: 'AI 模型' }).click();
     await page.getByRole('option', { name: 'Recraft Remove Background' }).click({ timeout: 1000 });
@@ -199,7 +200,8 @@ test('AI 圖像工作室：Nano Banana 3（Gemini）同步生成，可選背景�
   }).toPass();
   const row = page.locator('table tr', { hasText: 'AI 圖像工作室生圖' });
   await expect(row).toContainText('Google Gemini API');
-  await expect(row).toContainText('0.10');
+  await row.getByRole('button', { name: /^展開明細/ }).click(); // 原幣金額在展開明細
+  await expect(page.locator('table').getByText(/USD 0\.10/)).toBeVisible();
   errors.assertNone();
 });
 
