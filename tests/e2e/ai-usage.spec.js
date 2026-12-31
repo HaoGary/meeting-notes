@@ -1,0 +1,63 @@
+// AI 使用歷程（預覽模式：mockAiUsage 規則同 migration 20270110090000_ai_usage_history.sql）
+import { test, expect } from '@playwright/test';
+import { login, trackErrors } from './helpers';
+
+const DB_KEY = 'meeting-notes-preview-db-v6';
+const YIJUN = { id: 'yijun', password: 'Demo1234' };
+const VIEWER = { id: 'xiaohua', password: 'Demo1234' };
+// 前置：林怡君 2 次圖轉向量、Gary 1 次生圖（今天）
+const seed = async (page) => {
+  await expect(page.getByRole('heading', { name: '會議紀錄' }).or(page.getByRole('heading', { name: 'AI 使用歷程' })).first()).toBeVisible();
+  await page.evaluate((k) => {
+    const db = JSON.parse(localStorage.getItem(k)); const now = Date.now();
+    db.aiUsage = [{ userId: 'u2', at: now - 60e3 }, { userId: 'u2', at: now - 120e3 }];
+    db.imageStudioUsage = [{ kind: 'generate', provider: 'google', model: 'google/gemini-nano-banana-3', images: 1, usd: 0.0336, status: 'completed', at: now - 30e3, userId: 'u1' }];
+    localStorage.setItem(k, JSON.stringify(db));
+  }, DB_KEY);
+  await page.reload();
+};
+const rows = (page) => page.getByRole('table', { name: '使用紀錄' }).locator('tbody tr');
+
+test('管理員：每人用量彙總、依使用者查詢、顯示美金成本', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page);
+  await seed(page);
+  await page.locator('[aria-label="主選單"]').getByText('AI 使用歷程').click();
+  await expect(page.getByRole('heading', { name: 'AI 使用歷程' })).toBeVisible();
+  await page.getByRole('combobox', { name: '工具篩選' }).click(); await page.getByRole('option', { name: '圖轉向量' }).click();
+  await expect(rows(page)).toHaveCount(2);
+  await expect(rows(page).first()).toContainText('林怡君');
+  await expect(rows(page).first()).toContainText('NT$0.36'); // 0.01 × 32.6 × 1.1
+  await expect(rows(page).first()).toContainText('US$0.01');
+  await page.getByRole('button', { name: '清除條件' }).click();
+  const sum = page.getByRole('table', { name: '每人用量' });
+  await expect(sum.getByRole('row', { name: /林怡君/ })).toContainText('NT$0.72');
+  await expect(sum.getByRole('row', { name: /Gary Chen/ })).toContainText('NT$1.20');
+  // 點彙總列 → 只看那位使用者
+  await sum.getByRole('row', { name: /林怡君/ }).click();
+  await expect(page.getByRole('combobox', { name: '使用者篩選' })).toHaveText('林怡君');
+  await expect(rows(page)).toHaveCount(2);
+  await expect(page.getByTestId('usage-stats')).toContainText('NT$0.72');
+  errors.assertNone();
+});
+
+test('一般使用者：只看得到自己的紀錄，沒有使用者篩選與美金成本；沒有 AI 權限看不到選單', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, '', YIJUN);
+  await seed(page);
+  await page.locator('[aria-label="主選單"]').getByText('AI 使用歷程').click();
+  await expect(rows(page)).toHaveCount(2);
+  await expect(page.getByRole('combobox', { name: '使用者篩選' })).toHaveCount(0);
+  await expect(page.getByRole('table', { name: '每人用量' })).toHaveCount(0);
+  await expect(page.getByRole('columnheader', { name: '美金成本' })).toHaveCount(0);
+  await expect(page.getByTestId('usage-stats')).toContainText('NT$0.72');
+  errors.assertNone();
+});
+
+test('沒有 AI 工具權限：選單沒有入口，直接開網址顯示無權限', async ({ page }) => {
+  await login(page, '', VIEWER);
+  await expect(page.getByRole('heading', { name: '會議紀錄' })).toBeVisible();
+  await expect(page.locator('[aria-label="主選單"]').getByText('AI 使用歷程')).toHaveCount(0);
+  await page.goto('./#ai-usage');
+  await expect(page.getByText(/沒有.*權限|無權限/).first()).toBeVisible();
+});

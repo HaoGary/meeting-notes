@@ -14,6 +14,7 @@ import { devFlags } from './devFlags';
 import { createFormsApi } from './mockForms';
 import { createCostsApi } from './mockCosts';
 import { createWalletApi } from './mockWallet';
+import { createAiUsageApi } from './mockAiUsage';
 import { createCompetitorApi } from './mockCompetitor';
 import { createMarketApi } from './mockMarket';
 import { createNotionSyncApi } from './mockNotionSync';
@@ -226,6 +227,7 @@ export function createApi(getToken, { onUnauthorized } = {}) {
   });
   return {
     wallet: walletApi,
+    aiUsage: createAiUsageApi({ getDb: () => db, me: () => me(), delay, ApiError, can: (u, key) => permsOf(u).has(key) }),
     // 目前登入者與其權限（前端只用來決定顯示，真正的檢查都在後端）
     async me() {
       await delay(120);

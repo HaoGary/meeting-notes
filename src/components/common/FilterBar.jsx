@@ -14,7 +14,7 @@ export default function FilterBar({ search, filters = [], activeCount = 0, actio
     return (
       <Stack direction="row" flexWrap="wrap" gap={1.25} alignItems="center" sx={{ p: 1.5 }}>
         {search && <Box sx={{ flex: '1 1 220px', maxWidth: { lg: 340 }, minWidth: 0 }}>{search}</Box>}
-        {filters.map((f, i) => <Box key={i} sx={{ flex: { xs: '1 1 140px', lg: 'none' }, minWidth: 140 }}>{f}</Box>)}
+        {filters.map((f, i) => <Box key={f?.key ?? i} sx={{ flex: { xs: '1 1 140px', lg: 'none' }, minWidth: 140 }}>{f}</Box>)}
         {action && <Box sx={{ flex: 'none', ml: 'auto' }}>{action}</Box>}
       </Stack>
     );
@@ -35,7 +35,7 @@ export default function FilterBar({ search, filters = [], activeCount = 0, actio
       </Stack>
       {filters.length > 0 && (
         <Collapse in={open} unmountOnExit>
-          <Stack gap={1.25}>{filters.map((f, i) => <Box key={i}>{f}</Box>)}</Stack>
+          <Stack gap={1.25}>{filters.map((f, i) => <Box key={f?.key ?? i}>{f}</Box>)}</Stack>
         </Collapse>
       )}
       {action && <Box sx={{ '& > .MuiButton-root': { width: '100%' } }}>{action}</Box>}

@@ -30,6 +30,7 @@ const AccountSettingsPage = lazy(loadAccountSettings);
 const VectorizePage = lazy(() => import('./pages/tools/VectorizePage'));
 const PixelFixPage = lazy(() => import('./pages/tools/PixelFixPage'));
 const ImageStudioPage = lazy(() => import('./pages/tools/ImageStudioPage'));
+const AiUsagePage = lazy(() => import('./pages/ai/AiUsagePage'));
 const ConvertPage = lazy(() => import('./pages/tools/ConvertPage'));
 const NotionSyncPage = lazy(() => import('./pages/tools/NotionSyncPage'));
 const CostsPage = lazy(() => import('./pages/admin/CostsPage'));
@@ -382,6 +383,9 @@ export default function App() {
       {route.page === 'competitor' && (features.aiCompetitor && can('ai.competitor_view')
         ? <CompetitorProjectsPage key={currentUser.id + reloadKey} api={api} canManage={can('ai.competitor_manage')} onOpen={(id) => navigate({ page: 'competitor-project', id })} />
         : noAccess('檢視競品分析', features.aiCompetitor ? null : '競品分析將在資料庫與 Worker 建立完成後開放。'))}
+      {route.page === 'ai-usage' && ((can('ai.usage_view') || can('tools.vectorize_ai') || can('ai.image_studio') || can('ai.competitor_manage') || can('system.permissions'))
+        ? <AiUsagePage key={currentUser.id} api={api} users={users} />
+        : noAccess('使用 AI 工具'))}
       {route.page === 'competitor-project' && (features.aiCompetitor && can('ai.competitor_view')
         ? <CompetitorProjectPage key={`${currentUser.id}-${route.id}-${reloadKey}`} api={api} projectId={route.id} tab={route.tab} canManage={can('ai.competitor_manage')}
             onTab={(tab) => setRoute({ page: 'competitor-project', id: route.id, tab: tab === 'overview' ? null : tab })} onBack={() => navigate({ page: 'competitor' })} />

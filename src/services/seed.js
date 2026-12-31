@@ -16,6 +16,7 @@ export const PERMISSIONS = [
   { key: 'ai.competitor_view', group: 'AI工具', label: '檢視競品分析', desc: '查看分析專案、擷取頁面與分析報告' },
   { key: 'ai.competitor_manage', group: 'AI工具', label: '建立與執行競品分析', desc: '建立專案、啟動網站擷取與 AI 分析（會產生 OpenAI 費用）' },
   { key: 'ai.competitor_budget', group: 'AI工具', label: '設定 AI 分析預算', desc: '新增或修改分析專案時設定 AI 分析預算上限；沒有此權限時套用系統預設預算' },
+  { key: 'ai.usage_view', group: 'AI工具', label: '檢視 AI 使用歷程', desc: '查看所有人的 AI 工具使用紀錄與扣點，並依使用者查詢' },
   { key: 'ai.wallet_topup', group: 'AI工具', label: '管理 AI 點數', desc: '為使用者加值或調整 AI 點數、查看所有人的點數紀錄' },
   { key: 'ai.image_studio', group: 'AI工具', label: '使用 AI 圖像工作室', desc: '生成圖片、去背、拆圖層、角色庫與專案分享（會產生 AI 費用）' },
   { key: 'tools.vectorize_ai', group: '文件工具', label: 'AI 圖片向量化', desc: '使用 Recraft AI 轉換圖片（圖片會上傳到 Recraft，按次計費，有每日上限）' },

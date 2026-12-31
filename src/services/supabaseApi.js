@@ -630,6 +630,14 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
       async saveSettings({ markup, lowBalance }) { return rpc('wallet_settings_save', { p_markup: markup, p_low_balance: lowBalance }); },
     },
 
+    // ── AI 使用歷程（RPC 見 migration 20270110090000_ai_usage_history.sql） ──
+    aiUsage: {
+      async history({ userId = null, tool = null, from = null, to = null, limit = 50, offset = 0 } = {}) {
+        return rpc('ai_usage_history', { p_user: userId, p_tool: tool, p_from: from, p_to: to, p_limit: limit, p_offset: offset });
+      },
+      async summary({ from = null, to = null } = {}) { return rpc('ai_usage_summary', { p_from: from, p_to: to }); },
+    },
+
     // ── AI 圖片向量化（Recraft，經 Edge Function vectorize-ai） ──
     vectorizeAi: {
       async quota() { return rpc('ai_vectorize_quota'); },
