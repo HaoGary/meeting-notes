@@ -199,6 +199,65 @@ export function createSupabaseStore({ url, key }) {
       async resolveThreats(ids) { ok(await sb.from('ti_threats').update({ resolved_at: new Date().toISOString() }).in('id', ids), 'ti resolve'); },
     },
 
+    // ── 市場情報新聞收集（mi_*，見 src/intel/news.js） ──
+    intel: {
+      enqueueDue: () => rpc('mi_worker_enqueue_due', {}),
+      claim: (worker) => rpc('mi_worker_claim', { p_worker: worker }),
+      touch: (id) => rpc('mi_worker_touch', { p_id: id }).catch(() => {}),
+      finish: (id, status, p) => rpc('mi_worker_finish', { p_id: id, p_status: status, p }),
+      usage: () => rpc('mi_worker_usage', {}),
+      cleanup: () => rpc('mi_worker_cleanup', {}),
+      async topic(id) { return ok(await sb.from('mi_topics').select('*').eq('id', id).maybeSingle(), 'mi_topics'); },
+      async industryNames(codes) {
+        if (!codes?.length) return [];
+        const rows = ok(await sb.from('mk_industries').select('code, name').in('code', codes), 'mk_industries');
+        return codes.map((c) => rows.find((r) => r.code === c)?.name).filter(Boolean);
+      },
+      async saveQueryTerms(id, v) { ok(await sb.from('mi_topics').update({ query_terms: v }).eq('id', id), 'mi_topics query_terms'); },
+      async lastDoneAt(topicId) { const r = ok(await sb.from('mi_runs').select('finished_at').eq('topic_id', topicId).eq('status', 'done').order('finished_at', { ascending: false }).limit(1), 'mi_runs last'); return r[0]?.finished_at || null; },
+      // 寫入文章並關聯到主題；回傳 { fresh: 待分析的文章, added: 這次新關聯數, duplicates }
+      async upsertArticles(topicId, list) {
+        const cols = 'id, url, domain, title, snippet, lang, published_at, content_hash, first_seen';
+        const byUrl = list.length ? ok(await sb.from('mi_articles').select(cols).in('url', list.map((a) => a.url)), 'mi_articles url') : [];
+        const byHash = list.length ? ok(await sb.from('mi_articles').select(cols).in('content_hash', [...new Set(list.map((a) => a.content_hash))]), 'mi_articles hash') : [];
+        const known = new Map(); for (const a of [...byHash, ...byUrl]) { known.set(`u:${a.url}`, a); if (!known.has(`h:${a.content_hash}`)) known.set(`h:${a.content_hash}`, a); }
+        const insert = []; const pick = []; let duplicates = 0; const seenHash = new Set();
+        for (const a of list) {
+          const hit = known.get(`u:${a.url}`) || known.get(`h:${a.content_hash}`);
+          if (seenHash.has(a.content_hash)) { duplicates++; continue; }
+          seenHash.add(a.content_hash);
+          if (hit) { if (hit.url !== a.url) duplicates++; pick.push(hit); continue; }
+          insert.push({ url: a.url, domain: a.domain, title: a.title, snippet: a.snippet, lang: a.lang, published_at: a.published_at, content_hash: a.content_hash, source: a.source });
+        }
+        if (insert.length) pick.push(...ok(await withRetry(() => sb.from('mi_articles').upsert(insert, { onConflict: 'url' }).select(cols)), 'mi_articles insert'));
+        const links = !pick.length ? [] : ok(await withRetry(() => sb.from('mi_topic_articles').upsert(pick.map((a) => ({ topic_id: topicId, article_id: a.id })), { onConflict: 'topic_id,article_id', ignoreDuplicates: true }).select('article_id')), 'mi_topic_articles');
+        // 待分析：這次新關聯的，加上之前留到下次（或分析失敗）的文章
+        const pending = ok(await sb.from('mi_topic_articles').select('article_id').eq('topic_id', topicId).eq('status', 'new').order('added_at').limit(100), 'mi_topic_articles pending');
+        const ids = pending.map((p) => p.article_id);
+        const arts = ids.length ? ok(await sb.from('mi_articles').select(cols).in('id', ids), 'mi_articles pending') : [];
+        const byId = new Map(arts.map((a) => [a.id, a]));
+        return { fresh: ids.map((id) => byId.get(id)).filter(Boolean), added: links.length, duplicates };
+      },
+      async recentItems(topicId, n) {
+        const items = ok(await sb.from('mi_items').select('id, title, category, region, ai_impact, article_ids, last_seen').eq('topic_id', topicId).eq('hidden', false).order('last_seen', { ascending: false, nullsFirst: false }).limit(n), 'mi_items recent');
+        const ids = [...new Set(items.flatMap((i) => i.article_ids))];
+        const arts = ids.length ? ok(await sb.from('mi_articles').select('id, domain, published_at, first_seen').in('id', ids), 'mi_articles of items') : [];
+        const byId = new Map(arts.map((a) => [a.id, a]));
+        return items.map((i) => ({ ...i, articles: i.article_ids.map((id) => byId.get(id)).filter(Boolean) }));
+      },
+      async saveAnalysis(topicId, { newItems, updates, irrelevant }) {
+        const link = async (articleIds, patch) => { if (articleIds.length) ok(await sb.from('mi_topic_articles').update(patch).eq('topic_id', topicId).in('article_id', articleIds), 'mi_topic_articles update'); };
+        if (newItems.length) {
+          const rows = ok(await withRetry(() => sb.from('mi_items').insert(newItems.map((x) => x.row)).select('id')), 'mi_items insert');
+          for (let i = 0; i < rows.length; i++) await link(newItems[i].articleIds, { status: 'relevant', item_id: rows[i].id });
+        }
+        for (const u of updates) {
+          ok(await sb.from('mi_items').update({ ...u.patch, updated_at: new Date().toISOString() }).eq('id', u.id), 'mi_items update');
+          await link(u.articleIds, { status: 'relevant', item_id: u.id });
+        }
+        await link(irrelevant, { status: 'irrelevant' });
+      },
+    },
     // ── 市場數據同步（mk_*，見 src/market.js） ──
     market: {
       enqueueDue: () => rpc('mk_worker_enqueue_due', {}),

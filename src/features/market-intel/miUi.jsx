@@ -1,0 +1,46 @@
+// 市場情報中心共用版面：區塊、可展開列、核心結論（最多 3 點）
+import { Box, ButtonBase, CircularProgress, Collapse, Stack, Typography } from '@mui/material';
+import KeyboardArrowDown from '@mui/icons-material/KeyboardArrowDown';
+
+export const tone = (v) => (v == null ? 'text.secondary' : v > 0 ? 'success.main' : v < 0 ? 'error.main' : 'text.secondary');
+export const Panel = ({ title, hint, children, action }) => (
+  <Box component="section" aria-label={title} sx={{ bgcolor: 'background.paper', borderRadius: 2, border: 1, borderColor: 'divider', overflow: 'hidden' }}>
+    <Stack direction="row" alignItems="center" gap={1} sx={{ px: 2, pt: 1.75, pb: hint ? 0.25 : 1 }}>
+      <Typography fontWeight={650} fontSize={15} flex={1}>{title}</Typography>{action}
+    </Stack>
+    {hint && <Typography fontSize={12} color="text.hint" sx={{ px: 2, pb: 1 }}>{hint}</Typography>}
+    {children}
+  </Box>
+);
+// 可展開的一列：名稱、主要數值、變化；展開顯示圖表
+export function Row({ id, open, onToggle, name, sub, value, delta, deltaLabel, children }) {
+  return (
+    <Box sx={{ borderTop: 1, borderColor: 'divider' }}>
+      <ButtonBase onClick={onToggle} aria-expanded={open} aria-controls={`${id}-detail`} sx={{ width: '100%', textAlign: 'left', px: 2, py: 1.25, display: 'flex', gap: 1.5, alignItems: 'center', '&:hover': { bgcolor: 'action.hover' } }}>
+        <Box flex={1} minWidth={0}>
+          <Typography fontSize={14} fontWeight={600} noWrap>{name}</Typography>
+          {sub && <Typography fontSize={12} color="text.hint" noWrap>{sub}</Typography>}
+        </Box>
+        <Box textAlign="right">
+          <Typography fontSize={14} fontWeight={600} sx={{ fontVariantNumeric: 'tabular-nums' }}>{value}</Typography>
+          <Typography fontSize={12} sx={{ color: tone(delta), fontVariantNumeric: 'tabular-nums' }}>{deltaLabel}</Typography>
+        </Box>
+        <KeyboardArrowDown fontSize="small" sx={{ color: 'text.hint', transition: 'transform .2s', transform: open ? 'rotate(180deg)' : 'none' }} />
+      </ButtonBase>
+      <Collapse in={open} unmountOnExit id={`${id}-detail`}><Box sx={{ px: 2, pb: 1.5 }}>{children}</Box></Collapse>
+    </Box>
+  );
+}
+
+
+export function Conclusions({ loading, items, empty, note }) {
+  return (
+    <Box component="section" aria-label="核心結論" sx={{ bgcolor: 'primary.light', borderRadius: 2, px: 2, py: 1.5 }}>
+      <Typography fontSize={13} fontWeight={650} color="primary.dark" mb={0.5}>核心結論</Typography>
+      {loading ? <CircularProgress size={16} /> : items.length ? (
+        <Box component="ol" sx={{ m: 0, pl: 2.5, '& li': { fontSize: 14, lineHeight: 1.7 } }}>{items.slice(0, 3).map((c) => <li key={typeof c === 'string' ? c : c.key}>{typeof c === 'string' ? c : c.node}</li>)}</Box>
+      ) : <Typography fontSize={14} color="text.secondary">{empty}</Typography>}
+      {note && <Typography fontSize={11.5} color="text.hint" mt={0.5}>{note}</Typography>}
+    </Box>
+  );
+}

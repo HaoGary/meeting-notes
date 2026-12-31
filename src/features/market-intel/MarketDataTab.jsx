@@ -3,42 +3,12 @@
 // - 期間比較：與前一個同長度期間對照（虛線）
 // - 列表只顯示重點數值，點選展開圖表與來源
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { Alert, Box, Button, ButtonBase, Chip, CircularProgress, Collapse, FormControlLabel, Stack, Switch, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
-import KeyboardArrowDown from '@mui/icons-material/KeyboardArrowDown';
+import { Alert, Box, Button, Chip, CircularProgress, FormControlLabel, Stack, Switch, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import SyncIcon from '@mui/icons-material/Sync';
 import LineChart from './LineChart';
+import { Panel, Row, Conclusions } from './miUi';
 import { PERIODS, change, digitsOf, fmtNum, fmtPct, fmtRevenue, previousRange, rangeOf, topMoves } from './intel';
 import { fmtTpe } from '../../utils/format';
-
-const tone = (v) => (v == null ? 'text.secondary' : v > 0 ? 'success.main' : v < 0 ? 'error.main' : 'text.secondary');
-const Panel = ({ title, hint, children, action }) => (
-  <Box component="section" aria-label={title} sx={{ bgcolor: 'background.paper', borderRadius: 2, border: 1, borderColor: 'divider', overflow: 'hidden' }}>
-    <Stack direction="row" alignItems="center" gap={1} sx={{ px: 2, pt: 1.75, pb: hint ? 0.25 : 1 }}>
-      <Typography fontWeight={650} fontSize={15} flex={1}>{title}</Typography>{action}
-    </Stack>
-    {hint && <Typography fontSize={12} color="text.hint" sx={{ px: 2, pb: 1 }}>{hint}</Typography>}
-    {children}
-  </Box>
-);
-// 可展開的一列：名稱、主要數值、變化；展開顯示圖表
-function Row({ id, open, onToggle, name, sub, value, delta, deltaLabel, children }) {
-  return (
-    <Box sx={{ borderTop: 1, borderColor: 'divider' }}>
-      <ButtonBase onClick={onToggle} aria-expanded={open} aria-controls={`${id}-detail`} sx={{ width: '100%', textAlign: 'left', px: 2, py: 1.25, display: 'flex', gap: 1.5, alignItems: 'center', '&:hover': { bgcolor: 'action.hover' } }}>
-        <Box flex={1} minWidth={0}>
-          <Typography fontSize={14} fontWeight={600} noWrap>{name}</Typography>
-          {sub && <Typography fontSize={12} color="text.hint" noWrap>{sub}</Typography>}
-        </Box>
-        <Box textAlign="right">
-          <Typography fontSize={14} fontWeight={600} sx={{ fontVariantNumeric: 'tabular-nums' }}>{value}</Typography>
-          <Typography fontSize={12} sx={{ color: tone(delta), fontVariantNumeric: 'tabular-nums' }}>{deltaLabel}</Typography>
-        </Box>
-        <KeyboardArrowDown fontSize="small" sx={{ color: 'text.hint', transition: 'transform .2s', transform: open ? 'rotate(180deg)' : 'none' }} />
-      </ButtonBase>
-      <Collapse in={open} unmountOnExit id={`${id}-detail`}><Box sx={{ px: 2, pb: 1.5 }}>{children}</Box></Collapse>
-    </Box>
-  );
-}
 
 export default function MarketDataTab({ api, topic, canManage, industryName = {} }) {
   const [period, setPeriod] = useState('3m');
@@ -94,13 +64,7 @@ export default function MarketDataTab({ api, topic, canManage, industryName = {}
   const nothing = !keys.length && !companies.length && !topic.industries.length;
   return (
     <Stack gap={2}>
-      <Box component="section" aria-label="核心結論" sx={{ bgcolor: 'primary.light', borderRadius: 2, px: 2, py: 1.5 }}>
-        <Typography fontSize={13} fontWeight={650} color="primary.dark" mb={0.5}>核心結論</Typography>
-        {!series ? <CircularProgress size={16} /> : conclusions.length ? (
-          <Box component="ol" sx={{ m: 0, pl: 2.5, '& li': { fontSize: 14, lineHeight: 1.7 } }}>{conclusions.map((c) => <li key={c}>{c}</li>)}</Box>
-        ) : <Typography fontSize={14} color="text.secondary">{nothing ? '這個主題還沒有選擇指標、上市公司或產業，請編輯追蹤主題。' : '資料不足，尚無法比較期間變化。'}</Typography>}
-        <Typography fontSize={11.5} color="text.hint" mt={0.5}>依實際數值計算的期間變化，不含預測。</Typography>
-      </Box>
+      <Conclusions loading={!series} items={conclusions} empty={nothing ? '這個主題還沒有選擇指標、上市公司或產業，請編輯追蹤主題。' : '資料不足，尚無法比較期間變化。'} note="依實際數值計算的期間變化，不含預測。" />
 
       <Stack direction="row" alignItems="center" gap={1.5} flexWrap="wrap">
         <ToggleButtonGroup exclusive size="small" value={period} onChange={(_, x) => x && setPeriod(x)} aria-label="期間">

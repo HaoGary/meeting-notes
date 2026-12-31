@@ -1,6 +1,7 @@
-// 預覽模式：AI 市場情報中心（第 1 階段）
+// 預覽模式：AI 市場情報中心（第 1、2 階段）
 // - 追蹤主題 CRUD 規則同 migration 20270116100000_market_intel.sql（每人 10 個、清單去重限長、只能改自己的；管理者可改全部）
 // - 指標數值為「預覽模式示範資料（非真實數值）」：以固定公式產生，畫面標示來源，正式環境由 FinMind／TWSE 同步
+// - 新聞情報：管理者按「立即更新」時產生示範情報（標題前加【示範】、來源為 example.com），正式環境由 Worker 搜尋與 AI 分析
 import { MOCK_INDUSTRIES } from './mockCompetitor';
 
 const DAY = 864e5;
@@ -19,7 +20,7 @@ const iso = (t) => new Date(t).toISOString().slice(0, 10);
 const LIST = (v, max, len) => [...new Map((Array.isArray(v) ? v : []).map((x) => String(x).trim().slice(0, len)).filter(Boolean).map((x) => [x.toLowerCase(), x])).values()].slice(0, max);
 
 export function createIntelApi({ getDb, persist, me, delay, ApiError, can, userName }) {
-  const store = () => { const db = getDb(); if (!db.intel) { db.intel = { topics: [], runs: [] }; persist(); } return db.intel; };
+  const store = () => { const db = getDb(); if (!db.intel) { db.intel = { topics: [], runs: [] }; persist(); } if (!db.intel.items) { db.intel.items = []; db.intel.collect = []; db.intel.settings = { dailySearchCap: 40, monthlyCostCap: 15, retentionDays: 180 }; } return db.intel; };
   const guard = async (perm = 'market.view') => { const u = await me(); if (!can(u, perm) && !can(u, 'market.manage')) throw new ApiError(403, '沒有「檢視市場情報」權限', { code: 'FORBIDDEN' }); return u; };
   const json = (t, u) => ({ ...structuredClone(t), mine: t.owner === u.id, ownerName: userName(t.owner) });
   const today = () => Date.parse(`${iso(Date.now())}T00:00:00Z`);
@@ -49,7 +50,7 @@ export function createIntelApi({ getDb, persist, me, delay, ApiError, can, userN
       const u = await guard(); await delay(80); const s = store(); const t = s.topics.find((x) => x.id === id);
       if (!t) throw new ApiError(404, '找不到追蹤主題');
       if (t.owner !== u.id && !can(u, 'market.manage')) throw new ApiError(403, '只能刪除自己的追蹤主題', { code: 'FORBIDDEN' });
-      s.topics = s.topics.filter((x) => x.id !== id); persist(); return { ok: true };
+      s.topics = s.topics.filter((x) => x.id !== id); if (s.items) { s.items = s.items.filter((x) => x.topicId !== id); s.collect = s.collect.filter((x) => x.topicId !== id); } persist(); return { ok: true };
     },
     async indicators() {
       await guard(); await delay(60); const t = today() - DAY;
@@ -86,5 +87,71 @@ export function createIntelApi({ getDb, persist, me, delay, ApiError, can, userN
       s.runs.push({ dataset: 'fx_commodity', status: 'done', rows: 0, createdAt: Date.now(), finishedAt: Date.now(), warning: '預覽模式不連線 FinMind／TWSE' }); persist();
       return { queued: ['fx_commodity', 'twse_revenue'], preview: true };
     },
+    // ── 第 2 階段：新聞情報 ──
+    async items(topicId, { days = 30, region = null, importance = null, category = null, hidden = false } = {}) {
+      const u = await guard(); await delay(80); topicOf(u, topicId); const since = iso(Date.now() - days * DAY);
+      return store().items.filter((i) => i.topicId === topicId && !!i.hidden === (hidden && can(u, 'market.manage')) && i.lastSeen >= since && (!region || i.region === region) && (!importance || i.importance === importance) && (!category || i.category === category))
+        .sort((a, b) => ({ high: 0, medium: 1, low: 2 })[a.importance] - ({ high: 0, medium: 1, low: 2 })[b.importance] || b.lastSeen.localeCompare(a.lastSeen)).map((i) => structuredClone(i));
+    },
+    async trends(topicId, weeks = 26) {
+      const u = await guard(); await delay(80); topicOf(u, topicId);
+      const monday = (t) => { const d = new Date(t); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); };
+      const from = iso(monday(Date.now()) - (weeks - 1) * 7 * DAY); const agg = new Map();
+      for (const i of store().items.filter((x) => x.topicId === topicId && !x.hidden && x.firstSeen >= from)) {
+        const k = `${iso(monday(Date.parse(i.firstSeen)))}|${i.category}`; const g = agg.get(k) || { week: k.split('|')[0], category: i.category, items: 0, high: 0 }; g.items++; if (i.importance === 'high') g.high++; agg.set(k, g);
+      }
+      const runs = store().collect.filter((r) => r.topicId === topicId && r.status === 'done');
+      return { from, firstRunAt: runs.length ? Math.min(...runs.map((r) => r.historyFrom || r.finishedAt)) : null, runs: runs.length, weeks: [...agg.values()] };
+    },
+    async collectStatus(topicId) {
+      const u = await guard(); await delay(60); topicOf(u, topicId); const s = store(); const today = iso(Date.now());
+      const mine = s.collect.filter((r) => r.topicId === topicId);
+      return { canManage: can(u, 'market.manage'), pending: false, preview: true, runs: mine.slice(-10).reverse(),
+        usage: { ...s.settings, searchesToday: s.collect.filter((r) => iso(r.createdAt) === today).reduce((n, r) => n + r.searches, 0), costMonth: 0 } };
+    },
+    async requestCollect(topicId) {
+      const u = await guard('market.manage'); await delay(300); const t = topicOf(u, topicId); const s = store();
+      const fresh = demoItems(t, s.items.some((i) => i.topicId === topicId));
+      s.items.push(...fresh);
+      s.collect.push({ id: `mr${Date.now()}`, topicId, status: 'done', trigger: 'manual', searches: 6, found: fresh.length * 2, newArticles: fresh.length * 2, analyzed: fresh.length * 2, itemsNew: fresh.length, itemsUpdated: 0,
+        note: '預覽模式：示範情報（非真實新聞）', createdAt: Date.now(), finishedAt: Date.now(), historyFrom: Date.now() - 20 * 7 * DAY });
+      persist(); return { id: 'preview', preview: true };
+    },
+    async wakeCollect() { return null; },
+    async hideItem(id, hidden = true) { await guard('market.manage'); await delay(60); const i = store().items.find((x) => x.id === id); if (!i) throw new ApiError(404, '找不到情報'); i.hidden = !!hidden; persist(); return { ok: true }; },
+    async saveSettings(v) {
+      await guard('market.manage'); await delay(80); const s = store();
+      const n = { dailySearchCap: Number(v.dailySearchCap), monthlyCostCap: Number(v.monthlyCostCap), retentionDays: Number(v.retentionDays) };
+      if (!(n.dailySearchCap >= 0 && n.dailySearchCap <= 1000) || !(n.monthlyCostCap >= 0 && n.monthlyCostCap <= 1000) || !(n.retentionDays >= 30 && n.retentionDays <= 1095)) throw new ApiError(422, '上限需介於：每日搜尋 0–1000 次、每月費用 US$0–1000、保留 30–1095 天', { code: 'BAD_SETTINGS' });
+      Object.assign(s.settings, n); persist(); return { ...s.settings, searchesToday: 0, costMonth: 0 };
+    },
   };
+  function topicOf(u, id) { const t = store().topics.find((x) => x.id === id); if (!t || !(t.owner === u.id || t.shared || can(u, 'market.manage'))) throw new ApiError(404, '找不到追蹤主題', { code: 'NOT_FOUND' }); return t; }
+}
+
+// 示範情報：第一次產生 20 週的歷史（讓趨勢分頁可預覽），之後每次 2 則新的
+const DEMO_VARIANTS = ['早鳥優惠', '會員回饋', '聯名方案', '限時折扣', '新會員禮', '團購方案', '分期零利率'];
+const DEMO_TEMPLATES = [
+  ['competitor', '{t} 推出{v}搶市', '{t} 宣布推出{v}。', 'high', 'risk', 2],
+  ['price', '{t} 調整部分商品價格', '{t} 公告自下月起調整部分商品售價。', 'medium', 'risk', 1],
+  ['demand', '{t} 相關搜尋與詢問增加', '多家媒體報導 {t} 相關詢問增加。', 'medium', 'opportunity', 2],
+  ['policy', '主管機關公布 {t} 相關新規', '主管機關公布與 {t} 有關的管理規定草案。', 'high', 'mixed', 1],
+  ['product', '{t} 新品上市', '{t} 推出新產品線。', 'low', 'neutral', 1],
+  ['macro', '匯率變動影響 {t} 成本', '報導指出匯率變動影響 {t} 進口成本。', 'medium', 'risk', 2],
+];
+function demoItems(t, hasHistory) {
+  const terms = [...t.brands, ...t.products, ...t.keywords]; const term = terms[0] || t.name;
+  const now = Date.now(); const out = [];
+  const add = (k, ageDays) => {
+    const [category, title0, fact0, level, stance, domains] = DEMO_TEMPLATES[k % DEMO_TEMPLATES.length]; const v = DEMO_VARIANTS[Math.floor(k / DEMO_TEMPLATES.length) % DEMO_VARIANTS.length];
+    const title = title0.replace('{v}', v); const fact = fact0.replace('{v}', v); const date = iso(now - ageDays * DAY); const name = terms[k % Math.max(1, terms.length)] || term;
+    const importance = domains >= 2 ? level : level === 'high' ? 'medium' : level === 'medium' ? 'low' : 'low';
+    out.push({ id: `mi${Math.random().toString(36).slice(2, 10)}`, topicId: t.id, title: `【示範】${title.replace('{t}', name)}`, category, region: t.regions[k % t.regions.length] || 'TW',
+      fact: fact.replace('{t}', name), why: `與「${t.name}」的${['價格', '需求', '競爭'][k % 3]}直接相關。`, impact: '可能影響比價顧客的選擇。', opportunity: stance === 'opportunity' || stance === 'mixed' ? '可搶先推出對應方案。' : '',
+      risk: stance === 'risk' || stance === 'mixed' ? '顧客可能轉向其他業者。' : '', action: '檢視自家方案與價格並評估是否跟進。', gap: domains < 2 ? '目前只有單一來源報導' : '', importance, stance, domains,
+      confirmed: domains >= 2, firstSeen: date, lastSeen: date, hidden: false, model: 'preview', updatedAt: now,
+      sources: Array.from({ length: domains }, (_, j) => ({ title: `示範報導 ${j + 1}：${title.replace('{t}', name)}`, url: `https://example.com/demo/${k}-${j}`, domain: 'example.com', date })) });
+  };
+  if (!hasHistory) { for (let w = 0; w < 20; w++) for (let n = 0; n < (w < 4 ? 3 : 1); n++) add(w * 3 + n, w * 7 + n * 2 + 1); } else { add(Math.floor(now / 1e3) % 6, 0); add((Math.floor(now / 1e3) + 1) % 6, 0); }
+  return out;
 }

@@ -95,6 +95,11 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
     return res.data;
   };
   const rpc = (name, args) => run(sb.rpc(name, args));
+  // 市場情報第 2 階段的 RPC：資料庫尚未更新時給明確提示
+  const miRpc = (name, args) => rpc(name, args).catch((e) => {
+    if (/Could not find the function|PGRST202|schema cache/i.test(`${e.message} ${e.code || ''}`)) throw new ApiError(503, '資料庫尚未更新：請先在 SQL Editor 執行 20270117090000_market_intel_news.sql', { code: 'DB_OUTDATED' });
+    throw e;
+  });
 
 
   // Edge Function：accounts
@@ -433,6 +438,15 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
       industryOptions: () => rpc('mk_industry_list'),
       syncStatus: () => rpc('mi_sync_status'),
       requestSync: () => rpc('mi_request_sync'),
+      // 第 2 階段：新聞情報（migration 20270117090000_market_intel_news.sql）
+      items: (topicId, { days = 30, region = null, importance = null, category = null, hidden = false } = {}) => miRpc('mi_items_list', { p_topic: topicId, p_days: days, p_region: region || null, p_importance: importance || null, p_category: category || null, p_hidden: hidden }),
+      trends: (topicId, weeks = 26) => miRpc('mi_trends', { p_topic: topicId, p_weeks: weeks }),
+      collectStatus: (topicId) => miRpc('mi_collect_status', { p_topic: topicId }),
+      // 排入佇列後喚醒 Worker（沒有設定喚醒方式時留在佇列，由下一次排程執行）
+      requestCollect: async (topicId) => { const r = await miRpc('mi_request_collect', { p_topic: topicId }); await sb.functions.invoke('competitor-dispatch', { body: { source: 'market' } }).catch(() => {}); return r; },
+      wakeCollect: () => sb.functions.invoke('competitor-dispatch', { body: { source: 'market' } }).catch(() => {}),
+      hideItem: (id, hidden = true) => miRpc('mi_item_hide', { p_id: id, p_hidden: hidden }),
+      saveSettings: (v) => miRpc('mi_settings_save', { p: v }),
     },
     competitor: (() => {
       const ASSETS = 'competitor-assets';

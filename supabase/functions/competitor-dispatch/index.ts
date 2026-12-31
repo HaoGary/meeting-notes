@@ -1,5 +1,6 @@
 // 競品分析：喚醒 Worker（啟動一次 Google Cloud Run Job 執行）
 // POST /functions/v1/competitor-dispatch   （前端在建立擷取／分析／PDF 任務後呼叫，或任務等待過久時重試）
+// body { source: 'market' }：市場情報手動更新（檢查 mi_runs 佇列、需要「檢視市場情報」權限）；其他沿用競品分析
 //
 // - 需要登入且有「檢視競品分析」權限（以使用者身分呼叫 ca_config 檢查）
 // - 佇列沒有任務、已有 Worker 正在執行、或 60 秒內已啟動過 → 不重複啟動
@@ -60,14 +61,17 @@ Deno.serve(async (req) => {
     const auth = req.headers.get('Authorization') || '';
     if (!auth) return json(401, { error: { message: '請先登入', code: 'NOT_LOGGED_IN' } });
     // 以使用者身分檢查權限（ca_config 需要「檢視競品分析」）
+    const body = await req.json().catch(() => ({}));
+    const market = body?.source === 'market';
+    const queue = market ? 'mi_runs' : 'ca_jobs';
     const user = createClient(SUPABASE_URL, PUBLISHABLE_KEY, { ...opts, global: { headers: { Authorization: auth } } });
-    const { error: permErr } = await user.rpc('ca_config');
+    const { error: permErr } = await user.rpc(market ? 'mi_sync_status' : 'ca_config');
     if (permErr) return json(permErr.code === 'PT401' ? 401 : 403, { error: { message: permErr.message, code: permErr.hint || 'FORBIDDEN' } });
 
-    const { count: queued } = await admin.from('ca_jobs').select('id', { count: 'exact', head: true }).eq('status', 'queued');
+    const { count: queued } = await admin.from(queue).select('id', { count: 'exact', head: true }).eq('status', 'queued');
     if (!queued) return json(200, { started: false, reason: 'no_jobs' });
     const fresh = new Date(Date.now() - RUNNING_FRESH_MS).toISOString();
-    const { count: running } = await admin.from('ca_jobs').select('id', { count: 'exact', head: true }).eq('status', 'running').gte('heartbeat_at', fresh);
+    const { count: running } = await admin.from(queue).select('id', { count: 'exact', head: true }).eq('status', 'running').gte('heartbeat_at', fresh);
     if (running) return json(200, { started: false, reason: 'worker_running' });
 
     const { data: last } = await admin.from('app_settings').select('value').eq('key', 'ca_dispatch').maybeSingle();

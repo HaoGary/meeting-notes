@@ -5,6 +5,7 @@
 //   OPENAI_API_KEY（選填；AI 分析在 Phase 5 啟用）
 //   CONCURRENCY（同時處理的網站數，預設 2）、MAX_RUNTIME_MIN（預設 50）
 //   MK_SYNC（市場數據同步，預設開啟；設 0 關閉）
+//   MI_COLLECT（市場情報新聞收集，預設開啟；設 0 關閉；需要 TAVILY_API_KEY 或 SERPER_API_KEY，分析需要 OPENAI_API_KEY）
 import os from 'node:os';
 import { chromium } from 'playwright';
 import { createSupabaseStore } from './store.js';
@@ -13,8 +14,11 @@ import { crawlSite } from './crawl.js';
 import { runCleanup } from './cleanup.js';
 import { processAnalyzeJob, runTestMode } from './analyze.js';
 import { runMarketSync } from './market.js';
+import { runMarketIntel } from './intel/news.js';
+import { loadPricing } from './agents/pricing.js';
+import { sdkCallModel } from './agents/runtime.js';
 
-export const VERSION = '0.53.0';
+export const VERSION = '0.54.0';
 process.env.CA_WORKER_VERSION = VERSION; // 跨網站 Agent 快取：版本不同就重新分析
 const AGENTS_READY = true; // Phase 5.4 測試通過（2026-12-02）：有 OPENAI_API_KEY 就回報 AI 可用
 
@@ -77,11 +81,13 @@ async function main() {
   try {
     const deadline = Date.now() + (Number(env.MAX_RUNTIME_MIN) || 50) * 60_000;
     // 市場數據同步與競品任務並行（同步只用網路與資料庫，不用瀏覽器）；同步失敗不影響競品任務
-    const [n, m] = await Promise.all([
+    const [n, m, k] = await Promise.all([
       runWorker({ store, browser, guard: createNetGuard(), models: info.models, concurrency: Number(env.CONCURRENCY) || 2, deadline, workerId }),
       env.MK_SYNC === '0' ? 0 : runMarketSync({ db: store.market, deadline, workerId, log }).catch((e) => { log('[market] 錯誤', e.message); return 0; }),
+      env.MI_COLLECT === '0' ? 0 : runMarketIntel({ db: store.intel, deadline, workerId, log, model: info.models.fast, pricing: loadPricing(), callModel: sdkCallModel,
+        keys: { tavily: env.TAVILY_API_KEY || '', serper: env.SERPER_API_KEY || '', openai: env.OPENAI_API_KEY || '' } }).catch((e) => { log('[intel] 錯誤', e.message); return 0; }),
     ]);
-    log(`[worker] 完成 ${n} 個任務、${m} 個市場資料同步，結束`);
+    log(`[worker] 完成 ${n} 個任務、${m} 個市場資料同步、${k} 個市場情報收集，結束`);
   } finally {
     clearInterval(beat);
     await browser.close().catch(() => {});

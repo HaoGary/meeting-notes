@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { change, previousRange, rangeOf, suggestIndicators, topMoves, fmtPct, fmtRevenue, average } from '../../src/features/market-intel/intel';
+import { change, previousRange, rangeOf, suggestIndicators, topMoves, fmtPct, fmtRevenue, average, topItems, trendRows } from '../../src/features/market-intel/intel';
 
 describe('市場情報：數值計算', () => {
   it('期間變化：第一筆與最後一筆；資料不足回傳 null', () => {
@@ -26,5 +26,33 @@ describe('市場情報：數值計算', () => {
   it('格式：增減率帶正負號、月營收千元轉億元', () => {
     expect(fmtPct(3.21)).toBe('+3.2%'); expect(fmtPct(-1)).toBe('-1.0%'); expect(fmtPct(null)).toBe('—');
     expect(fmtRevenue(3000000)).toBe('30 億');
+  });
+});
+
+describe('市場情報：新聞情報（程式計算）', () => {
+  it('核心結論：只取中高重要性，高優先、日期新的優先，最多 3 則', () => {
+    const l = [{ id: 1, importance: 'low', lastSeen: '2026-12-31' }, { id: 2, importance: 'medium', lastSeen: '2026-12-30' }, { id: 3, importance: 'high', lastSeen: '2026-12-01' },
+      { id: 4, importance: 'medium', lastSeen: '2026-12-31' }, { id: 5, importance: 'high', lastSeen: '2026-12-20' }];
+    expect(topItems(l).map((x) => x.id)).toEqual([5, 3, 4]);
+  });
+  it('趨勢：收集不滿 8 週不判斷方向；之後近 4 週與基準期（每 4 週）比較', () => {
+    const now = Date.parse('2027-01-01T00:00:00Z'); // 週五；本週一 2026-12-28
+    const wk = (n) => new Date(Date.parse('2026-12-28T00:00:00Z') - n * 7 * 864e5).toISOString().slice(0, 10);
+    const weeks = [
+      ...[0, 1, 2, 3].map((n) => ({ week: wk(n), category: 'price', items: 2, high: n === 0 ? 1 : 0 })), // 近 4 週 8 則
+      ...[4, 5, 6, 7, 8, 9, 10, 11].map((n) => ({ week: wk(n), category: 'price', items: 1, high: 0 })), // 基準每週 1 則 → 每 4 週 4 則
+      ...[4, 5, 6, 7].map((n) => ({ week: wk(n), category: 'policy', items: 1, high: 0 })), // 近 4 週 0 則、基準 4/8 週 → 每 4 週 2 則
+      { week: wk(1), category: 'tech', items: 2, high: 0 },
+    ];
+    const short = trendRows({ weeks, from: wk(25), firstRunAt: Date.parse(wk(5)) }, now);
+    expect(short.enough).toBe(false); expect(short.history).toBe(6);
+    expect(short.rows.every((r) => r.direction === null)).toBe(true);
+    const t = trendRows({ weeks, from: wk(25), firstRunAt: Date.parse(wk(11)) }, now);
+    expect(t.enough).toBe(true); expect(t.weeks).toHaveLength(26);
+    const by = Object.fromEntries(t.rows.map((r) => [r.category, r]));
+    expect(by.price).toMatchObject({ current: 8, baseline: 4, direction: 'up', high: 1 });
+    expect(by.policy).toMatchObject({ current: 0, baseline: 2, direction: 'down' });
+    expect(by.tech).toMatchObject({ current: 2, baseline: 0, direction: 'new' });
+    expect(t.rows[0].category).toBe('price');
   });
 });

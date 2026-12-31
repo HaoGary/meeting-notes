@@ -268,6 +268,21 @@ unset TRIGGER_SECRET
 
 第一次同步可直接執行 `gcloud run jobs execute ca-worker --region=$REGION`（約 10–20 分鐘），完成後在 SQL Editor 查 `select dataset, status, rows, latest_month, warning, error from mk_sync_runs order by created_at desc;`。
 
+## 8. 市場情報新聞收集（0.54.0 起）
+
+AI 市場情報中心的「情報總覽」「產業趨勢」由 Worker 收集：每次啟動時排入到期的追蹤主題（每天的主題 20 小時、每週的主題 6.5 天一次），也可由管理者在頁面按「立即更新」（經 `competitor-dispatch` 喚醒 Worker）。
+
+- 金鑰沿用競品分析已設定的 Cloud Run Secret：`TAVILY_API_KEY`（新聞）、`SERPER_API_KEY`（主題勾選「Google 搜尋補充」時）、`OPENAI_API_KEY`（翻譯關鍵字與分析，fast 模型）。沒有設定的服務會略過並在更新紀錄說明。
+- 用量上限在頁面「用量上限」設定（預設每日搜尋 40 次、每月 US$15、文章保留 180 天）；超過時當天或當月不執行。每次收集的搜尋次數、Tavily 額度、tokens 與費用記錄在 `mi_runs`。
+- 設定 `MI_COLLECT=0` 可關閉收集。
+- 每天的主題需要 Worker 每天至少啟動一次；若只靠「7. 市場數據定期同步」（每月 2 次），可把排程改為每天：
+
+```bash
+gcloud scheduler jobs update http ca-market-sync --location=$REGION --schedule="17 7 * * *" --time-zone="Asia/Taipei"
+```
+
+查詢紀錄：`select t.name, r.status, r.searches, r.new_articles, r.items_new, r.cost_usd, r.note, r.error from mi_runs r join mi_topics t on t.id = r.topic_id order by r.created_at desc limit 20;`
+
 ## 分析結果呈現（0.9.0）
 
 - 後台分頁：總覽｜分析結果｜UI/UX 詳細｜功能流程詳細｜網站與截圖｜報告（舊網址 ~compare、~optimize 自動導向「分析結果」）
@@ -349,6 +364,7 @@ unset TRIGGER_SECRET
 - 0.13.0：頁面分類修正（搜尋欄不算表單、有「報名／立即訂購」按鈕為詳情頁、有分頁為列表；同標題詳情頁與 0 字頁標為略過）；P0 階段 B：未驗證項目與缺點分開、比較模式的建議改為必要欄位（我方現況、競品做法、差距、影響任務、驗證指標）並由程式計算優先順序、剔除假設語氣，PDF 建議附縮圖
 - 0.12.0：功能檢核表改為通用清單（20 項：站內搜尋、篩選與排序、商品／服務詳情、價格資訊、最新消息／公告、線上購買／預訂、線上付款、詢問／聯絡表單、優惠／促銷、會員登入／註冊、訂單／紀錄查詢、收藏／比較、即時客服／聊天、客服電話／門市資訊、常見問題、評價／口碑、保障／認證資訊、電子報／社群訂閱、App 下載、多語系），不再限定旅遊業；舊報告保留原本的項目名稱
 - 0.53.0：AI 市場情報中心第 1 階段：市場數據佇列新增 fx_commodity（FinMind 匯率、原油、黃金，每 20 小時）與 twse_revenue（TWSE 上市公司月營收與產業合計，每 3 天），寫入 mi_series；需執行 SQL 20270116100000_market_intel.sql，FINMIND_TOKEN 選填。
+- 0.54.0：AI 市場情報中心第 2 階段：新聞收集（Tavily 新聞、Serper 補充；台灣以外地區用 AI 翻譯的關鍵字並指定語言，翻譯存在主題上重複使用）、網址與轉載去重、排除關鍵字、只分析新文章（fast 模型，每次最多 40 則）；事實欄位的數字必須出現在來源、推論欄位不可有數字；重要性由程式計算（單一來源最多「中」）；每日搜尋與每月費用上限、保留期限清理。需執行 SQL 20270117090000_market_intel_news.sql
 - 「分析結果」與報告／PDF 同一順序：1 整體分析摘要 → 2 競品關鍵差異比較 → 3 各競品主要優勢與待改善 → 4 響應式、功能及流程重點發現 → 5 優先改善建議；PDF 附錄 A 網站概覽、B 評分理由與依據、C 完整功能檢核、D 資料不足與分析限制
 - AI 輸出精簡：摘要 1–3 句＋最多 3 個重點；矩陣 3–6 個有差異的面向、每格 20 字內；優劣各最多 3 條；建議 3–8 條、標題相同自動合併
 - 不重複：compare 結果記錄已引用的單站發現（cited），第 4 節不再列出

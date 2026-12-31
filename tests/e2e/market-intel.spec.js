@@ -24,8 +24,9 @@ test('追蹤主題：建立（產業、地區、品牌、指標建議、上市�
   await dlg.getByRole('button', { name: '儲存' }).click();
   await expect(page.getByText('已建立追蹤主題')).toBeVisible();
   await expect(page.getByRole('combobox', { name: '追蹤主題' })).toContainText('日本旅遊市場');
-  // 市場數據
-  await expect(page.getByRole('tab', { name: '市場數據' })).toHaveAttribute('aria-selected', 'true');
+  // 預設分頁為情報總覽；切到市場數據
+  await expect(page.getByRole('tab', { name: '情報總覽' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('tab', { name: '市場數據' }).click();
   const fx = page.getByRole('region', { name: '匯率與原物料' });
   await expect(fx.getByRole('button', { name: /日圓／新台幣/ })).toBeVisible();
   await expect(fx.getByRole('button', { name: /黃金/ })).toHaveCount(0); // 沒勾選的不顯示
@@ -56,6 +57,7 @@ test('追蹤主題：驗證、編輯、共用給同事（同事看得到但不�
   await dlg.getByRole('checkbox', { name: /與其他有市場情報權限的同事共用/ }).check();
   await dlg.getByRole('button', { name: '儲存' }).click();
   await expect(page.getByText('已建立追蹤主題')).toBeVisible();
+  await page.getByRole('tab', { name: '市場數據' }).click();
   await expect(page.getByText('這個主題還沒有選擇指標、上市公司或產業')).toBeVisible();
   await page.getByRole('button', { name: '主題操作' }).click(); await page.getByRole('menuitem', { name: '編輯' }).click();
   dlg = page.getByRole('dialog', { name: '編輯追蹤主題' });
@@ -87,7 +89,82 @@ test('手機版：不爆版、主題與分頁可操作', async ({ page }) => {
   const dlg = page.getByRole('dialog', { name: '新增追蹤主題' });
   await dlg.getByLabel('主題名稱').fill('半導體');
   await dlg.getByLabel('美元／新台幣').check(); await dlg.getByLabel('黃金').check();
+  await dlg.getByLabel('品牌及企業').fill('台積電'); await page.keyboard.press('Enter');
   await dlg.getByRole('button', { name: '儲存' }).click();
+  await page.getByRole('button', { name: '立即更新' }).click();
+  await expect(page.getByRole('region', { name: '情報列表' }).getByRole('button').first()).toBeVisible();
+  await page.getByRole('region', { name: '情報列表' }).getByRole('button').first().click();
+  await expect(page.getByText('發生什麼').first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.getByRole('tab', { name: '產業趨勢' }).click();
+  await expect(page.getByRole('region', { name: '類別熱度' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.getByRole('tab', { name: '市場數據' }).click();
   await expect(page.getByRole('region', { name: '匯率與原物料' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test('情報總覽與產業趨勢：立即更新、核心結論最多 3 則、事實與 AI 推論分開、未確認標示、篩選、標為不相關；同事只能檢視', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, 'market-intel');
+  await page.getByRole('button', { name: '新增追蹤主題' }).first().click();
+  const dlg = page.getByRole('dialog', { name: '新增追蹤主題' });
+  await dlg.getByLabel('主題名稱').fill('旅遊');
+  await dlg.getByLabel('品牌及企業').fill('雄獅'); await page.keyboard.press('Enter');
+  await dlg.getByRole('checkbox', { name: /與其他有市場情報權限的同事共用/ }).check();
+  await dlg.getByRole('button', { name: '儲存' }).click();
+  await expect(page.getByText('尚未收集，等待排程更新')).toBeVisible();
+  await expect(page.getByText('近 30 天沒有中高重要性的情報。')).toBeVisible();
+  // 用量上限
+  await page.getByRole('button', { name: '用量上限' }).click();
+  const st = page.getByRole('dialog', { name: '用量上限' });
+  await st.getByLabel('每日搜尋上限（次）').fill('5000'); await st.getByRole('button', { name: '儲存' }).click();
+  await expect(page.getByText(/上限需介於/)).toBeVisible();
+  await st.getByLabel('每日搜尋上限（次）').fill('30'); await st.getByRole('button', { name: '儲存' }).click();
+  await expect(page.getByText('今日 0/30 次', { exact: false })).toBeVisible();
+  // 更新
+  await page.getByRole('button', { name: '立即更新' }).click();
+  await expect(page.getByText(/新聞更新：.*新情報/)).toBeVisible();
+  const concl = page.getByRole('region', { name: '核心結論' }).locator('li');
+  await expect(concl.first()).toBeVisible();
+  expect(await concl.count()).toBeLessThanOrEqual(3);
+  const list = page.getByRole('region', { name: '情報列表' });
+  const first = list.getByRole('button', { name: /【示範】/ }).first();
+  await first.click();
+  await expect(list.getByText('事實・摘自來源').first()).toBeVisible();
+  await expect(list.getByText('AI 推論').first()).toBeVisible();
+  await expect(list.getByRole('link', { name: /示範報導/ }).first()).toHaveAttribute('rel', /noopener/);
+  // 篩選：重要性低 → 都是低；未確認標示
+  await page.getByRole('combobox', { name: '重要性' }).click(); await page.getByRole('option', { name: '低' }).click();
+  await expect(list.getByRole('img', { name: '重要性高' })).toHaveCount(0);
+  await expect(list.getByText('未確認').first()).toBeVisible();
+  await page.getByRole('combobox', { name: '重要性' }).click(); await page.getByRole('option', { name: '全部' }).click();
+  // 90 天 → 比 30 天多
+  const n30 = await list.getByRole('button', { name: /【示範】/ }).count();
+  await page.getByRole('button', { name: '90 天' }).click();
+  await expect.poll(() => list.getByRole('button', { name: /【示範】/ }).count()).toBeGreaterThan(n30);
+  // 標為不相關
+  const title = (await list.getByRole('button', { name: /【示範】/ }).first().innerText()).split('\n')[0];
+  await list.getByRole('button', { name: /【示範】/ }).first().click();
+  await list.getByRole('button', { name: '標為不相關' }).click();
+  await expect(page.getByText('已標為不相關，不再顯示')).toBeVisible();
+  const n90 = await list.getByRole('button', { name: /【示範】/ }).count();
+  expect(n90).toBeGreaterThan(0); expect(title.length).toBeGreaterThan(0);
+  // 產業趨勢：類別熱度、方向、展開近 4 週情報
+  await page.getByRole('tab', { name: '產業趨勢' }).click();
+  const heat = page.getByRole('region', { name: '類別熱度' });
+  await expect(heat).toBeVisible();
+  await expect(heat.getByText(/升溫|持平|新出現|降溫/).first()).toBeVisible();
+  await heat.getByRole('button').first().click();
+  await expect(heat.getByRole('button', { name: /【示範】/ }).first()).toBeVisible();
+  await expect(page.getByText('不等於市場需求', { exact: false })).toBeVisible();
+  // 會議管理者（只有檢視權限）：看得到共用主題的情報，沒有更新與上限設定
+  await page.getByRole('banner').getByText('Gary Chen').click(); await page.getByRole('menuitem', { name: '登出' }).click();
+  await login(page, 'market-intel', YIJUN);
+  await expect(page.getByRole('region', { name: '情報列表' }).getByRole('button', { name: /【示範】/ }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: '立即更新' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '用量上限' })).toHaveCount(0);
+  await page.getByRole('region', { name: '情報列表' }).getByRole('button', { name: /【示範】/ }).first().click();
+  await expect(page.getByRole('button', { name: '標為不相關' })).toHaveCount(0);
+  errors.assertNone();
 });
