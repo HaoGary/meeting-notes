@@ -10,6 +10,7 @@ import MenuOpen from '@mui/icons-material/MenuOpen';
 import CloseIcon from '@mui/icons-material/Close';
 import EventNoteOutlined from '@mui/icons-material/EventNoteOutlined';
 import HistoryOutlined from '@mui/icons-material/HistoryOutlined';
+import GppMaybeOutlined from '@mui/icons-material/GppMaybeOutlined';
 import KeyboardArrowDown from '@mui/icons-material/KeyboardArrowDown';
 import AdminPanelSettingsOutlined from '@mui/icons-material/AdminPanelSettingsOutlined';
 import TableViewOutlined from '@mui/icons-material/TableViewOutlined';
@@ -54,8 +55,9 @@ export const NAV = [
   { section: 'AI工具', items: [
     { key: 'competitor', label: '競品分析', icon: TravelExploreOutlined, perm: 'ai.competitor_view', match: ['competitor', 'competitor-project'], hidden: !features.aiCompetitor },
     { key: 'image-studio', label: 'AI 圖像工作室', icon: PaletteOutlined, perm: ['ai.image_studio', 'system.permissions'] }, // 「使用 AI 圖像工作室」或系統管理者
+    { key: 'fraud-check', label: '智慧防詐查詢', icon: GppMaybeOutlined, perm: 'tools.fraud_check' },
     // 有檢視權限看所有人；有任一 AI 工具權限的人看自己的紀錄
-    { key: 'ai-usage', label: 'AI 使用歷程', icon: HistoryOutlined, perm: ['ai.usage_view', 'tools.vectorize_ai', 'ai.image_studio', 'ai.competitor_manage', 'system.permissions'] },
+    { key: 'ai-usage', label: 'AI 使用歷程', icon: HistoryOutlined, perm: ['ai.usage_view', 'tools.vectorize_ai', 'ai.image_studio', 'ai.competitor_manage', 'tools.fraud_check', 'system.permissions'] },
   ] },
   { section: '系統設定', items: [
     { key: 'accounts', label: '帳號管理', icon: PeopleAltOutlined, perm: 'system.accounts' },

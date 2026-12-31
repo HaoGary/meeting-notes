@@ -16,7 +16,7 @@ import { useDevice } from '../../hooks/useDevice';
 import { fmtTwd, TOOL_LABEL } from '../../features/wallet/wallet';
 
 const STATUS = { completed: ['完成', 'success'], failed: ['失敗', 'error'], error: ['錯誤', 'error'], nsfw: ['內容不符規範', 'warning'], canceled: ['已取消', 'default'], in_progress: ['處理中', 'info'], queued: ['排隊中', 'info'] };
-const TOOLS = [['', '所有工具'], ['image_studio', 'AI 圖像工作室'], ['vectorize', '圖轉向量'], ['competitor', '競品分析']];
+const TOOLS = [['', '所有工具'], ['image_studio', 'AI 圖像工作室'], ['vectorize', '圖轉向量'], ['competitor', '競品分析'], ['fraud', '智慧防詐查詢']];
 const RANGES = [['month', '本月'], ['last-month', '上個月'], ['7d', '近 7 天'], ['30d', '近 30 天'], ['all', '全部期間'], ['custom', '自訂期間']];
 const tpe = (t = Date.now()) => new Date(t + 8 * 3600e3).toISOString().slice(0, 10);
 function rangeOf(key, custom) {
@@ -124,6 +124,7 @@ export default function AiUsagePage({ api, users = [] }) {
                   {!isMobile && <TableCell sx={tableHeadCellSx} align="right">圖像工作室</TableCell>}
                   {!isMobile && <TableCell sx={tableHeadCellSx} align="right">圖轉向量</TableCell>}
                   {!isMobile && <TableCell sx={tableHeadCellSx} align="right">競品分析</TableCell>}
+                  {!isMobile && <TableCell sx={tableHeadCellSx} align="right">防詐查詢</TableCell>}
                   <TableCell sx={tableHeadCellSx} align="right">扣點（NT$）</TableCell>
                   {!isMobile && <TableCell sx={tableHeadCellSx} align="right">美金成本（US$）</TableCell>}
                 </TableRow></TableHead>
@@ -138,6 +139,7 @@ export default function AiUsagePage({ api, users = [] }) {
                         {!isMobile && <TableCell align="right">{s.image_studio}</TableCell>}
                         {!isMobile && <TableCell align="right">{s.vectorize}</TableCell>}
                         {!isMobile && <TableCell align="right">{s.competitor}</TableCell>}
+                        {!isMobile && <TableCell align="right">{s.fraud ?? 0}</TableCell>}
                         <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>{twdNum(s.twd)}</TableCell>
                         {!isMobile && <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', color: 'text.secondary' }}>{usdNum(s.usd)}</TableCell>}
                       </TableRow>

@@ -631,6 +631,22 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
       async topupTotals() { const r = await rpc('wallet_topup_totals'); return { month: Number(r.month) || 0, all: Number(r.all) || 0, count: Number(r.count) || 0 }; },
     },
 
+    // ── 智慧防詐查詢（Edge Function fraud-check；RPC 見 migration 20270112090000_fraud_check.sql） ──
+    fraud: {
+      async lookup(number) {
+        const { data, error } = await sb.functions.invoke('fraud-check', { body: { number } });
+        if (!error) return data;
+        let res = null;
+        try { res = await error.context?.json(); } catch { /* 非 JSON 回應 */ }
+        const status = error.context?.status || 0; const er = res?.error || {};
+        if (status === 401) throw unauthorized(er.message, er.code);
+        throw new ApiError(status, er.message || (status ? '查詢失敗，請稍後再試' : '網路連線失敗，請稍後再試'), { code: er.code });
+      },
+      async report({ e164, kind, category = null, note = '' }) { return rpc('fraud_report_submit', { p_e164: e164, p_kind: kind, p_category: category, p_note: note }); },
+      async reviewList(status = 'pending') { return rpc('fraud_review_list', { p_status: status, p_limit: 100 }); },
+      async review(id, status, note = '') { return rpc('fraud_review_decide', { p_id: id, p_status: status, p_note: note }); },
+    },
+
     // ── 維修公告（RPC 見 migration 20270111090000_maintenance_notice.sql） ──
     maintenance: {
       async get() { return rpc('maintenance_notice'); },

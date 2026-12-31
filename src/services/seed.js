@@ -16,6 +16,8 @@ export const PERMISSIONS = [
   { key: 'ai.competitor_view', group: 'AI工具', label: '檢視競品分析', desc: '查看分析專案、擷取頁面與分析報告' },
   { key: 'ai.competitor_manage', group: 'AI工具', label: '建立與執行競品分析', desc: '建立專案、啟動網站擷取與 AI 分析（會產生 OpenAI 費用）' },
   { key: 'ai.competitor_budget', group: 'AI工具', label: '設定 AI 分析預算', desc: '新增或修改分析專案時設定 AI 分析預算上限；沒有此權限時套用系統預設預算' },
+  { key: 'tools.fraud_check', group: 'AI工具', label: '智慧防詐查詢', desc: '查詢電話號碼的公開涉詐資訊、通報可疑號碼、申訴錯誤紀錄（未快取的查詢會扣 AI 點數）' },
+  { key: 'tools.fraud_review', group: 'AI工具', label: '審核防詐通報', desc: '審核使用者的詐騙通報與錯誤紀錄申訴，只有通過的才計入風險評分' },
   { key: 'ai.usage_view', group: 'AI工具', label: '檢視 AI 使用歷程', desc: '查看所有人的 AI 工具使用紀錄與扣點，並依使用者查詢' },
   { key: 'ai.wallet_topup', group: 'AI工具', label: '管理 AI 點數', desc: '為使用者加值或調整 AI 點數、查看所有人的點數紀錄' },
   { key: 'ai.image_studio', group: 'AI工具', label: '使用 AI 圖像工作室', desc: '生成圖片、去背、拆圖層、角色庫與專案分享（會產生 AI 費用）' },
@@ -28,7 +30,7 @@ const ALL = PERMISSIONS.map((p) => p.key);
 export const SEED_ROLES = [
   { id: 'admin', name: '系統管理員', desc: '擁有所有權限，無法修改', locked: true, color: '#4f46e5', permissions: ALL },
   { id: 'manager', name: '會議管理者', desc: '可檢視與管理所有會議', color: '#0891b2',
-    permissions: ['meeting.view_all', 'meeting.create', 'meeting.edit_all', 'meeting.archive', 'meeting.share', 'meeting.delete_own', 'meeting.delete_all', 'forms.data_view', 'forms.data_edit', 'ai.image_studio'] },
+    permissions: ['meeting.view_all', 'meeting.create', 'meeting.edit_all', 'meeting.archive', 'meeting.share', 'meeting.delete_own', 'meeting.delete_all', 'forms.data_view', 'forms.data_edit', 'ai.image_studio', 'tools.fraud_check'] },
   { id: 'member', name: '一般成員', desc: '可建立會議，編輯受邀的會議', color: '#059669',
     permissions: ['meeting.create', 'meeting.archive', 'meeting.share', 'meeting.delete_own'] },
   { id: 'viewer', name: '唯讀成員', desc: '只能檢視受邀的會議', color: '#6b7280', permissions: [] },

@@ -57,7 +57,7 @@ export function usdToTwd(usd, w) {
 }
 
 export const KIND_LABEL = { topup: '加值', hold: '預扣', settle: '結算', release: '退回', adjust: '調整', expire: '到期失效' };
-export const TOOL_LABEL = { vectorize: '圖轉向量', image_studio: 'AI 圖像工作室', competitor: '競品分析' };
+export const TOOL_LABEL = { vectorize: '圖轉向量', image_studio: 'AI 圖像工作室', competitor: '競品分析', fraud: '智慧防詐查詢' };
 
 // 距離到期天數（無則 null）
 export const daysLeft = (at) => (at ? Math.ceil((new Date(at).getTime() - Date.now()) / 864e5) : null);

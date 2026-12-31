@@ -15,6 +15,7 @@ import { createFormsApi } from './mockForms';
 import { createCostsApi } from './mockCosts';
 import { createWalletApi } from './mockWallet';
 import { createAiUsageApi } from './mockAiUsage';
+import { createFraudApi } from './mockFraud';
 import { createCompetitorApi } from './mockCompetitor';
 import { createMarketApi } from './mockMarket';
 import { createNotionSyncApi } from './mockNotionSync';
@@ -227,6 +228,7 @@ export function createApi(getToken, { onUnauthorized } = {}) {
   });
   return {
     wallet: walletApi,
+    fraud: createFraudApi({ getDb: () => db, persist, me: () => me(), delay, ApiError, can: (u, key) => permsOf(u).has(key), walletOps, userName: (id) => db.users.find((x) => x.id === id)?.name ?? null }),
     // 維修公告（預覽模式；規則同 migration 20270111090000_maintenance_notice.sql）
     maintenance: {
       async get() {

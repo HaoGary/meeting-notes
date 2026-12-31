@@ -59,14 +59,14 @@ begin
 end $$;
 revoke all on function public.ai_usage_scope(uuid) from public, anon, authenticated;
 
--- 明細（新到舊）：p_tool＝vectorize｜image_studio｜competitor；回傳 rows、total、合計
+-- 明細（新到舊）：p_tool＝vectorize｜image_studio｜competitor｜fraud（fraud 需執行 20270112090000）；回傳 rows、total、合計
 create or replace function public.ai_usage_history(p_user uuid default null, p_tool text default null, p_from date default null, p_to date default null,
   p_limit int default 50, p_offset int default 0) returns jsonb
   language plpgsql stable security definer set search_path = '' as $$
 declare s record; v_from timestamptz; v_to timestamptz;
 begin
   select * into s from public.ai_usage_scope(p_user);
-  if p_tool is not null and p_tool not in ('vectorize', 'image_studio', 'competitor') then perform public.api_error(422, '不支援的工具', 'BAD_TOOL'); end if;
+  if p_tool is not null and p_tool not in ('vectorize', 'image_studio', 'competitor', 'fraud') then perform public.api_error(422, '不支援的工具', 'BAD_TOOL'); end if;
   if p_from is not null and p_to is not null and p_from > p_to then perform public.api_error(422, '開始日期不可晚於結束日期', 'BAD_RANGE'); end if;
   v_from := case when p_from is null then null else p_from::timestamp at time zone 'Asia/Taipei' end;
   v_to := case when p_to is null then null else (p_to + 1)::timestamp at time zone 'Asia/Taipei' end;
@@ -100,6 +100,7 @@ begin
            count(*) filter (where tool = 'vectorize') as vectorize,
            count(*) filter (where tool = 'image_studio') as image_studio,
            count(*) filter (where tool = 'competitor') as competitor,
+           count(*) filter (where tool = 'fraud') as fraud,
            coalesce(round(sum(usd) filter (where status = 'completed'), 4), 0) as usd,
            coalesce(sum(twd), 0) as twd,
            max(at) as last_at

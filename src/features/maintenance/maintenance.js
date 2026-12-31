@@ -14,6 +14,7 @@ export const MAINTENANCE_PAGES = [
   { group: '表單中心', key: 'attributes', label: '屬性管理', routes: ['attributes'] },
   { group: 'AI工具', key: 'competitor', label: '競品分析', routes: ['competitor', 'competitor-project'] },
   { group: 'AI工具', key: 'image-studio', label: 'AI 圖像工作室', routes: ['image-studio'] },
+  { group: 'AI工具', key: 'fraud-check', label: '智慧防詐查詢', routes: ['fraud-check'] },
   { group: 'AI工具', key: 'ai-usage', label: 'AI 使用歷程', routes: ['ai-usage'] },
   { group: '系統設定', key: 'accounts', label: '帳號管理', routes: ['accounts'] },
   { group: '系統設定', key: 'permissions', label: '權限管理', routes: ['permissions'] },

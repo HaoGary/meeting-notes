@@ -29,7 +29,7 @@ concurrency:
 env:
   SUPABASE_PROJECT_ID: lvfpljcpyajhkdpzxcde
   # 這些函式都在函式內自行驗證身分（服務金鑰或登入＋權限），部署時維持 verify_jwt = false（與目前線上設定相同）
-  NO_VERIFY_JWT: accounts competitor-dispatch image-studio notion-sync-api notion-sync-auth notion-sync-run vectorize-ai
+  NO_VERIFY_JWT: accounts competitor-dispatch fraud-check image-studio notion-sync-api notion-sync-auth notion-sync-run vectorize-ai
 
 jobs:
   plan:
