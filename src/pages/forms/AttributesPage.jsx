@@ -88,7 +88,7 @@ export default function AttributesPage({ api }) {
 
   return (
     <Box sx={{ flex: 1, overflow: 'auto' }}>
-      <PageHeader crumbs={CRUMBS} title="屬性管理" subtitle="屬性是可重複使用的欄位定義。同一個屬性可以放進多張表單，修改名稱、選項或驗證規則會同步套用。" />
+      <PageHeader crumbs={CRUMBS} title="屬性管理" />
       <Box sx={{ px: { xs: 1.5, sm: 2, md: 3 }, pb: 12 }}>
         <Paper variant="outlined" sx={{ borderRadius: 1.5, overflow: 'hidden' }}>
           <FilterBar activeCount={(type ? 1 : 0) + (status ? 1 : 0)}

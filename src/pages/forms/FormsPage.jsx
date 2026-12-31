@@ -281,7 +281,7 @@ export default function FormsPage({ api, onDesign, canViewData, onData }) {
 
   return (
     <Box sx={{ flex: 1, overflow: 'auto' }}>
-      <PageHeader crumbs={CRUMBS} title="表單管理" subtitle="依頁籤分類管理表單。表單由屬性組成，版面調整後需發布新版本，既有資料不受影響。" />
+      <PageHeader crumbs={CRUMBS} title="表單管理" />
       <Stack direction="row" gap={2} alignItems="flex-start" sx={{ px: { xs: 1.5, sm: 2, md: 3 }, pb: 12 }}>
         {isDesktop && (
           <Paper variant="outlined" sx={{ width: 240, flex: 'none', borderRadius: 1.5, p: 1, position: 'sticky', top: 0 }} aria-label="頁籤">{tabsPanel(false)}</Paper>

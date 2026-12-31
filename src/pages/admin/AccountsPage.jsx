@@ -294,7 +294,7 @@ export default function AccountsPage({ api, currentUser, canSetRole, canWallet =
       <Menu anchorEl={menu?.el} open={!!menu} onClose={() => setMenu(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
         {menu && [
           <MenuItem key="edit" onClick={() => act('edit', menu.u)}><ListItemIcon><EditOutlined fontSize="small" /></ListItemIcon>編輯資料</MenuItem>,
-          wallets && <MenuItem key="wallet" onClick={() => { setWalletUser(menu.u); setMenu(null); }}><ListItemIcon><AccountBalanceWalletOutlined fontSize="small" /></ListItemIcon>AI 點數加值／調整</MenuItem>,
+          wallets && <MenuItem key="wallet" onClick={() => { setWalletUser(menu.u); setMenu(null); }}><ListItemIcon><AccountBalanceWalletOutlined fontSize="small" /></ListItemIcon>點數加值</MenuItem>,
           menu.u.id !== currentUser.id && <MenuItem key="reset" onClick={() => act('reset', menu.u)}><ListItemIcon><LockResetOutlined fontSize="small" /></ListItemIcon>重設密碼</MenuItem>,
           menu.u.locked && <MenuItem key="unlock" onClick={() => { const u = menu.u; setMenu(null); run(() => api.admin.unlockAccount(u.id), `已解除「${u.name}」的鎖定`); }}><ListItemIcon><LockOpenOutlined fontSize="small" /></ListItemIcon>解除鎖定</MenuItem>,
           (menu.u.pendingInvite || !menu.u.emailVerified) && <MenuItem key="invite" onClick={() => { const u = menu.u; setMenu(null); run(() => api.admin.resendInvite(u.id), u.pendingInvite ? '已重新寄送邀請信' : '已重新寄送驗證信'); }}><ListItemIcon><ForwardToInboxOutlined fontSize="small" /></ListItemIcon>{menu.u.pendingInvite ? '重新寄送邀請信' : '重新寄送驗證信'}</MenuItem>,

@@ -19,7 +19,8 @@ const seed = async (page) => {
   }, DB_KEY);
   await page.reload();
 };
-const rows = (page) => page.getByRole('table', { name: '使用紀錄' }).locator('tbody tr');
+// 主列（不含展開的明細列）
+const rows = (page) => page.getByRole('table', { name: '使用紀錄' }).locator('tbody tr:has(button[aria-expanded])');
 
 test('管理員：每人用量彙總、依使用者查詢、顯示美金成本', async ({ page }) => {
   const errors = trackErrors(page);
@@ -34,6 +35,11 @@ test('管理員：每人用量彙總、依使用者查詢、顯示美金成本',
   await expect(rows(page).first()).not.toContainText('NT$');
   await expect(page.getByRole('table', { name: '使用紀錄' }).getByRole('columnheader', { name: '扣點（NT$）' })).toBeVisible();
   await expect(page.getByRole('table', { name: '使用紀錄' }).getByRole('columnheader', { name: '美金成本（US$）' })).toBeVisible();
+  // 模型等細節收在展開列
+  const table = page.getByRole('table', { name: '使用紀錄' });
+  await expect(table.getByText('recraft/vectorize')).toHaveCount(0);
+  await rows(page).first().getByRole('button', { name: /展開明細/ }).click();
+  await expect(table.getByText('recraft/vectorize')).toBeVisible();
   await page.getByRole('button', { name: '清除條件' }).click();
   const sum = page.getByRole('table', { name: '每人用量' });
   await expect(sum.getByRole('row', { name: /林怡君/ })).toContainText('0.72');

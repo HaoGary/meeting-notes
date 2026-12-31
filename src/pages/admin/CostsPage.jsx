@@ -48,17 +48,17 @@ function StatusChip({ status }) {
 
 function Kpi({ label, value, sub, estimated, loading, hint }) {
   return (
-    <Paper variant="outlined" sx={{ borderRadius: 1.5, p: 2, minWidth: 0 }}>
+    <Paper variant="outlined" sx={{ borderRadius: 1.5, p: 2, minWidth: 0, height: '100%', boxSizing: 'border-box' }}>
       {/* 標題一行（不換行，窄卡片時以省略號顯示）；「估算」標籤放在下方說明列，避免擠壓標題 */}
       <Stack direction="row" alignItems="center" gap={0.5}>
         <Typography fontSize={13} color="text.secondary" noWrap title={label} sx={{ minWidth: 0 }}>{label}</Typography>
         {hint && <Tooltip title={hint}><InfoOutlined sx={{ fontSize: 15, color: 'text.disabled', flex: 'none' }} /></Tooltip>}
       </Stack>
       {loading ? <Skeleton width="70%" height={36} /> : <Typography fontSize={{ xs: 20, sm: 24 }} fontWeight={700} sx={{ mt: 0.5, fontVariantNumeric: 'tabular-nums' }} noWrap>{value}</Typography>}
-      <Stack direction="row" alignItems="center" gap={0.75} mt={0.25} minWidth={0}>
+      {(estimated || sub) && <Stack direction="row" alignItems="center" gap={0.75} mt={0.25} minWidth={0}>
         {estimated && <Chip size="small" label="估算" sx={{ height: 18, fontSize: 11, fontWeight: 600, bgcolor: '#fffbeb', color: '#b45309', flex: 'none' }} />}
         <Typography fontSize={12} color="text.disabled" noWrap>{loading ? ' ' : sub}</Typography>
-      </Stack>
+      </Stack>}
     </Paper>
   );
 }
@@ -185,13 +185,13 @@ export default function CostsPage({ api }) {
 
         {/* 費用總覽 */}
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(3, 1fr)', lg: 'repeat(5, 1fr)' }, gap: { xs: 1.5, sm: 2 } }} aria-label="費用總覽">
-          <Kpi loading={!o} label="本月累計花費" value={twd(o?.month.total)} sub={o && `估算 ${twd(o.month.estimated)}`} />
-          <Kpi loading={!o} label="今日花費" value={twd(o?.today.total)} sub={o && `估算 ${twd(o.today.estimated)}`} />
-          <Kpi loading={!o} label="上月花費" value={twd(o?.lastMonth.total)} sub={o && `估算 ${twd(o.lastMonth.estimated)}`} />
+          <Kpi loading={!o} label="本月累計花費" value={twd(o?.month.total)} />
+          <Kpi loading={!o} label="今日花費" value={twd(o?.today.total)} />
+          <Kpi loading={!o} label="上月花費" value={twd(o?.lastMonth.total)} />
           <Kpi loading={!o} label="預估本月總花費" estimated value={twd(o?.forecast.total)} hint="已發生費用 + 按量計費服務的日平均 × 本月剩餘天數 + 尚未入帳的月費（以上月金額估算）"
             sub={o && (mom == null ? '依本月日平均推算' : `較上月 ${mom >= 0 ? '+' : ''}${Math.round(mom * 100)}%`)} />
           <Box sx={{ gridColumn: { xs: '1 / -1', md: 'auto' } }}>
-            <Kpi loading={!o} label="累計總花費" value={twd(o?.allTime.total)} sub={o && `估算 ${twd(o.allTime.estimated)}`} />
+            <Kpi loading={!o} label="累計總花費" value={twd(o?.allTime.total)} />
           </Box>
         </Box>
 
@@ -244,7 +244,7 @@ export default function CostsPage({ api }) {
         <Paper variant="outlined" sx={{ borderRadius: 1.5, overflow: 'hidden' }}>
           <Stack direction={{ xs: 'column', sm: 'row' }} alignItems={{ sm: 'center' }} gap={0.5} sx={{ px: 2, py: 1.5, borderBottom: 1, borderColor: 'divider' }}>
             <Typography fontWeight={650} fontSize={15} flex={1}>費用明細</Typography>
-            <Typography fontSize={12.5} color="text.secondary">{inRange.length.toLocaleString()} 筆・合計 {twd(totals.all)}・其中估算 {twd(totals.est)}{totals.noRate ? `・${totals.noRate} 筆缺匯率` : ''}</Typography>
+            <Typography fontSize={12.5} color="text.secondary">{inRange.length.toLocaleString()} 筆・合計 {twd(totals.all)}{totals.noRate ? `・${totals.noRate} 筆缺匯率` : ''}</Typography>
           </Stack>
           {isMobile ? (
             <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>

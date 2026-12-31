@@ -24,7 +24,7 @@ export default function FormDataHomePage({ api, onOpen }) {
 
   return (
     <Box sx={{ flex: 1, overflow: 'auto' }}>
-      <PageHeader crumbs={[{ label: '表單中心' }, { label: '表單資料' }]} title="表單資料" subtitle="選擇表單，查看、搜尋或新增填寫的資料。" />
+      <PageHeader crumbs={[{ label: '表單中心' }, { label: '表單資料' }]} title="表單資料" />
       <Box sx={{ px: { xs: 1.5, sm: 2, md: 3 }, pb: 12 }}>
         {error && <Alert severity="error">{error}</Alert>}
         {!error && (

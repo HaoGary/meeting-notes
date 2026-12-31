@@ -2,8 +2,9 @@
 // - 有「檢視 AI 使用歷程」者：看所有人、依使用者查詢、每人用量彙總、美金成本
 // - 其他有 AI 工具權限的人：只看自己的紀錄與扣點
 import { useEffect, useMemo, useState } from 'react';
+import ExpandMore from '@mui/icons-material/ExpandMore';
 import {
-  Alert, Box, Button, Chip, MenuItem, Paper, Skeleton, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography,
+  Alert, Box, Button, Chip, Collapse, IconButton, MenuItem, Paper, Skeleton, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography,
 } from '@mui/material';
 import PageHeader from '../../components/common/PageHeader';
 import FilterBar from '../../components/common/FilterBar';
@@ -55,6 +56,7 @@ export default function AiUsagePage({ api, users = [] }) {
   const [data, setData] = useState(null);
   const [summary, setSummary] = useState(null);
   const [error, setError] = useState('');
+  const [openRow, setOpenRow] = useState(null); // 展開明細的列（模型、token、紀錄編號）
   const { from, to } = useMemo(() => rangeOf(range, custom), [range, custom]);
   const all = !!data?.canViewAll;
 
@@ -173,36 +175,54 @@ export default function AiUsagePage({ api, users = [] }) {
             <TableContainer>
               <Table aria-label="使用紀錄">
                 <TableHead><TableRow>
+                  <TableCell sx={{ ...tableHeadCellSx, width: 48, px: 1 }} />
                   <TableCell sx={{ ...tableHeadCellSx, width: 120 }}>時間</TableCell>
                   {showUser && <TableCell sx={{ ...tableHeadCellSx, width: 160 }}>使用者</TableCell>}
                   <TableCell sx={{ ...tableHeadCellSx, width: 130 }}>工具</TableCell>
-                  <TableCell sx={tableHeadCellSx}>項目</TableCell>
+                  <TableCell sx={{ ...tableHeadCellSx, minWidth: 140 }}>項目</TableCell>
                   <TableCell sx={{ ...tableHeadCellSx, width: 120 }} align="right">數量</TableCell>
                   <TableCell sx={{ ...tableHeadCellSx, width: 120 }}>狀態</TableCell>
                   <TableCell sx={{ ...tableHeadCellSx, width: 120 }} align="right">扣點（NT$）</TableCell>
                   {all && <TableCell sx={{ ...tableHeadCellSx, width: 140 }} align="right">美金成本（US$）</TableCell>}
                 </TableRow></TableHead>
                 <TableBody>
-                  {!data && [0, 1, 2].map((i) => <TableRow key={i}><TableCell colSpan={8}><Skeleton /></TableCell></TableRow>)}
+                  {!data && [0, 1, 2].map((i) => <TableRow key={i}><TableCell colSpan={9}><Skeleton /></TableCell></TableRow>)}
                   {data?.rows.map((r) => {
                     const u = userOf(r.user_id, r.user_name);
-                    return (
-                      <TableRow key={`${r.tool}-${r.ref}`}>
+                    const key = `${r.tool}-${r.ref}`; const on = openRow === key;
+                    const span = 6 + (showUser ? 1 : 0) + (all ? 1 : 0) + 1;
+                    return [
+                      <TableRow key={key} hover sx={{ '& > td': { borderBottom: on ? 0 : undefined } }}>
+                        <TableCell sx={{ px: 1 }}>
+                          <IconButton size="small" onClick={() => setOpenRow(on ? null : key)} aria-expanded={on} aria-label={`${on ? '收合' : '展開'}明細：${r.item}`}>
+                            <ExpandMore fontSize="small" sx={{ transition: 'transform .2s', transform: on ? 'rotate(180deg)' : 'none' }} />
+                          </IconButton>
+                        </TableCell>
                         <TableCell sx={{ whiteSpace: 'nowrap', color: 'text.secondary', fontSize: 13.5 }}>{when(r.at)}</TableCell>
                         {showUser && <TableCell><Stack direction="row" alignItems="center" gap={1}><UserAvatar user={u} size={24} /><Typography fontSize={13.5} noWrap>{u.name}</Typography></Stack></TableCell>}
                         <TableCell sx={{ fontSize: 13.5, whiteSpace: 'nowrap' }}>{TOOL_LABEL[r.tool]}</TableCell>
-                        <TableCell sx={{ minWidth: 0 }}>
-                          <Typography fontSize={13.5} sx={{ overflowWrap: 'anywhere' }}>{r.item}</Typography>
-                          <Typography fontSize={12} color="text.disabled" sx={{ overflowWrap: 'anywhere' }}>{r.model}</Typography>
-                        </TableCell>
+                        <TableCell sx={{ fontSize: 13.5 }}>{r.item}</TableCell>
                         <TableCell align="right" sx={{ fontSize: 13.5, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{qtyText(r)}</TableCell>
                         <TableCell>{statusChip(r.status)}</TableCell>
                         <TableCell align="right" sx={{ fontSize: 13.5, fontWeight: 600, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{r.twd == null ? <Typography component="span" fontSize={13} color="text.disabled">不扣點</Typography> : twdNum(r.twd)}</TableCell>
                         {all && <TableCell align="right" sx={{ fontSize: 13, color: 'text.secondary', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{r.usd == null ? '—' : usdNum(r.usd)}</TableCell>}
-                      </TableRow>
-                    );
+                      </TableRow>,
+                      <TableRow key={`${key}-d`}>
+                        <TableCell colSpan={span} sx={{ py: 0, borderBottom: on ? undefined : 0 }}>
+                          <Collapse in={on} unmountOnExit>
+                            <Box component="dl" sx={{ m: 0, py: 1.5, pl: 6, display: 'grid', gridTemplateColumns: '96px minmax(0, 1fr)', columnGap: 2, rowGap: 0.75, fontSize: 13 }}>
+                              {[['模型', r.model], ['Token', r.tokens != null ? r.tokens.toLocaleString() : null], ['完整時間', new Date(r.at).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false })], ['紀錄編號', r.ref]]
+                                .filter(([, v]) => v).flatMap(([k, v]) => [
+                                  <Typography key={`${k}-k`} component="dt" fontSize={13} color="text.secondary">{k}</Typography>,
+                                  <Typography key={`${k}-v`} component="dd" fontSize={13} sx={{ m: 0, overflowWrap: 'anywhere', fontFamily: k === '模型' || k === '紀錄編號' ? 'ui-monospace,Menlo,monospace' : undefined }}>{v}</Typography>,
+                                ])}
+                            </Box>
+                          </Collapse>
+                        </TableCell>
+                      </TableRow>,
+                    ];
                   })}
-                  {data && !data.rows.length && <TableRow><TableCell colSpan={8} sx={{ py: 6, textAlign: 'center', color: 'text.disabled' }}>這段期間沒有使用紀錄</TableCell></TableRow>}
+                  {data && !data.rows.length && <TableRow><TableCell colSpan={9} sx={{ py: 6, textAlign: 'center', color: 'text.disabled' }}>這段期間沒有使用紀錄</TableCell></TableRow>}
                 </TableBody>
               </Table>
             </TableContainer>
