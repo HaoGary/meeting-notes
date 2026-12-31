@@ -9,7 +9,7 @@ test('系統管理員可以看到平台費用總覽、圖表與明細', async ({
   await page.getByRole('button', { name: '平台費用管理' }).first().click();
   await expect(page).toHaveURL(/#costs$/);
   await expect(page.getByRole('heading', { name: '平台費用管理' })).toBeVisible();
-  for (const k of ['本月累計花費', '今日花費', '上月花費', '預估本月總花費', '累計總花費']) await expect(page.getByText(k, { exact: true })).toBeVisible();
+  for (const k of ['本月累計花費', '今日花費', '上月花費', '累計總花費', '平台獲取點數', '手動加值總額']) await expect(page.getByText(k, { exact: true })).toBeVisible();
   for (const k of ['每日費用趨勢', '每月費用趨勢', '各服務費用占比', '各 AI 模型費用比較']) await expect(page.getByText(k, { exact: true })).toBeVisible();
   await expect(page.getByText(/Recraft：自動估算・更新於/)).toHaveCount(0); // 資料來源列已移除
   // 不顯示估算：明細沒有狀態欄、沒有「使用狀態」篩選、趨勢圖沒有估算圖例
@@ -60,7 +60,7 @@ test('手機版：費用總覽與明細卡片', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const err = trackErrors(page);
   await login(page, 'costs');
-  await expect(page.getByText('預估本月總花費')).toBeVisible();
+  await expect(page.getByText('本月累計花費')).toBeVisible();
   await expect(page.getByText('費用明細')).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
   expect(overflow).toBe(false);
@@ -82,23 +82,29 @@ test('平台費用管理：Higgsfield 連線測試顯示憑證狀態與費用預
   errors.assertNone();
 });
 
-test('預估本月總花費：上月資料不完整（中途才開始記錄）時不顯示較上月百分比', async ({ page }) => {
-  await login(page, 'costs');
-  await expect(page.getByText('預估本月總花費')).toBeVisible();
-  await expect(page.getByText(/較上月 [+-]?\d+%/)).toBeVisible(); // 示範資料從 4 個月前開始，正常比較
-  // 只留上個月 10 日之後的費用 → 上個月不完整
-  const first = await page.evaluate(() => {
-    const k = 'meeting-notes-preview-db-v6'; const db = JSON.parse(localStorage.getItem(k));
-    const d = new Date(); const y = d.getMonth() === 0 ? d.getFullYear() - 1 : d.getFullYear(); const m = d.getMonth() === 0 ? 12 : d.getMonth();
-    const cut = `${y}-${String(m).padStart(2, '0')}-10`;
-    db.costs.records = db.costs.records.filter((r) => r.date >= cut);
-    localStorage.setItem(k, JSON.stringify(db));
-    return db.costs.records.reduce((a, r) => (!a || r.date < a ? r.date : a), null);
-  });
-  await page.reload();
-  const [, mm, dd] = first.split('-').map(Number);
-  await expect(page.getByText(`上月資料不完整（${mm}/${dd} 起才有紀錄）`)).toBeVisible();
-  await expect(page.getByText(/較上月 [+-]?\d+%/)).toHaveCount(0);
+test('移除預估本月總花費；手動加值總額只算加值（不含調整）', async ({ page }) => {
+  const err = trackErrors(page);
+  await login(page, 'accounts');
+  await expect(page.getByText('預估本月總花費')).toHaveCount(0);
+  const row = page.getByRole('row', { name: /林怡君/ });
+  await row.getByRole('button', { name: /林怡君 的 AI 點數/ }).click();
+  const dlg = page.getByRole('dialog', { name: 'AI 點數：林怡君' });
+  await dlg.getByLabel('金額').fill('100');
+  await dlg.getByRole('button', { name: '加值', exact: true }).last().click();
+  await expect(page.getByText(/已加值 \+NT\$100\.00/)).toBeVisible();
+  await dlg.getByRole('button', { name: '調整', exact: true }).first().click();
+  await dlg.getByLabel('金額').fill('5');
+  await dlg.getByLabel('原因（必填）').fill('補償');
+  await dlg.getByRole('button', { name: '調整', exact: true }).last().click();
+  await expect(page.getByText(/已調整 \+NT\$5\.00/)).toBeVisible();
+  await dlg.getByRole('button', { name: '關閉' }).last().click();
+  await page.locator('[aria-label="主選單"]').getByText('平台費用管理').click();
+  await expect(page.getByText('預估本月總花費')).toHaveCount(0);
+  const card = page.getByLabel('費用總覽').getByText('手動加值總額').locator('xpath=ancestor::div[contains(@class,"MuiPaper-root")][1]');
+  // 示範加值每人 NT$500（啟用中與停用帳號共 6 人）＋這次 NT$100；調整 NT$5 不計入
+  await expect(card).toContainText('NT$3,100');
+  await expect(card).toContainText('本月・累計 NT$3,100（7 筆）');
+  err.assertNone();
 });
 
 test('平台獲取點數：顯示本月與累計向使用者扣的點數', async ({ page }) => {

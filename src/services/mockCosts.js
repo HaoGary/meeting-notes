@@ -100,7 +100,6 @@ export function createCostsApi({ getDb, persist, me, delay, ApiError }) {
         today: sum((r) => r.date === today), month: m, lastMonth: sum((r) => r.date >= lastMonth && r.date < month), allTime: sum(() => true),
         forecast: { total: Math.round((m.total + usage / Math.max(elapsed, 1) * (days - elapsed) + subMissing) * 100) / 100, estimated: 0 },
         asOf: today, daysInMonth: days, missingRates: rows.filter((r) => r.rate == null).length,
-        firstDate: rows.reduce((m, r) => (!m || r.date < m ? r.date : m), null), // 最早一筆費用的日期（判斷上月資料是否完整）
         sources: Object.values(latest), manualUpdatedAt: manual.length ? Math.max(...manual) : null,
       };
     },

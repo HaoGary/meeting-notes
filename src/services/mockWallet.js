@@ -159,6 +159,13 @@ export function createWalletApi({ getDb, persist, me, delay, ApiError, can, prof
       log(w, userId, 'adjust', a, { note: note.trim(), createdBy: u.id });
       persist(); return summaryOf(w, userId);
     },
+    // 手動加值總額：只算加值（不含調整），本月以台北時間計算
+    async topupTotals() {
+      await delay(60); await guardManage();
+      const d = new Date(Date.now() + TPE); const month = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) - TPE;
+      const list = store().ledger.filter((l) => l.kind === 'topup');
+      return { month: r2(list.filter((l) => l.createdAt >= month).reduce((n, l) => n + l.amount, 0)), all: r2(list.reduce((n, l) => n + l.amount, 0)), count: list.length };
+    },
     async saveSettings({ markup, lowBalance }) {
       await delay(100); const u = await me();
       if (u.roleId !== 'admin') throw new ApiError(403, '只有系統管理員可以修改 AI 點數設定', { code: 'FORBIDDEN' });

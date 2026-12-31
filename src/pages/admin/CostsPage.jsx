@@ -25,7 +25,7 @@ import { DateInput } from '../../components/common/pickers';
 import { useDevice } from '../../hooks/useDevice';
 import { BarTrend, Donut, HBars, useTrendData } from '../../features/costs/Charts';
 import { RatesDialog, RecordDialog, ServicesDialog, ImportDialog, HiggsfieldTestDialog } from '../../features/costs/Dialogs';
-import { CATEGORIES, CATEGORY, SOURCE, addDays, fmtTime, isoDate, money, num, twd, isLastMonthPartial } from '../../features/costs/constants';
+import { CATEGORIES, CATEGORY, SOURCE, addDays, fmtTime, isoDate, money, num, twd } from '../../features/costs/constants';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
 
 const today = () => isoDate();
@@ -104,6 +104,10 @@ export default function CostsPage({ api }) {
       .catch(() => setPoints(null));
   }, [api]);
   useEffect(() => { loadPoints(); }, [loadPoints]);
+  // 手動加值總額（只算加值、不含調整）；沒有「管理 AI 點數」權限或尚未啟用時不顯示
+  const [topups, setTopups] = useState(undefined);
+  const loadTopups = useCallback(() => (api.wallet?.topupTotals ? api.wallet.topupTotals().then(setTopups).catch(() => setTopups(null)) : Promise.resolve(setTopups(null))), [api]);
+  useEffect(() => { loadTopups(); }, [loadTopups]);
   const [rows, setRows] = useState(null); // 涵蓋篩選區間與近 12 個月的資料
   const [services, setServices] = useState([]);
   const [models, setModels] = useState([]);
@@ -143,7 +147,7 @@ export default function CostsPage({ api }) {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setRows(null); loadRows().catch(fail); setPage(0); }, [loadRows]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const refreshAll = () => Promise.all([loadOverview(), loadRows(), loadMeta(), loadPoints()]).catch(fail);
+  const refreshAll = () => Promise.all([loadOverview(), loadRows(), loadMeta(), loadPoints(), loadTopups()]).catch(fail);
   const sync = async () => {
     setSyncing(true);
     try { const r = await api.costs.sync(); toast(`已重新同步，更新 ${r.records} 筆自動計算的費用`); await refreshAll(); } catch (e) { toast(e.message, 'error'); } finally { setSyncing(false); }
@@ -181,10 +185,6 @@ export default function CostsPage({ api }) {
     );
   }
   const o = overview;
-  // 上個月資料完整（最早一筆費用在上個月 1 日或之前）才和上月比較，避免系統中途上線時出現上萬 % 的比較
-  const lastMonthPartial = !!o && isLastMonthPartial(o.asOf, o.firstDate);
-  const fmtMd = (d) => { const [, m, dd] = d.split('-').map(Number); return `${m}/${dd}`; };
-  const mom = o && !lastMonthPartial && o.lastMonth.total > 0 ? (o.forecast.total - o.lastMonth.total) / o.lastMonth.total : null;
   const actions = (
     <>
       <Button variant="outlined" startIcon={syncing ? <CircularProgress size={16} /> : <SyncOutlined />} onClick={sync} disabled={syncing} sx={{ display: { xs: 'none', sm: 'inline-flex' } }}>重新同步</Button>
@@ -209,17 +209,15 @@ export default function CostsPage({ api }) {
         {o?.missingRates > 0 && <Alert severity="warning">有 {o.missingRates} 筆費用找不到對應匯率，未計入新台幣金額。請到「匯率設定」補上該幣別的匯率。</Alert>}
 
         {/* 費用總覽 */}
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(3, 1fr)', xl: points === null ? 'repeat(5, 1fr)' : 'repeat(6, 1fr)' }, gap: { xs: 1.5, sm: 2 } }} aria-label="費用總覽">
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(3, 1fr)', xl: `repeat(${4 + (points === null ? 0 : 1) + (topups === null ? 0 : 1)}, 1fr)` }, gap: { xs: 1.5, sm: 2 } }} aria-label="費用總覽">
           <Kpi loading={!o} label="本月累計花費" value={twd(o?.month.total)} />
           <Kpi loading={!o} label="今日花費" value={twd(o?.today.total)} />
           <Kpi loading={!o} label="上月花費" value={twd(o?.lastMonth.total)} />
-          <Kpi loading={!o} label="預估本月總花費" value={twd(o?.forecast.total)} hint="已發生費用 + 按量計費服務的日平均 × 本月剩餘天數 + 尚未入帳的月費（以上月金額估算）"
-            sub={o && (lastMonthPartial ? `上月資料不完整（${fmtMd(o.firstDate)} 起才有紀錄）` : mom == null ? '依本月日平均推算' : `較上月 ${mom >= 0 ? '+' : ''}${Math.round(mom * 100)}%`)} />
-          <Box sx={{ gridColumn: points === null ? { xs: '1 / -1', md: 'auto' } : 'auto' }}>
-            <Kpi loading={!o} label="累計總花費" value={twd(o?.allTime.total)} />
-          </Box>
+          <Kpi loading={!o} label="累計總花費" value={twd(o?.allTime.total)} />
           {points !== null && <Kpi loading={points === undefined} label="平台獲取點數" value={points ? twd(points.month) : ''} sub={points && `本月・累計 ${twd(points.all)}`}
             hint="AI 工具向使用者扣的點數（1 點＝NT$1）：完成依實際費用結算，失敗已全額退回" />}
+          {topups !== null && <Kpi loading={topups === undefined} label="手動加值總額" value={topups ? twd(topups.month) : ''} sub={topups && `本月・累計 ${twd(topups.all)}（${topups.count} 筆）`}
+            hint="管理員在帳號管理為使用者加值的金額（不含調整）" />}
         </Box>
 
         {/* 篩選 */}

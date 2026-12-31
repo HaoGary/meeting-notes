@@ -109,3 +109,18 @@ end $$;
 
 revoke all on function public.ai_usage_history(uuid, text, date, date, int, int), public.ai_usage_summary(date, date) from public, anon;
 grant execute on function public.ai_usage_history(uuid, text, date, date, int, int), public.ai_usage_summary(date, date) to authenticated;
+
+-- 手動加值總額（平台費用管理）：只算「加值」，不含管理員調整；本月以台北時間計算
+create or replace function public.wallet_topup_totals() returns jsonb
+  language plpgsql stable security definer set search_path = '' as $$
+declare v_month timestamptz := date_trunc('month', now() at time zone 'Asia/Taipei') at time zone 'Asia/Taipei';
+begin
+  if not public.has_perm('ai.wallet_topup') then perform public.api_error(403, '沒有「管理 AI 點數」權限', 'FORBIDDEN'); end if;
+  return (select jsonb_build_object(
+    'month', coalesce(sum(amount) filter (where created_at >= v_month), 0),
+    'all', coalesce(sum(amount), 0),
+    'count', count(*))
+    from public.ai_wallet_ledger where kind = 'topup');
+end $$;
+revoke all on function public.wallet_topup_totals() from public, anon;
+grant execute on function public.wallet_topup_totals() to authenticated;

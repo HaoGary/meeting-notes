@@ -353,12 +353,11 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
     // ── 平台費用管理（僅系統管理員；資料表 RLS 與 RPC 都會再驗證） ──
     costs: {
       async overview() {
-        // 最早一筆費用的日期：上個月資料不完整（系統中途才開始記錄）時，不顯示「較上月」
-        const [r, first] = await Promise.all([rpc('cost_overview'), run(sb.from('cost_records').select('usage_date').order('usage_date').limit(1))]);
+        const r = await rpc('cost_overview');
         const n = (o) => ({ total: Number(o?.total || 0), estimated: Number(o?.estimated || 0) });
         return {
           today: n(r.today), month: n(r.month), lastMonth: n(r.lastMonth), allTime: n(r.allTime), forecast: n(r.forecast),
-          asOf: r.asOf, daysInMonth: r.daysInMonth, missingRates: r.missingRates || 0, manualUpdatedAt: ms(r.manualUpdatedAt), firstDate: first[0]?.usage_date ?? null,
+          asOf: r.asOf, daysInMonth: r.daysInMonth, missingRates: r.missingRates || 0, manualUpdatedAt: ms(r.manualUpdatedAt),
           sources: (r.sources || []).map((x) => ({ ...x, ranAt: ms(x.ranAt) })),
         };
       },
@@ -629,6 +628,7 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
       async topup(userId, amount, note) { return rpc('wallet_topup', { p_user: userId, p_amount: amount, p_note: note || null }); },
       async adjust(userId, amount, note) { return rpc('wallet_adjust', { p_user: userId, p_amount: amount, p_note: note }); },
       async saveSettings({ markup, lowBalance }) { return rpc('wallet_settings_save', { p_markup: markup, p_low_balance: lowBalance }); },
+      async topupTotals() { const r = await rpc('wallet_topup_totals'); return { month: Number(r.month) || 0, all: Number(r.all) || 0, count: Number(r.count) || 0 }; },
     },
 
     // ── AI 使用歷程（RPC 見 migration 20270110090000_ai_usage_history.sql） ──
