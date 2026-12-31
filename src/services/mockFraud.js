@@ -1,7 +1,7 @@
 // 智慧防詐查詢（預覽模式）：規則同 Edge Function fraud-check 與 migration 20270112090000_fraud_check.sql
 // - 不連線 Tavily、Gemini：外部證據為示範資料（標示「示範」），其餘號碼一律「資料不足」
 // - 號碼解析：預覽模式只支援常見寫法（正式版用 libphonenumber）
-// - 未快取的查詢扣 AI 點數；快取 7 天；限流每分鐘 10、每日 50；通報 30 天內同號碼 1 次、每日 10 次
+// - 未快取的查詢扣 AI 點數；快取 7 天；限流每分鐘 10、每日 50；通報送出即計分，30 天內同號碼 1 次、每日 10 次
 const DAY = 864e5;
 const CATEGORY_LABEL = { impersonation: '假冒機關／親友', investment: '假投資', shopping: '假網購／解除分期', loan: '假貸款', romance: '假交友', phishing: '釣魚簡訊／連結', harassment: '騷擾／推銷', other: '其他' };
 const LEVEL_LABEL = { high: '高風險', medium: '中風險', low: '低風險訊號', insufficient: '資料不足' };
@@ -82,29 +82,19 @@ export function createFraudApi({ getDb, persist, me, delay, ApiError, can, walle
       if (kind === 'dispute' && !n) throw new ApiError(422, '請說明為什麼這筆紀錄有誤', { code: 'NEED_NOTE' });
       if (n.length > 300) throw new ApiError(422, '說明最多 300 字', { code: 'NOTE_TOO_LONG' });
       if (f.reports.some((r) => r.reporter === u.id && r.e164 === e164 && r.kind === kind && r.status !== 'rejected' && r.createdAt > Date.now() - 30 * DAY))
-        throw new ApiError(409, kind === 'report' ? '你已通報過這個號碼（30 天內只能通報 1 次）' : '你已申訴過這個號碼，審核中', { code: 'DUPLICATE' });
+        throw new ApiError(409, kind === 'report' ? '你已通報過這個號碼（30 天內只能通報 1 次）' : '你已申訴過這個號碼（30 天內只能申訴 1 次）', { code: 'DUPLICATE' });
       if (f.reports.filter((r) => r.reporter === u.id && r.createdAt > Date.now() - DAY).length >= 10) throw new ApiError(429, '今天的通報次數已達上限（每人每日 10 次）', { code: 'RATE_DAY' });
       const id = `fr${Math.random().toString(36).slice(2, 10)}`;
-      f.reports.push({ id, e164, kind, category: kind === 'report' ? category : null, note: n || null, reporter: u.id, status: 'pending', createdAt: Date.now() });
-      persist(); return { ok: true, id, status: 'pending' };
+      f.reports.push({ id, e164, kind, category: kind === 'report' ? category : null, note: n || null, reporter: u.id, status: 'approved', createdAt: Date.now() });
+      persist(); return { ok: true, id, status: 'approved' };
     },
-    async reviewList(status = 'pending') {
-      await delay(100); const u = await guard('tools.fraud_review'); const f = store();
-      return f.reports.filter((r) => !status || r.status === status).sort((a, b) => b.createdAt - a.createdAt).map((r) => ({
-        id: r.id, e164: r.e164, kind: r.kind, category: r.category, note: r.note, status: r.status, review_note: r.reviewNote || null, created_at: new Date(r.createdAt).toISOString(),
-        reviewed_at: r.reviewedAt ? new Date(r.reviewedAt).toISOString() : null, reporter_name: userName(r.reporter), reviewer_name: r.reviewedBy ? userName(r.reviewedBy) : null, mine: r.reporter === u.id,
-        approved_reports: f.reports.filter((o) => o.e164 === r.e164 && o.kind === 'report' && o.status === 'approved').length,
-      }));
-    },
-    async review(id, status, note = '') {
-      await delay(120); const u = await guard('tools.fraud_review'); const f = store();
-      if (!['approved', 'rejected'].includes(status)) throw new ApiError(422, '審核結果不正確', { code: 'BAD_STATUS' });
-      const r = f.reports.find((x) => x.id === id);
-      if (!r) throw new ApiError(404, '找不到這筆通報', { code: 'NOT_FOUND' });
-      if (r.reporter === u.id) throw new ApiError(403, '不能審核自己提出的通報', { code: 'OWN_REPORT' });
-      if (r.status !== 'pending') throw new ApiError(409, '這筆通報已審核過', { code: 'ALREADY_REVIEWED' });
-      Object.assign(r, { status, reviewNote: String(note || '').trim().slice(0, 200) || null, reviewedBy: u.id, reviewedAt: Date.now() });
-      persist(); return { ok: true, status };
+    // 通報紀錄：某號碼／自己的／全部（系統管理員）；通報人姓名只給系統管理員
+    async records({ e164 = null, scope = 'mine', limit = 100 } = {}) {
+      await delay(80); const u = await guard(); const f = store(); const admin = u.roleId === 'admin';
+      if (!e164 && scope === 'all' && !admin) throw new ApiError(403, '只有系統管理員可以查看全部通報', { code: 'FORBIDDEN' });
+      return f.reports.filter((r) => r.status !== 'rejected' && (e164 ? r.e164 === e164 : scope === 'all' ? true : r.reporter === u.id))
+        .sort((a, b) => b.createdAt - a.createdAt).slice(0, limit)
+        .map((r) => ({ id: r.id, e164: r.e164, kind: r.kind, category: r.category, note: r.note, created_at: new Date(r.createdAt).toISOString(), mine: r.reporter === u.id, reporter_name: admin ? userName(r.reporter) : null }));
     },
   };
 }

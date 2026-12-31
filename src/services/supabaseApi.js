@@ -643,8 +643,8 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
         throw new ApiError(status, er.message || (status ? '查詢失敗，請稍後再試' : '網路連線失敗，請稍後再試'), { code: er.code });
       },
       async report({ e164, kind, category = null, note = '' }) { return rpc('fraud_report_submit', { p_e164: e164, p_kind: kind, p_category: category, p_note: note }); },
-      async reviewList(status = 'pending') { return rpc('fraud_review_list', { p_status: status, p_limit: 100 }); },
-      async review(id, status, note = '') { return rpc('fraud_review_decide', { p_id: id, p_status: status, p_note: note }); },
+      // 通報紀錄：e164＝某號碼；未指定時 scope＝mine（自己的）或 all（系統管理員）
+      async records({ e164 = null, scope = 'mine', limit = 100 } = {}) { return rpc('fraud_report_list', { p_e164: e164, p_scope: scope, p_limit: limit }); },
     },
 
     // ── 維修公告（RPC 見 migration 20270111090000_maintenance_notice.sql） ──

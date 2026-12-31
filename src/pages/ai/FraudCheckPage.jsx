@@ -1,4 +1,4 @@
-// 智慧防詐查詢：查詢（結果卡片：等級、分數、通報、類型、來源、AI 結論與建議、165 入口）／審核（需審核權限）
+// 智慧防詐查詢：查詢（結果卡片：等級、分數、通報、類型、來源、AI 結論與建議、165 入口、該號碼的通報紀錄）／通報紀錄（自己的；系統管理員看全部）
 // - 查無資料只顯示「資料不足」，不顯示安全
 // - 來源分官方、第三方公開網頁、使用者通報；每筆證據附來源、日期與判斷原因
 import { useEffect, useState } from 'react';
@@ -53,14 +53,14 @@ function ReportDialog({ open, kind, number, api, onClose }) {
   const ok = dispute ? note.trim().length > 0 : !!category;
   const submit = async () => {
     setBusy(true); setErr('');
-    try { await api.fraud.report({ e164: number.e164, kind, category: dispute ? null : category, note }); toast(dispute ? '已送出申訴，審核後會更新紀錄' : '已送出通報，審核通過後才會計入'); onClose(true); }
+    try { await api.fraud.report({ e164: number.e164, kind, category: dispute ? null : category, note }); toast(dispute ? '已送出申訴，已更新風險評分' : '已送出通報，已計入風險評分'); onClose(true); }
     catch (e) { setErr(e.message || '送出失敗'); } finally { setBusy(false); }
   };
   return (
     <AppDialog open={open} onClose={() => onClose(false)} title={dispute ? '申訴錯誤紀錄' : '通報可疑號碼'} maxWidth="xs"
       actions={<><Button color="inherit" onClick={() => onClose(false)}>取消</Button><Button variant="contained" onClick={submit} disabled={!ok || busy}>{busy ? '送出中…' : '送出'}</Button></>}>
       <Stack gap={2} pt={0.5}>
-        <Typography fontSize={13.5}>號碼 <b style={{ color: '#111827' }}>{number?.national}</b>。{dispute ? '如果這個號碼的紀錄有誤（例如是正常業者、已換人使用），請說明原因。' : '同一個號碼 30 天內只能通報 1 次，審核通過後才會計入風險評分。'}</Typography>
+        <Typography fontSize={13.5}>號碼 <b style={{ color: '#111827' }}>{number?.national}</b>。{dispute ? '如果這個號碼的紀錄有誤（例如是正常業者、已換人使用），請說明原因，送出後會降低風險分數。' : '送出後即計入風險評分；同一個號碼 30 天內只能通報 1 次。'}</Typography>
         {!dispute && (
           <TextField select label="詐騙類型" value={category} onChange={(e) => setCategory(e.target.value)} fullWidth>
             {CATEGORIES.map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
@@ -75,9 +75,9 @@ function ReportDialog({ open, kind, number, api, onClose }) {
   );
 }
 
-function Result({ r, onReport }) {
+function Result({ r, onReport, records }) {
   const lv = LEVEL[r.level];
-  const reportsText = `${r.reports.approved} 筆${r.reports.pending ? `（審核中 ${r.reports.pending}）` : ''}`;
+  const reportsText = `${r.reports.approved} 筆${r.reports.disputes ? `・申訴 ${r.reports.disputes}` : ''}`;
   return (
     <Stack gap={2} data-testid="fraud-result">
       {r.searchError && <Alert severity="warning">{r.searchError}</Alert>}
@@ -149,11 +149,14 @@ function Result({ r, onReport }) {
             </Stack>
           </Card>
           <Card title="通報與申訴">
-            <Typography fontSize={13.5} color="text.secondary" mb={1.5}>接到這個號碼的詐騙來電可以通報；如果紀錄有誤可以申訴。都會經過審核才計入。</Typography>
+            <Typography fontSize={13.5} color="text.secondary" mb={1.5}>接到這個號碼的詐騙來電可以通報；如果紀錄有誤可以申訴。送出後即計入風險評分，同一人只算一次。</Typography>
             <Stack direction={{ xs: 'column', sm: 'row', md: 'column', lg: 'row' }} gap={1}>
               <Button variant="contained" startIcon={<FlagOutlined />} onClick={() => onReport('report')} sx={{ flex: 1 }}>通報此號碼</Button>
               <Button color="inherit" variant="outlined" startIcon={<ReportGmailerrorredOutlined />} onClick={() => onReport('dispute')} sx={{ flex: 1 }}>申訴錯誤紀錄</Button>
             </Stack>
+          </Card>
+          <Card title={`通報紀錄（${records ? records.length : '…'}）`}>
+            {!records ? <Stack alignItems="center" py={1}><CircularProgress size={18} /></Stack> : <RecordList rows={records} />}
           </Card>
         </Stack>
       </Box>
@@ -161,76 +164,72 @@ function Result({ r, onReport }) {
   );
 }
 
-function ReviewTab({ api }) {
-  const toast = useToast();
-  const [status, setStatus] = useState('pending');
-  const [rows, setRows] = useState(null);
-  const [err, setErr] = useState('');
-  const load = () => { setRows(null); api.fraud.reviewList(status).then(setRows).catch((e) => setErr(e.message || '讀取失敗')); };
-  useEffect(load, [api, status]); // eslint-disable-line react-hooks/exhaustive-deps
-  const decide = async (r, s) => {
-    try { await api.fraud.review(r.id, s); toast(s === 'approved' ? '已通過' : '已駁回'); load(); } catch (e) { toast(e.message, 'error'); }
-  };
+// 通報紀錄清單：類型、說明、時間；通報人姓名只有系統管理員看得到（其他人只標示「我」）
+function RecordList({ rows, showNumber = false, empty = '還沒有人通報這個號碼' }) {
+  if (!rows.length) return <Typography fontSize={13.5} color="text.secondary">{empty}</Typography>;
   return (
-    <Stack gap={2}>
-      <Tabs value={status} onChange={(_, v) => setStatus(v)} sx={{ minHeight: 40, '& .MuiTab-root': { minHeight: 40, minWidth: 0, px: 1.5 } }}>
-        <Tab value="pending" label="待審核" /><Tab value="approved" label="已通過" /><Tab value="rejected" label="已駁回" />
-      </Tabs>
-      {err && <Alert severity="error">{err}</Alert>}
-      {!rows ? <Stack alignItems="center" py={4}><CircularProgress size={22} /></Stack> : !rows.length ? <Typography fontSize={13.5} color="text.secondary" py={2}>沒有資料</Typography> : (
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2, minmax(0, 1fr))' }, gap: 1.5 }}>
-          {rows.map((r) => (
-            <Card key={r.id}>
-              <Stack direction="row" gap={0.75} alignItems="center" flexWrap="wrap" mb={0.75}>
-                <Chip size="small" label={r.kind === 'report' ? '通報' : '申訴'} color={r.kind === 'report' ? 'warning' : 'info'} variant="outlined" sx={{ height: 22, fontSize: 12 }} />
-                {r.category && <Chip size="small" variant="outlined" label={CAT_LABEL[r.category]} sx={{ height: 22, fontSize: 12 }} />}
-                <Typography fontSize={12} color="text.secondary" ml="auto">{when(r.created_at)}</Typography>
-              </Stack>
-              <Typography fontWeight={650} sx={{ fontVariantNumeric: 'tabular-nums' }}>{r.e164}</Typography>
-              <Typography fontSize={13.5} color={r.note ? 'text.primary' : 'text.disabled'} sx={{ overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }} mt={0.5}>{r.note || '（未填說明）'}</Typography>
-              <Typography fontSize={12} color="text.secondary" mt={0.75}>{`提出：${r.reporter_name || '已停用帳號'}・此號碼已通過 ${r.approved_reports} 筆通報`}{r.reviewer_name ? `・審核：${r.reviewer_name}` : ''}</Typography>
-              {r.status === 'pending' && (
-                <Stack direction="row" gap={1} mt={1.5} justifyContent="flex-end">
-                  {r.mine ? <Typography fontSize={12.5} color="text.secondary">不能審核自己提出的通報</Typography> : <>
-                    <Button size="small" color="inherit" variant="outlined" onClick={() => decide(r, 'rejected')}>駁回</Button>
-                    <Button size="small" variant="contained" onClick={() => decide(r, 'approved')}>通過</Button>
-                  </>}
-                </Stack>
-              )}
-            </Card>
-          ))}
+    <Stack component="ul" aria-label="通報紀錄" gap={1} sx={{ listStyle: 'none', m: 0, p: 0 }}>
+      {rows.map((r) => (
+        <Box component="li" key={r.id} sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, p: 1.25 }}>
+          <Stack direction="row" gap={0.75} alignItems="center" flexWrap="wrap">
+            <Chip size="small" label={r.kind === 'report' ? '通報' : '申訴'} color={r.kind === 'report' ? 'warning' : 'info'} variant="outlined" sx={{ height: 22, fontSize: 12 }} />
+            {r.category && <Chip size="small" variant="outlined" label={CAT_LABEL[r.category]} sx={{ height: 22, fontSize: 12 }} />}
+            {showNumber && <Typography fontSize={13.5} fontWeight={600} sx={{ fontVariantNumeric: 'tabular-nums' }}>{r.e164}</Typography>}
+            <Typography fontSize={12} color="text.secondary" ml="auto">{[r.reporter_name, r.mine && !r.reporter_name ? '我' : null, when(r.created_at)].filter(Boolean).join('・')}</Typography>
+          </Stack>
+          {r.note && <Typography fontSize={13.5} mt={0.75} sx={{ overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{r.note}</Typography>}
         </Box>
-      )}
+      ))}
     </Stack>
   );
 }
 
-export default function FraudCheckPage({ api, canReview = false }) {
+function RecordsTab({ api, isAdmin }) {
+  const [scope, setScope] = useState(isAdmin ? 'all' : 'mine');
+  const [rows, setRows] = useState(null);
+  const [err, setErr] = useState('');
+  useEffect(() => { setRows(null); setErr(''); api.fraud.records({ scope, limit: 200 }).then(setRows).catch((e) => setErr(e.message || '讀取失敗')); }, [api, scope]);
+  return (
+    <Stack gap={2}>
+      {isAdmin && (
+        <Tabs value={scope} onChange={(_, v) => setScope(v)} sx={{ minHeight: 40, '& .MuiTab-root': { minHeight: 40, minWidth: 0, px: 1.5 } }}>
+          <Tab value="all" label="全部通報" /><Tab value="mine" label="我的通報" />
+        </Tabs>
+      )}
+      {err && <Alert severity="error">{err}</Alert>}
+      <Card>
+        {!rows ? <Stack alignItems="center" py={3}><CircularProgress size={22} /></Stack> : <RecordList rows={rows} showNumber empty={scope === 'mine' ? '你還沒有送出通報或申訴' : '目前沒有通報紀錄'} />}
+      </Card>
+    </Stack>
+  );
+}
+
+export default function FraudCheckPage({ api, isAdmin = false }) {
   const [tab, setTab] = useState('check');
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [result, setResult] = useState(null);
   const [dialog, setDialog] = useState(null);
+  const [records, setRecords] = useState(null);
+  const loadRecords = (e164) => { setRecords(null); api.fraud.records({ e164 }).then(setRecords).catch(() => setRecords([])); };
   const search = async (e) => {
     e?.preventDefault();
     if (!q.trim() || busy) return;
     setBusy(true); setErr('');
-    try { const r = await api.fraud.lookup(q.trim()); setResult(r); if (r.wallet) notifyWallet(r.wallet); }
+    try { const r = await api.fraud.lookup(q.trim()); setResult(r); loadRecords(r.number.e164); if (r.wallet) notifyWallet(r.wallet); }
     catch (x) { setErr(x.message || '查詢失敗'); setResult(null); if (x.status === 402) notifyWallet(); }
     finally { setBusy(false); }
   };
-  const refresh = () => api.fraud.lookup(result.number.e164).then(setResult).catch(() => {});
+  const refresh = () => { api.fraud.lookup(result.number.e164).then(setResult).catch(() => {}); loadRecords(result.number.e164); };
   return (
     <Box sx={{ flex: 1, overflow: 'auto' }}>
       <PageHeader crumbs={[{ label: 'AI工具' }, { label: '智慧防詐查詢' }]} title="智慧防詐查詢" />
       <Box sx={{ px: { xs: 1.5, sm: 2, md: 3 }, pb: 12, maxWidth: 1200 }}>
-        {canReview && (
-          <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ mb: 2, borderBottom: 1, borderColor: 'divider', '& .MuiTab-root': { minWidth: 0, px: 1.5 } }}>
-            <Tab value="check" label="查詢" /><Tab value="review" label="審核通報" />
-          </Tabs>
-        )}
-        {tab === 'review' ? <ReviewTab api={api} /> : (
+        <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ mb: 2, borderBottom: 1, borderColor: 'divider', '& .MuiTab-root': { minWidth: 0, px: 1.5 } }}>
+          <Tab value="check" label="查詢" /><Tab value="records" label="通報紀錄" />
+        </Tabs>
+        {tab === 'records' ? <RecordsTab api={api} isAdmin={isAdmin} /> : (
           <Stack gap={2}>
             <Paper variant="outlined" component="form" onSubmit={search} sx={{ borderRadius: 2, p: { xs: 1.5, sm: 2 } }}>
               <Stack direction={{ xs: 'column', sm: 'row' }} gap={1}>
@@ -243,7 +242,7 @@ export default function FraudCheckPage({ api, canReview = false }) {
               <Typography fontSize={12} color="text.secondary" mt={1}>支援台灣手機、市話與國際號碼。首次查詢會搜尋公開資料並扣 AI 點數；7 天內再查同一號碼不扣點。</Typography>
             </Paper>
             {err && <Alert severity="error">{err}</Alert>}
-            {result && <Result r={result} onReport={(kind) => setDialog(kind)} />}
+            {result && <Result r={result} records={records} onReport={(kind) => setDialog(kind)} />}
           </Stack>
         )}
       </Box>

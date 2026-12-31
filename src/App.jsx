@@ -391,7 +391,7 @@ export default function App() {
         ? <CompetitorProjectsPage key={currentUser.id + reloadKey} api={api} canManage={can('ai.competitor_manage')} onOpen={(id) => navigate({ page: 'competitor-project', id })} />
         : noAccess('檢視競品分析', features.aiCompetitor ? null : '競品分析將在資料庫與 Worker 建立完成後開放。'))}
       {route.page === 'fraud-check' && (can('tools.fraud_check')
-        ? <FraudCheckPage key={currentUser.id} api={api} canReview={can('tools.fraud_review')} />
+        ? <FraudCheckPage key={currentUser.id} api={api} isAdmin={isSysAdmin} />
         : noAccess('智慧防詐查詢'))}
       {route.page === 'ai-usage' && ((can('ai.usage_view') || can('tools.vectorize_ai') || can('ai.image_studio') || can('ai.competitor_manage') || can('tools.fraud_check') || can('system.permissions'))
         ? <AiUsagePage key={currentUser.id} api={api} users={users} />

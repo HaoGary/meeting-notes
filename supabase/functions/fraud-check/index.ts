@@ -43,7 +43,7 @@ async function authorize(req: Request) {
   return data.user.id;
 }
 
-// 使用者通報：只算審核通過，同一人只算一次；申訴通過會降低分數；審核中只顯示數量、不計分
+// 使用者通報：送出即計入（status = approved），同一人只算一次；申訴會降低分數
 async function reportsOf(e164: string) {
   const rows = must(await admin.from('fraud_reports').select('kind, category, status, reporter').eq('e164', e164).neq('status', 'rejected').limit(500)) as { kind: string; category: string | null; status: string; reporter: string | null }[];
   const uniq = (list: typeof rows) => new Set(list.map((r) => r.reporter ?? `x${Math.random()}`)).size;

@@ -2,7 +2,7 @@
 import { test, expect } from '@playwright/test';
 import { login, trackErrors } from './helpers';
 
-const YIJUN = { id: 'yijun', password: 'Demo1234' };   // 會議管理者：有查詢權限、沒有審核權限
+const YIJUN = { id: 'yijun', password: 'Demo1234' };   // 會議管理者：有查詢權限
 const DAMING = { id: 'daming', password: 'Demo1234' }; // 一般成員：沒有查詢權限
 const chip = (page) => page.getByRole('button', { name: /^AI 點數 / });
 const search = async (page, n) => { await page.getByLabel('電話號碼').fill(n); await page.getByRole('button', { name: '查詢', exact: true }).click(); };
@@ -46,36 +46,46 @@ test('查無資料：顯示「資料不足」與無分數，不顯示安全；�
   errors.assertNone();
 });
 
-test('通報與審核：重複通報被擋；審核通過才計分；不能審核自己的通報；沒有權限看不到選單', async ({ page }) => {
+test('通報：送出即計分並留存紀錄（一般人看不到通報人）；重複通報被擋；通報紀錄分頁（系統管理員看全部與通報人）', async ({ page }) => {
   const errors = trackErrors(page);
   await login(page, 'fraud-check', YIJUN);
   await search(page, '0987654321');
+  await expect(page.getByTestId('fraud-level')).toHaveText('資料不足');
   await page.getByRole('button', { name: '通報此號碼' }).click();
   let dlg = page.getByRole('dialog', { name: '通報可疑號碼' });
   await expect(dlg.getByRole('button', { name: '送出' })).toBeDisabled();
   await dlg.getByLabel('詐騙類型').click(); await page.getByRole('option', { name: '假貸款' }).click();
   await dlg.getByLabel('說明（選填）').fill('自稱貸款專員要求先付手續費');
   await dlg.getByRole('button', { name: '送出' }).click();
-  await expect(page.getByText('已送出通報，審核通過後才會計入')).toBeVisible();
-  await expect(page.getByTestId('fraud-result')).toContainText('0 筆（審核中 1）');
-  await expect(page.getByTestId('fraud-level')).toHaveText('資料不足'); // 審核中不計分
+  await expect(page.getByText('已送出通報，已計入風險評分')).toBeVisible();
+  await expect(page.getByTestId('fraud-level')).toHaveText('低風險訊號'); // 送出即計分
+  await expect(page.getByTestId('fraud-score')).toHaveText('10');
+  const rec = page.getByTestId('fraud-result').getByRole('list', { name: '通報紀錄' });
+  await expect(rec.getByRole('listitem')).toHaveCount(1);
+  await expect(rec).toContainText('自稱貸款專員要求先付手續費');
+  await expect(rec).toContainText('我');
+  await expect(rec).not.toContainText('林怡君'); // 一般使用者看不到通報人姓名
   await page.getByRole('button', { name: '通報此號碼' }).click();
   dlg = page.getByRole('dialog', { name: '通報可疑號碼' });
   await dlg.getByLabel('詐騙類型').click(); await page.getByRole('option', { name: '假貸款' }).click();
   await dlg.getByRole('button', { name: '送出' }).click();
   await expect(dlg.getByText('你已通報過這個號碼（30 天內只能通報 1 次）')).toBeVisible();
   await dlg.getByRole('button', { name: '取消' }).click();
-  await expect(page.getByRole('tab', { name: '審核通報' })).toHaveCount(0); // 沒有審核權限
-  // 系統管理員審核
+  // 通報紀錄分頁：一般人只看自己的
+  await page.getByRole('tab', { name: '通報紀錄' }).click();
+  await expect(page.getByRole('tab', { name: '全部通報' })).toHaveCount(0);
+  await expect(page.getByRole('list', { name: '通報紀錄' }).getByRole('listitem')).toHaveCount(1);
+  await expect(page.getByText('審核')).toHaveCount(0);
+  // 系統管理員：看全部、顯示通報人；同號碼再通報 → 分數累加（不同人）
   await page.getByRole('banner').getByText('林怡君').click(); await page.getByRole('menuitem', { name: '登出' }).click();
   await login(page, 'fraud-check');
-  await page.getByRole('tab', { name: '審核通報' }).click();
-  await expect(page.getByText('自稱貸款專員要求先付手續費')).toBeVisible();
-  await page.getByRole('button', { name: '通過' }).click();
-  await expect(page.getByRole('alert').filter({ hasText: '已通過' })).toBeVisible();
+  await page.getByRole('tab', { name: '通報紀錄' }).click();
+  await expect(page.getByRole('tab', { name: '全部通報' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('list', { name: '通報紀錄' })).toContainText('林怡君');
+  await page.getByRole('tab', { name: '我的通報' }).click();
+  await expect(page.getByText('你還沒有送出通報或申訴')).toBeVisible();
   await page.getByRole('tab', { name: '查詢' }).click();
   await search(page, '0987654321');
-  await expect(page.getByTestId('fraud-level')).toHaveText('低風險訊號');
   await expect(page.getByTestId('fraud-score')).toHaveText('10');
   await expect(page.getByTestId('fraud-result')).toContainText('假貸款');
   errors.assertNone();
