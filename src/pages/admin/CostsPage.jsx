@@ -2,10 +2,11 @@
 // 版面：資料來源 → 費用總覽 → 篩選 → 圖表 → 費用明細
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Alert, Box, Button, Chip, CircularProgress, IconButton, ListItemIcon, Menu, MenuItem, Paper, Skeleton, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
+  Alert, Box, Button, CircularProgress, Collapse, IconButton, ListItemIcon, Menu, MenuItem, Paper, Skeleton, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
   TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography,
 } from '@mui/material';
 import Add from '@mui/icons-material/Add';
+import ExpandMore from '@mui/icons-material/ExpandMore';
 import SyncOutlined from '@mui/icons-material/SyncOutlined';
 import MoreVert from '@mui/icons-material/MoreVert';
 import MoreHoriz from '@mui/icons-material/MoreHoriz';
@@ -22,9 +23,9 @@ import TablePager, { DEFAULT_PAGE_SIZE, usePaged } from '../../components/common
 import { ConfirmDialog, loadErrorMessage, useToast, outlinedIconSx } from '../../components/common/ui';
 import { DateInput } from '../../components/common/pickers';
 import { useDevice } from '../../hooks/useDevice';
-import { BarTrend, Donut, HBars, Legend, TREND_LEGEND, useTrendData } from '../../features/costs/Charts';
+import { BarTrend, Donut, HBars, useTrendData } from '../../features/costs/Charts';
 import { RatesDialog, RecordDialog, ServicesDialog, ImportDialog, HiggsfieldTestDialog } from '../../features/costs/Dialogs';
-import { CATEGORIES, CATEGORY, SOURCE, STATUS, addDays, fmtTime, isoDate, money, num, twd } from '../../features/costs/constants';
+import { CATEGORIES, CATEGORY, SOURCE, addDays, fmtTime, isoDate, money, num, twd, isLastMonthPartial } from '../../features/costs/constants';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
 
 const today = () => isoDate();
@@ -36,17 +37,26 @@ const PRESETS = [
   ['year', '今年', () => [`${today().slice(0, 4)}-01-01`, today()]],
 ];
 
-function StatusChip({ status }) {
-  const est = status === 'estimated';
+// 費用明細的展開內容：次數、Token、單次費用、原幣金額、匯率、備註、更新時間
+const twdNum = (n) => Number(n || 0).toLocaleString('zh-TW', { maximumFractionDigits: 2 });
+function RecordDetail({ r, compact }) {
+  const items = [
+    ['使用次數', r.count != null ? num(r.count) : null], ['Token', r.tokens ? num(r.tokens) : null],
+    ['單次費用', r.unitCost != null ? `${r.currency} ${money(r.unitCost, r.currency)}` : null],
+    ['原幣金額', `${r.currency} ${money(r.amount, r.currency)}`], ['匯率', r.currency !== 'TWD' && r.rate ? String(r.rate) : null],
+    ['來源', compact ? SOURCE[r.source] : null], ['備註', r.note || null], ['更新時間', fmtTime(r.updatedAt)],
+  ].filter(([, v]) => v);
   return (
-    <Tooltip title={STATUS[status].hint}>
-      <Chip size="small" label={STATUS[status].label}
-        sx={{ height: 22, fontSize: 12, fontWeight: 600, color: est ? '#b45309' : '#047857', bgcolor: est ? '#fffbeb' : '#ecfdf5' }} />
-    </Tooltip>
+    <Box component="dl" sx={{ m: 0, py: 1.5, pl: compact ? 0 : 6, display: 'grid', gridTemplateColumns: compact ? '72px minmax(0, 1fr)' : { sm: '88px minmax(0, 1fr)', lg: 'repeat(2, 88px minmax(0, 1fr))' }, columnGap: 2, rowGap: 0.75 }}>
+      {items.flatMap(([k, v]) => [
+        <Typography key={`${k}-k`} component="dt" fontSize={12.5} color="text.secondary">{k}</Typography>,
+        <Typography key={`${k}-v`} component="dd" fontSize={13} sx={{ m: 0, overflowWrap: 'anywhere', fontVariantNumeric: 'tabular-nums' }}>{v}</Typography>,
+      ])}
+    </Box>
   );
 }
 
-function Kpi({ label, value, sub, estimated, loading, hint }) {
+function Kpi({ label, value, sub, loading, hint }) {
   return (
     <Paper variant="outlined" sx={{ borderRadius: 1.5, p: 2, minWidth: 0, height: '100%', boxSizing: 'border-box' }}>
       {/* 標題一行（不換行，窄卡片時以省略號顯示）；「估算」標籤放在下方說明列，避免擠壓標題 */}
@@ -55,9 +65,8 @@ function Kpi({ label, value, sub, estimated, loading, hint }) {
         {hint && <Tooltip title={hint}><InfoOutlined sx={{ fontSize: 15, color: 'text.disabled', flex: 'none' }} /></Tooltip>}
       </Stack>
       {loading ? <Skeleton width="70%" height={36} /> : <Typography fontSize={{ xs: 20, sm: 24 }} fontWeight={700} sx={{ mt: 0.5, fontVariantNumeric: 'tabular-nums' }} noWrap>{value}</Typography>}
-      {(estimated || sub) && <Stack direction="row" alignItems="center" gap={0.75} mt={0.25} minWidth={0}>
-        {estimated && <Chip size="small" label="估算" sx={{ height: 18, fontSize: 11, fontWeight: 600, bgcolor: '#fffbeb', color: '#b45309', flex: 'none' }} />}
-        <Typography fontSize={12} color="text.disabled" noWrap>{loading ? ' ' : sub}</Typography>
+      {sub && <Stack direction="row" alignItems="center" gap={0.75} mt={0.25} minWidth={0}>
+        <Typography fontSize={12} color="text.disabled" sx={{ minWidth: 0 }}>{loading ? ' ' : sub}</Typography>
       </Stack>}
     </Paper>
   );
@@ -84,6 +93,17 @@ export default function CostsPage({ api }) {
   const toast = useToast();
   const { isMobile } = useDevice();
   const [overview, setOverview] = useState(null);
+  const [openRow, setOpenRow] = useState(null); // 費用明細展開的列
+  // 平台獲取點數：AI 工具向使用者扣的點數（完成依實際結算；失敗已退回）。AI 點數或使用歷程尚未啟用時不顯示
+  const [points, setPoints] = useState(undefined);
+  const loadPoints = useCallback(() => {
+    if (!api.aiUsage) { setPoints(null); return Promise.resolve(); }
+    const d = today(); const month = `${d.slice(0, 7)}-01`;
+    return Promise.all([api.aiUsage.history({ from: month, to: d, limit: 1 }), api.aiUsage.history({ limit: 1 })])
+      .then(([m, a]) => setPoints({ month: Number(m.totals.twd) || 0, all: Number(a.totals.twd) || 0 }))
+      .catch(() => setPoints(null));
+  }, [api]);
+  useEffect(() => { loadPoints(); }, [loadPoints]);
   const [rows, setRows] = useState(null); // 涵蓋篩選區間與近 12 個月的資料
   const [services, setServices] = useState([]);
   const [models, setModels] = useState([]);
@@ -123,7 +143,7 @@ export default function CostsPage({ api }) {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setRows(null); loadRows().catch(fail); setPage(0); }, [loadRows]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const refreshAll = () => Promise.all([loadOverview(), loadRows(), loadMeta()]).catch(fail);
+  const refreshAll = () => Promise.all([loadOverview(), loadRows(), loadMeta(), loadPoints()]).catch(fail);
   const sync = async () => {
     setSyncing(true);
     try { const r = await api.costs.sync(); toast(`已重新同步，更新 ${r.records} 筆自動計算的費用`); await refreshAll(); } catch (e) { toast(e.message, 'error'); } finally { setSyncing(false); }
@@ -133,15 +153,17 @@ export default function CostsPage({ api }) {
   };
 
   const inRange = useMemo(() => (rows || []).filter((r) => r.date >= from && r.date <= to), [rows, from, to]);
-  const daily = useTrendData(inRange, { from, to, mode: 'day' });
-  const monthly = useTrendData(rows || [], { from: yearFrom, to: today(), mode: 'month' });
+  // 圖表不區分實際／估算（估算併入金額）
+  const merge = (list) => list.map((d) => ({ ...d, actual: d.actual + d.estimated, estimated: 0 }));
+  const daily = merge(useTrendData(inRange, { from, to, mode: 'day' }));
+  const monthly = merge(useTrendData(rows || [], { from: yearFrom, to: today(), mode: 'month' }));
   const byCategory = useMemo(() => CATEGORIES.map((c) => ({ key: c.key, label: c.label, color: c.color, value: inRange.filter((r) => r.category === c.key).reduce((a, r) => a + (r.amountTwd || 0), 0) })).filter((c) => c.value > 0), [inRange]);
   const byModel = useMemo(() => {
     const m = new Map();
     for (const r of inRange) {
       if (!r.model || (r.category !== 'ai_model' && r.category !== 'agents')) continue;
       const x = m.get(r.model) || { key: r.model, label: r.model, value: 0, estimated: 0, tokens: 0 };
-      x.value += r.amountTwd || 0; if (r.status === 'estimated') x.estimated += r.amountTwd || 0; x.tokens += r.tokens || 0;
+      x.value += r.amountTwd || 0; x.tokens += r.tokens || 0;
       m.set(r.model, x);
     }
     return [...m.values()].sort((a, b) => b.value - a.value).slice(0, 8).map((x) => ({ ...x, sub: x.tokens ? `${(x.tokens / 1e6).toFixed(1)}M tokens` : null }));
@@ -159,7 +181,10 @@ export default function CostsPage({ api }) {
     );
   }
   const o = overview;
-  const mom = o && o.lastMonth.total > 0 ? (o.forecast.total - o.lastMonth.total) / o.lastMonth.total : null;
+  // 上個月資料完整（最早一筆費用在上個月 1 日或之前）才和上月比較，避免系統中途上線時出現上萬 % 的比較
+  const lastMonthPartial = !!o && isLastMonthPartial(o.asOf, o.firstDate);
+  const fmtMd = (d) => { const [, m, dd] = d.split('-').map(Number); return `${m}/${dd}`; };
+  const mom = o && !lastMonthPartial && o.lastMonth.total > 0 ? (o.forecast.total - o.lastMonth.total) / o.lastMonth.total : null;
   const actions = (
     <>
       <Button variant="outlined" startIcon={syncing ? <CircularProgress size={16} /> : <SyncOutlined />} onClick={sync} disabled={syncing} sx={{ display: { xs: 'none', sm: 'inline-flex' } }}>重新同步</Button>
@@ -184,15 +209,17 @@ export default function CostsPage({ api }) {
         {o?.missingRates > 0 && <Alert severity="warning">有 {o.missingRates} 筆費用找不到對應匯率，未計入新台幣金額。請到「匯率設定」補上該幣別的匯率。</Alert>}
 
         {/* 費用總覽 */}
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(3, 1fr)', lg: 'repeat(5, 1fr)' }, gap: { xs: 1.5, sm: 2 } }} aria-label="費用總覽">
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(3, 1fr)', xl: points === null ? 'repeat(5, 1fr)' : 'repeat(6, 1fr)' }, gap: { xs: 1.5, sm: 2 } }} aria-label="費用總覽">
           <Kpi loading={!o} label="本月累計花費" value={twd(o?.month.total)} />
           <Kpi loading={!o} label="今日花費" value={twd(o?.today.total)} />
           <Kpi loading={!o} label="上月花費" value={twd(o?.lastMonth.total)} />
-          <Kpi loading={!o} label="預估本月總花費" estimated value={twd(o?.forecast.total)} hint="已發生費用 + 按量計費服務的日平均 × 本月剩餘天數 + 尚未入帳的月費（以上月金額估算）"
-            sub={o && (mom == null ? '依本月日平均推算' : `較上月 ${mom >= 0 ? '+' : ''}${Math.round(mom * 100)}%`)} />
-          <Box sx={{ gridColumn: { xs: '1 / -1', md: 'auto' } }}>
+          <Kpi loading={!o} label="預估本月總花費" value={twd(o?.forecast.total)} hint="已發生費用 + 按量計費服務的日平均 × 本月剩餘天數 + 尚未入帳的月費（以上月金額估算）"
+            sub={o && (lastMonthPartial ? `上月資料不完整（${fmtMd(o.firstDate)} 起才有紀錄）` : mom == null ? '依本月日平均推算' : `較上月 ${mom >= 0 ? '+' : ''}${Math.round(mom * 100)}%`)} />
+          <Box sx={{ gridColumn: points === null ? { xs: '1 / -1', md: 'auto' } : 'auto' }}>
             <Kpi loading={!o} label="累計總花費" value={twd(o?.allTime.total)} />
           </Box>
+          {points !== null && <Kpi loading={points === undefined} label="平台獲取點數" value={points ? twd(points.month) : ''} sub={points && `本月・累計 ${twd(points.all)}`}
+            hint="AI 工具向使用者扣的點數（1 點＝NT$1）：完成依實際費用結算，失敗已全額退回" />}
         </Box>
 
         {/* 篩選 */}
@@ -215,24 +242,19 @@ export default function CostsPage({ api }) {
               <MenuItem value="">所有模型／API</MenuItem>
               {models.map((m) => <MenuItem key={m} value={m}>{m}</MenuItem>)}
             </TextField>
-            <TextField select value={status} onChange={(e) => setStatus(e.target.value)} sx={{ width: { xs: 'calc(50% - 5px)', md: 130 } }} slotProps={{ select: { displayEmpty: true, SelectDisplayProps: { 'aria-label': '使用狀態' } } }}>
-              <MenuItem value="">實際＋估算</MenuItem>
-              <MenuItem value="actual">只看實際</MenuItem>
-              <MenuItem value="estimated">只看估算</MenuItem>
-            </TextField>
             {filtered && <Button color="inherit" sx={{ color: 'text.secondary' }} onClick={() => { setCategory(''); setModel(''); setStatus(''); setPreset('month'); setRange(PRESETS[0][2]()); }}>清除篩選</Button>}
           </Stack>
         </Paper>
 
         {/* 圖表 */}
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 3fr) minmax(0, 2fr)' }, gap: { xs: 2, sm: 2.5 } }}>
-          <ChartCard title="每日費用趨勢" sub={`${from} – ${to}・合計 ${twd(totals.all)}（估算 ${twd(totals.est)}）`} legend={<Legend items={TREND_LEGEND} />}>
+          <ChartCard title="每日費用趨勢" sub={`${from} – ${to}・合計 ${twd(totals.all)}`}>
             {!rows ? <Skeleton variant="rounded" height={220} /> : inRange.length ? <BarTrend data={daily} /> : <EmptyChart />}
           </ChartCard>
           <ChartCard title="各服務費用占比" sub="依費用分類，篩選期間內">
             {!rows ? <Skeleton variant="rounded" height={180} /> : totals.all > 0 ? <Donut items={byCategory} /> : <EmptyChart />}
           </ChartCard>
-          <ChartCard title="每月費用趨勢" sub="近 12 個月（套用服務類型、模型、狀態篩選）" legend={<Legend items={TREND_LEGEND} />}>
+          <ChartCard title="每月費用趨勢" sub="近 12 個月（套用服務類型、模型篩選）">
             {!rows ? <Skeleton variant="rounded" height={220} /> : <BarTrend data={monthly} />}
           </ChartCard>
           <ChartCard title="各 AI 模型費用比較" sub="AI 模型 API 與 Agents，篩選期間內">
@@ -253,9 +275,10 @@ export default function CostsPage({ api }) {
                 <Box component="li" key={r.id} sx={{ px: 2, py: 1.5, borderBottom: 1, borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}>
                   <Stack direction="row" alignItems="flex-start" gap={1}>
                     <Box flex={1} minWidth={0}>
-                      <Stack direction="row" alignItems="center" gap={0.75}><Box sx={{ width: 8, height: 8, borderRadius: '2px', bgcolor: CATEGORY[r.category]?.color }} /><Typography fontWeight={600} fontSize={14} noWrap>{r.serviceName}</Typography><StatusChip status={r.status} /></Stack>
+                      <Stack direction="row" alignItems="center" gap={0.75}><Box sx={{ width: 8, height: 8, borderRadius: '2px', bgcolor: CATEGORY[r.category]?.color }} /><Typography fontWeight={600} fontSize={14} noWrap>{r.serviceName}</Typography></Stack>
                       <Typography fontSize={12.5} color="text.secondary" noWrap>{r.date}・{r.item}{r.model ? `・${r.model}` : ''}</Typography>
-                      <Typography fontSize={12} color="text.disabled">{r.count != null ? `${num(r.count)} 次` : ''}{r.tokens ? `・${num(r.tokens)} tokens` : ''}{r.unitCost != null ? `・單次 ${r.currency} ${money(r.unitCost, r.currency)}` : ''}</Typography>
+                      <Button size="small" onClick={() => setOpenRow(openRow === r.id ? null : r.id)} aria-expanded={openRow === r.id} endIcon={<ExpandMore sx={{ transform: openRow === r.id ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />}
+                        sx={{ px: 0, minWidth: 0, minHeight: '28px !important', fontWeight: 500, fontSize: 12.5, color: 'text.secondary' }}>{openRow === r.id ? '收合明細' : '查看明細'}</Button>
                     </Box>
                     <Box textAlign="right">
                       <Typography fontWeight={700} fontSize={14} sx={{ fontVariantNumeric: 'tabular-nums' }}>{twd(r.amountTwd)}</Typography>
@@ -263,58 +286,60 @@ export default function CostsPage({ api }) {
                     </Box>
                     <Box sx={{ mr: -1 }}>{r.source === 'auto' ? <Tooltip title="系統自動計算，不可修改"><LockOutlined sx={{ fontSize: 16, color: 'text.disabled', m: 1.5 }} /></Tooltip> : <IconButton onClick={(e) => setRowMenu({ el: e.currentTarget, r })} aria-label={`${r.item} 更多操作`}><MoreVert fontSize="small" /></IconButton>}</Box>
                   </Stack>
+                  <Collapse in={openRow === r.id} unmountOnExit><RecordDetail r={r} compact /></Collapse>
                 </Box>
               ))}
             </Box>
           ) : (
             <TableContainer>
-              <Table sx={{ minWidth: 1080, '& th': tableHeadCellSx, '& td': { fontSize: 13.5, py: 1.25 } }}>
+              <Table sx={{ minWidth: 860, '& th': tableHeadCellSx, '& td': { fontSize: 13.5, py: 1.25 } }}>
                 <TableHead>
                   <TableRow>
-                    <TableCell sx={{ width: 104 }}>使用日期</TableCell>
+                    <TableCell sx={{ width: 48, px: 1 }} />
+                    <TableCell sx={{ width: 110 }}>使用日期</TableCell>
                     <TableCell>服務名稱</TableCell>
                     <TableCell>使用項目</TableCell>
                     <TableCell>使用模型／API</TableCell>
-                    <TableCell align="right">使用次數</TableCell>
-                    <TableCell align="right">Token</TableCell>
-                    <TableCell align="right">單次費用</TableCell>
-                    <TableCell align="right">累計費用</TableCell>
-                    <TableCell>幣別</TableCell>
-                    <TableCell align="right">換算 TWD</TableCell>
-                    <TableCell>狀態</TableCell>
-                    <TableCell>來源</TableCell>
+                    <TableCell align="right" sx={{ width: 140 }}>費用（NT$）</TableCell>
+                    <TableCell sx={{ width: 96 }}>來源</TableCell>
                     <TableCell sx={{ width: 52 }} />
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {!rows && [0, 1, 2, 3].map((i) => <TableRow key={i}>{Array.from({ length: 13 }).map((_, j) => <TableCell key={j}><Skeleton /></TableCell>)}</TableRow>)}
-                  {pageRows.map((r) => (
-                    <TableRow key={r.id} hover sx={{ '&:last-child td': { borderBottom: 0 } }}>
-                      <TableCell sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{r.date}</TableCell>
-                      <TableCell>
-                        <Stack direction="row" alignItems="center" gap={1}><Box sx={{ width: 8, height: 8, borderRadius: '2px', bgcolor: CATEGORY[r.category]?.color, flex: 'none' }} /><Box><Typography fontSize={13.5} fontWeight={600} noWrap>{r.serviceName}</Typography><Typography fontSize={11.5} color="text.disabled" noWrap>{CATEGORY[r.category]?.label}</Typography></Box></Stack>
-                      </TableCell>
-                      <TableCell sx={{ maxWidth: 200 }}><Typography fontSize={13.5} noWrap title={r.note || r.item}>{r.item}</Typography></TableCell>
-                      <TableCell sx={{ color: r.model ? 'text.primary' : 'text.disabled' }}>{r.model || '—'}</TableCell>
-                      <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>{num(r.count)}</TableCell>
-                      <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', color: r.tokens ? 'text.primary' : 'text.disabled' }}>{r.tokens ? num(r.tokens) : '—'}</TableCell>
-                      <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>{r.unitCost != null ? money(r.unitCost, r.currency) : '—'}</TableCell>
-                      <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>{money(r.amount, r.currency)}</TableCell>
-                      <TableCell>{r.currency}</TableCell>
-                      <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                        {r.amountTwd == null ? <Tooltip title="找不到對應匯率"><Box component="span" sx={{ color: 'warning.main' }}>缺匯率</Box></Tooltip>
-                          : <Tooltip title={r.currency === 'TWD' ? '' : `匯率 ${r.rate}`}><span>{twd(r.amountTwd)}</span></Tooltip>}
-                      </TableCell>
-                      <TableCell><StatusChip status={r.status} /></TableCell>
-                      <TableCell><Tooltip title={`更新於 ${fmtTime(r.updatedAt)}${r.note ? `・${r.note}` : ''}`}><Typography fontSize={12.5} color="text.secondary" noWrap>{SOURCE[r.source]}</Typography></Tooltip></TableCell>
-                      <TableCell align="right">
-                        {r.source === 'auto'
-                          ? <Tooltip title="系統自動計算，不可修改；要調整請改單價後重新同步"><LockOutlined sx={{ fontSize: 16, color: 'text.disabled', mr: 0.75 }} /></Tooltip>
-                          : <IconButton size="small" onClick={(e) => setRowMenu({ el: e.currentTarget, r })} aria-label={`${r.item} 更多操作`}><MoreVert fontSize="small" /></IconButton>}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                  {rows && !inRange.length && <TableRow><TableCell colSpan={13} sx={{ py: 6, textAlign: 'center', color: 'text.disabled' }}>這段期間沒有符合條件的費用</TableCell></TableRow>}
+                  {!rows && [0, 1, 2, 3].map((i) => <TableRow key={i}>{Array.from({ length: 8 }).map((_, j) => <TableCell key={j}><Skeleton /></TableCell>)}</TableRow>)}
+                  {pageRows.map((r) => {
+                    const on = openRow === r.id;
+                    return [
+                      <TableRow key={r.id} hover sx={{ '& > td': { borderBottom: on ? 0 : undefined } }}>
+                        <TableCell sx={{ px: 1 }}>
+                          <IconButton size="small" onClick={() => setOpenRow(on ? null : r.id)} aria-expanded={on} aria-label={`${on ? '收合' : '展開'}明細：${r.item}`}>
+                            <ExpandMore fontSize="small" sx={{ transition: 'transform .2s', transform: on ? 'rotate(180deg)' : 'none' }} />
+                          </IconButton>
+                        </TableCell>
+                        <TableCell sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{r.date}</TableCell>
+                        <TableCell>
+                          <Stack direction="row" alignItems="center" gap={1}><Box sx={{ width: 8, height: 8, borderRadius: '2px', bgcolor: CATEGORY[r.category]?.color, flex: 'none' }} /><Typography fontSize={13.5} fontWeight={600} noWrap>{r.serviceName}</Typography></Stack>
+                        </TableCell>
+                        <TableCell sx={{ maxWidth: 220 }}><Typography fontSize={13.5} noWrap title={r.item}>{r.item}</Typography></TableCell>
+                        <TableCell sx={{ maxWidth: 220, color: r.model ? 'text.primary' : 'text.disabled' }}><Typography fontSize={13.5} noWrap title={r.model || ''}>{r.model || '—'}</Typography></TableCell>
+                        <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                          {r.amountTwd == null ? <Tooltip title="找不到對應匯率"><Box component="span" sx={{ color: 'warning.main' }}>缺匯率</Box></Tooltip> : twdNum(r.amountTwd)}
+                        </TableCell>
+                        <TableCell><Typography fontSize={12.5} color="text.secondary" noWrap>{SOURCE[r.source]}</Typography></TableCell>
+                        <TableCell align="right">
+                          {r.source === 'auto'
+                            ? <Tooltip title="系統自動計算，不可修改；要調整請改單價後重新同步"><LockOutlined sx={{ fontSize: 16, color: 'text.disabled', mr: 0.75 }} /></Tooltip>
+                            : <IconButton size="small" onClick={(e) => setRowMenu({ el: e.currentTarget, r })} aria-label={`${r.item} 更多操作`}><MoreVert fontSize="small" /></IconButton>}
+                        </TableCell>
+                      </TableRow>,
+                      <TableRow key={`${r.id}-d`}>
+                        <TableCell colSpan={8} sx={{ py: 0, borderBottom: on ? undefined : 0 }}>
+                          <Collapse in={on} unmountOnExit><RecordDetail r={r} /></Collapse>
+                        </TableCell>
+                      </TableRow>,
+                    ];
+                  })}
+                  {rows && !inRange.length && <TableRow><TableCell colSpan={8} sx={{ py: 6, textAlign: 'center', color: 'text.disabled' }}>這段期間沒有符合條件的費用</TableCell></TableRow>}
                 </TableBody>
               </Table>
             </TableContainer>

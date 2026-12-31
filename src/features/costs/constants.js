@@ -30,3 +30,11 @@ export const num = (n) => (n == null ? '—' : Number(n).toLocaleString('zh-TW')
 export const isoDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const addDays = (s, n) => { const [y, m, d] = s.split('-').map(Number); return isoDate(new Date(y, m - 1, d + n)); };
 export const fmtTime = (ms) => (ms ? new Date(ms).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : '—');
+
+// 上個月資料是否不完整：最早一筆費用晚於上個月 1 日（系統中途才開始記錄）→ 不和上月比較
+export function isLastMonthPartial(asOf, firstDate) {
+  if (!asOf || !firstDate) return false;
+  const [y, m] = String(asOf).split('-').map(Number);
+  const start = m === 1 ? `${y - 1}-12-01` : `${y}-${String(m - 1).padStart(2, '0')}-01`;
+  return String(firstDate).slice(0, 10) > start;
+}

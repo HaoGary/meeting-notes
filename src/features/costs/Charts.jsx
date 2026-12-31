@@ -73,7 +73,7 @@ export function BarTrend({ data, height = 220 }) {
     const d = data[i]; const r = box.current.getBoundingClientRect();
     const x = e.clientX - r.left; setHover(i);
     setTip({ x, y: e.clientY - r.top, flip: x > r.width * 0.6, title: d.tipTitle || d.label,
-      rows: [['實際', twd(d.actual), { bgcolor: ACTUAL_COLOR }], ['估算', twd(d.estimated), hatchSwatch], ['合計', twd(d.actual + d.estimated)]] });
+      rows: d.estimated > 0 ? [['實際', twd(d.actual), { bgcolor: ACTUAL_COLOR }], ['估算', twd(d.estimated), hatchSwatch], ['合計', twd(d.actual + d.estimated)]] : [['合計', twd(d.actual)]] });
   };
   return (
     <Box ref={box} sx={{ position: 'relative' }} onMouseLeave={() => { setTip(null); setHover(-1); }}>
@@ -170,7 +170,7 @@ export function HBars({ items, color = CATEGORY.ai_model.color }) {
               {it.sub && <Typography fontSize={11.5} color="text.disabled">{it.sub}</Typography>}
               <Typography fontSize={13} fontWeight={600} sx={{ fontVariantNumeric: 'tabular-nums' }}>{twd(it.value)}</Typography>
             </Stack>
-            <Box sx={{ height: 10, borderRadius: '0 4px 4px 0', bgcolor: GRID, overflow: 'hidden', display: 'flex' }} title={`實際 ${twd(it.value - it.estimated)}・估算 ${twd(it.estimated)}`}>
+            <Box sx={{ height: 10, borderRadius: '0 4px 4px 0', bgcolor: GRID, overflow: 'hidden', display: 'flex' }} title={it.estimated > 0 ? `實際 ${twd(it.value - it.estimated)}・估算 ${twd(it.estimated)}` : undefined}>
               <Box sx={{ width: `${w - est}%`, bgcolor: color }} />
               {est > 0 && <Box sx={{ width: `${est}%`, ...hatchSwatch, ml: w - est > 0 ? '1px' : 0 }} />}
             </Box>

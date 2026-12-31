@@ -353,11 +353,12 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
     // ── 平台費用管理（僅系統管理員；資料表 RLS 與 RPC 都會再驗證） ──
     costs: {
       async overview() {
-        const r = await rpc('cost_overview');
+        // 最早一筆費用的日期：上個月資料不完整（系統中途才開始記錄）時，不顯示「較上月」
+        const [r, first] = await Promise.all([rpc('cost_overview'), run(sb.from('cost_records').select('usage_date').order('usage_date').limit(1))]);
         const n = (o) => ({ total: Number(o?.total || 0), estimated: Number(o?.estimated || 0) });
         return {
           today: n(r.today), month: n(r.month), lastMonth: n(r.lastMonth), allTime: n(r.allTime), forecast: n(r.forecast),
-          asOf: r.asOf, daysInMonth: r.daysInMonth, missingRates: r.missingRates || 0, manualUpdatedAt: ms(r.manualUpdatedAt),
+          asOf: r.asOf, daysInMonth: r.daysInMonth, missingRates: r.missingRates || 0, manualUpdatedAt: ms(r.manualUpdatedAt), firstDate: first[0]?.usage_date ?? null,
           sources: (r.sources || []).map((x) => ({ ...x, ranAt: ms(x.ranAt) })),
         };
       },
