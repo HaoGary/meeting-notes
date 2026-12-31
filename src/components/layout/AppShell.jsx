@@ -69,6 +69,12 @@ export const NAV = [
 ];
 
 export default function AppShell({ page, onNavigate, badges = {}, user, permissions = [], onLogout, notifications, wallet, children }) {
+  // 後台頁面只在內容區捲動；鎖住整頁捲動，避免彈出選單撐高頁面時出現第二條捲軸
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = prev; };
+  }, []);
   // 桌面（≥1200）：完整側邊選單，可手動收合
   // 平板（768–1199）：預設收合成圖示列，可展開
   // 手機（≤767）：漢堡選單＋抽屜式選單

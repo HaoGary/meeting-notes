@@ -123,3 +123,25 @@ test('平台獲取點數：顯示本月與累計向使用者扣的點數', async
   await expect(card).toContainText('NT$0.36'); // 0.01 × 32.6 × 1.1
   await expect(card).toContainText('本月・累計 NT$0.72');
 });
+
+test('費用期間：單一欄位選擇區間（先點開始日、再點結束日），頁面不出現第二條捲軸', async ({ page }) => {
+  const err = trackErrors(page);
+  await login(page, 'costs');
+  const field = page.getByLabel('費用期間');
+  await expect(field).toHaveValue(/^\d{4}\/\d{2}\/01 – \d{4}\/\d{2}\/\d{2}$/); // 預設本月
+  await field.click();
+  const dlg = page.getByRole('dialog', { name: '選擇日期區間' });
+  await expect(dlg).toContainText('點選開始日與結束日');
+  await dlg.getByRole('gridcell', { name: '10', exact: true }).first().click();
+  await expect(dlg).toContainText('請點選結束日');
+  await dlg.getByRole('gridcell', { name: '5', exact: true }).first().click(); // 早於開始日 → 自動對調
+  await expect(dlg).toHaveCount(0);
+  await expect(field).toHaveValue(/\/05 – \d{4}\/\d{2}\/10$/);
+  await expect(page.getByRole('button', { name: '本月', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  // 開啟月曆時整頁不捲動（只有內容區捲動）
+  await field.click();
+  const bodyScroll = await page.evaluate(() => [getComputedStyle(document.body).overflow, document.documentElement.scrollHeight - window.innerHeight]);
+  expect(bodyScroll[0]).toBe('hidden');
+  await page.keyboard.press('Escape');
+  err.assertNone();
+});

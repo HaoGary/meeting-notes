@@ -7,6 +7,8 @@ import 'dayjs/locale/zh-tw';
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
+import { DateCalendar } from '@mui/x-date-pickers/DateCalendar';
+import { PickersDay } from '@mui/x-date-pickers/PickersDay';
 import { zhTW } from '@mui/x-date-pickers/locales';
 import CalendarMonthOutlined from '@mui/icons-material/CalendarMonthOutlined';
 import ScheduleOutlined from '@mui/icons-material/ScheduleOutlined';
@@ -149,6 +151,57 @@ function TimeInputInner({ value, onChange, disabled, variant = 'outlined', label
   );
 }
 
+// ── 日期區間（單一欄位）：點開一個月曆，第一次點選為開始日、第二次為結束日（早於開始日時自動對調），區間反白
+// 使用彈出視窗（固定定位），不會撐高頁面；值為 ['YYYY-MM-DD', 'YYYY-MM-DD']
+const fmtDay = (s) => (s ? dayjs(s).format('YYYY/MM/DD') : '');
+function RangeDay({ day, start, end, hover, outsideCurrentMonth, ...other }) {
+  const d = day.format('YYYY-MM-DD');
+  const last = end || (start && hover && hover > start ? hover : null);
+  const inRange = start && last && d > start && d < last;
+  const edge = d === start || (last && d === last);
+  return (
+    <Box sx={{ position: 'relative', '&::before': (inRange || (edge && start && last && start !== last)) && !outsideCurrentMonth ? {
+      content: '""', position: 'absolute', top: 2, bottom: 2, left: d === start ? '50%' : 0, right: last && d === last ? '50%' : 0, bgcolor: 'primary.light', zIndex: 0 } : undefined }}>
+      <PickersDay {...other} day={day} outsideCurrentMonth={outsideCurrentMonth} selected={!!edge && !outsideCurrentMonth}
+        sx={{ position: 'relative', zIndex: 1, ...(inRange && !outsideCurrentMonth ? { bgcolor: 'transparent', color: 'primary.dark' } : {}) }} />
+    </Box>
+  );
+}
+function DateRangeInputInner({ value = [null, null], onChange, label, width = 260, id, ariaLabel = '日期區間' }) {
+  const [anchor, setAnchor] = useState(null);
+  const [draft, setDraft] = useState(null); // 已點開始日、尚未點結束日
+  const [hover, setHover] = useState(null);
+  const [from, to] = value;
+  const close = () => { setAnchor(null); setDraft(null); setHover(null); };
+  const pick = (v) => {
+    const d = v.format('YYYY-MM-DD');
+    if (!draft) { setDraft(d); return; }
+    const [a, b] = d < draft ? [d, draft] : [draft, d];
+    onChange([a, b]); close();
+  };
+  const start = draft || from; const end = draft ? null : to;
+  return (
+    <>
+      <TextField id={id} label={label} value={from && to ? `${fmtDay(from)} – ${fmtDay(to)}` : ''} placeholder="選擇日期區間" onClick={(e) => setAnchor(e.currentTarget)}
+        sx={{ width, '& .MuiInputBase-input': { cursor: 'pointer' }, '& .MuiInputBase-root': { cursor: 'pointer' } }}
+        slotProps={{ htmlInput: { readOnly: true, 'aria-label': ariaLabel, 'aria-haspopup': 'dialog' }, inputLabel: label ? { shrink: true } : undefined,
+          input: { endAdornment: <InputAdornment position="end"><CalendarMonthOutlined fontSize="small" sx={{ color: 'text.secondary' }} /></InputAdornment> } }}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown') { e.preventDefault(); setAnchor(e.currentTarget); } }} />
+      <Popover open={!!anchor} anchorEl={anchor} onClose={close} anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }} transformOrigin={{ vertical: 'top', horizontal: 'left' }}
+        slotProps={{ paper: { role: 'dialog', 'aria-label': '選擇日期區間', sx: { mt: 0.75, borderRadius: 3, border: '1px solid #e5e7eb', boxShadow: '0 8px 24px rgba(17,24,39,.12)' } } }}>
+        <Typography fontSize={12.5} color="text.secondary" sx={{ px: 2.5, pt: 1.75 }} aria-live="polite">
+          {draft ? `開始日 ${fmtDay(draft)}，請點選結束日` : '點選開始日與結束日'}
+        </Typography>
+        <DateCalendar value={start ? dayjs(start) : null} referenceDate={dayjs(start || undefined)} onChange={(v) => v && v.isValid() && pick(v)} showDaysOutsideCurrentMonth
+          dayOfWeekFormatter={(d) => d.format('dd')}
+          slots={{ day: RangeDay }}
+          slotProps={{ calendarHeader: { format: 'YYYY年M月' }, day: (o) => ({ start, end, hover, onPointerEnter: () => draft && setHover(o.day.format('YYYY-MM-DD')) }) }} />
+      </Popover>
+    </>
+  );
+}
+
 // 每個選擇器自帶 LocalizationProvider（只是 context），讓日期套件只在用到的頁面才載入
 export function DateInput(props) { return <PickerProvider><DateInputInner {...props} /></PickerProvider>; }
 export function TimeInput(props) { return <PickerProvider><TimeInputInner {...props} /></PickerProvider>; }
+export function DateRangeInput(props) { return <PickerProvider><DateRangeInputInner {...props} /></PickerProvider>; }

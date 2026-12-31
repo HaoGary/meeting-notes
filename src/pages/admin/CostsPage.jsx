@@ -21,7 +21,7 @@ import VerifiedUserOutlined from '@mui/icons-material/VerifiedUserOutlined';
 import PageHeader from '../../components/common/PageHeader';
 import TablePager, { DEFAULT_PAGE_SIZE, usePaged } from '../../components/common/TablePager';
 import { ConfirmDialog, loadErrorMessage, useToast, outlinedIconSx } from '../../components/common/ui';
-import { DateInput } from '../../components/common/pickers';
+import { DateRangeInput } from '../../components/common/pickers';
 import { useDevice } from '../../hooks/useDevice';
 import { BarTrend, Donut, HBars, useTrendData } from '../../features/costs/Charts';
 import { RatesDialog, RecordDialog, ServicesDialog, ImportDialog, HiggsfieldTestDialog } from '../../features/costs/Dialogs';
@@ -195,8 +195,7 @@ export default function CostsPage({ api }) {
 
   return (
     <Box sx={{ flex: 1, overflow: 'auto' }}>
-      <PageHeader crumbs={[{ label: '系統設定' }, { label: '平台費用管理' }]} title="平台費用管理"
-        subtitle={isMobile ? undefined : '統計與追蹤平台各項服務及 API 費用。'} actions={actions} />
+      <PageHeader crumbs={[{ label: '系統設定' }, { label: '平台費用管理' }]} title="平台費用管理" actions={actions} />
       <Menu anchorEl={menu} open={!!menu} onClose={() => setMenu(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
         <MenuItem sx={{ display: { sm: 'none' } }} onClick={() => { setMenu(null); sync(); }}><ListItemIcon><SyncOutlined fontSize="small" /></ListItemIcon>重新同步</MenuItem>
         <MenuItem onClick={() => { setMenu(null); setDialog({ type: 'rates' }); }}><ListItemIcon><CurrencyExchangeOutlined fontSize="small" /></ListItemIcon>匯率設定</MenuItem>
@@ -227,11 +226,9 @@ export default function CostsPage({ api }) {
               sx={{ '& .MuiToggleButton-root': { px: 1.5, fontSize: 13, height: 40 } }}>
               {PRESETS.map(([k, l]) => <ToggleButton key={k} value={k}>{l}</ToggleButton>)}
             </ToggleButtonGroup>
-            <Stack direction="row" alignItems="center" gap={0.75} sx={{ width: { xs: '100%', md: 'auto' } }}>
-              <Box sx={{ flex: 1, width: { md: 196 } }}><DateInput value={from} onChange={(d) => { setPreset(''); setRange([d, d > to ? d : to]); }} /></Box>
-              <Typography color="text.disabled">–</Typography>
-              <Box sx={{ flex: 1, width: { md: 196 } }}><DateInput value={to} onChange={(d) => { setPreset(''); setRange([d < from ? d : from, d]); }} /></Box>
-            </Stack>
+            <Box sx={{ width: { xs: '100%', md: 'auto' } }}>
+              <DateRangeInput value={[from, to]} onChange={([a, b]) => { setPreset(''); setRange([a, b]); }} width={{ xs: '100%', md: 270 }} ariaLabel="費用期間" />
+            </Box>
             <TextField select value={category} onChange={(e) => setCategory(e.target.value)} sx={{ width: { xs: 'calc(50% - 5px)', md: 168 } }} slotProps={{ select: { displayEmpty: true, SelectDisplayProps: { 'aria-label': '服務類型' } } }}>
               <MenuItem value="">所有服務類型</MenuItem>
               {CATEGORIES.map((c) => <MenuItem key={c.key} value={c.key}>{c.label}</MenuItem>)}

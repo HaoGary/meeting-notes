@@ -9,7 +9,7 @@ import {
 import PageHeader from '../../components/common/PageHeader';
 import FilterBar from '../../components/common/FilterBar';
 import TablePager, { DEFAULT_PAGE_SIZE } from '../../components/common/TablePager';
-import { DateInput } from '../../components/common/pickers';
+import { DateRangeInput } from '../../components/common/pickers';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
 import { UserAvatar } from '../../components/common/ui';
 import { useDevice } from '../../hooks/useDevice';
@@ -95,8 +95,7 @@ export default function AiUsagePage({ api, users = [] }) {
       {RANGES.map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
     </TextField>,
     ...(range === 'custom' ? [
-      <DateInput key="from" value={custom.from} onChange={(d) => setCustom((c) => ({ ...c, from: d }))} width="100%" label="開始日期" />,
-      <DateInput key="to" value={custom.to} onChange={(d) => setCustom((c) => ({ ...c, to: d }))} width="100%" label="結束日期" />,
+      <DateRangeInput key="custom" value={[custom.from || null, custom.to || null]} onChange={([a, b]) => setCustom({ from: a, to: b })} width="100%" ariaLabel="自訂期間" />,
     ] : []),
   ];
   const statusChip = (s) => { const [l, c] = STATUS[s] || [s, 'default']; return <Chip size="small" variant="outlined" color={c} label={l} sx={{ height: 22, fontSize: 12 }} />; };
