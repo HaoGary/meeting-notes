@@ -31,6 +31,8 @@ import PolicyOutlined from '@mui/icons-material/PolicyOutlined';
 import { features } from '../../services/config';
 import { useDevice } from '../../hooks/useDevice';
 
+// 畫面高度用 dvh（扣掉 Safari、Chrome 手機版的網址列與工具列）；不支援時退回 100vh
+const APP_H = 'var(--app-h, 100vh)';
 export const APPBAR_H = 56;
 const FULL_W = 232;
 const MINI_W = 68;
@@ -155,7 +157,7 @@ export default function AppShell({ page, onNavigate, badges = {}, user, permissi
   );
 
   return (
-    <Box sx={{ display: 'flex', height: '100vh', overflow: 'hidden', bgcolor: 'background.default' }}>
+    <Box sx={{ display: 'flex', height: APP_H, overflow: 'hidden', bgcolor: 'background.default' }}>
       <AppBar position="fixed" color="inherit" elevation={0}
         sx={{ zIndex: (t) => t.zIndex.drawer + 1, bgcolor: 'background.paper', borderBottom: 1, borderColor: 'divider' }}>
         <Toolbar sx={{ minHeight: `${APPBAR_H}px !important`, pl: { xs: 1, md: 2 }, pr: { xs: 1.5, md: 3 }, gap: { xs: 0.5, md: 1 } }}>
@@ -201,7 +203,7 @@ export default function AppShell({ page, onNavigate, badges = {}, user, permissi
           slotProps={{ paper: { sx: { width: FULL_W, maxWidth: '85vw', overflow: 'hidden' } } }}>{nav}</Drawer>
       )}
 
-      <Box component="main" sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', pt: `${APPBAR_H}px`, height: '100vh' }}>
+      <Box component="main" sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', pt: `${APPBAR_H}px`, height: APP_H }}>
         {children}
       </Box>
     </Box>

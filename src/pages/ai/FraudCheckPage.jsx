@@ -195,7 +195,7 @@ export default function FraudCheckPage({ api, isAdmin = false }) {
           <Stack gap={2}>
             <Paper variant="outlined" component="form" onSubmit={search} sx={{ borderRadius: 2, p: { xs: 1.5, sm: 2 } }}>
               <Stack direction={{ xs: 'column', sm: 'row' }} gap={1}>
-                <TextField fullWidth value={q} onChange={(e) => setQ(e.target.value)} placeholder="輸入電話號碼，例如 0912-345-678、02-2345-6789、+1 213 373 4253"
+                <TextField fullWidth value={q} onChange={(e) => setQ(e.target.value)} placeholder="輸入電話號碼，例如 0912-345-678"
                   slotProps={{ htmlInput: { 'aria-label': '電話號碼', inputMode: 'tel', maxLength: 32, autoComplete: 'off' },
                     input: { startAdornment: <InputAdornment position="start"><PhoneOutlined fontSize="small" /></InputAdornment>,
                       endAdornment: q && <InputAdornment position="end"><IconButton size="small" aria-label="清除" onClick={() => { setQ(''); setResult(null); setErr(''); }}><Close fontSize="small" /></IconButton></InputAdornment> } }} />

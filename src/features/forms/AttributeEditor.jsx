@@ -377,7 +377,9 @@ export default function AttributeEditor({ open, attribute, attributes, api, onCl
     } catch (e) { setError({ message: e.message, field: e.data?.field, options: e.data?.options || [] }); } finally { setBusy(false); }
   };
   return (
-    <Drawer anchor="right" open={open} onClose={onClose} sx={{ zIndex: (t) => t.zIndex.modal }} slotProps={{ paper: { role: 'dialog', 'aria-label': '屬性設定', sx: { width: { xs: '100%', sm: 520 }, display: 'flex', flexDirection: 'column' } } }}>
+    <Drawer anchor="right" open={open} onClose={onClose} sx={{ zIndex: (t) => t.zIndex.modal }} slotProps={{ paper: { role: 'dialog', 'aria-label': '屬性設定', sx: { width: { xs: 'calc(100% - 24px)', sm: 520 }, display: 'flex', flexDirection: 'column',
+      // 手機版：與彈窗相同，四周留 12px、圓角（不貼齊螢幕邊緣）
+      ...{ '@media (max-width:767.95px)': { top: 'calc(var(--vv-top) + 12px)', right: 12, height: 'calc(var(--vv-h) - 24px)', borderRadius: '12px' } } } } }}>
       <Stack direction="row" alignItems="center" sx={{ px: 2.5, py: 1.75, borderBottom: 1, borderColor: 'divider' }}>
         <Typography variant="h6" fontSize={18} fontWeight={700} flex={1}>{attribute ? '編輯屬性' : '新增屬性'}</Typography>
         <IconButton onClick={onClose} aria-label="關閉"><Close /></IconButton>
@@ -385,8 +387,8 @@ export default function AttributeEditor({ open, attribute, attributes, api, onCl
       <Box sx={{ flex: 1, overflow: 'auto', px: 2.5, py: 2 }}>
         <AttributeFields value={v} onChange={setV} usage={attribute?.usage} attributes={attributes} error={error} touched={touched} />
       </Box>
-      <Stack direction="row" gap={1} justifyContent="flex-end" sx={{ px: 2.5, py: 1.5, borderTop: 1, borderColor: 'divider' }}>
-        <Typography fontSize={12.5} color="text.disabled" sx={{ mr: 'auto', alignSelf: 'center' }}>{FIELD_TYPE[v.type]?.label}</Typography>
+      {/* 手機版按鈕滿版均分（與彈窗相同） */}
+      <Stack direction="row" gap={1} justifyContent="flex-end" sx={{ px: 2.5, py: 1.5, borderTop: 1, borderColor: 'divider', '& > .MuiButton-root': { flex: { xs: 1, sm: 'none' } } }}>
         <Button color="inherit" onClick={onClose}>取消</Button>
         <Button variant="contained" onClick={save} disabled={busy}>{busy ? '儲存中…' : '儲存'}</Button>
       </Stack>

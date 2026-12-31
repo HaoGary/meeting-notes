@@ -43,16 +43,15 @@ export default function MaintenanceTab({ api }) {
   return (
     <Box sx={{ p: { xs: 2, sm: 3 }, maxWidth: 760 }}>
       <Stack gap={2.5}>
-        <Box sx={{ p: 2, borderRadius: 2, border: 1, borderColor: saved.enabled ? 'warning.light' : 'divider', bgcolor: saved.enabled ? '#fffbeb' : 'grey.50', display: 'flex', alignItems: 'center', gap: 2 }}>
-          <Box flex={1} minWidth={0}>
-            <Typography fontWeight={650}>{saved.enabled ? '維修公告啟動中' : '維修公告未啟動'}</Typography>
-            <Typography fontSize={12.5} color="text.secondary">
-              啟動後，選定頁面會跳出公告並擋住操作；系統管理員不受影響，只會看到提醒條。
-              {saved.updatedAt ? `最後更新：${fmtTpeFull(saved.updatedAt)}${saved.updatedBy ? `・${saved.updatedBy}` : ''}` : ''}
-            </Typography>
-          </Box>
-          <FormControlLabel sx={{ m: 0 }} labelPlacement="start" label={<Typography fontSize={13} mr={0.5}>{v.enabled ? '啟動' : '關閉'}</Typography>}
-            control={<Switch checked={v.enabled} onChange={(e) => setV({ ...v, enabled: e.target.checked })} slotProps={{ input: { 'aria-label': '啟動維修公告' } }} />} />
+        <Box sx={{ p: 2, borderRadius: 2, border: 1, borderColor: saved.enabled ? 'warning.light' : 'divider', bgcolor: saved.enabled ? '#fffbeb' : 'grey.50' }}>
+          <Stack direction="row" alignItems="center" gap={2}>
+            <Typography fontWeight={650} flex={1} minWidth={0}>{saved.enabled ? '維修公告啟動中' : '維修公告未啟動'}</Typography>
+            <Switch checked={v.enabled} onChange={(e) => setV({ ...v, enabled: e.target.checked })} sx={{ my: -0.75, mr: -1 }} slotProps={{ input: { 'aria-label': '啟動維修公告' } }} />
+          </Stack>
+          <Typography fontSize={12.5} color="text.secondary">
+            啟動後，選定頁面會跳出公告並擋住操作；系統管理員不受影響，只會看到提醒條。
+            {saved.updatedAt ? `最後更新：${fmtTpeFull(saved.updatedAt)}${saved.updatedBy ? `・${saved.updatedBy}` : ''}` : ''}
+          </Typography>
         </Box>
         <Box>
           <Label htmlFor="mt-title">公告標題</Label>

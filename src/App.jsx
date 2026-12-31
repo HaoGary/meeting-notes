@@ -52,7 +52,7 @@ const ResetPasswordPage = lazy(() => import('./pages/auth/ResetPasswordPage'));
 const ForceChangePasswordPage = lazy(() => import('./pages/auth/ForceChangePasswordPage'));
 // 頁面程式碼下載中：與既有的載入畫面相同（置中轉圈）
 const PageLoading = ({ full }) => (
-  <Stack flex={1} height={full ? '100vh' : undefined} minHeight={full ? undefined : 240} alignItems="center" justifyContent="center"><CircularProgress size={28} /></Stack>
+  <Stack flex={1} height={full ? 'var(--app-h, 100vh)' : undefined} minHeight={full ? undefined : 240} alignItems="center" justifyContent="center"><CircularProgress size={28} /></Stack>
 );
 import { AUTH_PAGES, HOME, PENDING_EMAIL, PUBLIC_PAGES, parseHash, toHash } from './router/hashRoutes';
 
@@ -318,7 +318,7 @@ export default function App() {
   if (publicView && !(token && me && ['login', 'register', 'forgot-password'].includes(route.page))) return <><Suspense fallback={<PageLoading full />}>{publicView}</Suspense>{demo}</>;
 
   // ── 需登入 ──
-  if (!token || !me) return <Stack height="100vh" alignItems="center" justifyContent="center"><CircularProgress size={28} />{demo}</Stack>;
+  if (!token || !me) return <Stack height="var(--app-h, 100vh)" alignItems="center" justifyContent="center"><CircularProgress size={28} />{demo}</Stack>;
   const currentUser = me.user;
   // 使用臨時密碼登入：必須先設定新密碼（後端也會拒絕其他 API）
   if (currentUser.mustChangePassword) {

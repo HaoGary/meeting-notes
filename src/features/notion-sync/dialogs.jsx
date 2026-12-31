@@ -112,7 +112,7 @@ export function TaskDialog({ open, api, task, onClose, onSaved }) {
         {task ? '編輯同步任務' : '新增同步'}
         <IconButton aria-label="關閉" onClick={onClose} disabled={busy} sx={{ position: 'absolute', right: 10, top: 10 }}><CloseIcon fontSize="small" /></IconButton>
       </DialogTitle>
-      <DialogContent sx={{ pt: '4px !important' }}>
+      <DialogContent>
         <Stack gap={2.25}>
           {errors.form && <Alert severity="error">{errors.form}</Alert>}
           <Field label="1. Notion 頁面網址" htmlFor="ns-notion" error={errors.notion}

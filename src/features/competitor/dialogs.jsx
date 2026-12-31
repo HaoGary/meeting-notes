@@ -226,7 +226,7 @@ export function NewProjectDialog({ open, api, defaults, aiEnabled, canBudget = t
           {(shots ? ['專案資訊', '比較對象與需求', '預算'] : STEPS).map((l) => <Step key={l}><StepLabel>{l}</StepLabel></Step>)}
         </Stepper>
       </Box>
-      <DialogContent sx={{ pt: '12px !important', minHeight: { sm: 420 } }}>
+      <DialogContent sx={{ minHeight: { sm: 420 } }}>
         {step === 0 && (
           <Stack gap={2}>
             <Field label="專案名稱" htmlFor="ca-name" error={errors.name}>

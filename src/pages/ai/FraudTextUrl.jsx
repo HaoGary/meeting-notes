@@ -179,7 +179,7 @@ export function TextTab({ api, isAdmin, onPhone, onUrl }) {
     <Stack gap={2}>
       <Paper variant="outlined" component="form" onSubmit={submit} sx={{ borderRadius: 2, p: { xs: 1.5, sm: 2 } }}>
         <TextField fullWidth multiline minRows={4} maxRows={12} value={text} onChange={(e) => setText(e.target.value)}
-          placeholder="貼上可疑的簡訊、LINE 或社群對話內容"
+          placeholder="貼上可疑的簡訊或對話"
           slotProps={{ htmlInput: { 'aria-label': '簡訊或對話內容', maxLength: TEXT_MAX } }} />
         <Stack direction={{ xs: 'column-reverse', sm: 'row' }} alignItems={{ sm: 'center' }} gap={1} mt={1}>
           <Typography fontSize={12} color="text.secondary" flex={1}>原文不會保存，送 AI 前會先遮蔽電話、帳號、身分證與 Email。每次分析扣 AI 點數。（{text.length}／{TEXT_MAX}）</Typography>
@@ -283,7 +283,7 @@ export function UrlTab({ api, request }) {
     <Stack gap={2}>
       <Paper variant="outlined" component="form" onSubmit={(e) => { e.preventDefault(); if (!busy) run(q); }} sx={{ borderRadius: 2, p: { xs: 1.5, sm: 2 } }}>
         <Stack direction={{ xs: 'column', sm: 'row' }} gap={1}>
-          <TextField fullWidth value={q} onChange={(e) => setQ(e.target.value)} placeholder="貼上網址或網域，例如 https://example.com/login"
+          <TextField fullWidth value={q} onChange={(e) => setQ(e.target.value)} placeholder="貼上網址，例如 example.com"
             slotProps={{ htmlInput: { 'aria-label': '網址', inputMode: 'url', maxLength: 2048, autoComplete: 'off', spellCheck: false },
               input: { startAdornment: <InputAdornment position="start"><LinkIcon fontSize="small" /></InputAdornment>,
                 endAdornment: q && <InputAdornment position="end"><IconButton size="small" aria-label="清除" onClick={() => { setQ(''); setResult(null); setErr(''); }}><Close fontSize="small" /></IconButton></InputAdornment> } }} />
