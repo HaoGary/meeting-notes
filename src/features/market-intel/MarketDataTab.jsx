@@ -3,12 +3,11 @@
 // - 期間比較：與前一個同長度期間對照（虛線）
 // - 列表只顯示重點數值，點選展開圖表與來源
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { Alert, Box, Button, CircularProgress, FormControlLabel, Paper, Stack, Switch, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import { Alert, Button, CircularProgress, FormControlLabel, Paper, Stack, Switch, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import SyncIcon from '@mui/icons-material/Sync';
 import LineChart from './LineChart';
-import { Panel, Row, Conclusions } from './miUi';
+import { Panel, Row, Conclusions, UpdatedAt } from './miUi';
 import { PERIODS, change, digitsOf, fmtNum, fmtPct, fmtRevenue, previousRange, rangeOf, topMoves } from './intel';
-import { fmtTpe } from '../../utils/format';
 
 export default function MarketDataTab({ api, topic, canManage, industryName = {} }) {
   const [period, setPeriod] = useState('3m');
@@ -68,14 +67,15 @@ export default function MarketDataTab({ api, topic, canManage, industryName = {}
 
       {err && <Alert severity="error">{err}</Alert>}
       <Paper variant="outlined" sx={{ borderRadius: 1.5, overflow: 'hidden' }}>
-      <Stack direction="row" alignItems="center" gap={1.5} flexWrap="wrap" sx={{ px: 2, py: 1.25 }}>
+      <Stack direction="row" alignItems="center" columnGap={2.5} rowGap={1} flexWrap="wrap" sx={{ px: 2, py: 1.25 }}>
         <ToggleButtonGroup exclusive size="small" value={period} onChange={(_, x) => x && setPeriod(x)} aria-label="期間">
           {PERIODS.map(([k, l]) => <ToggleButton key={k} value={k} sx={{ px: 1.25, py: 0.25, fontSize: 13 }}>{l}</ToggleButton>)}
         </ToggleButtonGroup>
-        <FormControlLabel control={<Switch size="small" checked={compare} onChange={(e) => setCompare(e.target.checked)} />} label={<Typography fontSize={13}>與前一期間比較</Typography>} />
-        <Box flex={1} />
-        <Typography fontSize={12} color="text.hint">{lastRun ? `指標更新：${fmtTpe(lastRun.finishedAt)}` : '指標尚未同步'}</Typography>
-        {canManage && <Button size="small" startIcon={<SyncIcon />} onClick={requestSync}>同步</Button>}
+        <FormControlLabel sx={{ m: 0, gap: 0.75 }} control={<Switch size="small" checked={compare} onChange={(e) => setCompare(e.target.checked)} />} label={<Typography fontSize={13}>比較前期</Typography>} />
+        <Stack direction="row" alignItems="center" gap={1} sx={{ ml: 'auto' }}>
+          <UpdatedAt at={lastRun?.finishedAt} text={lastRun ? '' : '尚未更新'} />
+          {canManage && <Button size="small" startIcon={<SyncIcon />} onClick={requestSync}>更新</Button>}
+        </Stack>
       </Stack>
 
       {!!keys.length && (

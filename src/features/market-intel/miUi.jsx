@@ -1,5 +1,8 @@
 // 市場情報中心共用版面：區塊、可展開列、核心結論（最多 3 點）
-import { Box, ButtonBase, Chip, CircularProgress, Collapse, Stack, Typography } from '@mui/material';
+import { Box, ButtonBase, Chip, CircularProgress, Collapse, Stack, Tooltip, Typography } from '@mui/material';
+import ScheduleOutlined from '@mui/icons-material/ScheduleOutlined';
+import WarningAmberOutlined from '@mui/icons-material/WarningAmberOutlined';
+import { fmtTpe, fmtTpeShort } from '../../utils/format';
 import KeyboardArrowDown from '@mui/icons-material/KeyboardArrowDown';
 
 export const tone = (v) => (v == null ? 'text.secondary' : v > 0 ? 'success.main' : v < 0 ? 'error.main' : 'text.secondary');
@@ -51,3 +54,18 @@ const TAG_TONE = { default: ['#eceef1', '#5b6170'], warning: ['#fef3c7', '#92400
 export const Tag = ({ tone = 'default', children }) => (
   <Chip size="small" label={children} sx={{ bgcolor: TAG_TONE[tone][0], color: TAG_TONE[tone][1], fontWeight: 600, height: 22, fontSize: 12 }} />
 );
+
+// 更新時間：時鐘圖示＋時間（12/31 11:49）；細節放在提示框；警示時改用警示圖示
+export function UpdatedAt({ at, text, detail = [], warn }) {
+  const label = text || (at ? fmtTpeShort(at) : '尚未更新');
+  const tip = [at && `更新時間：${fmtTpe(at)}`, ...detail].filter(Boolean);
+  const Icon = warn ? WarningAmberOutlined : ScheduleOutlined;
+  return (
+    <Tooltip title={tip.length ? <Box sx={{ whiteSpace: 'pre-line' }}>{tip.join('\n')}</Box> : ''}>
+      <Stack direction="row" alignItems="center" gap={0.5} tabIndex={tip.length ? 0 : -1} aria-label={[`更新：${label}`, ...tip].join('；')} sx={{ color: 'text.hint' }}>
+        <Icon sx={{ fontSize: 16, color: warn ? 'warning.main' : 'inherit' }} />
+        <Typography fontSize={12.5} noWrap sx={{ fontVariantNumeric: 'tabular-nums' }}>{label}</Typography>
+      </Stack>
+    </Tooltip>
+  );
+}
