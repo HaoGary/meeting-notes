@@ -1,5 +1,13 @@
+import { createElement } from 'react';
 import { createTheme } from '@mui/material/styles';
+import InputLabel from '@mui/material/InputLabel';
 import { BREAKPOINTS, MQ } from './breakpoints';
+
+// 下拉選單（TextField select）的標籤：MUI 會把 <label for> 指向選單的 div，瀏覽器回報「Incorrect use of <label for>」。
+// 下拉選單不需要 for（選單已用 aria-labelledby 連到標籤，螢幕閱讀器照常讀出），只在 select 時拿掉；一般輸入框維持 for 對應 input。
+function SelectAwareLabel({ htmlFor, ownerState, ...props }) {
+  return createElement(InputLabel, { ...props, ownerState, htmlFor: ownerState?.select && !ownerState?.SelectProps?.native && !ownerState?.slotProps?.select?.native ? undefined : htmlFor });
+}
 
 // 正式整合時，改為沿用既有專案的 MUI theme。
 const theme = createTheme({
@@ -39,7 +47,7 @@ const theme = createTheme({
       '& > .MuiFormControlLabel-root': { flexBasis: '100%', margin: 0 } } } } },
     MuiPopover: { styleOverrides: { paper: { maxWidth: 'calc(100vw - 16px)' } } },
     MuiMenu: { styleOverrides: { paper: { maxWidth: 'calc(100vw - 16px)' } } },
-    MuiTextField: { defaultProps: { size: 'small' } },
+    MuiTextField: { defaultProps: { size: 'small', slots: { inputLabel: SelectAwareLabel } } },
     MuiInputBase: { styleOverrides: { root: { fontSize: 14 } } },
     MuiMenuItem: { styleOverrides: { root: { fontSize: 14 } } },
     MuiSelect: { defaultProps: { size: 'small' } },
