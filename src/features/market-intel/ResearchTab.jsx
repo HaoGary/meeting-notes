@@ -12,12 +12,14 @@ import TravelExploreOutlined from '@mui/icons-material/TravelExploreOutlined';
 import { AppDialog, ConfirmDialog, useToast } from '../../components/common/ui';
 import { Empty } from '../competitor/common';
 import { Tag } from './miUi';
-import { parseInline, parseMarkdown } from './markdown';
+import { cleanResearch, isRedirect, parseInline, parseMarkdown, researchStats, similarResearch } from './markdown';
 import { fmtTpe } from '../../utils/format';
 
 const STATUS = { queued: ['排隊中', 'default'], running: ['研究中', 'warning'], done: ['完成', 'success'], failed: ['失敗', 'error'], cancelled: ['已取消', 'default'] };
 const pending = (x) => x.status === 'queued' || x.status === 'running';
 const usd = (n) => `US$${Number(n || 0).toFixed(2)}`;
+const tok = (n) => (n >= 1e4 ? `${(n / 1e4).toFixed(1)} 萬` : n.toLocaleString('zh-TW'));
+const dur = (s) => (s == null ? null : s >= 60 ? `${Math.round(s / 60)} 分鐘` : `${s} 秒`);
 // 排隊超過 5 分鐘仍沒有 Worker 領取：多半是 Worker 版本過舊（0.56.0 以前不處理深度研究）
 const staleMin = (x) => (x.status === 'queued' && Date.now() - x.createdAt > 5 * 60_000 ? Math.round((Date.now() - x.createdAt) / 60_000) : 0);
 const staleText = (m) => `已排隊 ${m} 分鐘仍未開始：請確認 Worker 已更新到 0.56.1 並設定 GEMINI_API_KEY`;
@@ -91,6 +93,9 @@ function ReportView({ api, id, onBack, onChanged, canManage }) {
   const remove = async () => { try { await api.intel.research.remove(id); toast('已刪除研究'); setConfirm(false); onChanged(); onBack(); } catch (e) { toast(e.message, 'error'); } };
   if (err) return <Alert severity="error">{err}</Alert>;
   if (!r) return <Stack alignItems="center" py={6}><CircularProgress size={24} /></Stack>;
+  // 舊報告的來源含 Google 轉址（不是原始網址），不列出
+  const sources = (r.sources || []).filter((s) => !isRedirect(s.url));
+  const st = researchStats(r);
   return (
     <Paper variant="outlined" sx={{ borderRadius: 1.5, p: { xs: 2, sm: 3 } }} id="mi-research-report">
       <GlobalStyles styles={PRINT_CSS} />
@@ -102,18 +107,23 @@ function ReportView({ api, id, onBack, onChanged, canManage }) {
       </Stack>
       <Typography component="h2" fontSize={20} fontWeight={700} sx={{ lineHeight: 1.5 }}>{r.question}</Typography>
       <Typography fontSize={12.5} color="text.hint" sx={{ mt: 0.5, mb: 2 }}>
-        {[r.finishedAt && `完成於 ${fmtTpe(r.finishedAt)}`, r.requestedBy && `送出者 ${r.requestedBy}`, r.sources?.length ? `${r.sources.length} 個來源` : null, r.costUsd != null && `估算費用 ${usd(r.costUsd)}`, 'Gemini Deep Research（預覽版）'].filter(Boolean).join('・')}
+        {[r.finishedAt && `完成於 ${fmtTpe(r.finishedAt)}`, r.requestedBy && `送出者 ${r.requestedBy}`, sources.length ? `${sources.length} 個來源` : null, 'Gemini Deep Research（預覽版）'].filter(Boolean).join('・')}
       </Typography>
-      {r.status === 'done' ? <Markdown text={r.report} /> : <Alert severity={r.status === 'failed' ? 'error' : staleMin(r) ? 'warning' : 'info'}>{r.status === 'failed' ? r.error || '研究失敗' : staleMin(r) ? staleText(staleMin(r)) : `${STATUS[r.status][0]}，完成後可閱讀報告（約 5–20 分鐘）`}</Alert>}
-      {r.status === 'done' && r.sources?.length > 0 && (
+      {st && (
+        <Typography fontSize={12} color="text.hint" data-testid="mi-research-stats" sx={{ mt: -1.5, mb: 2 }}>
+          {[dur(st.durationSec) && `執行 ${dur(st.durationSec)}`, `輸入 ${tok(st.input)} tokens`, `輸出 ${tok(st.output)} tokens（含推理）`, `搜尋 ${st.searches} 次`, `快取 ${st.cacheRate}%`, r.costUsd != null && `估算 ${usd(r.costUsd)}`].filter(Boolean).join('・')}
+        </Typography>
+      )}
+      {r.status === 'done' ? <Markdown text={cleanResearch(r.report)} /> : <Alert severity={r.status === 'failed' ? 'error' : staleMin(r) ? 'warning' : 'info'}>{r.status === 'failed' ? r.error || '研究失敗' : staleMin(r) ? staleText(staleMin(r)) : `${STATUS[r.status][0]}，完成後可閱讀報告（約 5–20 分鐘）`}</Alert>}
+      {r.status === 'done' && sources.length > 0 && (
         <Box sx={{ mt: 3, pt: 2, borderTop: 1, borderColor: 'divider' }}>
-          <Typography fontWeight={650} fontSize={15} mb={1}>來源（{r.sources.length}）</Typography>
+          <Typography fontWeight={650} fontSize={15} mb={1}>來源（{sources.length}）</Typography>
           <Box component="ol" sx={{ m: 0, pl: 3, fontSize: 13.5, lineHeight: 1.8, '& a': { overflowWrap: 'anywhere' } }}>
-            {r.sources.map((s) => <li key={s.url}><Link href={s.url} target="_blank" rel="noopener noreferrer">{s.title}</Link></li>)}
+            {sources.map((s) => <li key={s.url}><Link href={s.url} target="_blank" rel="noopener noreferrer">{s.title}</Link></li>)}
           </Box>
         </Box>
       )}
-      <Typography fontSize={12} color="text.hint" sx={{ mt: 3 }}>AI 產生的研究報告可能有錯誤，重要決策前請點開來源確認。費用為依 token 用量估算，未含 Google 搜尋次數，實際以 Google 帳單為準。</Typography>
+      <Typography fontSize={12} color="text.hint" sx={{ mt: 3 }}>AI 產生的研究報告可能有錯誤，重要決策前請點開來源確認。費用依 token 用量估算（含讀取網頁），Google 搜尋每月前 5,000 次免費、之後另計，實際以 Google 帳單為準。</Typography>
       <ConfirmDialog open={confirm} title="刪除研究" onClose={() => setConfirm(false)} onConfirm={remove}>確定要刪除這份研究嗎？刪除後無法復原（平台費用紀錄會保留）。</ConfirmDialog>
     </Paper>
   );
@@ -127,6 +137,7 @@ export default function ResearchTab({ api, topic }) {
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(null);
   const [capDlg, setCapDlg] = useState(false);
+  const [dup, setDup] = useState(null); // 相似的既有研究
   const alive = useRef(true);
   const load = () => api.intel.research.list(topic.id).then((d) => { if (alive.current) { setData(d); setErr(''); } }).catch((e) => alive.current && setErr(e.message || '讀取失敗'));
   useEffect(() => { alive.current = true; setData(null); setOpen(null); load(); return () => { alive.current = false; }; }, [topic.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -143,8 +154,10 @@ export default function ResearchTab({ api, topic }) {
     return () => clearInterval(t);
   }, [anyPending, topic.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 送出前檢查 30 天內是否有相似的已完成研究（程式判斷，不呼叫 AI）；有就先問要不要直接看
+  const trySubmit = () => { const s = similarResearch(q, data?.items); if (s) setDup(s); else submit(); };
   const submit = async () => {
-    setBusy(true);
+    setDup(null); setBusy(true);
     const sent = q.trim();
     // 送出期間若使用者又修改了內容，不清掉新輸入的文字
     try { await api.intel.research.request(topic.id, sent); toast('已送出研究，約 5–20 分鐘完成'); setQ((cur) => (cur.trim() === sent ? '' : cur)); await load(); } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
@@ -166,7 +179,7 @@ export default function ResearchTab({ api, topic }) {
               每次約 US$1–3、5–20 分鐘・本月已用約 {usd(u?.monthCostUsd)}／上限 {usd(u?.monthlyCapUsd)}
               <Tooltip title="每月上限"><IconButton size="small" aria-label="深度研究每月上限" onClick={() => setCapDlg(true)} sx={{ ml: 0.5 }}><TuneOutlined fontSize="small" /></IconButton></Tooltip>
             </Typography>
-            <Button variant="contained" startIcon={busy ? <CircularProgress size={16} color="inherit" /> : <TravelExploreOutlined />} onClick={submit} disabled={busy || len < 10}>開始研究</Button>
+            <Button variant="contained" startIcon={busy ? <CircularProgress size={16} color="inherit" /> : <TravelExploreOutlined />} onClick={trySubmit} disabled={busy || len < 10}>開始研究</Button>
           </Stack>
         </Paper>
       )}
@@ -194,6 +207,11 @@ export default function ResearchTab({ api, topic }) {
           );
         })}
       </Paper>
+      <AppDialog open={!!dup} onClose={() => setDup(null)} title="已有相似的研究"
+        actions={<><Button onClick={submit}>仍要重新研究</Button><Button variant="contained" onClick={() => { setOpen(dup.id); setDup(null); }}>開啟既有研究</Button></>}>
+        <Typography fontSize={14}>{dup?.finishedAt ? `${fmtTpe(dup.finishedAt)} 完成` : ''}：{dup?.question}</Typography>
+        <Typography fontSize={13} color="text.secondary" mt={1}>重新研究約需 US$1–3、5–20 分鐘。內容相近時，直接看既有報告即可。</Typography>
+      </AppDialog>
       <CapDialog open={capDlg} usage={u} api={api} onClose={() => setCapDlg(false)} onSaved={(nu) => { setCapDlg(false); setData((d) => ({ ...d, usage: nu })); }} />
     </Stack>
   );

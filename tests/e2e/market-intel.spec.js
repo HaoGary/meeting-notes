@@ -230,3 +230,35 @@ test('AI 深度研究：送出研究、進行中可取消、完成後閱讀報�
   await expect(page.getByRole('region', { name: '研究列表' })).toBeVisible();
   await expect(page.getByLabel('研究問題')).toHaveCount(0);
 });
+
+test('AI 深度研究：顯示用量統計；送出相似問題時先提示既有研究，可直接開啟或仍要重新研究', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, 'market-intel');
+  await page.getByRole('button', { name: '新增主題' }).click();
+  const dlg = page.getByRole('dialog', { name: '新增主題' });
+  await dlg.getByLabel('主題名稱').fill('旅遊');
+  await dlg.getByRole('button', { name: '儲存' }).click();
+  await page.getByRole('tab', { name: 'AI 深度研究' }).click();
+  const q = page.getByLabel('研究問題');
+  await q.fill('台灣出境旅遊 2027 年的需求預估，哪些目的地成長最快、原因是什麼');
+  await page.getByRole('button', { name: '開始研究' }).click();
+  const list = page.getByRole('region', { name: '研究列表' });
+  await expect(list.getByText('完成')).toBeVisible({ timeout: 20_000 });
+  // 相似問題 → 提示
+  await q.fill('2027 年台灣出境旅遊需求預估，成長最快的目的地與原因');
+  await page.getByRole('button', { name: '開始研究' }).click();
+  const dup = page.getByRole('dialog', { name: '已有相似的研究' });
+  await expect(dup).toContainText('台灣出境旅遊 2027 年的需求預估');
+  await dup.getByRole('button', { name: '開啟既有研究' }).click();
+  await expect(page.getByTestId('mi-research-stats')).toHaveText(/執行 7 分鐘・輸入 16\.0 萬 tokens・輸出 2\.0 萬 tokens（含推理）・搜尋 12 次・快取 10%/);
+  // 回列表，仍要重新研究 → 送出
+  await page.getByRole('button', { name: '研究列表' }).click();
+  await page.getByRole('button', { name: '開始研究' }).click();
+  await page.getByRole('dialog', { name: '已有相似的研究' }).getByRole('button', { name: '仍要重新研究' }).click();
+  await expect(list.getByText('排隊中')).toBeVisible();
+  // 不相似的問題直接送出
+  await q.fill('韓國自由行的消費者偏好與訂房通路變化');
+  await page.getByRole('button', { name: '開始研究' }).click();
+  await expect(page.getByRole('dialog', { name: '已有相似的研究' })).toHaveCount(0);
+  errors.assertNone();
+});

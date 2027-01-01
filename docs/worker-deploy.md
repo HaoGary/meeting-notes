@@ -386,6 +386,7 @@ gcloud scheduler jobs update http ca-market-sync --location=$REGION --schedule="
 - 0.55.0：平台費用「使用中的 API」：每次執行結束時查詢 Tavily 官方額度（GET /usage，每小時最多一次），寫入 cost_services 的 quota_*；查詢失敗只記錄、不影響其他工作（需先執行 SQL 20270119090000_cost_api_status.sql，未執行時只會記錄失敗）
 - 0.56.0：AI 市場情報第 4 階段「AI 深度研究」：Gemini Deep Research（deep-research-preview-04-2026，官方預覽版）經 Interactions API 背景執行、每 15 秒輪詢；Worker 時間用完時由下一次 Worker 依 interaction_id 接手，單件最長 60 分鐘。需要 Cloud Run 環境變數 GEMINI_API_KEY（沿用既有的 Gemini API Key，以 Secret 設定；沒有設定時研究會標記失敗並說明）；MI_RESEARCH=0 可關閉。費用以 token × Gemini 3.1 Pro 單價估算並寫入平台費用（未含 Google 搜尋次數）。需先執行 SQL 20270121090000_market_research.sql
 - 0.56.1：修正深度研究完成後寫入平台費用被 cost_records_guard 擋下、導致研究被標記失敗且報告沒有存下的問題：先寫回研究結果，再呼叫資料庫函式 mi_research_record_cost 記錄費用（失敗只記錄、不影響結果）。需執行 SQL 20270123090000_market_research_cost.sql（請在部署 0.56.1 之後執行，該 SQL 會把因此失敗的研究改回排隊中，由 Worker 依研究編號取回已完成的結果）
+- 0.57.0：AI 深度研究用量優化（依 2027-01-01 正式環境第一份研究的實際用量）：提示詞 v2（字數與結構上限、不要另列參考清單、關鍵結論才要求兩個來源、證據足夠即停止搜尋、帶入主題已收集的情報最多 8 則避免重複查證）；只開 google_search 與 url_context（不開程式執行）；程式清理報告（文末轉址清單、[cite] 標記），來源不收 Google 轉址、上限 40；費用改為含工具讀取網頁的 token；usage.metrics 記錄搜尋次數、快取率、執行時間與提示詞版本。不需執行 SQL
 - 「分析結果」與報告／PDF 同一順序：1 整體分析摘要 → 2 競品關鍵差異比較 → 3 各競品主要優勢與待改善 → 4 響應式、功能及流程重點發現 → 5 優先改善建議；PDF 附錄 A 網站概覽、B 評分理由與依據、C 完整功能檢核、D 資料不足與分析限制
 - AI 輸出精簡：摘要 1–3 句＋最多 3 個重點；矩陣 3–6 個有差異的面向、每格 20 字內；優劣各最多 3 條；建議 3–8 條、標題相同自動合併
 - 不重複：compare 結果記錄已引用的單站發現（cited），第 4 節不再列出

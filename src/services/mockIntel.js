@@ -232,5 +232,6 @@ function demoResearch(x) {
 
 ## 資料限制
 - 預覽模式不連線 Gemini，內容不代表真實市場情況。`;
-  return { status: 'done', startedAt: x.createdAt + 500, finishedAt: Date.now(), report, sources: [{ title: '示範來源', url: 'https://example.com/a' }, { title: '示範來源', url: 'https://example.com/b' }], costUsd: 0, usage: null };
+  return { status: 'done', startedAt: x.createdAt + 500, finishedAt: Date.now(), report, sources: [{ title: '示範來源', url: 'https://example.com/a' }, { title: '示範來源', url: 'https://example.com/b' }], costUsd: 0,
+    usage: { total_input_tokens: 120000, total_cached_tokens: 12000, total_output_tokens: 9000, total_thought_tokens: 11000, total_tool_use_tokens: 40000, metrics: { searches: 12, cacheRate: 10, durationSec: 420, promptVersion: 2 } } };
 }
