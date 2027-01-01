@@ -3,15 +3,13 @@
 // - 篩選：期間、地區、重要性、類別；列表只顯示標題與重點，點選展開事實、推論與來源
 // - 事實摘自來源；「AI 推論」另外標示；單一來源標示「未確認」
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Box, Button, ButtonBase, CircularProgress, Collapse, Link, MenuItem, Paper, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import { Alert, Box, ButtonBase, CircularProgress, Collapse, Link, MenuItem, Paper, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import KeyboardArrowDown from '@mui/icons-material/KeyboardArrowDown';
-import VisibilityOffOutlined from '@mui/icons-material/VisibilityOffOutlined';
 import ArticleOutlined from '@mui/icons-material/ArticleOutlined';
 import { Empty } from '../competitor/common';
 import CollectBar from './CollectBar';
 import { Conclusions, Tag } from './miUi';
 import { CATEGORIES, CATEGORY_LABEL, ITEM_DAYS, LEVELS, LEVEL_LABEL, REGION_LABEL, topItems } from './intel';
-import { useToast } from '../../components/common/ui';
 
 const LEVEL_COLOR = { high: 'error.main', medium: 'warning.main', low: 'grey.400' };
 const fmtDay = (d) => (d ? `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}` : '');
@@ -26,7 +24,7 @@ const Section = ({ label, ai, children }) => (children ? (
 ) : null);
 
 // 一則情報：標題＋日期；第二行標籤（類別、地區、未確認、機會／風險）；展開後左邊事實與來源、右邊 AI 推論
-export function ItemRow({ item, open, onToggle, canManage, onHide, showRegion }) {
+export function ItemRow({ item, open, onToggle, showRegion }) {
   const id = `mi-item-${item.id}`;
   const impact = [item.why, item.impact].filter(Boolean).join('');
   const oppRisk = [item.opportunity && `機會：${item.opportunity}`, item.risk && `風險：${item.risk}`].filter(Boolean);
@@ -71,7 +69,6 @@ export function ItemRow({ item, open, onToggle, canManage, onHide, showRegion })
             <Section label="影響" ai>{impact}</Section>
             <Section label="機會與風險" ai>{oppRisk.length ? oppRisk.map((x) => <Box key={x}>{x}</Box>) : null}</Section>
             <Section label="建議行動" ai>{item.action}</Section>
-            {canManage && <Box><Button size="small" color="inherit" startIcon={<VisibilityOffOutlined fontSize="small" />} onClick={() => onHide(item)} sx={{ color: 'text.secondary' }}>{item.hidden ? '恢復顯示' : '標為不相關'}</Button></Box>}
           </Stack>
         </Box>
       </Collapse>
@@ -79,8 +76,7 @@ export function ItemRow({ item, open, onToggle, canManage, onHide, showRegion })
   );
 }
 
-export default function OverviewTab({ api, topic, canManage }) {
-  const toast = useToast();
+export default function OverviewTab({ api, topic }) {
   const [days, setDays] = useState(30);
   const [f, setF] = useState({ region: '', importance: '', category: '' });
   const [items, setItems] = useState(null);
@@ -94,7 +90,6 @@ export default function OverviewTab({ api, topic, canManage }) {
   }, [api, topic.id, days, f]);
   useEffect(() => { setItems(null); setOpen({}); load(); }, [load]);
   const multi = topic.regions.length > 1;
-  const hide = async (item) => { try { await api.intel.hideItem(item.id, !item.hidden); toast(item.hidden ? '已恢復顯示' : '已標為不相關，不再顯示'); load(); } catch (e) { toast(e.message, 'error'); } };
   const sel = (k, label, options) => (
     <TextField select size="small" label={label} value={f[k]} onChange={(e) => setF((x) => ({ ...x, [k]: e.target.value }))}
       SelectProps={{ displayEmpty: true }} InputLabelProps={{ shrink: true }} sx={{ minWidth: { xs: 0, sm: 104 }, '& .MuiInputBase-root': { height: 32, fontSize: 13 } }}>
@@ -120,7 +115,7 @@ export default function OverviewTab({ api, topic, canManage }) {
         </Box>
         {!items ? <Stack alignItems="center" py={3} sx={{ borderTop: 1, borderColor: 'divider' }}><CircularProgress size={20} /></Stack> : !items.length ? (
           <Box sx={{ borderTop: 1, borderColor: 'divider' }}><Empty icon={ArticleOutlined} title={Object.values(f).some(Boolean) ? '沒有符合條件的情報' : '這段期間沒有情報'} /></Box>
-        ) : items.map((i) => <ItemRow key={i.id} item={i} showRegion={multi} open={!!open[i.id]} onToggle={() => setOpen((o) => ({ ...o, [i.id]: !o[i.id] }))} canManage={canManage} onHide={hide} />)}
+        ) : items.map((i) => <ItemRow key={i.id} item={i} showRegion={multi} open={!!open[i.id]} onToggle={() => setOpen((o) => ({ ...o, [i.id]: !o[i.id] }))}/>)}
       </Paper>
     </Stack>
   );

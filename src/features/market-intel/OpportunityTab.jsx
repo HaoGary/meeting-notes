@@ -11,7 +11,6 @@ import CollectBar from './CollectBar';
 import { Conclusions } from './miUi';
 import { ItemRow } from './OverviewTab';
 import { ITEM_DAYS, LEVEL_LABEL, MATRIX_MIN, matrixOf, priorityOf, topActions } from './intel';
-import { useToast } from '../../components/common/ui';
 
 const KINDS = [['opportunity', '機會'], ['risk', '風險']];
 
@@ -42,8 +41,7 @@ function Matrix({ m, kind, selected, onSelect }) {
   );
 }
 
-export default function OpportunityTab({ api, topic, canManage }) {
-  const toast = useToast();
+export default function OpportunityTab({ api, topic }) {
   const [kind, setKind] = useState('opportunity');
   const [days, setDays] = useState(90);
   const [items, setItems] = useState(null);
@@ -59,7 +57,6 @@ export default function OpportunityTab({ api, topic, canManage }) {
   const m = useMemo(() => matrixOf(items || [], kind), [items, kind]);
   const actions = topActions(items || [], kind);
   const shown = (cell ? m.cells.flat().find((c) => `${c.impact}|${c.evidence}` === cell)?.items || [] : m.list).slice().sort((a, b) => priorityOf(b) - priorityOf(a));
-  const hide = async (item) => { try { await api.intel.hideItem(item.id, !item.hidden); toast('已標為不相關，不再顯示'); load(); } catch (e) { toast(e.message, 'error'); } };
   const label = kind === 'risk' ? '風險' : '機會';
   return (
     <Stack gap={2}>
@@ -84,11 +81,10 @@ export default function OpportunityTab({ api, topic, canManage }) {
               {m.enough ? (
                 <>
                   <Box sx={{ flex: '1 1 260px', maxWidth: 420 }}><Matrix m={m} kind={kind} selected={cell} onSelect={setCell} /></Box>
-                  <Typography fontSize={12.5} color="text.secondary" sx={{ flex: '1 1 160px' }}>右上角優先處理</Typography>
                 </>
               ) : <Typography fontSize={12.5} color="text.hint">共 {m.list.length} 則，滿 {MATRIX_MIN} 則後顯示矩陣</Typography>}
             </Box>
-            {shown.map((i) => <ItemRow key={i.id} item={i} open={!!open[i.id]} onToggle={() => setOpen((o) => ({ ...o, [i.id]: !o[i.id] }))} canManage={canManage} onHide={hide} showRegion={topic.regions.length > 1} />)}
+            {shown.map((i) => <ItemRow key={i.id} item={i} open={!!open[i.id]} onToggle={() => setOpen((o) => ({ ...o, [i.id]: !o[i.id] }))} showRegion={topic.regions.length > 1} />)}
           </>
         )}
       </Paper>

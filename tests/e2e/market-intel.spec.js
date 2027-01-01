@@ -105,7 +105,7 @@ test('手機版：不爆版、主題與分頁可操作', async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
-test('情報總覽與產業趨勢：立即更新、核心結論最多 3 則、事實與 AI 推論分開、未確認標示、篩選、標為不相關；同事只能檢視', async ({ page }) => {
+test('情報總覽與產業趨勢：立即更新、核心結論最多 3 則、事實與 AI 推論分開、未確認標示、篩選；同事只能檢視', async ({ page }) => {
   const errors = trackErrors(page);
   await login(page, 'market-intel');
   await page.getByRole('button', { name: '新增主題' }).click();
@@ -145,13 +145,9 @@ test('情報總覽與產業趨勢：立即更新、核心結論最多 3 則、�
   const n30 = await list.getByRole('button', { name: /【示範】/ }).count();
   await page.getByRole('button', { name: '90 天' }).click();
   await expect.poll(() => list.getByRole('button', { name: /【示範】/ }).count()).toBeGreaterThan(n30);
-  // 標為不相關
-  const title = (await list.getByRole('button', { name: /【示範】/ }).first().innerText()).split('\n')[0];
+  // 不提供「標為不相關」
   await list.getByRole('button', { name: /【示範】/ }).first().click();
-  await list.getByRole('button', { name: '標為不相關' }).click();
-  await expect(page.getByText('已標為不相關，不再顯示')).toBeVisible();
-  const n90 = await list.getByRole('button', { name: /【示範】/ }).count();
-  expect(n90).toBeGreaterThan(0); expect(title.length).toBeGreaterThan(0);
+  await expect(list.getByRole('button', { name: '標為不相關' })).toHaveCount(0);
   // 產業趨勢：類別熱度、方向、展開近 4 週情報
   await page.getByRole('tab', { name: '產業趨勢' }).click();
   const heat = page.getByRole('region', { name: '類別熱度' });
@@ -177,7 +173,5 @@ test('情報總覽與產業趨勢：立即更新、核心結論最多 3 則、�
   await expect(page.getByRole('region', { name: '情報列表' }).getByRole('button', { name: /【示範】/ }).first()).toBeVisible();
   await expect(page.getByRole('button', { name: '更新', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '用量上限' })).toHaveCount(0);
-  await page.getByRole('region', { name: '情報列表' }).getByRole('button', { name: /【示範】/ }).first().click();
-  await expect(page.getByRole('button', { name: '標為不相關' })).toHaveCount(0);
   errors.assertNone();
 });

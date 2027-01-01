@@ -27,9 +27,13 @@ async function finmind(dataset, params, deps) {
 }
 
 // 匯率：即期賣出（spot_sell）；沒有即期報價（-99）的日子略過
-export const fxRows = (rows, currency) => rows
-  .map((r) => ({ key: `fx:${currency}`, date: String(r.date).slice(0, 10), value: num(r.spot_sell), source: 'FinMind TaiwanExchangeRate' }))
-  .filter((r) => r.value != null && r.value > 0 && /^\d{4}-\d{2}-\d{2}$/.test(r.date));
+// 臺灣銀行沒有即期報價的幣別（例如韓元只有現金）：整個幣別改用現金賣出（cash_sell），extra 標示 basis: cash（不混用兩種報價）
+export function fxRows(rows, currency) {
+  const field = rows.some((r) => num(r.spot_sell) > 0) ? 'spot_sell' : 'cash_sell';
+  return rows
+    .map((r) => ({ key: `fx:${currency}`, date: String(r.date).slice(0, 10), value: num(r[field]), source: 'FinMind TaiwanExchangeRate', ...(field === 'cash_sell' ? { extra: { basis: 'cash' } } : {}) }))
+    .filter((r) => r.value != null && r.value > 0 && /^\d{4}-\d{2}-\d{2}$/.test(r.date));
+}
 export const oilRows = (rows, name) => rows
   .map((r) => ({ key: `oil:${name}`, date: String(r.date).slice(0, 10), value: num(r.price), source: 'FinMind CrudeOilPrices' }))
   .filter((r) => r.value != null && r.value > 0);

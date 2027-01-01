@@ -18,7 +18,7 @@ import { runMarketIntel } from './intel/news.js';
 import { loadPricing } from './agents/pricing.js';
 import { sdkCallModel } from './agents/runtime.js';
 
-export const VERSION = '0.54.1';
+export const VERSION = '0.54.2';
 process.env.CA_WORKER_VERSION = VERSION; // 跨網站 Agent 快取：版本不同就重新分析
 const AGENTS_READY = true; // Phase 5.4 測試通過（2026-12-02）：有 OPENAI_API_KEY 就回報 AI 可用
 

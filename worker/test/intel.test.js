@@ -66,3 +66,10 @@ test('TWSE 同步：寫入並回傳最新月份；沒有資料時失敗', async 
   assert.deepEqual([r.latest, r.detail.companies, r.detail.industries], ['2026-11-01', 2, 1]);
   await assert.rejects(syncTwseRevenue({ db, deps: { fetchImpl: async () => json([]), sleep: async () => {} } }), /沒有資料/);
 });
+
+test('匯率：沒有即期報價的幣別（韓元）整個改用現金賣出並標示，不混用', () => {
+  const krw = fxRows([{ date: '2026-12-01', spot_sell: -99, cash_sell: 0.0245 }, { date: '2026-12-02', spot_sell: -99, cash_sell: 0.0246 }], 'KRW');
+  assert.deepEqual(krw.map((r) => [r.value, r.extra?.basis]), [[0.0245, 'cash'], [0.0246, 'cash']]);
+  const usd = fxRows([{ date: '2026-12-01', spot_sell: 32.1, cash_sell: 32.5 }, { date: '2026-12-02', spot_sell: -99, cash_sell: 32.6 }], 'USD');
+  assert.deepEqual(usd.map((r) => [r.value, r.extra]), [[32.1, undefined]]);
+});
