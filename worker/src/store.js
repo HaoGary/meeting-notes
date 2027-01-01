@@ -297,7 +297,7 @@ export function createSupabaseStore({ url, key }) {
       claim: (worker) => rpc('mi_research_claim', { p_worker: worker }),
       async update(id, patch) { ok(await withRetry(() => sb.from('mi_research').update(patch).eq('id', id)), 'mi_research update'); },
       async cancelRequested(id) { const r = ok(await sb.from('mi_research').select('cancel_requested').eq('id', id).limit(1), 'mi_research cancel'); return !!r[0]?.cancel_requested; },
-      async addCost(row) { ok(await withRetry(() => sb.from('cost_records').upsert(row, { onConflict: 'source_ref' })), 'cost_records research'); },
+      recordCost: (id) => rpc('mi_research_record_cost', { p_id: id }),
     },
     // ── 平台費用：服務商官方額度（src/quota.js；欄位見 migration 20270119090000_cost_api_status.sql） ──
     costs: {

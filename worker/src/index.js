@@ -22,7 +22,7 @@ import { sdkCallModel } from './agents/runtime.js';
 import { syncTavilyQuota } from './quota.js';
 import { runMarketResearch } from './research.js';
 
-export const VERSION = '0.56.0';
+export const VERSION = '0.56.1';
 process.env.CA_WORKER_VERSION = VERSION; // 跨網站 Agent 快取：版本不同就重新分析
 const AGENTS_READY = true; // Phase 5.4 測試通過（2026-12-02）：有 OPENAI_API_KEY 就回報 AI 可用
 

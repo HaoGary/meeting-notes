@@ -33,7 +33,7 @@ function memDb(job) {
     claim: async () => { const j = s.job; s.job = null; return j; },
     update: async (id, patch) => { s.patches.push(patch); },
     cancelRequested: async () => s.cancel,
-    addCost: async (row) => { s.costs.push(row); },
+    recordCost: async (id) => { if (s.costFails) throw new Error('自動計算的費用只能由系統同步產生'); s.costs.push(id); },
   });
 }
 
@@ -54,7 +54,7 @@ test('執行：建立背景研究 → 輪詢到完成 → 寫回報告、來源�
   assert.deepEqual(db.patches[0], { interaction_id: 'int_1' });
   const done = db.patches.at(-1);
   assert.equal(done.status, 'done'); assert.match(done.report, /摘要/); assert.equal(done.sources.length, 1); assert.equal(done.cost_usd, 2);
-  assert.deepEqual(db.costs[0].source_ref, 'mi_research:r1'); assert.equal(db.costs[0].service_id, 'google-gemini'); assert.equal(db.costs[0].amount, 2);
+  assert.deepEqual(db.costs, ['r1']);
 });
 
 test('接手：已有 interaction_id 時不重新建立，直接輪詢；失敗寫回原因', async () => {
@@ -90,4 +90,13 @@ test('逾時：超過 60 分鐘取消並標記失敗；Worker 時間用完時留
   const db2 = memDb({ id: 'r6', question: 'q'.repeat(12), topic, interaction_id: 'int_6', started_at: new Date().toISOString() });
   await runMarketResearch({ db: db2, apiKey: 'k', deadline: Date.now() - 1, workerId: 'w', fetchImpl, sleep: async () => {}, log: () => {} });
   assert.ok(!db2.patches.some((p) => p.status));
+});
+
+test('平台費用寫入失敗：研究結果照常寫回（先存結果、再記費用）', async () => {
+  const db = memDb({ id: 'r7', question: 'q'.repeat(12), topic, interaction_id: 'int_7', started_at: new Date().toISOString() });
+  db.costFails = true; const logs = [];
+  const fetchImpl = async () => json({ id: 'int_7', status: 'completed', steps: [{ type: 'model_output', content: [{ type: 'text', text: '## 摘要\n內容' }] }], usage: { total_input_tokens: 1_000_000 } });
+  await runMarketResearch({ db, apiKey: 'k', deadline: Date.now() + 60_000, workerId: 'w', fetchImpl, sleep: async () => {}, log: (...a) => logs.push(a.join(' ')) });
+  assert.equal(db.patches.at(-1).status, 'done'); assert.equal(db.patches.at(-1).cost_usd, 2);
+  assert.ok(logs.some((l) => /平台費用寫入失敗/.test(l)));
 });

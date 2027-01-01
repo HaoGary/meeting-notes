@@ -20,7 +20,7 @@ const pending = (x) => x.status === 'queued' || x.status === 'running';
 const usd = (n) => `US$${Number(n || 0).toFixed(2)}`;
 // 排隊超過 5 分鐘仍沒有 Worker 領取：多半是 Worker 版本過舊（0.56.0 以前不處理深度研究）
 const staleMin = (x) => (x.status === 'queued' && Date.now() - x.createdAt > 5 * 60_000 ? Math.round((Date.now() - x.createdAt) / 60_000) : 0);
-const staleText = (m) => `已排隊 ${m} 分鐘仍未開始：請確認 Worker 已更新到 0.56.0 並設定 GEMINI_API_KEY`;
+const staleText = (m) => `已排隊 ${m} 分鐘仍未開始：請確認 Worker 已更新到 0.56.1 並設定 GEMINI_API_KEY`;
 
 const PRINT_CSS = {
   '@page': { size: 'A4', margin: '14mm 14mm 16mm' },

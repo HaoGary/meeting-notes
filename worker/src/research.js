@@ -83,11 +83,11 @@ async function call(method, path, { apiKey, fetchImpl, body }) {
 
 async function finish(db, job, patch) { await db.update(job.id, { ...patch, finished_at: new Date().toISOString(), heartbeat_at: new Date().toISOString() }); }
 
-async function recordCost(db, job, usage, cost) {
+// 平台費用：研究結束（已寫回結果）後由資料庫函式 mi_research_record_cost 依 mi_research.cost_usd 寫入；
+// 失敗只記錄，不影響研究結果（費用紀錄受 cost_records_guard 保護，Worker 不直接寫入）
+async function recordCost(db, job, cost, log) {
   if (!(cost > 0)) return;
-  await db.addCost({ usage_date: new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10), service_id: 'google-gemini', item: 'AI 市場情報深度研究', model: RESEARCH_AGENT,
-    usage_count: 1, tokens: Number(usage?.total_input_tokens || 0) + Number(usage?.total_output_tokens || 0) + Number(usage?.total_thought_tokens || 0), unit_cost: cost, amount: cost, currency: 'USD',
-    status: 'estimated', source: 'auto', source_ref: `mi_research:${job.id}`, note: '依 token 用量 × Gemini 3.1 Pro 單價估算，未含 Google 搜尋次數' });
+  try { await db.recordCost(job.id); } catch (e) { log('[research] 平台費用寫入失敗', e.message); }
 }
 
 async function runOne(job, { db, apiKey, fetchImpl, sleep, deadline, pollMs, log }) {
@@ -105,20 +105,21 @@ async function runOne(job, { db, apiKey, fetchImpl, sleep, deadline, pollMs, log
       if (await db.cancelRequested(job.id)) {
         await call('POST', `/interactions/${id}/cancel`, opts).catch((e) => log('[research] 取消失敗', e.message));
         const it = await call('GET', `/interactions/${id}`, opts).catch(() => null);
-        const cost = costOfUsage(it?.usage); await recordCost(db, job, it?.usage, cost);
-        await finish(db, job, { status: 'cancelled', usage: it?.usage || null, cost_usd: cost }); return;
+        const cost = costOfUsage(it?.usage);
+        await finish(db, job, { status: 'cancelled', usage: it?.usage || null, cost_usd: cost }); await recordCost(db, job, cost, log); return;
       }
       const it = await call('GET', `/interactions/${id}`, opts);
       if (it.status === 'completed') {
         const report = extractReport(it);
-        const cost = costOfUsage(it.usage); await recordCost(db, job, it.usage, cost);
-        if (!report) { await finish(db, job, { status: 'failed', error: 'Gemini 回傳的報告是空的', usage: it.usage || null, cost_usd: cost }); return; }
-        await finish(db, job, { status: 'done', report: report.slice(0, 200000), sources: extractSources(report), usage: it.usage || null, cost_usd: cost, error: null }); return;
+        const cost = costOfUsage(it.usage);
+        if (!report) await finish(db, job, { status: 'failed', error: 'Gemini 回傳的報告是空的', usage: it.usage || null, cost_usd: cost });
+        else await finish(db, job, { status: 'done', report: report.slice(0, 200000), sources: extractSources(report), usage: it.usage || null, cost_usd: cost, error: null });
+        await recordCost(db, job, cost, log); return;
       }
       if (it.status === 'failed' || it.status === 'cancelled') {
-        const cost = costOfUsage(it.usage); await recordCost(db, job, it.usage, cost);
+        const cost = costOfUsage(it.usage);
         const msg = String(it.error?.message || it.errors?.[0]?.message || '研究失敗').replace(/AIza[0-9A-Za-z_-]+/g, '***');
-        await finish(db, job, { status: 'failed', error: `Gemini：${msg}`.slice(0, 500), usage: it.usage || null, cost_usd: cost }); return;
+        await finish(db, job, { status: 'failed', error: `Gemini：${msg}`.slice(0, 500), usage: it.usage || null, cost_usd: cost }); await recordCost(db, job, cost, log); return;
       }
       if (Date.now() - started > MAX_MINUTES * 60_000) {
         await call('POST', `/interactions/${id}/cancel`, opts).catch(() => {});
