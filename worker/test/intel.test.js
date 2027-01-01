@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CBC_USD_API, FX, OIL, cbcUsdRows, fxRows, goldRows, oilRows, revenueRows, syncFxCommodity, syncTwseRevenue } from '../src/intel/series.js';
-import { backfillDates, parseBotCsv, quotedAtFrom, toRows as botRows } from '../src/intel/bot.js';
+import { backfillDates, decodeCsv, parseBotCsv, quotedAtFrom, toRows as botRows } from '../src/intel/bot.js';
 
 const json = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
 function memDb(latest = {}) {
@@ -100,7 +100,7 @@ const BOT_HEAD = '\uFEFF幣別,匯率,現金,即期,遠期10天,遠期30天,遠�
 const botRow = (c, cb, sb, cs, ss) => [c, '本行買入', cb, sb, '0', '0', '0', '0', '0', '0', '0', '本行賣出', cs, ss, '0', '0', '0', '0', '0', '0', '0'].join(',');
 const BOT_CSV = [BOT_HEAD, botRow('USD', '32.06000', '32.38200', '32.41000', '32.53200'), botRow('JPY', '0.20180', '0.20880', '0.21480', '0.21380'),
   botRow('KRW', '0.02080', '0.00000', '0.02470', '0.00000'), botRow('ZAR', '0', '1.70000', '0', '1.79000'), ''].join('\r\n');
-const csvRes = (text, disposition = null, status = 200) => ({ ok: status < 400, status, text: async () => text, headers: { get: (h) => (h === 'content-disposition' ? disposition : null) } });
+const csvRes = (text, disposition = null, status = 200) => ({ ok: status < 400, status, text: async () => text, arrayBuffer: async () => new TextEncoder().encode(text).buffer, headers: { get: (h) => (h === 'content-disposition' ? disposition : null) } });
 function botDb(detail = null) {
   const db = memDb();
   db.seriesDates = async (key, source, from) => new Set([...db.rows.values()].filter((r) => r.key === key && r.source === source && r.date >= from).map((r) => r.date));
@@ -114,7 +114,14 @@ test('臺灣銀行 CSV：即期賣出為值；沒有即期的韓元用現金賣�
   const rows = botRows(q, '2027-01-04', FX);
   assert.deepEqual(rows.map((r) => [r.key, r.value, r.extra.basis]), [['fx:USD', 32.532, undefined], ['fx:JPY', 0.2138, undefined], ['fx:KRW', 0.0247, 'cash']]); // ZAR 不在指標清單
   assert.equal(rows[2].extra.ss, null); assert.equal(rows[0].source, '臺灣銀行牌告匯率');
-  assert.throws(() => parseBotCsv('foo,bar\nUSD,1'), /表頭/);
+  assert.throws(() => parseBotCsv('foo,bar\nUSD,1'), /表頭格式不符.*foo,bar/);
+  assert.throws(() => parseBotCsv('<!DOCTYPE html><html><body>Access denied</body></html>'), /回傳網頁.*Access denied/);
+  // 欄位加引號、幣別寫成「美金 (USD)」也能解析
+  const quoted = [BOT_HEAD, botRow('美金 (USD)', '32.06', '32.382', '32.41', '32.532').split(',').map((x) => `"${x}"`).join(',')].join('\n');
+  assert.deepEqual(parseBotCsv(quoted).map((x) => [x.code, x.ss]), [['USD', 32.532]]);
+  // Big5 編碼：UTF-8 解碼失敗時改用 Big5
+  const big5 = new Uint8Array([0xb9, 0xf4, 0xa7, 0x4f]); // 「幣別」的 Big5
+  assert.equal(decodeCsv(big5), '幣別'); assert.equal(decodeCsv(new TextEncoder().encode('幣別')), '幣別');
   assert.throws(() => parseBotCsv(`${BOT_HEAD}\nUSD,x,1`), /格式不符/);
   assert.deepEqual(parseBotCsv([BOT_HEAD, botRow('USD', '33', '0', '32', '0'), botRow('JPY', '0.2', '0', '0.21', '0')].join('\n')).map((x) => x.code), ['JPY']); // 買入高於賣出：異常列略過
   assert.deepEqual(quotedAtFrom('attachment; filename=ExchangeRate@202701041600.csv'), { at: Date.parse('2027-01-04T16:00:00+08:00'), date: '2027-01-04' });

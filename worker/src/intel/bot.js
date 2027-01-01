@@ -12,28 +12,41 @@ export const BOT_SOURCE = '臺灣銀行牌告匯率';
 export const BACKFILL_DAYS = 1095; // 市場數據最長顯示 3 年
 export const BACKFILL_PER_RUN = 40; // 每次同步最多回補 40 個平日（每筆間隔 0.5 秒，避免對官方網站造成負擔）
 
-const BUY = new Set(['本行買入', 'Buying']);
-const SELL = new Set(['本行賣出', 'Selling']);
+const BUY = new Set(['本行買入', 'Buying', '買入']);
+const SELL = new Set(['本行賣出', 'Selling', '賣出']);
 const num = (v) => { const s = String(v ?? '').trim(); if (!/^\d+(\.\d+)?$/.test(s)) return null; const n = Number(s); return Number.isFinite(n) && n > 0 ? n : null; };
 
-// 解析 CSV；格式不符的列略過；全部不符時丟錯（可能官方改版）
+// 解析 CSV；容許欄位加引號、幣別欄寫成「美金 (USD)」、買賣標記為中文或英文；格式不符的列略過
+// 全部不符時丟錯，錯誤訊息附上實際的開頭內容（方便判斷官方是否改版或回傳網頁）
+const cells = (line) => line.split(',').map((x) => x.trim().replace(/^"(.*)"$/, '$1').trim());
+const snippet = (t) => String(t || '').replace(/\s+/g, ' ').slice(0, 80);
 export function parseBotCsv(text) {
-  const lines = String(text || '').replace(/^\uFEFF/, '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const raw = String(text || '').replace(/^\uFEFF/, '');
+  if (/^\s*</.test(raw)) throw new Error(`臺灣銀行回傳網頁而非 CSV（可能擋下連線）：${snippet(raw.replace(/<[^>]+>/g, ' '))}`);
+  const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   if (!lines.length) return [];
-  const head = lines[0].split(',').map((x) => x.trim());
-  if (!/^(幣別|Currency)$/.test(head[0] || '')) throw new Error('臺灣銀行 CSV 表頭格式不符（可能已改版）');
+  const head = cells(lines[0]);
+  if (!/幣別|Currency/i.test(head[0] || '')) throw new Error(`臺灣銀行 CSV 表頭格式不符（可能已改版）：${snippet(lines[0])}`);
   const out = []; const seen = new Set(); let bad = 0;
   for (const line of lines.slice(1)) {
-    const c = line.split(',').map((x) => x.trim());
-    if (c.length < 14 || !/^[A-Z]{3}$/.test(c[0]) || !BUY.has(c[1]) || !SELL.has(c[11])) { bad++; continue; }
-    if (seen.has(c[0])) continue;
-    const q = { code: c[0], cb: num(c[2]), sb: num(c[3]), cs: num(c[12]), ss: num(c[13]) };
+    const c = cells(line);
+    const code = /(?:^|[^A-Z])([A-Z]{3})(?:[^A-Z]|$)/.exec(c[0] || '')?.[1];
+    if (c.length < 14 || !code || (c[1] && !BUY.has(c[1])) || (c[11] && !SELL.has(c[11]))) { bad++; continue; }
+    if (seen.has(code)) continue;
+    const q = { code, cb: num(c[2]), sb: num(c[3]), cs: num(c[12]), ss: num(c[13]) };
     if ((q.cb != null && q.cs != null && q.cb > q.cs) || (q.sb != null && q.ss != null && q.sb > q.ss)) { bad++; continue; } // 買入不應高於賣出
     if (q.cb == null && q.cs == null && q.sb == null && q.ss == null) continue;
-    seen.add(c[0]); out.push(q);
+    seen.add(code); out.push(q);
   }
-  if (!out.length && bad) throw new Error('臺灣銀行 CSV 資料格式不符（可能已改版）');
+  if (!out.length && bad) throw new Error(`臺灣銀行 CSV 資料格式不符（可能已改版）：${snippet(lines[1])}`);
   return out;
+}
+
+// 文字編碼：先以 UTF-8 解碼；出現無法解碼的字元時改用 Big5（部分政府、銀行 CSV 為 Big5）
+export function decodeCsv(buf) {
+  const utf8 = new TextDecoder('utf-8').decode(buf);
+  if (!utf8.includes('\uFFFD')) return utf8;
+  try { return new TextDecoder('big5').decode(buf); } catch { return utf8; }
 }
 
 // 當日檔的掛牌時間：下載檔名（Content-Disposition）的 @YYYYMMDDHHmm；沒有時回傳 null（不自行推測日期）
@@ -71,7 +84,7 @@ export async function fetchBot(url, { fetchImpl = fetch, sleep = (ms) => new Pro
   for (let i = 0; ; i++) {
     let res = null;
     try { res = await fetchImpl(url, { headers: { Accept: 'text/csv', 'Accept-Language': 'zh-TW' }, signal: AbortSignal.timeout(15_000), redirect: 'error' }); } catch { res = null; }
-    if (res?.ok) return { text: await res.text(), disposition: res.headers?.get?.('content-disposition') ?? null };
+    if (res?.ok) return { text: decodeCsv(new Uint8Array(await res.arrayBuffer())), disposition: res.headers?.get?.('content-disposition') ?? null };
     if (i === 0 && (!res || res.status >= 500)) { await sleep(2000); continue; }
     throw new Error(res ? `臺灣銀行回應 HTTP ${res.status}` : '無法連線臺灣銀行');
   }
