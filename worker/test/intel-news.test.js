@@ -144,3 +144,12 @@ test('收集：沒有搜尋金鑰、主題沒有關鍵字或停用時略過並�
   const db = fakeDb({ t: topic({ brands: [], keywords: [], industries: [] }) }); db.industryNames = async () => [];
   assert.match((await collectTopic({ db, run, keys, model: 'gpt-6.1-terra', pricing: DEFAULT_PRICING, callModel })).note, /無法搜尋/);
 });
+
+test('收集：分別記錄 Tavily 額度、Serper 次數與使用的模型（供平台費用同步）', async () => {
+  const t = topic({ sources: ['news', 'web'], keywords: ['日本旅遊', '機票', '訂房'] });
+  const s = { tavily: async () => ({ results: [], credits: 2 }), serper: async () => ({ results: [], credits: 1 }) };
+  const r = await collectTopic({ db: fakeDb({ t }), run: { id: 'r', topic_id: 't1' }, keys: { tavily: 'tv', serper: 'sp', openai: 'sk' }, model: 'gpt-6.1-terra', pricing: DEFAULT_PRICING, callModel: async () => ({ output: {}, usage }), search: s });
+  assert.equal(r.tavilyCredits + r.serperSearches, r.searchCredits);
+  assert.ok(r.serperSearches >= 1 && r.tavilyCredits >= 2);
+  assert.equal(r.model, null, '沒有呼叫 AI 就不記模型');
+});

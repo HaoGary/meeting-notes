@@ -511,3 +511,14 @@ test('功能判定：其他頁面也附截圖（每種頁面類型先取 1 張�
   assert.equal(out.features.find((f) => f.name === '站內搜尋').detail, '首頁有搜尋框');
   assert.equal(out.features.find((f) => f.name === '線上付款').value, 'not_found');
 });
+
+test('共用重試規則：暫時錯誤重試、格式被截斷時加大輸出上限、Key 無效不重試且訊息不含金鑰', async () => {
+  const { callWithRetry } = await import('../src/agents/runtime.js');
+  let n = 0; const seen = [];
+  const flaky = async (req) => { seen.push(req.maxOutputTokens); n++; if (n === 1) throw Object.assign(new Error('x'), { status: 503 }); if (n === 2) throw Object.assign(new Error('Unterminated string in JSON'), { name: 'ModelBehaviorError' }); return { output: 'ok', usage: {} }; };
+  const r = await callWithRetry(flaky, { name: 't', maxOutputTokens: 1000 }, { sleepFn: async () => {} });
+  assert.equal(r.output, 'ok'); assert.deepEqual(seen, [1000, 1000, 1600]);
+  let m = 0;
+  await assert.rejects(callWithRetry(async () => { m++; throw Object.assign(new Error('bad key sk-abcdefghijk12345'), { status: 401 }); }, { name: 't' }, { sleepFn: async () => {} }), (e) => /API Key 無效/.test(e.message) && !e.message.includes('sk-abc'));
+  assert.equal(m, 1);
+});

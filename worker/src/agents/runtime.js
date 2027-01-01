@@ -77,6 +77,24 @@ export async function sdkCallModel({ name, model, instructions, input, schema, m
 }
 
 /**
+ * 共用的模型呼叫重試規則（競品分析 runAgent 與市場情報共用同一套判斷）：
+ * 暫時性錯誤（429、5xx、逾時、連線中斷）最多重試 2 次（間隔 2 秒、6 秒）；輸出格式錯誤重試 1 次，被截斷時加大輸出上限
+ * API Key 無效、額度不足不重試；失敗時丟出的錯誤訊息經 errorMessage() 整理（不含金鑰）
+ */
+export async function callWithRetry(callModel, req, { sleepFn = sleep, log = () => {} } = {}) {
+  let parseRetried = false; let maxOut = req.maxOutputTokens;
+  for (let attempt = 0; ; attempt++) {
+    try { return await callModel({ ...req, maxOutputTokens: maxOut }); } catch (e) {
+      if (isParseError(e) && !parseRetried) { parseRetried = true; if (isTruncated(e) && maxOut) maxOut = Math.round(maxOut * 1.6); log(`[ai] ${req.name} 輸出格式錯誤，重試`); continue; }
+      const status = e?.status ?? e?.response?.status;
+      const fatal = status === 401 || status === 403 || (status === 429 && /quota|billing|insufficient/i.test(String(e?.message)));
+      if (!fatal && isTransient(e) && attempt < RETRY_DELAYS.length) { log(`[ai] ${req.name} 暫時錯誤（${errorMessage(e)}），${RETRY_DELAYS[attempt] / 1000} 秒後重試`); await sleepFn(RETRY_DELAYS[attempt]); continue; }
+      throw Object.assign(new Error(errorMessage(e)), { status });
+    }
+  }
+}
+
+/**
  * 建立一次分析（同一個 run_no）的執行環境
  * deps: { store, projectId, runNo, budgetUsd, pricing, callModel, log, isCancelled }
  */

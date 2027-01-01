@@ -13,6 +13,8 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { estimateTextTokens } from '../agents/context.js';
 import { costOf, maxCostOf } from '../agents/pricing.js';
+import { callWithRetry } from '../agents/runtime.js';
+import { tavilySearch, serperSearch } from '../search.js';
 
 export const MI = { maxQueries: 8, maxResults: 10, maxAnalyze: 40, batch: 20, recentItems: 30, firstDays: 30, snippet: 300, tavilyUsdPerCredit: 0.008, serperUsdPerSearch: 0.001 };
 export const CATEGORIES = { competitor: '競爭動態', product: '產品與服務', price: '價格', demand: '需求與消費', policy: '法規政策', supply: '供應鏈', macro: '總體經濟', tech: '技術' };
@@ -71,24 +73,17 @@ export function buildQueries({ topic, terms, translated = {}, limit = MI.maxQuer
   return out.map((q, i) => ({ ...q, engine: !news ? 'serper' : web && i >= out.length - Math.min(2, Math.floor(out.length / 3)) ? 'serper' : 'tavily' }));
 }
 
-// ── 搜尋服務 ──
-export async function tavilyNews({ query, lang, startDate }, { apiKey, fetchImpl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
-  // country 只適用 topic general（官方文件），新聞改用 language 指定語言
-  const body = { query, topic: 'news', start_date: startDate, search_depth: 'basic', max_results: MI.maxResults, include_answer: false, include_raw_content: false, include_published_date: true, include_usage: true, ...(lang ? { language: lang } : {}) };
-  for (let i = 0; ; i++) {
-    const r = await fetchImpl('https://api.tavily.com/search', { method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(30_000) }).catch(() => ({ ok: false, status: 0 }));
-    if (r.ok) { const j = await r.json(); return { results: (j.results || []).map((x) => ({ url: x.url, title: x.title, snippet: x.content, published: x.published_date })), credits: Number(j.usage?.credits ?? 1) }; }
-    if (i === 0 && (!r.status || r.status === 429 || r.status >= 500)) { await sleep(2000); continue; }
-    throw new Error(r.status === 401 ? 'Tavily API Key 無效' : r.status === 432 || r.status === 433 ? 'Tavily 額度已用完' : `Tavily 搜尋失敗（HTTP ${r.status || '連線中斷'}）`);
-  }
+// ── 搜尋服務（共用 src/search.js；這裡只轉成市場情報需要的欄位） ──
+// Tavily 新聞：country 只適用 topic general（官方文件），新聞改用 language 指定語言；從 startDate 起
+export async function tavilyNews({ query, lang, startDate }, { apiKey, fetchImpl, sleep }) {
+  const r = await tavilySearch(query, { apiKey, fetchImpl, sleep, topic: 'news', timeRange: null, startDate, country: null, language: lang || null, maxResults: MI.maxResults, withUsage: true });
+  return { results: r.results.map((x) => ({ url: x.url, title: x.title, snippet: x.content, published: x.published_date })), credits: r.credits };
 }
 const SERPER_GL = { TW: ['tw', 'zh-tw'], JP: ['jp', 'ja'], CN: ['cn', 'zh-cn'], US: ['us', 'en'], KR: ['kr', 'ko'], SEA: ['sg', 'en'], EU: ['uk', 'en'], GLOBAL: ['us', 'en'] };
-export async function serperWeb({ query, region }, { apiKey, fetchImpl = fetch }) {
+export async function serperWeb({ query, region }, { apiKey, fetchImpl }) {
   const [gl, hl] = SERPER_GL[region] || SERPER_GL.TW;
-  const r = await fetchImpl('https://google.serper.dev/search', { method: 'POST', headers: { 'X-API-KEY': apiKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ q: query, gl, hl, num: 10 }), signal: AbortSignal.timeout(15_000) }).catch(() => ({ ok: false, status: 0 }));
-  if (!r.ok) throw new Error(`Serper 搜尋失敗（HTTP ${r.status || '連線中斷'}）`);
-  const j = await r.json();
-  return { results: (j.organic || []).map((x) => ({ url: x.link, title: x.title, snippet: x.snippet, published: x.date || null })), credits: 1 };
+  const list = await serperSearch({ q: query, gl, hl, full: true }, { apiKey, ...(fetchImpl ? { fetchImpl } : {}) });
+  return { results: list.map((x) => ({ url: x.link, title: x.title, snippet: x.snippet, published: x.date })), credits: 1 };
 }
 
 const isoDate = (s) => { if (!s) return null; const d = new Date(s); return Number.isNaN(d.getTime()) ? null : day(d); };
@@ -230,25 +225,14 @@ export function applyAnalysis(out, spec, { topic, model }) {
   return { newItems, updates, used, irrelevant };
 }
 
-// 呼叫模型：暫時性錯誤重試 1 次
-async function callOnce(callModel, spec, sleep) {
-  for (let i = 0; ; i++) {
-    try { return await callModel(spec); } catch (e) {
-      const st = e?.status ?? e?.response?.status;
-      if (i === 0 && (!st || st === 429 || st >= 500) && !/quota|billing/i.test(String(e?.message))) { await sleep(3000); continue; }
-      throw e;
-    }
-  }
-}
-
 /**
  * 執行一次主題收集；回傳 mi_worker_finish 的內容（status 與統計）
  * db: store.intel；keys: { tavily, serper, openai }；callModel: sdkCallModel
  */
 export async function collectTopic({ db, run, keys, model, pricing, callModel, log = () => {}, now = new Date(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), search = { tavily: tavilyNews, serper: serperWeb } }) {
-  const st = { searches: 0, searchCredits: 0, found: 0, newArticles: 0, analyzed: 0, itemsNew: 0, itemsUpdated: 0, tokensIn: 0, tokensCached: 0, tokensOut: 0, searchUsd: 0, aiUsd: 0 };
+  const st = { searches: 0, searchCredits: 0, tavilyCredits: 0, serperSearches: 0, found: 0, newArticles: 0, analyzed: 0, itemsNew: 0, itemsUpdated: 0, tokensIn: 0, tokensCached: 0, tokensOut: 0, searchUsd: 0, aiUsd: 0 };
   const notes = [];
-  const done = (status, extra = {}) => ({ status, ...st, searchUsd: round(st.searchUsd), aiUsd: round(st.aiUsd), note: [...notes, extra.note].filter(Boolean).join('；') || null, error: extra.error || null });
+  const done = (status, extra = {}) => ({ status, ...st, model: st.tokensIn ? model : null, searchUsd: round(st.searchUsd), aiUsd: round(st.aiUsd), note: [...notes, extra.note].filter(Boolean).join('；') || null, error: extra.error || null });
   const topic = await db.topic(run.topic_id);
   if (!topic || !topic.active) return done('skipped', { note: '主題已刪除或停用' });
   const wantNews = topic.sources.includes('news'); const wantWeb = topic.sources.includes('web');
@@ -276,7 +260,7 @@ export async function collectTopic({ db, run, keys, model, pricing, callModel, l
     else {
       const spec = buildTranslateSpec({ terms, langs, model });
       if (overCap(maxCostOf(pricing, model, { input: spec.estInputTokens, maxOutput: spec.maxOutputTokens }))) return done('skipped', { note: `已達每月費用上限 US$${cap}` });
-      const res = await callOnce(callModel, spec, sleep); charge(res);
+      const res = await callWithRetry(callModel, spec, { sleepFn: sleep }); charge(res);
       translated = Object.fromEntries((res.output?.langs || []).filter((x) => langs.includes(x.lang)).map((x) => [x.lang, x.terms.map((t) => clip(t, 40)).filter(Boolean).slice(0, 20)]));
       await db.saveQueryTerms(topic.id, { hash, terms: translated, at: now.toISOString() });
     }
@@ -293,6 +277,7 @@ export async function collectTopic({ db, run, keys, model, pricing, callModel, l
     try {
       const r = q.engine === 'tavily' ? await search.tavily({ ...q, startDate }, { apiKey: keys.tavily, sleep }) : await search.serper(q, { apiKey: keys.serper });
       st.searches++; st.searchCredits += r.credits; st.searchUsd += q.engine === 'tavily' ? r.credits * MI.tavilyUsdPerCredit : MI.serperUsdPerSearch;
+      if (q.engine === 'tavily') st.tavilyCredits += r.credits; else st.serperSearches++;
       batches.push({ q, results: r.results });
     } catch (e) { notes.push(e.message); log('[intel] 搜尋失敗', e.message); if (/Key 無效|額度/.test(e.message)) break; }
     await db.touch(run.id);
@@ -318,7 +303,7 @@ export async function collectTopic({ db, run, keys, model, pricing, callModel, l
     const spec = buildAnalyzeSpec({ topic, industryNames, articles, existing, model });
     if (overCap(maxCostOf(pricing, model, { input: spec.estInputTokens, maxOutput: spec.maxOutputTokens }))) { notes.push(`已達每月費用上限，${queue.length - i} 則未分析`); break; }
     let res;
-    try { res = await callOnce(callModel, spec, sleep); } catch (e) { notes.push(`AI 分析失敗：${String(e?.message || e).replace(/sk-[A-Za-z0-9_-]{8,}/g, 'sk-***').slice(0, 120)}`); break; }
+    try { res = await callWithRetry(callModel, spec, { sleepFn: sleep }); } catch (e) { notes.push(`AI 分析失敗：${String(e?.message || e).slice(0, 120)}`); break; }
     charge(res);
     const r = applyAnalysis(res.output, spec, { topic, model });
     await db.saveAnalysis(topic.id, r);
