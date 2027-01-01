@@ -1,14 +1,14 @@
 // 市場情報中心：指標同步（FinMind 匯率／原油／黃金、TWSE 月營收）；以假的 fetch 與記憶體資料庫測試
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FX, OIL, fxRows, goldRows, oilRows, revenueRows, syncFxCommodity, syncTwseRevenue } from '../src/intel/series.js';
+import { CBC_USD_API, FX, OIL, cbcUsdRows, fxRows, goldRows, oilRows, revenueRows, syncFxCommodity, syncTwseRevenue } from '../src/intel/series.js';
 
 const json = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
 function memDb(latest = {}) {
   const rows = new Map();
   return {
     rows,
-    async seriesLatest(key) { return latest[key] || [...rows.values()].filter((r) => r.key === key).map((r) => r.date).sort().pop() || null; },
+    async seriesLatest(key, source) { return latest[source ? `${key}|${source}` : key] || [...rows.values()].filter((r) => r.key === key && (!source || r.source === source)).map((r) => r.date).sort().pop() || null; },
     async upsert(table, list, conflict) { assert.equal(table, 'mi_series'); assert.equal(conflict, 'key,date'); for (const r of list) rows.set(`${r.key}|${r.date}`, r); },
   };
 }
@@ -74,13 +74,37 @@ test('匯率：沒有即期報價的幣別（韓元）整個改用現金賣出�
   assert.deepEqual(usd.map((r) => [r.value, r.extra]), [[32.1, undefined]]);
 });
 
-test('FinMind 預設暫停（授權）：不連線、不寫入，回傳說明；月營收不受影響', async () => {
+test('中央銀行美元收盤匯率：日期轉換、無效值略過', () => {
+  const rows = cbcUsdRows([{ 日期: '20261230', NTD_USD: '32.512' }, { 日期: '20261231', NTD_USD: '-' }, { 日期: 'bad', NTD_USD: '1' }, { 日期: '20261229', NTD_USD: '0' }]);
+  assert.deepEqual(rows.map((r) => [r.key, r.date, r.value]), [['fx:USD', '2026-12-30', 32.512]]);
+  assert.match(rows[0].source, /中央銀行/);
+});
+
+test('FinMind 預設暫停（授權）：美元改從中央銀行同步（第一次回補 3 年，覆蓋同日期舊資料），其他幣別、原油、黃金不連線', async () => {
+  const urls = [];
+  const fetchImpl = async (u) => { urls.push(u); assert.equal(u, CBC_USD_API); return json([{ 日期: '20231229', NTD_USD: '30.7' }, { 日期: '20240102', NTD_USD: '30.9' }, { 日期: '20261231', NTD_USD: '32.6' }]); };
   const db = memDb();
-  const r = await syncFxCommodity({ db, deps: { fetchImpl: async () => { throw new Error('不應連線'); } } });
-  assert.equal(r.rows, 0); assert.match(r.warning, /暫停/); assert.equal(db.rows.size, 0);
+  db.rows.set('fx:USD|2026-12-31', { key: 'fx:USD', date: '2026-12-31', value: 32.7, source: 'FinMind TaiwanExchangeRate' });
+  const r = await syncFxCommodity({ db, deps: { fetchImpl, sleep: async () => {} }, now: new Date('2026-12-31T08:00:00Z') });
+  assert.equal(urls.length, 1);
+  assert.equal(r.rows, 2); // 2023-12-29 早於回補起點（2024-01-01）不寫入
+  assert.equal(db.rows.get('fx:USD|2026-12-31').value, 32.6);
+  assert.match(r.warning, /商用授權/); assert.match(r.warning, /美元/);
+  // 第二次：從中央銀行資料的最新日期隔天開始，沒有新資料就不寫入
+  const r2 = await syncFxCommodity({ db, deps: { fetchImpl, sleep: async () => {} }, now: new Date('2026-12-31T09:00:00Z') });
+  assert.equal(r2.rows, 0);
+});
+
+test('中央銀行連線失敗：同步不中斷，回傳警示', async () => {
+  const r = await syncFxCommodity({ db: memDb(), deps: { fetchImpl: async () => json({}, 403), sleep: async () => {} } });
+  assert.equal(r.rows, 0); assert.match(r.warning, /中央銀行.*HTTP 403/);
+});
+
+test('runMarketSync：FinMind 暫停時 fx_commodity 完成並附警示；月營收不受影響', async () => {
   const { runMarketSync } = await import('../src/market.js');
   const finished = []; let n = 0;
-  const mdb = { enqueueDue: async () => ({}), claim: async () => (n++ ? null : { id: 'r', dataset: 'fx_commodity', attempts: 1 }), touch: async () => {}, finish: async (id, status, p) => finished.push([status, p.warning]) };
-  await runMarketSync({ db: mdb, deadline: Date.now() + 60_000, workerId: 'w', log: () => {}, fetchImpl: async () => { throw new Error('不應連線'); }, finmindEnabled: false });
+  const mdb = { enqueueDue: async () => ({}), claim: async () => (n++ ? null : { id: 'r', dataset: 'fx_commodity', attempts: 1 }), touch: async () => {}, finish: async (id, status, p) => finished.push([status, p.warning]),
+    seriesLatest: async () => null, upsert: async () => {} };
+  await runMarketSync({ db: mdb, deadline: Date.now() + 60_000, workerId: 'w', log: () => {}, fetchImpl: async () => json([{ 日期: '20261231', NTD_USD: '32.6' }]), finmindEnabled: false });
   assert.equal(finished[0][0], 'done'); assert.match(finished[0][1], /商用授權/);
 });

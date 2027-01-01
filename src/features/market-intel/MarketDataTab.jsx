@@ -59,6 +59,7 @@ export default function MarketDataTab({ api, topic, canManage, industryName = {}
   const toggle = (k) => setOpen((o) => ({ ...o, [k]: !o[k] }));
   const lastRun = sync?.runs?.find((r) => r.status === 'done');
   // 匯率、原油、黃金的同步若被暫停（FinMind 授權），在更新時間旁顯示警示與原因
+  // 指標說明（note）描述的是指標預設來源；改用其他來源（例如美元改用中央銀行）時只顯示實際來源，不附說明
   const fxNote = sync?.runs?.find((r) => r.dataset === 'fx_commodity' && r.status === 'done')?.warning || '';
   const pending = !!sync?.runs?.some((r) => r.status === 'queued' || r.status === 'running');
   const requestSync = async () => { setBusy(true); try { await api.intel.requestSync(); setSync(await api.intel.syncStatus()); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
@@ -89,7 +90,7 @@ export default function MarketDataTab({ api, topic, canManage, industryName = {}
       </Stack>
 
       {!!keys.length && (
-        <Panel flat title="匯率與原物料" hint="匯率為臺灣銀行即期賣出價；原油為現貨價（約延遲一週）">
+        <Panel flat title="匯率與原物料">
           {!series ? <Stack alignItems="center" py={2}><CircularProgress size={20} /></Stack> : keys.map((k) => {
             const s = series.find((x) => x.key === k); const p = prevSeries.find((x) => x.key === k); const ind = byKey[k];
             const c = change(s?.points); const last = s?.points?.[s.points.length - 1]; const d = last ? digitsOf(last[1]) : 2;
@@ -97,7 +98,7 @@ export default function MarketDataTab({ api, topic, canManage, industryName = {}
               <Row key={k} id={`mi-${k}`} open={!!open[k]} onToggle={() => toggle(k)} name={ind?.name || k} sub={last ? `${last[0]}・${ind?.unit || ''}${last[2]?.basis === 'cash' ? '・現金賣出' : ''}` : '尚無資料'}
                 value={last ? fmtNum(last[1], d) : '—'} delta={c?.pct} deltaLabel={c ? `期間 ${fmtPct(c.pct)}` : '資料不足'}>
                 <LineChart points={s?.points} prev={compare ? p?.points : null} digits={d} label={ind?.name} unit={ind?.unit} />
-                <Typography fontSize={11.5} color="text.hint" mt={0.5}>來源：{s?.source || ind?.source}{ind?.note ? `（${ind.note}）` : ''}{compare ? '；虛線為前一期間' : ''}</Typography>
+                <Typography fontSize={11.5} color="text.hint" mt={0.5}>來源：{s?.source || ind?.source}{ind?.note && (!s?.source || s.source === ind.source) ? `（${ind.note}）` : ''}{compare ? '；虛線為前一期間' : ''}</Typography>
               </Row>
             );
           })}

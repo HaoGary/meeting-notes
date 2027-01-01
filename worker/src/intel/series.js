@@ -1,5 +1,6 @@
 // 市場情報中心 › 市場數據：指標時間序列同步（寫入 mi_series，見 migration 20270116100000_market_intel.sql）
 //   fx_commodity  FinMind：臺灣銀行即期賣出匯率、布蘭特／西德州原油現貨價、黃金（每日取最後一筆）
+//                 FinMind 暫停時：美元改用中央銀行「銀行間市場新臺幣對美元收盤匯率」（政府資料開放授權，data.gov.tw 7232）
 //   twse_revenue  臺灣證券交易所 OpenAPI：上市公司每月營業收入（千元）與產業合計
 // 規則：
 //   * 只寫入官方提供的數值，不推估、不補值；無效值（例如 -99）略過。
@@ -9,6 +10,9 @@
 import { getJson } from '../market.js';
 
 export const FINMIND_API = 'https://api.finmindtrade.com/api/v4/data';
+// 中央銀行 WebAPI：回傳 2008 年起全部日資料 [{ 日期: 'YYYYMMDD', NTD_USD: '32.443' }]
+export const CBC_USD_API = 'https://cpx.cbc.gov.tw/api/OpenData/FTDOpenData_Day';
+export const CBC_USD_SOURCE = '中央銀行 銀行間收盤匯率';
 export const TWSE_REVENUE_API = 'https://openapi.twse.com.tw/v1/opendata/t187ap05_L';
 export const FX = ['USD', 'JPY', 'CNY', 'EUR', 'KRW', 'HKD', 'THB', 'SGD'];
 export const OIL = ['Brent', 'WTI'];
@@ -50,11 +54,31 @@ export function goldRows(rows) {
   return [...last].sort(([a], [b]) => a.localeCompare(b)).map(([date, x]) => ({ key: 'gold', date, value: x.v, source: 'FinMind GoldPrice' }));
 }
 
+// 中央銀行美元收盤匯率（新台幣／美元）；非數值（例如 '-'）略過
+export const cbcUsdRows = (list) => (Array.isArray(list) ? list : [])
+  .map((r) => { const m = /^(\d{4})(\d{2})(\d{2})$/.exec(String(r?.['日期'] || '').trim()); return { key: 'fx:USD', date: m ? `${m[1]}-${m[2]}-${m[3]}` : null, value: num(String(r?.NTD_USD ?? '').trim() || null), source: CBC_USD_SOURCE }; })
+  .filter((r) => r.date && r.value != null && r.value > 0);
+
+// 美元：從中央銀行資料的最新日期隔天開始；第一次回補 3 年，覆蓋同日期的 FinMind 舊資料
+async function syncCbcUsd({ db, deps, today }) {
+  const last = await db.seriesLatest('fx:USD', CBC_USD_SOURCE);
+  const start = last ? addDays(last, 1) : addDays(today, -BACKFILL_DAYS.fx);
+  if (start > today) return 0;
+  const out = cbcUsdRows(await getJson(CBC_USD_API, deps)).filter((r) => r.date >= start && r.date <= today);
+  for (let i = 0; i < out.length; i += 500) { await db.upsert('mi_series', out.slice(i, i + 500), 'key,date'); await deps.touch?.(); }
+  return out.length;
+}
+
 // FinMind 免費方案為非商業授權（官方：公司的任何使用都需 Sponsor Pro），預設暫停；取得商用授權後設定環境變數 FINMIND_ENABLED=1
-export const FINMIND_PAUSED = 'FinMind 同步已暫停（免費方案不含商用授權），顯示的是暫停前的資料';
+export const FINMIND_PAUSED = '美元改用中央銀行銀行間收盤匯率；其他幣別、原油、黃金暫停同步（FinMind 免費方案不含商用授權），顯示的是暫停前的資料';
 export async function syncFxCommodity({ db, deps, now = new Date() }) {
-  if (!deps.enabled) return { rows: 0, latest: null, warning: FINMIND_PAUSED, detail: { paused: true } };
   const today = day(now);
+  if (!deps.enabled) {
+    try {
+      const n = await syncCbcUsd({ db, deps, today });
+      return { rows: n, latest: today, warning: FINMIND_PAUSED, detail: { paused: true, 'fx:USD': n } };
+    } catch (e) { return { rows: 0, latest: null, warning: `${FINMIND_PAUSED}；中央銀行美元匯率同步失敗：${e.message}`.slice(0, 300), detail: { paused: true } }; }
+  }
   const startOf = async (key, kind) => { const l = await db.seriesLatest(key); return l ? addDays(l, 1) : addDays(today, -BACKFILL_DAYS[kind]); };
   let rows = 0; const detail = {}; const skipped = [];
   for (const c of FX) {
