@@ -18,6 +18,9 @@ import { fmtTpe } from '../../utils/format';
 const STATUS = { queued: ['排隊中', 'default'], running: ['研究中', 'warning'], done: ['完成', 'success'], failed: ['失敗', 'error'], cancelled: ['已取消', 'default'] };
 const pending = (x) => x.status === 'queued' || x.status === 'running';
 const usd = (n) => `US$${Number(n || 0).toFixed(2)}`;
+// 排隊超過 5 分鐘仍沒有 Worker 領取：多半是 Worker 版本過舊（0.56.0 以前不處理深度研究）
+const staleMin = (x) => (x.status === 'queued' && Date.now() - x.createdAt > 5 * 60_000 ? Math.round((Date.now() - x.createdAt) / 60_000) : 0);
+const staleText = (m) => `已排隊 ${m} 分鐘仍未開始：請確認 Worker 已更新到 0.56.0 並設定 GEMINI_API_KEY`;
 
 const PRINT_CSS = {
   '@page': { size: 'A4', margin: '14mm 14mm 16mm' },
@@ -101,7 +104,7 @@ function ReportView({ api, id, onBack, onChanged, canManage }) {
       <Typography fontSize={12.5} color="text.hint" sx={{ mt: 0.5, mb: 2 }}>
         {[r.finishedAt && `完成於 ${fmtTpe(r.finishedAt)}`, r.requestedBy && `送出者 ${r.requestedBy}`, r.sources?.length ? `${r.sources.length} 個來源` : null, r.costUsd != null && `估算費用 ${usd(r.costUsd)}`, 'Gemini Deep Research（預覽版）'].filter(Boolean).join('・')}
       </Typography>
-      {r.status === 'done' ? <Markdown text={r.report} /> : <Alert severity={r.status === 'failed' ? 'error' : 'info'}>{r.status === 'failed' ? r.error || '研究失敗' : `${STATUS[r.status][0]}，完成後可閱讀報告`}</Alert>}
+      {r.status === 'done' ? <Markdown text={r.report} /> : <Alert severity={r.status === 'failed' ? 'error' : staleMin(r) ? 'warning' : 'info'}>{r.status === 'failed' ? r.error || '研究失敗' : staleMin(r) ? staleText(staleMin(r)) : `${STATUS[r.status][0]}，完成後可閱讀報告（約 5–20 分鐘）`}</Alert>}
       {r.status === 'done' && r.sources?.length > 0 && (
         <Box sx={{ mt: 3, pt: 2, borderTop: 1, borderColor: 'divider' }}>
           <Typography fontWeight={650} fontSize={15} mb={1}>來源（{r.sources.length}）</Typography>
@@ -183,6 +186,7 @@ export default function ResearchTab({ api, topic }) {
                     {x.status === 'running' && <CircularProgress size={12} />}
                   </Stack>
                   {x.status === 'failed' && x.error && <Typography fontSize={12.5} color="error.main" mt={0.5}>{x.error}</Typography>}
+                  {staleMin(x) > 0 && <Typography fontSize={12.5} color="warning.dark" mt={0.5}>{staleText(staleMin(x))}</Typography>}
                 </Box>
               </ButtonBase>
               {data.canManage && pending(x) && <Button size="small" color="inherit" sx={{ color: 'text.secondary', mr: 1.5 }} onClick={() => cancel(x)} disabled={x.cancelRequested}>{x.cancelRequested ? '取消中' : '取消'}</Button>}
