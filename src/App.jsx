@@ -33,6 +33,7 @@ const PixelFixPage = lazy(() => import('./pages/tools/PixelFixPage'));
 const ImageStudioPage = lazy(() => import('./pages/tools/ImageStudioPage'));
 const AiUsagePage = lazy(() => import('./pages/ai/AiUsagePage'));
 const MarketIntelPage = lazy(() => import('./pages/ai/MarketIntelPage'));
+const FxRatesPage = lazy(() => import('./pages/ai/FxRatesPage'));
 const ConvertPage = lazy(() => import('./pages/tools/ConvertPage'));
 const NotionSyncPage = lazy(() => import('./pages/tools/NotionSyncPage'));
 const CostsPage = lazy(() => import('./pages/admin/CostsPage'));
@@ -393,6 +394,7 @@ export default function App() {
       {route.page === 'market-intel' && ((can('market.view') || can('market.manage'))
         ? <MarketIntelPage key={currentUser.id} api={api} canManage={can('market.manage')} />
         : noAccess('AI 市場情報'))}
+      {route.page === 'fx-rates' && <FxRatesPage api={api} />}
       {route.page === 'ai-usage' && ((can('ai.usage_view') || can('tools.vectorize_ai') || can('ai.image_studio') || can('ai.competitor_manage') || can('market.manage') || can('system.permissions'))
         ? <AiUsagePage key={currentUser.id} api={api} users={users} />
         : noAccess('使用 AI 工具'))}

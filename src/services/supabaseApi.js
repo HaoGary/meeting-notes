@@ -443,6 +443,23 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
       status: () => rpc('mk_sync_status'),
     },
     // ── AI 市場情報（RPC：mi_*，見 migration 20270116100000_market_intel.sql；指標由 Worker 同步） ──
+    // ── 匯率資訊：臺灣銀行牌告匯率（migration 20270126090000_fx_rates.sql、Edge Function fx-rates） ──
+    fx: (() => {
+      const fr = (name, args) => rpc(name, args).catch((e) => {
+        if (/Could not find the function|PGRST202|schema cache/i.test(`${e.message} ${e.code || ''}`)) throw new ApiError(503, '資料庫尚未更新：請先在 SQL Editor 執行 20270126090000_fx_rates.sql', { code: 'DB_OUTDATED' });
+        throw e;
+      });
+      return {
+        latest: () => fr('fx_rates_latest'),
+        history: (code, days) => fr('fx_rates_history', { p_code: code, p_days: days }),
+        async refresh() {
+          const { data, error } = await sb.functions.invoke('fx-rates', { body: { action: 'sync' } });
+          if (!error) return data;
+          let res = null; try { res = await error.context?.json(); } catch { /* 非 JSON */ }
+          throw new ApiError(error.context?.status || 0, res?.error?.message || '更新失敗，請稍後再試', { code: res?.error?.code });
+        },
+      };
+    })(),
     intel: {
       topics: () => rpc('mi_topics_list'),
       saveTopic: (t) => rpc('mi_topic_save', { p: t }),
