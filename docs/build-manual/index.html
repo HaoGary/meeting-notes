@@ -249,6 +249,7 @@ ${ul(['.gitignore 已排除 node_modules、dist、dist-mock、preview、測試�
 <h3>尚未完成／待確認 ${tg('Q')}</h3>${ul(['20261203、20261205 的執行方式；20261206、20261207、20261208 是否已執行。','Worker 0.11.0／0.11.1 是否已部署；OPENAI_API_KEY 的設定方式。','GitHub commit 紀錄與最後一次推送內容。','CSP 警告的來源。','Notion 文件同步：20261209 是否已執行、3 支函式是否已部署、真實帳號測試結果。'])}
 <h3>建議做法 ${tg('S')}</h3>${ul(['每個建置階段至少一個 commit，訊息寫「模組：做了什麼」。','部署時把指令與輸出貼到 Figma「說明」區或 docs/。','worker/package.json 的 version 與 VERSION 一致；更新 worker-deploy.md 第 5 節版本號。','費用頁 E2E 測試放寬等待時間。'])}`],
 ['changelog','更新紀錄',()=>`<p>系統每次改動後，在最上方加一筆，並同步修改相關章節。</p><div class="scroll log"><table style="--n:4"><thead><tr><th>日期</th><th>改動</th><th>影響範圍</th><th>使用者端要做的事</th></tr></thead><tbody>${[
+['2027/01/01','API 健檢第 4 步：依官方資料確認 FinMind 免費方案不含商用授權（公司使用需 Sponsor Pro），Worker 0.54.4 預設暫停 FinMind 同步（FINMIND_ENABLED=1 才恢復），市場數據更新時間旁顯示暫停原因；Serper 新聞日期為相對文字，不取代 Tavily','Worker、前端','Worker 19、ESLint、E2E 市場情報 5'],
 ['2027/01/01','API 健檢後續：平台費用同步納入 AI 市場情報（AI 分析併入 OpenAI、新聞搜尋併入 Tavily／Serper）；Worker 0.54.3 建立共用搜尋服務（3 份 Tavily／Serper 實作合一）與共用 AI 重試規則；正式環境已刪除 fraud-check Edge Function 與專用 Secrets','Worker、SQL 20270118090000','Worker 175、本機 PG 驗證 migration 與費用同步'],
 ['2027/01/01','AI 市場情報：移除情報的「標為不相關」按鈕（情報總覽、機會與風險）與矩陣旁說明文字；後端 RPC 保留不刪','前端','ESLint、單元 213、E2E 市場情報 5'],
 ['2027/01/01','正式環境驗證 Worker 0.54.1：匯率（7 幣別約 3 年）、原油、黃金、上市公司月營收與產業合計已同步；發現韓元沒有資料（臺灣銀行無即期報價），Worker 0.54.2 改用現金賣出並在畫面標示「現金賣出」','Worker、前端','Worker intel 6、ESLint、正式資料庫唯讀查詢'],

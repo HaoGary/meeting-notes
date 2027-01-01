@@ -5,6 +5,7 @@
 //   * 只寫入官方提供的數值，不推估、不補值；無效值（例如 -99）略過。
 //   * 增量更新：從資料庫最新日期的隔天開始抓；第一次匯率與原油回補 3 年、黃金 1 年（黃金為 5 分鐘報價，資料量大）。
 //   * FinMind Token 選填（環境變數 FINMIND_TOKEN，Cloud Run Secret），不寫入程式或資料庫。
+//   * FinMind 預設暫停（授權），FINMIND_ENABLED=1 才同步；上市公司月營收（TWSE OpenAPI）不受影響。
 import { getJson } from '../market.js';
 
 export const FINMIND_API = 'https://api.finmindtrade.com/api/v4/data';
@@ -49,7 +50,10 @@ export function goldRows(rows) {
   return [...last].sort(([a], [b]) => a.localeCompare(b)).map(([date, x]) => ({ key: 'gold', date, value: x.v, source: 'FinMind GoldPrice' }));
 }
 
+// FinMind 免費方案為非商業授權（官方：公司的任何使用都需 Sponsor Pro），預設暫停；取得商用授權後設定環境變數 FINMIND_ENABLED=1
+export const FINMIND_PAUSED = 'FinMind 同步已暫停（免費方案不含商用授權），顯示的是暫停前的資料';
 export async function syncFxCommodity({ db, deps, now = new Date() }) {
+  if (!deps.enabled) return { rows: 0, latest: null, warning: FINMIND_PAUSED, detail: { paused: true } };
   const today = day(now);
   const startOf = async (key, kind) => { const l = await db.seriesLatest(key); return l ? addDays(l, 1) : addDays(today, -BACKFILL_DAYS[kind]); };
   let rows = 0; const detail = {}; const skipped = [];

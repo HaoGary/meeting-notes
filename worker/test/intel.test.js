@@ -30,7 +30,7 @@ test('FinMind 同步：增量（從最新日期隔天開始）、帶 Token、寫
     return json({ status: 200, data: [{ date: '2026-12-31 12:00:00', Price: 2600 }] });
   };
   const db = memDb({ 'fx:USD': '2026-12-29', gold: '2026-12-30' });
-  const r = await syncFxCommodity({ db, deps: { fetchImpl, token: 'tkn', sleep: async () => {} }, now: new Date('2026-12-31T08:00:00Z') });
+  const r = await syncFxCommodity({ db, deps: { fetchImpl, token: 'tkn', enabled: true, sleep: async () => {} }, now: new Date('2026-12-31T08:00:00Z') });
   const usd = urls.find((u) => u.includes('data_id=USD'));
   assert.match(usd, /start_date=2026-12-30/);
   assert.match(urls.find((u) => u.includes('data_id=JPY')), /start_date=2024-01-01/); // 沒有資料：回補 3 年（3 × 365 天）
@@ -44,7 +44,7 @@ test('FinMind 同步：增量（從最新日期隔天開始）、帶 Token、寫
 
 test('FinMind 回傳錯誤狀態：同步失敗並說明', async () => {
   const fetchImpl = async () => json({ status: 402, msg: 'Requests reach the upper limit' });
-  await assert.rejects(syncFxCommodity({ db: memDb(), deps: { fetchImpl, sleep: async () => {} } }), /upper limit/);
+  await assert.rejects(syncFxCommodity({ db: memDb(), deps: { fetchImpl, enabled: true, sleep: async () => {} } }), /upper limit/);
 });
 
 const twse = [
@@ -72,4 +72,15 @@ test('匯率：沒有即期報價的幣別（韓元）整個改用現金賣出�
   assert.deepEqual(krw.map((r) => [r.value, r.extra?.basis]), [[0.0245, 'cash'], [0.0246, 'cash']]);
   const usd = fxRows([{ date: '2026-12-01', spot_sell: 32.1, cash_sell: 32.5 }, { date: '2026-12-02', spot_sell: -99, cash_sell: 32.6 }], 'USD');
   assert.deepEqual(usd.map((r) => [r.value, r.extra]), [[32.1, undefined]]);
+});
+
+test('FinMind 預設暫停（授權）：不連線、不寫入，回傳說明；月營收不受影響', async () => {
+  const db = memDb();
+  const r = await syncFxCommodity({ db, deps: { fetchImpl: async () => { throw new Error('不應連線'); } } });
+  assert.equal(r.rows, 0); assert.match(r.warning, /暫停/); assert.equal(db.rows.size, 0);
+  const { runMarketSync } = await import('../src/market.js');
+  const finished = []; let n = 0;
+  const mdb = { enqueueDue: async () => ({}), claim: async () => (n++ ? null : { id: 'r', dataset: 'fx_commodity', attempts: 1 }), touch: async () => {}, finish: async (id, status, p) => finished.push([status, p.warning]) };
+  await runMarketSync({ db: mdb, deadline: Date.now() + 60_000, workerId: 'w', log: () => {}, fetchImpl: async () => { throw new Error('不應連線'); }, finmindEnabled: false });
+  assert.equal(finished[0][0], 'done'); assert.match(finished[0][1], /商用授權/);
 });

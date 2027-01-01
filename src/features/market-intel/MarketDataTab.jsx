@@ -57,6 +57,8 @@ export default function MarketDataTab({ api, topic, canManage, industryName = {}
   ];
   const toggle = (k) => setOpen((o) => ({ ...o, [k]: !o[k] }));
   const lastRun = sync?.runs?.find((r) => r.status === 'done');
+  // 匯率、原油、黃金的同步若被暫停（FinMind 授權），在更新時間旁顯示警示與原因
+  const fxNote = sync?.runs?.find((r) => r.dataset === 'fx_commodity' && r.status === 'done')?.warning || '';
   const requestSync = async () => { try { await api.intel.requestSync(); setSync(await api.intel.syncStatus()); } catch (e) { setErr(e.message); } };
 
   if (!topic) return null;
@@ -73,7 +75,7 @@ export default function MarketDataTab({ api, topic, canManage, industryName = {}
         </ToggleButtonGroup>
         <FormControlLabel sx={{ m: 0, gap: 0.75 }} control={<Switch size="small" checked={compare} onChange={(e) => setCompare(e.target.checked)} />} label={<Typography fontSize={13}>比較前期</Typography>} />
         <Stack direction="row" alignItems="center" gap={1} sx={{ ml: 'auto' }}>
-          <UpdatedAt at={lastRun?.finishedAt} text={lastRun ? '' : '尚未更新'} />
+          <UpdatedAt at={lastRun?.finishedAt} text={lastRun ? '' : '尚未更新'} warn={!!fxNote} detail={fxNote ? [fxNote] : []} />
           {canManage && <Button size="small" startIcon={<SyncIcon />} onClick={requestSync}>更新</Button>}
         </Stack>
       </Stack>

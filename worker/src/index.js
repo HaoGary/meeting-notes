@@ -5,6 +5,7 @@
 //   OPENAI_API_KEY（選填；AI 分析在 Phase 5 啟用）
 //   CONCURRENCY（同時處理的網站數，預設 2）、MAX_RUNTIME_MIN（預設 50）
 //   MK_SYNC（市場數據同步，預設開啟；設 0 關閉）
+//   FINMIND_ENABLED（設 1 才同步 FinMind 匯率、原油、黃金；免費方案不含商用授權，預設暫停）
 //   MI_COLLECT（市場情報新聞收集，預設開啟；設 0 關閉；需要 TAVILY_API_KEY 或 SERPER_API_KEY，分析需要 OPENAI_API_KEY）
 import os from 'node:os';
 import { chromium } from 'playwright';
@@ -18,7 +19,7 @@ import { runMarketIntel } from './intel/news.js';
 import { loadPricing } from './agents/pricing.js';
 import { sdkCallModel } from './agents/runtime.js';
 
-export const VERSION = '0.54.3';
+export const VERSION = '0.54.4';
 process.env.CA_WORKER_VERSION = VERSION; // 跨網站 Agent 快取：版本不同就重新分析
 const AGENTS_READY = true; // Phase 5.4 測試通過（2026-12-02）：有 OPENAI_API_KEY 就回報 AI 可用
 
