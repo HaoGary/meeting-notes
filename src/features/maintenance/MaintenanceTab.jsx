@@ -85,7 +85,7 @@ export default function MaintenanceTab({ api }) {
         </Box>
         {err && <Alert severity="error">{err}</Alert>}
         <Stack direction="row" gap={1} justifyContent="flex-end">
-          <Button variant="contained" onClick={() => save()} disabled={busy || invalid || !dirty || (!all && !v.pages.length)}>{busy ? '儲存中…' : '儲存'}</Button>
+          <Button variant="contained" onClick={() => save()} sx={{ width: { xs: '100%', sm: 'auto' } }} disabled={busy || invalid || !dirty || (!all && !v.pages.length)}>{busy ? '儲存中…' : '儲存'}</Button>
         </Stack>
       </Stack>
     </Box>
