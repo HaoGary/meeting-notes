@@ -40,7 +40,7 @@ export default function MarketIntelPage({ api, canManage }) {
   };
   return (
     <Box sx={{ flex: 1, overflow: 'auto' }}>
-      <PageHeader crumbs={[{ label: '市場情報' }, { label: 'AI 市場情報' }]} title="AI 市場情報" />
+      <PageHeader crumbs={[{ label: 'AI工具' }, { label: 'AI 市場情報' }]} title="AI 市場情報" />
       <Stack gap={2} sx={{ px: { xs: 1.5, sm: 2, md: 3 }, pb: 12 }}>
         {!IS_SUPABASE && <Alert severity="warning" sx={{ '& .MuiAlert-message': { fontSize: 13.5 } }}><b>預覽模式</b>・不連線新聞與金融資料來源，情報與指標數值為示範資料。</Alert>}
         {err && <Alert severity="error">{err}</Alert>}

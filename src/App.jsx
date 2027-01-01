@@ -393,7 +393,7 @@ export default function App() {
       {route.page === 'market-intel' && ((can('market.view') || can('market.manage'))
         ? <MarketIntelPage key={currentUser.id} api={api} canManage={can('market.manage')} />
         : noAccess('AI 市場情報'))}
-      {route.page === 'ai-usage' && ((can('ai.usage_view') || can('tools.vectorize_ai') || can('ai.image_studio') || can('ai.competitor_manage') || can('system.permissions'))
+      {route.page === 'ai-usage' && ((can('ai.usage_view') || can('tools.vectorize_ai') || can('ai.image_studio') || can('ai.competitor_manage') || can('market.manage') || can('system.permissions'))
         ? <AiUsagePage key={currentUser.id} api={api} users={users} />
         : noAccess('使用 AI 工具'))}
       {route.page === 'competitor-project' && (features.aiCompetitor && can('ai.competitor_view')

@@ -54,14 +54,12 @@ export const NAV = [
     { key: 'forms', label: '表單管理', icon: DynamicFormOutlined, perm: 'forms.design', match: ['forms', 'form-design'] },
     { key: 'attributes', label: '屬性管理', icon: DataObjectOutlined, perm: 'forms.design' },
   ] },
-  { section: '市場情報', items: [
-    { key: 'market-intel', label: 'AI 市場情報', icon: InsightsOutlined, perm: ['market.view', 'market.manage'] },
-  ] },
   { section: 'AI工具', items: [
     { key: 'competitor', label: '競品分析', icon: TravelExploreOutlined, perm: 'ai.competitor_view', match: ['competitor', 'competitor-project'], hidden: !features.aiCompetitor },
     { key: 'image-studio', label: 'AI 圖像工作室', icon: PaletteOutlined, perm: ['ai.image_studio', 'system.permissions'] }, // 「使用 AI 圖像工作室」或系統管理者
+    { key: 'market-intel', label: 'AI 市場情報', icon: InsightsOutlined, perm: ['market.view', 'market.manage'] },
     // 有檢視權限看所有人；有任一 AI 工具權限的人看自己的紀錄
-    { key: 'ai-usage', label: 'AI 使用歷程', icon: HistoryOutlined, perm: ['ai.usage_view', 'tools.vectorize_ai', 'ai.image_studio', 'ai.competitor_manage', 'system.permissions'] },
+    { key: 'ai-usage', label: 'AI 使用歷程', icon: HistoryOutlined, perm: ['ai.usage_view', 'tools.vectorize_ai', 'ai.image_studio', 'ai.competitor_manage', 'market.manage', 'system.permissions'] },
   ] },
   { section: '系統設定', items: [
     { key: 'accounts', label: '帳號管理', icon: PeopleAltOutlined, perm: 'system.accounts' },
