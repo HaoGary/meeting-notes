@@ -4,6 +4,10 @@ import ScheduleOutlined from '@mui/icons-material/ScheduleOutlined';
 import WarningAmberOutlined from '@mui/icons-material/WarningAmberOutlined';
 import { fmtTpe, fmtTpeShort } from '../../utils/format';
 import KeyboardArrowDown from '@mui/icons-material/KeyboardArrowDown';
+import SyncIcon from '@mui/icons-material/Sync';
+
+// 「更新」按鈕圖示：更新中緩慢旋轉（方向與箭頭一致）；系統設定減少動態時不旋轉
+export const SyncSpin = ({ spin }) => <SyncIcon sx={spin ? { animation: 'miSpin 1.1s linear infinite', '@keyframes miSpin': { to: { transform: 'rotate(-360deg)' } }, '@media (prefers-reduced-motion: reduce)': { animation: 'none' } } : undefined} />;
 
 export const tone = (v) => (v == null ? 'text.secondary' : v > 0 ? 'success.main' : v < 0 ? 'error.main' : 'text.secondary');
 // flat：放在同一張卡片內的區段（上方以線分隔，不再另加外框）

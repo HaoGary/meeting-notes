@@ -2,10 +2,9 @@
 // - 更新中每 5 秒查詢一次狀態；排隊超過 2 分鐘仍沒有 Worker 執行時再喚醒一次（每分鐘最多一次）
 import { useEffect, useRef, useState } from 'react';
 import { Button, IconButton, Stack, TextField, Tooltip, Typography } from '@mui/material';
-import SyncIcon from '@mui/icons-material/Sync';
 import TuneOutlined from '@mui/icons-material/TuneOutlined';
 import { AppDialog, useToast } from '../../components/common/ui';
-import { UpdatedAt } from './miUi';
+import { SyncSpin, UpdatedAt } from './miUi';
 
 const STATUS = { queued: '排隊中', running: '更新中', done: '完成', failed: '失敗', skipped: '未執行' };
 
@@ -35,6 +34,7 @@ export default function CollectBar({ api, topic, onDone, children }) {
   const toast = useToast();
   const [st, setSt] = useState(null);
   const [dlg, setDlg] = useState(false);
+  const [busy, setBusy] = useState(false);
   const wakeAt = useRef(0);
   const load = () => api.intel.collectStatus(topic.id).then((s) => { setSt((prev) => { if (prev?.pending && !s.pending) onDone?.(); return s; }); return s; }).catch(() => {});
   useEffect(() => { setSt(null); load(); }, [topic.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -47,14 +47,15 @@ export default function CollectBar({ api, topic, onDone, children }) {
     }, 5000);
     return () => clearInterval(t);
   }, [st?.pending, topic.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const request = async () => { try { await api.intel.requestCollect(topic.id); toast('已排入更新'); const s = await load(); if (s && !s.pending) onDone?.(); } catch (e) { toast(e.message, 'error'); } };
+  const request = async () => { setBusy(true); try { await api.intel.requestCollect(topic.id); toast('已排入更新'); const s = await load(); if (s && !s.pending) onDone?.(); } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); } };
+  const spinning = busy || !!st?.pending;
 
   const last = st?.runs?.find((r) => r.status === 'done');
   const latest = st?.runs?.[0];
   const noSearch = !topic.sources.includes('news') && !topic.sources.includes('web');
   // 排隊超過 5 分鐘仍沒有 Worker 領取：多半是 Worker 版本過舊（0.54.0 以前不處理新聞收集）或喚醒服務未設定
   const stale = st?.pending && latest?.status === 'queued' && Date.now() - latest.createdAt > 5 * 60_000;
-  const text = !st ? '' : stale ? '等待 Worker 處理' : st.pending ? '更新中…' : last ? '' : noSearch ? '未勾選新聞來源' : '尚未更新';
+  const text = !st ? '' : stale ? '等待 Worker 處理' : spinning ? '更新中…' : last ? '' : noSearch ? '未勾選新聞來源' : '尚未更新';
   const warn = stale ? `已排隊 ${Math.round((Date.now() - latest.createdAt) / 60_000)} 分鐘仍未執行：請確認 Worker 已更新到 0.54.0 以上` : latest && !st?.pending && ['failed', 'skipped'].includes(latest.status) ? `最近一次${STATUS[latest.status]}：${latest.error || latest.note || ''}` : '';
   const usage = st?.usage;
   const detail = [
@@ -70,7 +71,7 @@ export default function CollectBar({ api, topic, onDone, children }) {
         {st?.canManage && (
           <Stack direction="row" alignItems="center" gap={0.5}>
             <Tooltip title="用量上限"><IconButton size="small" aria-label="用量上限" onClick={() => setDlg(true)}><TuneOutlined fontSize="small" /></IconButton></Tooltip>
-            {!noSearch && <Button size="small" startIcon={<SyncIcon />} onClick={request} disabled={st.pending}>更新</Button>}
+            {!noSearch && <Button size="small" startIcon={<SyncSpin spin={spinning} />} onClick={request} disabled={spinning}>更新</Button>}
           </Stack>
         )}
       </Stack>

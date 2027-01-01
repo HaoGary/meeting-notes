@@ -4,9 +4,8 @@
 // - 列表只顯示重點數值，點選展開圖表與來源
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Alert, Button, CircularProgress, FormControlLabel, Paper, Stack, Switch, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
-import SyncIcon from '@mui/icons-material/Sync';
 import LineChart from './LineChart';
-import { Panel, Row, Conclusions, UpdatedAt } from './miUi';
+import { Panel, Row, Conclusions, SyncSpin, UpdatedAt } from './miUi';
 import { PERIODS, change, digitsOf, fmtNum, fmtPct, fmtRevenue, previousRange, rangeOf, topMoves } from './intel';
 
 export default function MarketDataTab({ api, topic, canManage, industryName = {} }) {
@@ -20,6 +19,8 @@ export default function MarketDataTab({ api, topic, canManage, industryName = {}
   const [open, setOpen] = useState({});
   const [err, setErr] = useState('');
   const [sync, setSync] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [tick, setTick] = useState(0);
   const range = useMemo(() => rangeOf(period), [period]);
   const keys = topic?.indicators || [];
   const companies = topic?.companies || [];
@@ -37,7 +38,7 @@ export default function MarketDataTab({ api, topic, canManage, industryName = {}
     ]).then(([cur, prev, rev]) => { if (!alive) return; setSeries(cur); setPrevSeries(prev); setRevenue(rev); })
       .catch((e) => alive && setErr(e.message || '讀取失敗'));
     return () => { alive = false; };
-  }, [api, topic, range, compare]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [api, topic, range, compare, tick]); // eslint-disable-line react-hooks/exhaustive-deps
   // 產業消費（政府電子發票，與競品分析共用 mk_*）：每個產業近 24 個月
   useEffect(() => {
     if (!topic?.industries?.length) { setIndustryRows([]); return undefined; }
@@ -59,7 +60,14 @@ export default function MarketDataTab({ api, topic, canManage, industryName = {}
   const lastRun = sync?.runs?.find((r) => r.status === 'done');
   // 匯率、原油、黃金的同步若被暫停（FinMind 授權），在更新時間旁顯示警示與原因
   const fxNote = sync?.runs?.find((r) => r.dataset === 'fx_commodity' && r.status === 'done')?.warning || '';
-  const requestSync = async () => { try { await api.intel.requestSync(); setSync(await api.intel.syncStatus()); } catch (e) { setErr(e.message); } };
+  const pending = !!sync?.runs?.some((r) => r.status === 'queued' || r.status === 'running');
+  const requestSync = async () => { setBusy(true); try { await api.intel.requestSync(); setSync(await api.intel.syncStatus()); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
+  // 同步排隊或執行中：每 5 秒查詢一次，完成後更新時間與數據自動刷新
+  useEffect(() => {
+    if (!pending) return undefined;
+    const t = setInterval(() => api.intel.syncStatus().then((s) => { setSync(s); if (!s.runs?.some((r) => r.status === 'queued' || r.status === 'running')) { api.intel.indicators().then(setIndicators).catch(() => {}); setTick((n) => n + 1); } }).catch(() => {}), 5000);
+    return () => clearInterval(t);
+  }, [pending, api]);
 
   if (!topic) return null;
   const nothing = !keys.length && !companies.length && !topic.industries.length;
@@ -75,8 +83,8 @@ export default function MarketDataTab({ api, topic, canManage, industryName = {}
         </ToggleButtonGroup>
         <FormControlLabel sx={{ m: 0, gap: 0.75 }} control={<Switch size="small" checked={compare} onChange={(e) => setCompare(e.target.checked)} />} label={<Typography fontSize={13}>比較前期</Typography>} />
         <Stack direction="row" alignItems="center" gap={1} sx={{ ml: 'auto' }}>
-          <UpdatedAt at={lastRun?.finishedAt} text={lastRun ? '' : '尚未更新'} warn={!!fxNote} detail={fxNote ? [fxNote] : []} />
-          {canManage && <Button size="small" startIcon={<SyncIcon />} onClick={requestSync}>更新</Button>}
+          <UpdatedAt at={lastRun?.finishedAt} text={busy || pending ? '更新中…' : lastRun ? '' : '尚未更新'} warn={!!fxNote} detail={fxNote ? [fxNote] : []} />
+          {canManage && <Button size="small" startIcon={<SyncSpin spin={busy || pending} />} onClick={requestSync} disabled={busy || pending}>更新</Button>}
         </Stack>
       </Stack>
 

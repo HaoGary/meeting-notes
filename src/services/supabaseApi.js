@@ -437,13 +437,13 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
       companies: (q, codes = null) => rpc('mi_company_search', { p_q: q || null, p_codes: codes }),
       industryOptions: () => rpc('mk_industry_list'),
       syncStatus: () => rpc('mi_sync_status'),
-      requestSync: async () => { const r = await rpc('mi_request_sync'); await sb.functions.invoke('competitor-dispatch', { body: { source: 'market' } }).catch(() => {}); return r; },
+      requestSync: async () => { const r = await rpc('mi_request_sync'); sb.functions.invoke('competitor-dispatch', { body: { source: 'market' } }).catch(() => {}); return r; },
       // 第 2 階段：新聞情報（migration 20270117090000_market_intel_news.sql）
       items: (topicId, { days = 30, region = null, importance = null, category = null, hidden = false } = {}) => miRpc('mi_items_list', { p_topic: topicId, p_days: days, p_region: region || null, p_importance: importance || null, p_category: category || null, p_hidden: hidden }),
       trends: (topicId, weeks = 26) => miRpc('mi_trends', { p_topic: topicId, p_weeks: weeks }),
       collectStatus: (topicId) => miRpc('mi_collect_status', { p_topic: topicId }),
-      // 排入佇列後喚醒 Worker（沒有設定喚醒方式時留在佇列，由下一次排程執行）
-      requestCollect: async (topicId) => { const r = await miRpc('mi_request_collect', { p_topic: topicId }); await sb.functions.invoke('competitor-dispatch', { body: { source: 'market' } }).catch(() => {}); return r; },
+      // 排入佇列後喚醒 Worker（不等喚醒結果，按鈕立即回應；沒有設定喚醒方式時留在佇列，由下一次排程執行）
+      requestCollect: async (topicId) => { const r = await miRpc('mi_request_collect', { p_topic: topicId }); sb.functions.invoke('competitor-dispatch', { body: { source: 'market' } }).catch(() => {}); return r; },
       wakeCollect: () => sb.functions.invoke('competitor-dispatch', { body: { source: 'market' } }).catch(() => {}),
       hideItem: (id, hidden = true) => miRpc('mi_item_hide', { p_id: id, p_hidden: hidden }),
       saveSettings: (v) => miRpc('mi_settings_save', { p: v }),
