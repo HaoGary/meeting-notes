@@ -292,6 +292,13 @@ export function createSupabaseStore({ url, key }) {
         }
       },
     },
+    // ── AI 深度研究（mi_research，見 src/research.js；migration 20270121090000_market_research.sql） ──
+    research: {
+      claim: (worker) => rpc('mi_research_claim', { p_worker: worker }),
+      async update(id, patch) { ok(await withRetry(() => sb.from('mi_research').update(patch).eq('id', id)), 'mi_research update'); },
+      async cancelRequested(id) { const r = ok(await sb.from('mi_research').select('cancel_requested').eq('id', id).limit(1), 'mi_research cancel'); return !!r[0]?.cancel_requested; },
+      async addCost(row) { ok(await withRetry(() => sb.from('cost_records').upsert(row, { onConflict: 'source_ref' })), 'cost_records research'); },
+    },
     // ── 平台費用：服務商官方額度（src/quota.js；欄位見 migration 20270119090000_cost_api_status.sql） ──
     costs: {
       async quotaAt(id) { const r = ok(await sb.from('cost_services').select('quota_at').eq('id', id).limit(1), 'cost_services quota'); return r[0]?.quota_at || null; },

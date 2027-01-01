@@ -462,6 +462,23 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
       wakeCollect: () => sb.functions.invoke('competitor-dispatch', { body: { source: 'market' } }).catch(() => {}),
       hideItem: (id, hidden = true) => miRpc('mi_item_hide', { p_id: id, p_hidden: hidden }),
       saveSettings: (v) => miRpc('mi_settings_save', { p: v }),
+      // 第 4 階段：AI 深度研究（migration 20270121090000_market_research.sql）；送出後喚醒 Worker
+      research: (() => {
+        const rr = (name, args) => rpc(name, args).catch((e) => {
+          if (/Could not find the function|PGRST202|schema cache/i.test(`${e.message} ${e.code || ''}`)) throw new ApiError(503, '資料庫尚未更新：請先在 SQL Editor 執行 20270121090000_market_research.sql', { code: 'DB_OUTDATED' });
+          throw e;
+        });
+        const wake = () => sb.functions.invoke('competitor-dispatch', { body: { source: 'market' } }).catch(() => {});
+        return {
+          list: (topicId) => rr('mi_research_list', { p_topic: topicId }),
+          get: (id) => rr('mi_research_get', { p_id: id }),
+          request: async (topicId, question) => { const r = await rr('mi_research_request', { p_topic: topicId, p_question: question }); wake(); return r; },
+          cancel: (id) => rr('mi_research_cancel', { p_id: id }),
+          remove: (id) => rr('mi_research_delete', { p_id: id }),
+          saveCap: (cap) => rr('mi_research_settings_save', { p_cap: cap }),
+          wake,
+        };
+      })(),
     },
     competitor: (() => {
       const ASSETS = 'competitor-assets';

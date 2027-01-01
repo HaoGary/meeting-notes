@@ -68,14 +68,15 @@ Deno.serve(async (req) => {
     const { error: permErr } = await user.rpc(market ? 'mi_sync_status' : 'ca_config');
     if (permErr) return json(permErr.code === 'PT401' ? 401 : 403, { error: { message: permErr.message, code: permErr.hint || 'FORBIDDEN' } });
 
-    // 市場情報：新聞收集（mi_runs）與指標同步（mk_sync_runs 的 fx_commodity、twse_revenue）都算
+    // 市場情報：新聞收集（mi_runs）、指標同步（mk_sync_runs 的 fx_commodity、twse_revenue）與深度研究（mi_research）都算
     const count = async (table: string, status: string, fresh?: string) => {
       let q = admin.from(table).select('id', { count: 'exact', head: true }).eq('status', status);
       if (table === 'mk_sync_runs') q = q.in('dataset', ['fx_commodity', 'twse_revenue']);
       if (fresh) q = q.gte('heartbeat_at', fresh);
       return (await q).count || 0;
     };
-    const tables = market ? ['mi_runs', 'mk_sync_runs'] : [queue];
+    // mi_research（AI 深度研究）：資料表尚未建立（SQL 20270121090000 未執行）時 count 會回錯誤，視為 0
+    const tables = market ? ['mi_runs', 'mk_sync_runs', 'mi_research'] : [queue];
     let queued = 0; for (const t of tables) queued += await count(t, 'queued');
     if (!queued) return json(200, { started: false, reason: 'no_jobs' });
     const fresh = new Date(Date.now() - RUNNING_FRESH_MS).toISOString();

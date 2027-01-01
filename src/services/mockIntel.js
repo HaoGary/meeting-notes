@@ -118,6 +118,48 @@ export function createIntelApi({ getDb, persist, me, delay, ApiError, can, userN
       persist(); return { id: 'preview', preview: true };
     },
     async wakeCollect() { return null; },
+    // 第 4 階段：AI 深度研究（預覽模式：送出約 3 秒後產生示範報告，不連線 Gemini）
+    research: {
+      async list(topicId) {
+        const u = await guard(); await delay(60); topicOf(u, topicId); const r = researchStore();
+        for (const x of r.items) if (['queued', 'running'].includes(x.status) && Date.now() - x.createdAt > 3000 && !x.cancelRequested) Object.assign(x, demoResearch(x));
+        persist();
+        return { items: r.items.filter((x) => x.topicId === topicId).sort((a, b) => b.createdAt - a.createdAt).map(({ report, sources, ...x }) => ({ ...x, sourceCount: (sources || []).length, mine: x.requestedById === u.id })),
+          usage: researchUsage(), canManage: can(u, 'market.manage') };
+      },
+      async get(id) {
+        const u = await guard(); await delay(60); const x = researchStore().items.find((i) => i.id === id);
+        if (!x) throw new ApiError(404, '找不到研究'); topicOf(u, x.topicId); return { ...x, mine: x.requestedById === u.id };
+      },
+      async request(topicId, question) {
+        const u = await guard('market.manage'); await delay(120); const t = topicOf(u, topicId); const q = String(question || '').trim();
+        if (q.length < 10 || q.length > 1000) throw new ApiError(422, '研究問題需為 10–1000 個字', { code: 'VALIDATION' });
+        const us = researchUsage();
+        if (us.pending >= 2) throw new ApiError(409, '已有 2 件研究在進行中，請等完成後再送出', { code: 'PENDING' });
+        if (us.monthCostUsd + (us.pending + 1) * 3 > us.monthlyCapUsd) throw new ApiError(422, `本月研究費用已接近上限（已用約 US$${us.monthCostUsd.toFixed(2)}／上限 US$${us.monthlyCapUsd}），請調整上限或下個月再試`, { code: 'OVER_CAP' });
+        const x = { id: `rs${Date.now().toString(36)}`, topicId: t.id, question: q, status: 'queued', agent: 'deep-research-preview-04-2026', cancelRequested: false, costUsd: null, error: null,
+          requestedBy: userName(u.id), requestedById: u.id, createdAt: Date.now(), startedAt: null, finishedAt: null, report: null, sources: [], usage: null };
+        researchStore().items.push(x); persist(); return { id: x.id };
+      },
+      async cancel(id) {
+        await guard('market.manage'); await delay(60); const x = researchStore().items.find((i) => i.id === id);
+        if (!x) throw new ApiError(404, '找不到研究');
+        if (!['queued', 'running'].includes(x.status)) throw new ApiError(409, '這份研究已結束');
+        Object.assign(x, { status: 'cancelled', cancelRequested: true, finishedAt: Date.now(), costUsd: 0 }); persist(); return { ok: true };
+      },
+      async remove(id) {
+        await guard('market.manage'); await delay(60); const r = researchStore(); const x = r.items.find((i) => i.id === id);
+        if (!x) throw new ApiError(404, '找不到研究');
+        if (['queued', 'running'].includes(x.status)) throw new ApiError(409, '研究進行中，請先取消');
+        r.items = r.items.filter((i) => i.id !== id); persist(); return { ok: true };
+      },
+      async saveCap(cap) {
+        await guard('market.manage'); await delay(60);
+        if (!(cap >= 0 && cap <= 500)) throw new ApiError(422, '每月上限需介於 US$0–500');
+        researchStore().cap = cap; persist(); return researchUsage();
+      },
+      wake: async () => null,
+    },
     async hideItem(id, hidden = true) { await guard('market.manage'); await delay(60); const i = store().items.find((x) => x.id === id); if (!i) throw new ApiError(404, '找不到情報'); i.hidden = !!hidden; persist(); return { ok: true }; },
     async saveSettings(v) {
       await guard('market.manage'); await delay(80); const s = store();
@@ -126,6 +168,11 @@ export function createIntelApi({ getDb, persist, me, delay, ApiError, can, userN
       Object.assign(s.settings, n); persist(); return { ...s.settings, searchesToday: 0, costMonth: 0 };
     },
   };
+  function researchStore() { const s = store(); if (!s.research) s.research = { items: [], cap: 20 }; return s.research; }
+  function researchUsage() {
+    const r = researchStore(); const m = new Date(); const from = new Date(m.getFullYear(), m.getMonth(), 1).getTime();
+    return { monthCostUsd: r.items.filter((x) => x.finishedAt && x.finishedAt >= from).reduce((a, x) => a + (x.costUsd || 0), 0), pending: r.items.filter((x) => ['queued', 'running'].includes(x.status)).length, reservePerTask: 3, monthlyCapUsd: r.cap };
+  }
   function topicOf(u, id) { const t = store().topics.find((x) => x.id === id); if (!t || !(t.owner === u.id || t.shared || can(u, 'market.manage'))) throw new ApiError(404, '找不到追蹤主題', { code: 'NOT_FOUND' }); return t; }
 }
 
@@ -154,4 +201,36 @@ function demoItems(t, hasHistory) {
   };
   if (!hasHistory) { for (let w = 0; w < 20; w++) for (let n = 0; n < (w < 4 ? 3 : 1); n++) add(w * 3 + n, w * 7 + n * 2 + 1); } else { add(Math.floor(now / 1e3) % 6, 0); add((Math.floor(now / 1e3) + 1) % 6, 0); }
   return out;
+}
+
+// 示範研究報告（預覽模式，非真實研究）
+function demoResearch(x) {
+  const report = `> 預覽模式示範報告：內容為固定範本，不是真實研究結果。
+
+## 摘要
+- 研究問題：${x.question}
+- 正式環境會由 Gemini Deep Research 交叉查證多個來源後產生報告，約需 5–20 分鐘。
+- 每個事實與數字都會附上出處連結。
+
+## 主要發現
+1. **需求面**：示範內容，正式環境會引用政府統計與主要媒體。
+2. **競爭面**：示範內容，正式環境會比較主要業者的產品與價格。
+
+## 關鍵數據
+| 項目 | 數值 | 來源 |
+|---|---|---|
+| 示範指標 A | 123 | [示範來源](https://example.com/a) |
+| 示範指標 B | 45.6% | [示範來源](https://example.com/b) |
+
+## 機會與風險
+- 機會：示範內容。
+- 風險：示範內容。
+
+## 建議行動
+1. 示範建議一。
+2. 示範建議二。
+
+## 資料限制
+- 預覽模式不連線 Gemini，內容不代表真實市場情況。`;
+  return { status: 'done', startedAt: x.createdAt + 500, finishedAt: Date.now(), report, sources: [{ title: '示範來源', url: 'https://example.com/a' }, { title: '示範來源', url: 'https://example.com/b' }], costUsd: 0, usage: null };
 }

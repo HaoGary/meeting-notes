@@ -1,8 +1,8 @@
 // AI 市場情報：情報總覽／產業趨勢／市場數據／機會與風險／AI 深度研究
 // - 依追蹤主題顯示；主題可自己建立或與同事共用
-// - 情報總覽、產業趨勢（第 2 階段）、市場數據（第 1 階段）；機會與風險（第 3 階段）；AI 深度研究在後續階段上線（顯示說明，不顯示假資料）
+// - 情報總覽、產業趨勢（第 2 階段）、市場數據（第 1 階段）；機會與風險（第 3 階段）；AI 深度研究（第 4 階段，Gemini Deep Research）
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Box, Button, CircularProgress, IconButton, ListItemIcon, Menu, MenuItem, Paper, Stack, Tab, Tabs, TextField, Tooltip, Typography } from '@mui/material';
+import { Alert, Box, Button, CircularProgress, IconButton, ListItemIcon, Menu, MenuItem, Paper, Stack, Tab, Tabs, TextField, Tooltip } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import EditOutlined from '@mui/icons-material/EditOutlined';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
@@ -18,11 +18,8 @@ import MarketDataTab from '../../features/market-intel/MarketDataTab';
 import OverviewTab from '../../features/market-intel/OverviewTab';
 import TrendsTab from '../../features/market-intel/TrendsTab';
 import OpportunityTab from '../../features/market-intel/OpportunityTab';
+import ResearchTab from '../../features/market-intel/ResearchTab';
 import { TABS } from '../../features/market-intel/intel';
-
-const NEXT = {
-  research: ['AI 深度研究', '輸入研究主題，交叉查證多個來源並匯出 PDF。', '第 4 階段'],
-};
 
 export default function MarketIntelPage({ api, canManage }) {
   const toast = useToast();
@@ -79,11 +76,8 @@ export default function MarketIntelPage({ api, canManage }) {
             {tab === 'data' ? <MarketDataTab api={api} topic={topic} canManage={canManage} industryName={industryName} />
               : tab === 'overview' ? <OverviewTab api={api} topic={topic} canManage={canManage} />
               : tab === 'trends' ? <TrendsTab api={api} topic={topic} canManage={canManage} />
-              : tab === 'opportunity' ? <OpportunityTab api={api} topic={topic} canManage={canManage} /> : (
-              <Paper variant="outlined" sx={{ borderRadius: 1.5 }} data-testid="mi-next">
-                <Empty title={NEXT[tab][0]}>{NEXT[tab][1]}<Typography component="span" display="block" fontSize={12} color="text.hint" mt={1}>開發中（{NEXT[tab][2]}）</Typography></Empty>
-              </Paper>
-            )}
+              : tab === 'opportunity' ? <OpportunityTab api={api} topic={topic} canManage={canManage} />
+              : <ResearchTab api={api} topic={topic} />}
           </Box>
         )}
       </Stack>

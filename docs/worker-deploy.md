@@ -77,6 +77,19 @@ gcloud run jobs update ca-worker --region=$REGION --update-secrets=TAVILY_API_KE
 
 不設定時威脅預警照常運作，「已檢查項目」的新聞顯示「未啟用」。
 
+### AI 深度研究（Gemini，可選）
+
+沿用 AI 圖像工作室已在使用的 Gemini API Key（到 [AI Studio](https://aistudio.google.com/apikey) 複製同一把即可，不需申請新的）。Gemini API 改為預付制時，請確認 [AI Studio 帳單頁](https://aistudio.google.com/billing) 有餘額。在 Cloud Shell 執行，**貼上金鑰後按 Enter**（畫面不會顯示，也不會留在指令紀錄）：
+
+```bash
+read -rs GM_KEY && printf '%s' "$GM_KEY" | gcloud secrets create ca-gemini-key --data-file=- && unset GM_KEY
+gcloud secrets add-iam-policy-binding ca-gemini-key \
+  --member="serviceAccount:ca-worker@$PROJECT_ID.iam.gserviceaccount.com" --role="roles/secretmanager.secretAccessor"
+gcloud run jobs update ca-worker --region=$REGION --update-secrets=GEMINI_API_KEY=ca-gemini-key:latest
+```
+
+不設定時送出的研究會標記失敗並說明原因；每月費用上限在「AI 市場情報 › AI 深度研究」調整（預設 US$20）。
+
 ### 價格來源（Serper，可選）
 
 到 [serper.dev](https://serper.dev/) 註冊並複製 API Key（新帳號 2,500 次免費搜尋；每次分析最多 12 次，只搜尋官網價格不足的品牌，7 天內同一組關鍵字不重搜，每月上限預設 500 次）。在 Cloud Shell 執行，**貼上金鑰後按 Enter**（畫面不會顯示，也不會留在指令紀錄）：
@@ -371,6 +384,7 @@ gcloud scheduler jobs update http ca-market-sync --location=$REGION --schedule="
 - 0.54.4：FinMind 同步預設暫停（官方條款：免費、Backer、Sponsor 皆為非商業授權，公司使用需 Sponsor Pro）；設定 FINMIND_ENABLED=1 才同步。暫停時同步紀錄標示原因，畫面的更新時間旁顯示警示；上市公司月營收（TWSE）不受影響
 - 0.54.5：FinMind 暫停期間，美元／新台幣改用中央銀行「銀行間市場新臺幣對美元收盤匯率」WebAPI（政府資料開放授權，data.gov.tw 7232，不需金鑰）；第一次同步回補 3 年並覆蓋同日期的 FinMind 舊資料，之後增量更新。其他幣別、原油、黃金仍暫停（畫面不顯示 FinMind 舊資料，資料庫保留）；中央銀行連線失敗時同步不中斷，只在紀錄附警示
 - 0.55.0：平台費用「使用中的 API」：每次執行結束時查詢 Tavily 官方額度（GET /usage，每小時最多一次），寫入 cost_services 的 quota_*；查詢失敗只記錄、不影響其他工作（需先執行 SQL 20270119090000_cost_api_status.sql，未執行時只會記錄失敗）
+- 0.56.0：AI 市場情報第 4 階段「AI 深度研究」：Gemini Deep Research（deep-research-preview-04-2026，官方預覽版）經 Interactions API 背景執行、每 15 秒輪詢；Worker 時間用完時由下一次 Worker 依 interaction_id 接手，單件最長 60 分鐘。需要 Cloud Run 環境變數 GEMINI_API_KEY（沿用既有的 Gemini API Key，以 Secret 設定；沒有設定時研究會標記失敗並說明）；MI_RESEARCH=0 可關閉。費用以 token × Gemini 3.1 Pro 單價估算並寫入平台費用（未含 Google 搜尋次數）。需先執行 SQL 20270121090000_market_research.sql
 - 「分析結果」與報告／PDF 同一順序：1 整體分析摘要 → 2 競品關鍵差異比較 → 3 各競品主要優勢與待改善 → 4 響應式、功能及流程重點發現 → 5 優先改善建議；PDF 附錄 A 網站概覽、B 評分理由與依據、C 完整功能檢核、D 資料不足與分析限制
 - AI 輸出精簡：摘要 1–3 句＋最多 3 個重點；矩陣 3–6 個有差異的面向、每格 20 字內；優劣各最多 3 條；建議 3–8 條、標題相同自動合併
 - 不重複：compare 結果記錄已引用的單站發現（cited），第 4 節不再列出

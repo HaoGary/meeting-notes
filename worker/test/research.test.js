@@ -1,0 +1,93 @@
+// AI 市場情報 第 4 階段：Gemini Deep Research（Interactions API）
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { GEMINI_API, RESEARCH_AGENT, buildPrompt, costOfUsage, extractReport, extractSources, runMarketResearch } from '../src/research.js';
+
+const json = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
+const topic = { name: '旅遊業', regions: ['TW', 'JP'], brands: ['雄獅'], industries: [], keywords: ['自由行'], products: [] };
+
+test('提示詞：繁體中文、主題資訊、報告結構與引用來源要求', () => {
+  const p = buildPrompt('日本自由行 2027 年價格趨勢', topic);
+  assert.match(p, /繁體中文/); assert.match(p, /日本自由行 2027 年價格趨勢/); assert.match(p, /雄獅/); assert.match(p, /台灣、日本/);
+  for (const h of ['摘要', '主要發現', '機會與風險', '建議行動', '資料限制']) assert.ok(p.includes(h), h);
+});
+
+test('報告與來源：取最後一個 model_output 的文字；來源取 Markdown 連結並去重', () => {
+  const it = { steps: [{ type: 'thought', content: [{ type: 'text', text: 'x' }] }, { type: 'model_output', content: [{ type: 'text', text: '# 報告\n見 [觀光署](https://admin.taiwan.net.tw/a) 與 [觀光署](https://admin.taiwan.net.tw/a)、https://www.jnto.go.jp/b。' }, { type: 'image', data: 'x' }] }] };
+  const r = extractReport(it);
+  assert.match(r, /^# 報告/);
+  assert.deepEqual(extractSources(r), [{ title: '觀光署', url: 'https://admin.taiwan.net.tw/a' }, { title: 'www.jnto.go.jp', url: 'https://www.jnto.go.jp/b' }]);
+  assert.equal(extractReport({ outputs: [{ type: 'text', text: 'A' }] }), 'A');
+});
+
+test('費用估算：未快取輸入、快取輸入、輸出（含思考）分別計價', () => {
+  const c = costOfUsage({ total_input_tokens: 250_000, total_cached_tokens: 150_000, total_output_tokens: 50_000, total_thought_tokens: 10_000 });
+  // 100k × 2 + 150k × 0.2 + 60k × 12（每百萬 token 美元）= 0.2 + 0.03 + 0.72
+  assert.equal(c, 0.95);
+  assert.equal(costOfUsage(null), 0);
+});
+
+function memDb(job) {
+  const s = { job, patches: [], costs: [], cancel: false };
+  return Object.assign(s, {
+    claim: async () => { const j = s.job; s.job = null; return j; },
+    update: async (id, patch) => { s.patches.push(patch); },
+    cancelRequested: async () => s.cancel,
+    addCost: async (row) => { s.costs.push(row); },
+  });
+}
+
+test('執行：建立背景研究 → 輪詢到完成 → 寫回報告、來源、用量與費用，並記錄平台費用', async () => {
+  const db = memDb({ id: 'r1', question: '日本自由行價格趨勢研究', topic, interaction_id: null, started_at: new Date().toISOString() });
+  const calls = []; let polls = 0;
+  const fetchImpl = async (url, opts = {}) => {
+    calls.push([opts.method || 'GET', url, opts.headers?.['x-goog-api-key'], opts.body ? JSON.parse(opts.body) : null]);
+    if (opts.method === 'POST') return json({ id: 'int_1', status: 'in_progress' });
+    polls++;
+    return polls < 2 ? json({ id: 'int_1', status: 'in_progress' }) : json({ id: 'int_1', status: 'completed', steps: [{ type: 'model_output', content: [{ type: 'text', text: '## 摘要\n[來源](https://example.gov.tw/x)' }] }], usage: { total_input_tokens: 1_000_000, total_cached_tokens: 0, total_output_tokens: 0 } });
+  };
+  const n = await runMarketResearch({ db, apiKey: 'AIza-test', deadline: Date.now() + 60_000, workerId: 'w', fetchImpl, sleep: async () => {}, log: () => {} });
+  assert.equal(n, 1);
+  const [m, url, key, body] = calls[0];
+  assert.equal(m, 'POST'); assert.equal(url, `${GEMINI_API}/interactions`); assert.equal(key, 'AIza-test');
+  assert.equal(body.agent, RESEARCH_AGENT); assert.equal(body.background, true); assert.equal(body.agent_config.type, 'deep-research');
+  assert.deepEqual(db.patches[0], { interaction_id: 'int_1' });
+  const done = db.patches.at(-1);
+  assert.equal(done.status, 'done'); assert.match(done.report, /摘要/); assert.equal(done.sources.length, 1); assert.equal(done.cost_usd, 2);
+  assert.deepEqual(db.costs[0].source_ref, 'mi_research:r1'); assert.equal(db.costs[0].service_id, 'google-gemini'); assert.equal(db.costs[0].amount, 2);
+});
+
+test('接手：已有 interaction_id 時不重新建立，直接輪詢；失敗寫回原因', async () => {
+  const db = memDb({ id: 'r2', question: 'q'.repeat(12), topic, interaction_id: 'int_9', started_at: new Date().toISOString() });
+  const calls = [];
+  const fetchImpl = async (url, opts = {}) => { calls.push(opts.method || 'GET'); return json({ id: 'int_9', status: 'failed', error: { message: 'quota exceeded' } }); };
+  await runMarketResearch({ db, apiKey: 'k', deadline: Date.now() + 60_000, workerId: 'w', fetchImpl, sleep: async () => {}, log: () => {} });
+  assert.deepEqual(calls, ['GET']);
+  assert.equal(db.patches.at(-1).status, 'failed'); assert.match(db.patches.at(-1).error, /quota exceeded/);
+});
+
+test('取消：使用者要求取消時呼叫 Google 取消並標記已取消', async () => {
+  const db = memDb({ id: 'r3', question: 'q'.repeat(12), topic, interaction_id: 'int_3', started_at: new Date().toISOString() });
+  db.cancel = true;
+  const calls = [];
+  const fetchImpl = async (url, opts = {}) => { calls.push([opts.method || 'GET', url]); return json({ id: 'int_3', status: 'in_progress' }); };
+  await runMarketResearch({ db, apiKey: 'k', deadline: Date.now() + 60_000, workerId: 'w', fetchImpl, sleep: async () => {}, log: () => {} });
+  assert.ok(calls.some(([m, u]) => m === 'POST' && u === `${GEMINI_API}/interactions/int_3/cancel`));
+  assert.equal(db.patches.at(-1).status, 'cancelled');
+});
+
+test('沒有 GEMINI_API_KEY：研究標記失敗並說明，不連線', async () => {
+  const db = memDb({ id: 'r4', question: 'q'.repeat(12), topic, interaction_id: null, started_at: new Date().toISOString() });
+  await runMarketResearch({ db, apiKey: '', deadline: Date.now() + 60_000, workerId: 'w', fetchImpl: async () => { throw new Error('不應連線'); }, sleep: async () => {}, log: () => {} });
+  assert.equal(db.patches.at(-1).status, 'failed'); assert.match(db.patches.at(-1).error, /GEMINI_API_KEY/);
+});
+
+test('逾時：超過 60 分鐘取消並標記失敗；Worker 時間用完時留給下一次接手', async () => {
+  const db = memDb({ id: 'r5', question: 'q'.repeat(12), topic, interaction_id: 'int_5', started_at: new Date(Date.now() - 61 * 60_000).toISOString() });
+  const fetchImpl = async () => json({ id: 'int_5', status: 'in_progress' });
+  await runMarketResearch({ db, apiKey: 'k', deadline: Date.now() + 60_000, workerId: 'w', fetchImpl, sleep: async () => {}, log: () => {} });
+  assert.equal(db.patches.at(-1).status, 'failed'); assert.match(db.patches.at(-1).error, /逾時/);
+  const db2 = memDb({ id: 'r6', question: 'q'.repeat(12), topic, interaction_id: 'int_6', started_at: new Date().toISOString() });
+  await runMarketResearch({ db: db2, apiKey: 'k', deadline: Date.now() - 1, workerId: 'w', fetchImpl, sleep: async () => {}, log: () => {} });
+  assert.ok(!db2.patches.some((p) => p.status));
+});

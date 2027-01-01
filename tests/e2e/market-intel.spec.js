@@ -42,9 +42,9 @@ test('追蹤主題：建立（產業、地區、品牌、指標建議、上市�
   await expect(page.getByRole('region', { name: '上市公司月營收' }).getByRole('button', { name: /雄獅（2731）/ })).toBeVisible();
   await expect(page.getByRole('region', { name: '產業消費（電子發票）' })).toContainText('旅行');
   await expect(page.getByText(/情報與指標數值為示範資料/)).toBeVisible();
-  // 其他分頁：說明開發階段，不顯示假資料
+  // AI 深度研究（第 4 階段）：沒有研究時顯示空狀態
   await page.getByRole('tab', { name: 'AI 深度研究' }).click();
-  await expect(page.getByTestId('mi-next')).toContainText('第 4 階段');
+  await expect(page.getByText('還沒有深度研究')).toBeVisible();
   errors.assertNone();
 });
 
@@ -174,4 +174,59 @@ test('情報總覽與產業趨勢：立即更新、核心結論最多 3 則、�
   await expect(page.getByRole('button', { name: '更新', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '用量上限' })).toHaveCount(0);
   errors.assertNone();
+});
+
+test('AI 深度研究：送出研究、進行中可取消、完成後閱讀報告與來源、列印、每月上限、刪除；同事只能閱讀', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, 'market-intel');
+  await page.getByRole('button', { name: '新增主題' }).click();
+  const dlg = page.getByRole('dialog', { name: '新增主題' });
+  await dlg.getByLabel('主題名稱').fill('旅遊');
+  await dlg.getByLabel('品牌及企業').fill('雄獅'); await page.keyboard.press('Enter');
+  await dlg.getByRole('checkbox', { name: /與其他有市場情報權限的同事共用/ }).check();
+  await dlg.getByRole('button', { name: '儲存' }).click();
+  await page.getByRole('tab', { name: 'AI 深度研究' }).click();
+  const q = page.getByLabel('研究問題');
+  await q.fill('太短');
+  await expect(page.getByText('至少 10 個字')).toBeVisible();
+  await expect(page.getByRole('button', { name: '開始研究' })).toBeDisabled();
+  await q.fill('台灣出境旅遊 2027 年的需求變化與主要旅行社的價格策略');
+  await expect(page.getByText(/本月已用約 US\$0\.00／上限 US\$20\.00/)).toBeVisible();
+  await page.getByRole('button', { name: '開始研究' }).click();
+  const list = page.getByRole('region', { name: '研究列表' });
+  await expect(list.getByText('排隊中')).toBeVisible();
+  // 第二件：送出後取消
+  await q.fill('日本自由行市場的消費者偏好與訂房通路變化研究');
+  await page.getByRole('button', { name: '開始研究' }).click();
+  const jp = list.locator('div').filter({ has: page.getByRole('button', { name: /開啟研究：日本自由行/ }) }).last();
+  await jp.getByRole('button', { name: '取消' }).click();
+  await expect(jp.getByText('已取消')).toBeVisible();
+  // 預覽模式約 3 秒後完成（每 10 秒查詢一次）
+  await expect(list.getByText('完成')).toBeVisible({ timeout: 20_000 });
+  await list.getByRole('button', { name: /開啟研究：台灣出境旅遊/ }).click();
+  const report = page.locator('#mi-research-report');
+  await expect(report.getByRole('heading', { name: '摘要' })).toBeVisible();
+  await expect(report.getByRole('table')).toBeVisible();
+  await expect(report.getByText('來源（2）')).toBeVisible();
+  await expect(report.getByRole('link', { name: '示範來源' }).first()).toHaveAttribute('target', '_blank');
+  await expect(report.getByRole('button', { name: '列印' })).toBeVisible();
+  // 刪除
+  await report.getByRole('button', { name: '刪除研究' }).click();
+  await page.getByRole('dialog', { name: '刪除研究' }).getByRole('button', { name: '刪除' }).click();
+  await expect(list.getByText(/台灣出境旅遊/)).toHaveCount(0);
+  // 每月上限：設為 2 → 預留 US$3 超過上限，送出時提示
+  await page.getByRole('button', { name: '深度研究每月上限' }).click();
+  const cap = page.getByRole('dialog', { name: '深度研究每月上限' });
+  await cap.getByLabel('每月上限（US$）').fill('2');
+  await cap.getByRole('button', { name: '儲存' }).click();
+  await q.fill('這是一個超過每月上限時應該被擋下的研究問題');
+  await page.getByRole('button', { name: '開始研究' }).click();
+  await expect(page.getByText(/本月研究費用已接近上限/)).toBeVisible();
+  errors.assertNone();
+  // 同事（沒有管理權限）：看不到送出區塊
+  await page.getByRole('banner').getByText('Gary Chen').click(); await page.getByRole('menuitem', { name: '登出' }).click();
+  await login(page, 'market-intel', YIJUN);
+  await page.getByRole('tab', { name: 'AI 深度研究' }).click();
+  await expect(page.getByRole('region', { name: '研究列表' })).toBeVisible();
+  await expect(page.getByLabel('研究問題')).toHaveCount(0);
 });
