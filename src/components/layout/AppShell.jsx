@@ -10,7 +10,6 @@ import MenuOpen from '@mui/icons-material/MenuOpen';
 import CloseIcon from '@mui/icons-material/Close';
 import EventNoteOutlined from '@mui/icons-material/EventNoteOutlined';
 import InsightsOutlined from '@mui/icons-material/InsightsOutlined';
-import CurrencyExchangeOutlined from '@mui/icons-material/CurrencyExchangeOutlined';
 import HistoryOutlined from '@mui/icons-material/HistoryOutlined';
 import KeyboardArrowDown from '@mui/icons-material/KeyboardArrowDown';
 import AdminPanelSettingsOutlined from '@mui/icons-material/AdminPanelSettingsOutlined';
@@ -59,7 +58,6 @@ export const NAV = [
     { key: 'competitor', label: '競品分析', icon: TravelExploreOutlined, perm: 'ai.competitor_view', match: ['competitor', 'competitor-project'], hidden: !features.aiCompetitor },
     { key: 'image-studio', label: 'AI 圖像工作室', icon: PaletteOutlined, perm: ['ai.image_studio', 'system.permissions'] }, // 「使用 AI 圖像工作室」或系統管理者
     { key: 'market-intel', label: 'AI 市場情報', icon: InsightsOutlined, perm: ['market.view', 'market.manage'] },
-    { key: 'fx-rates', label: '匯率資訊', icon: CurrencyExchangeOutlined }, // 所有登入者；資料來源：臺灣銀行牌告匯率
     // 有檢視權限看所有人；有任一 AI 工具權限的人看自己的紀錄
     { key: 'ai-usage', label: 'AI 使用歷程', icon: HistoryOutlined, perm: ['ai.usage_view', 'tools.vectorize_ai', 'ai.image_studio', 'ai.competitor_manage', 'market.manage', 'system.permissions'] },
   ] },

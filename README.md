@@ -97,7 +97,6 @@ Edge Function 金鑰（只存在 Supabase → Edge Functions → Secrets，**不
 - **資料庫變更**：先提出變更說明、確認後才提供 SQL；新 migration 必須可重複執行。
 
 ## 文件索引
-- [docs/fx-rates.md](docs/fx-rates.md)：匯率資訊（臺灣銀行牌告匯率，同步、資料、部署）
 
 | 文件 | 內容 |
 |---|---|

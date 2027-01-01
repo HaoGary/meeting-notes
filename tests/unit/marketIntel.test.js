@@ -89,4 +89,13 @@ describe('licensedSeries：無商用授權來源（FinMind）的舊資料隱藏'
     expect(out.map((s) => [s.key, s.points.length, !!s.paused])).toEqual([['fx:JPY', 0, true], ['fx:USD', 1, false], ['gold', 0, false]]);
     expect(topMoves(out, []).map((m) => m.key)).not.toContain('fx:JPY');
   });
+  it('臺灣銀行牌告匯率：只保留臺灣銀行的點（不混入同指標的 FinMind／中央銀行舊資料），來源改為臺灣銀行', () => {
+    const bot = (v) => ({ cb: v - 0.3, cs: v + 0.1, sb: v - 0.2, ss: v });
+    const [jpy, krw] = licensedSeries([
+      { key: 'fx:JPY', source: 'FinMind TaiwanExchangeRate', points: [['2026-12-29', 0.22], ['2026-12-30', 0.2138, bot(0.2138)], ['2026-12-31', 0.214, bot(0.214)]] },
+      { key: 'fx:KRW', source: '臺灣銀行牌告匯率', points: [['2026-12-30', 0.0247, { cb: 0.0208, cs: 0.0247, sb: null, ss: null, basis: 'cash' }]] },
+    ]);
+    expect([jpy.source, jpy.paused, jpy.points.map((p) => p[0])]).toEqual(['臺灣銀行牌告匯率', undefined, ['2026-12-30', '2026-12-31']]);
+    expect([krw.points.length, krw.points[0][2].basis]).toEqual([1, 'cash']);
+  });
 });

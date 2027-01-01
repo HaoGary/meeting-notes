@@ -33,7 +33,6 @@ const PixelFixPage = lazy(() => import('./pages/tools/PixelFixPage'));
 const ImageStudioPage = lazy(() => import('./pages/tools/ImageStudioPage'));
 const AiUsagePage = lazy(() => import('./pages/ai/AiUsagePage'));
 const MarketIntelPage = lazy(() => import('./pages/ai/MarketIntelPage'));
-const FxRatesPage = lazy(() => import('./pages/ai/FxRatesPage'));
 const ConvertPage = lazy(() => import('./pages/tools/ConvertPage'));
 const NotionSyncPage = lazy(() => import('./pages/tools/NotionSyncPage'));
 const CostsPage = lazy(() => import('./pages/admin/CostsPage'));
@@ -343,7 +342,7 @@ export default function App() {
       notifications={<NotificationBell key={currentUser.id} api={api} onOpenMeeting={openMeeting} />}>
       {/* 維修公告：影響目前頁面時，一般使用者被擋住；系統管理員只看到提醒條 */}
       <MaintenanceGate api={api} routePage={route.page} isSysAdmin={isSysAdmin} onLogout={logout}
-        onOpenSettings={() => { setPermTab('maintenance'); navigate({ page: 'permissions' }); }} onGoHome={() => navigate({ page: 'meetings' })} />
+        onOpenSettings={() => { setPermTab('maintenance'); navigate({ page: 'permissions', tab: 'maintenance' }); }} onGoHome={() => navigate({ page: 'meetings' })} />
       <Suspense fallback={<PageLoading />}>
       {route.page === 'meetings' && (
         <MeetingListPage api={api} onOpenShare={openShare} meetings={meetings} loading={loading} users={users} canCreate={can('meeting.create')}
@@ -355,7 +354,8 @@ export default function App() {
           onDeleted={() => { pageRef.current = null; setRoute(HOME); loadList(); }} />
       )}
       {route.page === 'permissions' && (can('system.permissions')
-        ? <PermissionsPage key={currentUser.id + reloadKey + permTab} api={api} currentUser={currentUser} onChanged={() => { loadMe(); }} isSysAdmin={isSysAdmin} initialTab={permTab} />
+        ? <PermissionsPage key={currentUser.id + reloadKey + permTab} api={api} currentUser={currentUser} onChanged={() => { loadMe(); }} isSysAdmin={isSysAdmin} initialTab={route.tab || permTab}
+          onTab={(t) => setRoute({ page: 'permissions', tab: t === 'roles' ? null : t })} />
         : noAccess('權限管理'))}
       {route.page === 'accounts' && (can('system.accounts')
         ? <AccountsPage key={currentUser.id + reloadKey} api={api} currentUser={currentUser} canSetRole={can('system.permissions')} canWallet={can('ai.wallet_topup')} />
@@ -392,9 +392,8 @@ export default function App() {
         ? <CompetitorProjectsPage key={currentUser.id + reloadKey} api={api} canManage={can('ai.competitor_manage')} onOpen={(id) => navigate({ page: 'competitor-project', id })} />
         : noAccess('檢視競品分析', features.aiCompetitor ? null : '競品分析將在資料庫與 Worker 建立完成後開放。'))}
       {route.page === 'market-intel' && ((can('market.view') || can('market.manage'))
-        ? <MarketIntelPage key={currentUser.id} api={api} canManage={can('market.manage')} />
+        ? <MarketIntelPage key={currentUser.id} api={api} canManage={can('market.manage')} tab={route.tab} onTab={(t) => setRoute({ page: 'market-intel', tab: t === 'overview' ? null : t })} />
         : noAccess('AI 市場情報'))}
-      {route.page === 'fx-rates' && <FxRatesPage api={api} />}
       {route.page === 'ai-usage' && ((can('ai.usage_view') || can('tools.vectorize_ai') || can('ai.image_studio') || can('ai.competitor_manage') || can('market.manage') || can('system.permissions'))
         ? <AiUsagePage key={currentUser.id} api={api} users={users} />
         : noAccess('使用 AI 工具'))}

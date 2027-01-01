@@ -25,8 +25,14 @@ export const average = (points) => { const v = (points || []).map((x) => Number(
 
 // 核心結論（最多 3 點）：期間變化幅度最大的指標；只用實際數值，不做預測
 // 無商用授權的資料來源（FinMind 免費方案為非商業授權）：舊資料保留在資料庫，畫面不顯示，標示 paused
+// 匯率改用臺灣銀行牌告匯率後（點的 extra 帶有四種報價 ss/cs…）：同一指標只顯示臺灣銀行的點，不混入 FinMind／中央銀行舊資料
 const UNLICENSED = /^FinMind/;
-export const licensedSeries = (list) => (list || []).map((s) => (UNLICENSED.test(s?.source || '') ? { ...s, points: [], paused: true } : s));
+export const BOT_SOURCE = '臺灣銀行牌告匯率';
+const isBotPoint = (p) => !!p?.[2] && typeof p[2] === 'object' && 'ss' in p[2];
+export const licensedSeries = (list) => (list || []).map((s) => {
+  if (s?.points?.some(isBotPoint)) return { ...s, source: BOT_SOURCE, points: s.points.filter(isBotPoint) };
+  return UNLICENSED.test(s?.source || '') ? { ...s, points: [], paused: true } : s;
+});
 export function topMoves(series, indicators, limit = 3) {
   const name = Object.fromEntries((indicators || []).map((i) => [i.key, i]));
   return (series || []).map((s) => ({ key: s.key, c: change(s.points) })).filter((x) => x.c && x.c.pct != null && name[x.key])

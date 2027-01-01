@@ -1,6 +1,7 @@
 // 市場情報中心 › 市場數據：指標時間序列同步（寫入 mi_series，見 migration 20270116100000_market_intel.sql）
 //   fx_commodity  FinMind：臺灣銀行即期賣出匯率、布蘭特／西德州原油現貨價、黃金（每日取最後一筆）
-//                 FinMind 暫停時：美元改用中央銀行「銀行間市場新臺幣對美元收盤匯率」（政府資料開放授權，data.gov.tw 7232）
+//                 FinMind 暫停時：匯率改用臺灣銀行牌告匯率（官方 CSV，見 ./bot.js）；原油、黃金暫停
+//                 （中央銀行美元收盤匯率 syncCbcUsd 保留，臺灣銀行連線失敗時才用來更新美元）
 //   twse_revenue  臺灣證券交易所 OpenAPI：上市公司每月營業收入（千元）與產業合計
 // 規則：
 //   * 只寫入官方提供的數值，不推估、不補值；無效值（例如 -99）略過。
@@ -8,6 +9,7 @@
 //   * FinMind Token 選填（環境變數 FINMIND_TOKEN，Cloud Run Secret），不寫入程式或資料庫。
 //   * FinMind 預設暫停（授權），FINMIND_ENABLED=1 才同步；上市公司月營收（TWSE OpenAPI）不受影響。
 import { getJson } from '../market.js';
+import { syncBot } from './bot.js';
 
 export const FINMIND_API = 'https://api.finmindtrade.com/api/v4/data';
 // 中央銀行 WebAPI：回傳 2008 年起全部日資料 [{ 日期: 'YYYYMMDD', NTD_USD: '32.443' }]
@@ -70,14 +72,21 @@ async function syncCbcUsd({ db, deps, today }) {
 }
 
 // FinMind 免費方案為非商業授權（官方：公司的任何使用都需 Sponsor Pro），預設暫停；取得商用授權後設定環境變數 FINMIND_ENABLED=1
-export const FINMIND_PAUSED = '美元改用中央銀行銀行間收盤匯率；其他幣別、原油、黃金暫停同步（FinMind 免費方案不含商用授權），暫停前的資料不顯示';
+export const FINMIND_PAUSED = '匯率改用臺灣銀行牌告匯率；原油、黃金暫停同步（FinMind 免費方案不含商用授權），暫停前的資料不顯示';
 export async function syncFxCommodity({ db, deps, now = new Date() }) {
   const today = day(now);
   if (!deps.enabled) {
     try {
-      const n = await syncCbcUsd({ db, deps, today });
-      return { rows: n, latest: today, warning: FINMIND_PAUSED, detail: { paused: true, 'fx:USD': n } };
-    } catch (e) { return { rows: 0, latest: null, warning: `${FINMIND_PAUSED}；中央銀行美元匯率同步失敗：${e.message}`.slice(0, 300), detail: { paused: true } }; }
+      const b = await syncBot({ db, deps, codes: FX, now: now.getTime() });
+      const warn = [FINMIND_PAUSED, b.date ? '' : '臺灣銀行當日檔沒有掛牌時間，本次只回補歷史資料', b.backfillError ? `回補 ${b.backfillError}，下次再試` : ''].filter(Boolean).join('；');
+      return { rows: b.rows, latest: b.date || today, warning: warn.slice(0, 300),
+        detail: { paused: true, source: 'bot', date: b.date, quotedAt: b.quotedAt, currencies: b.currencies, backfilled: b.backfilled, oldest: b.oldest, noData: b.noData } };
+    } catch (e) {
+      // 臺灣銀行無法連線或改版：美元改從中央銀行更新，其他幣別保留最後有效資料
+      let n = 0; let cbc = '';
+      try { n = await syncCbcUsd({ db, deps, today }); } catch (e2) { cbc = `；中央銀行美元匯率同步失敗：${e2.message}`; }
+      return { rows: n, latest: n ? today : null, warning: `${FINMIND_PAUSED}；臺灣銀行匯率同步失敗：${e.message}${cbc}`.slice(0, 300), detail: { paused: true, 'fx:USD': n } };
+    }
   }
   const startOf = async (key, kind) => { const l = await db.seriesLatest(key); return l ? addDays(l, 1) : addDays(today, -BACKFILL_DAYS[kind]); };
   let rows = 0; const detail = {}; const skipped = [];

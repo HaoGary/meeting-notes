@@ -270,6 +270,12 @@ export function createSupabaseStore({ url, key }) {
       async hasPopulation(month) { const r = await sb.from('mk_population').select('*', { count: 'exact', head: true }).eq('stat_month', month); ok(r, 'mk_population count'); return (r.count || 0) > 0; },
       // 市場情報指標：某個指標的最新日期（增量同步用）
       async seriesLatest(key, source) { let q = sb.from('mi_series').select('date').eq('key', key); if (source) q = q.eq('source', source); const r = ok(await q.order('date', { ascending: false }).limit(1), 'mi_series latest'); return r[0]?.date || null; },
+      // 臺灣銀行匯率回補：某指標、某來源已有的日期；上一次完成的同步紀錄 detail（記錄無資料的日子）
+      async seriesDates(key, source, from) {
+        const out = new Set();
+        for (let i = 0; ; i += 1000) { const r = ok(await sb.from('mi_series').select('date').eq('key', key).eq('source', source).gte('date', from).order('date').range(i, i + 999), 'mi_series dates'); r.forEach((x) => out.add(x.date)); if (r.length < 1000) return out; }
+      },
+      async lastDetail(dataset) { const r = ok(await sb.from('mk_sync_runs').select('detail').eq('dataset', dataset).eq('status', 'done').order('finished_at', { ascending: false }).limit(1), 'mk_sync_runs detail'); return r[0]?.detail || null; },
       async count(table) { const r = await sb.from(table).select('*', { count: 'exact', head: true }); ok(r, `${table} count`); return r.count || 0; },
       async setHasConsumption(codes) {
         ok(await sb.from('mk_industries').update({ has_consumption: true }).in('code', codes), 'has_consumption on');

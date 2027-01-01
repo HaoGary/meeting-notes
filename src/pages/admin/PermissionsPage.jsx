@@ -31,8 +31,9 @@ function AuditTab({ api }) {
   );
 }
 
-export default function PermissionsPage({ api, currentUser, onChanged, isSysAdmin = false, initialTab = 'roles' }) {
-  const [tab, setTab] = useState(initialTab === 'maintenance' && !isSysAdmin ? 'roles' : initialTab);
+export default function PermissionsPage({ api, currentUser, onChanged, isSysAdmin = false, initialTab = 'roles', onTab }) {
+  const [tab, setTabState] = useState(initialTab === 'maintenance' && !isSysAdmin ? 'roles' : ['roles', 'audit', 'maintenance'].includes(initialTab) ? initialTab : 'roles');
+  const setTab = (v) => { setTabState(v); onTab?.(v); }; // 分頁寫進網址，重新整理停在同一個分頁
   return (
     <Box sx={{ flex: 1, overflow: 'auto' }}>
       <PageHeader crumbs={[{ label: '系統設定' }, { label: '權限管理' }]} title="權限管理"

@@ -21,17 +21,23 @@ import OpportunityTab from '../../features/market-intel/OpportunityTab';
 import ResearchTab from '../../features/market-intel/ResearchTab';
 import { TABS } from '../../features/market-intel/intel';
 
-export default function MarketIntelPage({ api, canManage }) {
+const TOPIC_KEY = 'mi.topic'; // 記住上次選的追蹤主題（重新整理後維持）
+const readTopic = () => { try { return localStorage.getItem(TOPIC_KEY) || ''; } catch { return ''; } };
+
+export default function MarketIntelPage({ api, canManage, tab: tabProp, onTab }) {
   const toast = useToast();
-  const [tab, setTab] = useState('overview');
+  // 分頁寫進網址（#market-intel~<tab>），重新整理停在同一個分頁
+  const tab = TABS.some(([k]) => k === tabProp) ? tabProp : 'overview';
+  const setTab = (x) => onTab?.(x);
   const [topics, setTopics] = useState(null);
-  const [selected, setSelected] = useState('');
+  const [selected, setSelectedState] = useState(readTopic);
+  const setSelected = (v) => { setSelectedState(v); try { localStorage.setItem(TOPIC_KEY, v); } catch { /* 無法儲存只影響下次預設 */ } };
   const [dialog, setDialog] = useState(null); // { topic }
   const [confirm, setConfirm] = useState(null);
   const [menu, setMenu] = useState(null);
   const [err, setErr] = useState('');
   const [industryName, setIndustryName] = useState({});
-  const load = () => api.intel.topics().then((l) => { setTopics(l); setSelected((cur) => (l.some((t) => t.id === cur) ? cur : l[0]?.id || '')); }).catch((e) => { setErr(e.message || '讀取失敗'); setTopics([]); });
+  const load = () => api.intel.topics().then((l) => { setTopics(l); setSelectedState((cur) => { const v = l.some((t) => t.id === cur) ? cur : l[0]?.id || ''; try { localStorage.setItem(TOPIC_KEY, v); } catch { /* 略過 */ } return v; }); }).catch((e) => { setErr(e.message || '讀取失敗'); setTopics([]); });
   useEffect(() => { load(); api.intel.industryOptions().then((l) => setIndustryName(Object.fromEntries(l.map((i) => [i.code, i.name])))).catch(() => {}); }, [api]); // eslint-disable-line react-hooks/exhaustive-deps
   const topic = useMemo(() => topics?.find((t) => t.id === selected) || null, [topics, selected]);
   const canEdit = topic && (topic.mine || canManage);

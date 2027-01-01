@@ -15,7 +15,6 @@ export const MAINTENANCE_PAGES = [
   { group: 'AI工具', key: 'competitor', label: '競品分析', routes: ['competitor', 'competitor-project'] },
   { group: 'AI工具', key: 'image-studio', label: 'AI 圖像工作室', routes: ['image-studio'] },
   { group: 'AI工具', key: 'market-intel', label: 'AI 市場情報', routes: ['market-intel'] },
-  { group: 'AI工具', key: 'fx-rates', label: '匯率資訊', routes: ['fx-rates'] },
   { group: 'AI工具', key: 'ai-usage', label: 'AI 使用歷程', routes: ['ai-usage'] },
   { group: '系統設定', key: 'accounts', label: '帳號管理', routes: ['accounts'] },
   { group: '系統設定', key: 'permissions', label: '權限管理', routes: ['permissions'] },
