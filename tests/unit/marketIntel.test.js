@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { change, previousRange, rangeOf, suggestIndicators, topMoves, fmtPct, fmtRevenue, average, topItems, trendRows } from '../../src/features/market-intel/intel';
+import { change, previousRange, rangeOf, suggestIndicators, topMoves, fmtPct, fmtRevenue, average, topItems, trendRows, impactOf, evidenceOf, matrixOf, topActions } from '../../src/features/market-intel/intel';
 
 describe('市場情報：數值計算', () => {
   it('期間變化：第一筆與最後一筆；資料不足回傳 null', () => {
@@ -54,5 +54,27 @@ describe('市場情報：新聞情報（程式計算）', () => {
     expect(by.policy).toMatchObject({ current: 0, baseline: 2, direction: 'down' });
     expect(by.tech).toMatchObject({ current: 2, baseline: 0, direction: 'new' });
     expect(t.rows[0].category).toBe('price');
+  });
+});
+
+describe('市場情報：機會與風險（程式計算）', () => {
+  const it0 = (o) => ({ id: Math.random(), title: String(Math.random()), importance: 'low', confirmed: false, domains: 1, opportunity: '', risk: '', action: '做某事', lastSeen: '2026-12-01', ...o });
+  it('影響沿用 AI 判斷；舊資料由重要性推回；可信度依來源數與政府網站', () => {
+    expect(impactOf(it0({ aiImpact: 'high', importance: 'medium' }))).toBe('high');
+    expect(impactOf(it0({ confirmed: true, importance: 'medium' }))).toBe('medium');
+    expect(impactOf(it0({ importance: 'medium' }))).toBe('high'); // 未確認的高影響重要性降為中
+    expect(evidenceOf(it0({ domains: 3 }))).toBe('high');
+    expect(evidenceOf(it0({ domains: 2 }))).toBe('medium');
+    expect(evidenceOf(it0({ domains: 1, official: true }))).toBe('high');
+  });
+  it('矩陣只算有該段文字的情報；少於 5 則不畫；優先行動依影響、可信度排序', () => {
+    const l = [it0({ risk: 'r', aiImpact: 'high', domains: 3, action: 'A' }), it0({ risk: 'r', aiImpact: 'low', action: 'B' }), it0({ opportunity: 'o', aiImpact: 'medium', domains: 2, action: 'C' }), it0({ risk: 'r', aiImpact: 'high', action: 'D' })];
+    const m = matrixOf(l, 'risk');
+    expect(m.list).toHaveLength(3); expect(m.enough).toBe(false);
+    expect(m.cells[0][2].items).toHaveLength(1); // 影響高、可信度高
+    expect(m.cells[0][0].items).toHaveLength(1); // 影響高、可信度低
+    expect(topActions(l, 'risk').map((x) => x.action)).toEqual(['A', 'D', 'B']);
+    expect(matrixOf([...l, ...l], 'risk').enough).toBe(true);
+    expect(topActions([...l, { ...l[0], id: 'dup' }], 'risk').map((x) => x.action)).toEqual(['A', 'D', 'B']); // 同標題只取一則
   });
 });

@@ -96,3 +96,31 @@ export function trendRows({ weeks = [], from, firstRunAt }, now = Date.now()) {
   return { weeks: list, rows, history, enough };
 }
 export const DIRECTION_LABEL = { up: '升溫', down: '降溫', new: '新出現', flat: '持平' };
+
+// ── 第 3 階段：機會與風險（程式計算，沿用已分析的情報，不再呼叫 AI） ──
+// 影響：AI 判斷的影響程度（aiImpact）；舊版資料庫沒有回傳時，由重要性推回（未確認的情報重要性會降一級）
+export const impactOf = (i) => {
+  if (i.aiImpact) return i.aiImpact;
+  if (i.confirmed) return i.importance;
+  return i.importance === 'medium' ? 'high' : 'low';
+};
+// 可信度：政府網站或 3 個以上媒體＝高、2 個媒體＝中、單一來源＝低
+export const evidenceOf = (i) => (i.official || i.domains >= 3 ? 'high' : i.domains >= 2 ? 'medium' : 'low');
+export const MATRIX_MIN = 5; // 少於這個數量不畫矩陣
+const ORDER = ['high', 'medium', 'low'];
+// 3×3 矩陣：rows＝影響 高→低、cols＝可信度 低→高；kind＝opportunity／risk（有該段文字的情報）
+export function matrixOf(items, kind) {
+  const list = (items || []).filter((i) => String(i[kind] || '').trim());
+  const cells = ORDER.map((impact) => ['low', 'medium', 'high'].map((evidence) => ({ impact, evidence, items: list.filter((i) => impactOf(i) === impact && evidenceOf(i) === evidence) })));
+  return { list, cells, enough: list.length >= MATRIX_MIN };
+}
+// 優先行動（最多 3 則）：影響高、可信度高的優先
+const SCORE = { high: 3, medium: 2, low: 1 };
+export const priorityOf = (i) => SCORE[impactOf(i)] * 10 + SCORE[evidenceOf(i)];
+// 同一標題（同一事件的後續報導）只取一則
+export function topActions(items, kind, limit = 3) {
+  const seen = new Set();
+  return (items || []).filter((i) => String(i[kind] || '').trim() && i.action)
+    .sort((a, b) => priorityOf(b) - priorityOf(a) || String(b.lastSeen || '').localeCompare(String(a.lastSeen || '')))
+    .filter((i) => !seen.has(i.title) && seen.add(i.title)).slice(0, limit);
+}

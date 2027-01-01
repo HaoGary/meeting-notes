@@ -160,6 +160,17 @@ test('情報總覽與產業趨勢：立即更新、核心結論最多 3 則、�
   await heat.getByRole('button', { name: /近 4 週/ }).first().click();
   await expect(heat.getByText(/【示範】/).first()).toBeVisible();
   await expect(heat.getByText('不代表市場需求', { exact: false })).toBeVisible();
+  // 機會與風險：矩陣（影響 × 可信度）、點格子篩選、切換風險
+  await page.getByRole('tab', { name: '機會與風險' }).click();
+  const box = page.getByRole('region', { name: '機會與風險' });
+  await expect(box.getByRole('grid', { name: '機會矩陣' })).toBeVisible();
+  const cellBtn = box.getByRole('gridcell').filter({ hasNotText: '—' }).first();
+  const n = Number(await cellBtn.innerText());
+  await cellBtn.click();
+  await expect(box.getByRole('button', { name: /【示範】/ })).toHaveCount(n);
+  await box.getByRole('button', { name: '風險', exact: true }).click();
+  await expect(box.getByRole('grid', { name: '風險矩陣' })).toBeVisible();
+  await expect(page.getByRole('region', { name: '核心結論' }).locator('li').first()).toBeVisible();
   // 會議管理者（只有檢視權限）：看得到共用主題的情報，沒有更新與上限設定
   await page.getByRole('banner').getByText('Gary Chen').click(); await page.getByRole('menuitem', { name: '登出' }).click();
   await login(page, 'market-intel', YIJUN);

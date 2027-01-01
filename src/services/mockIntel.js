@@ -137,7 +137,7 @@ const DEMO_TEMPLATES = [
   ['demand', '{t} 相關搜尋與詢問增加', '多家媒體報導 {t} 相關詢問增加。', 'medium', 'opportunity', 2],
   ['policy', '主管機關公布 {t} 相關新規', '主管機關公布與 {t} 有關的管理規定草案。', 'high', 'mixed', 1],
   ['product', '{t} 新品上市', '{t} 推出新產品線。', 'low', 'neutral', 1],
-  ['macro', '匯率變動影響 {t} 成本', '報導指出匯率變動影響 {t} 進口成本。', 'medium', 'risk', 2],
+  ['macro', '匯率變動影響 {t} 成本', '報導指出匯率變動影響 {t} 進口成本。', 'medium', 'risk', 3],
 ];
 function demoItems(t, hasHistory) {
   const terms = [...t.brands, ...t.products, ...t.keywords]; const term = terms[0] || t.name;
@@ -148,7 +148,7 @@ function demoItems(t, hasHistory) {
     const importance = domains >= 2 ? level : level === 'high' ? 'medium' : level === 'medium' ? 'low' : 'low';
     out.push({ id: `mi${Math.random().toString(36).slice(2, 10)}`, topicId: t.id, title: `【示範】${title.replace('{t}', name)}`, category, region: t.regions[k % t.regions.length] || 'TW',
       fact: fact.replace('{t}', name), why: `與「${t.name}」的${['價格', '需求', '競爭'][k % 3]}直接相關。`, impact: '可能影響比價顧客的選擇。', opportunity: stance === 'opportunity' || stance === 'mixed' ? '可搶先推出對應方案。' : '',
-      risk: stance === 'risk' || stance === 'mixed' ? '顧客可能轉向其他業者。' : '', action: '檢視自家方案與價格並評估是否跟進。', gap: domains < 2 ? '目前只有單一來源報導' : '', importance, stance, domains,
+      risk: stance === 'risk' || stance === 'mixed' ? '顧客可能轉向其他業者。' : '', action: '檢視自家方案與價格並評估是否跟進。', gap: domains < 2 ? '目前只有單一來源報導' : '', importance, aiImpact: level, stance, domains,
       confirmed: domains >= 2, firstSeen: date, lastSeen: date, hidden: false, model: 'preview', updatedAt: now,
       sources: Array.from({ length: domains }, (_, j) => ({ title: `示範報導 ${j + 1}：${title.replace('{t}', name)}`, url: `https://example.com/demo/${k}-${j}`, domain: 'example.com', date })) });
   };
