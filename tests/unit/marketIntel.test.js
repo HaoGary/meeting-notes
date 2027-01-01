@@ -89,13 +89,14 @@ describe('licensedSeries：無商用授權來源（FinMind）的舊資料隱藏'
     expect(out.map((s) => [s.key, s.points.length, !!s.paused])).toEqual([['fx:JPY', 0, true], ['fx:USD', 1, false], ['gold', 0, false]]);
     expect(topMoves(out, []).map((m) => m.key)).not.toContain('fx:JPY');
   });
-  it('臺灣銀行牌告匯率：只保留臺灣銀行的點（不混入同指標的 FinMind／中央銀行舊資料），來源改為臺灣銀行', () => {
-    const bot = (v) => ({ cb: v - 0.3, cs: v + 0.1, sb: v - 0.2, ss: v });
-    const [jpy, krw] = licensedSeries([
-      { key: 'fx:JPY', source: 'FinMind TaiwanExchangeRate', points: [['2026-12-29', 0.22], ['2026-12-30', 0.2138, bot(0.2138)], ['2026-12-31', 0.214, bot(0.214)]] },
-      { key: 'fx:KRW', source: '臺灣銀行牌告匯率', points: [['2026-12-30', 0.0247, { cb: 0.0208, cs: 0.0247, sb: null, ss: null, basis: 'cash' }]] },
+  it('關務署每旬報關匯率：只保留報關匯率的點（不混入同指標的 FinMind 舊資料），來源改為關務署', () => {
+    const c = (period) => ({ src: 'customs', buy: 0.2, sell: 0.21, period });
+    const [jpy, usd] = licensedSeries([
+      { key: 'fx:JPY', source: 'FinMind TaiwanExchangeRate', points: [['2026-12-29', 0.22], ['2026-12-11', 0.21, c('2026-12中旬')], ['2026-12-21', 0.211, c('2026-12下旬')]] },
+      { key: 'fx:USD', source: '中央銀行 銀行間收盤匯率', points: [['2026-12-30', 32.5]] },
     ]);
-    expect([jpy.source, jpy.paused, jpy.points.map((p) => p[0])]).toEqual(['臺灣銀行牌告匯率', undefined, ['2026-12-30', '2026-12-31']]);
-    expect([krw.points.length, krw.points[0][2].basis]).toEqual([1, 'cash']);
+    expect([jpy.source, jpy.paused, jpy.points.map((p) => p[0])]).toEqual(['關務署 每旬報關匯率', undefined, ['2026-12-11', '2026-12-21']]);
+    expect(usd.points.length).toBe(1);
   });
+
 });

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CBC_USD_API, FX, OIL, cbcUsdRows, fxRows, goldRows, oilRows, revenueRows, syncFxCommodity, syncTwseRevenue } from '../src/intel/series.js';
-import { backfillDates, decodeCsv, parseBotCsv, quotedAtFrom, toRows as botRows } from '../src/intel/bot.js';
+import { CUSTOMS_CURRENT_URL, CUSTOMS_HISTORY_URL, parseCurrent, parseHistory } from '../src/intel/customs.js';
 
 const json = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
 function memDb(latest = {}) {
@@ -95,73 +95,59 @@ test('runMarketSync：FinMind 暫停時 fx_commodity 完成並附警示；月營
   assert.equal(finished[0][0], 'done'); assert.match(finished[0][1], /商用授權/);
 });
 
-// ── 臺灣銀行牌告匯率（FinMind 暫停時的匯率來源） ──
-const BOT_HEAD = '\uFEFF幣別,匯率,現金,即期,遠期10天,遠期30天,遠期60天,遠期90天,遠期120天,遠期150天,遠期180天,匯率,現金,即期,遠期10天,遠期30天,遠期60天,遠期90天,遠期120天,遠期150天,遠期180天';
-const botRow = (c, cb, sb, cs, ss) => [c, '本行買入', cb, sb, '0', '0', '0', '0', '0', '0', '0', '本行賣出', cs, ss, '0', '0', '0', '0', '0', '0', '0'].join(',');
-const BOT_CSV = [BOT_HEAD, botRow('USD', '32.06000', '32.38200', '32.41000', '32.53200'), botRow('JPY', '0.20180', '0.20880', '0.21480', '0.21380'),
-  botRow('KRW', '0.02080', '0.00000', '0.02470', '0.00000'), botRow('ZAR', '0', '1.70000', '0', '1.79000'), ''].join('\r\n');
-const csvRes = (text, disposition = null, status = 200) => ({ ok: status < 400, status, text: async () => text, arrayBuffer: async () => new TextEncoder().encode(text).buffer, headers: { get: (h) => (h === 'content-disposition' ? disposition : null) } });
-function botDb(detail = null) {
+// ── 關務署每旬報關匯率（FinMind 暫停時，美元以外的匯率） ──
+const CUR = { start: '20270101', end: '20270110', items: [{ code: 'JPY', buyValue: '0.2010', sellValue: '0.2090' }, { code: 'KRW', buyValue: '0.0216', sellValue: '0.0236' },
+  { code: 'USD', buyValue: '32.41', sellValue: '32.51' }, { code: 'ZAR', buyValue: '1.7', sellValue: '1.8' }, { code: 'EUR', buyValue: '-', sellValue: '' }] };
+const HIST = ['JPY1151130002010000020900', 'KRW1151130000216000002360', 'JPY1121210099999999999999', 'JPY1151230002020000021000', '', 'USD1151210032400003250000'].join('\r\n');
+const txtRes = (text, status = 200) => ({ ok: status < 400, status, text: async () => text });
+function fxDb() {
   const db = memDb();
   db.seriesDates = async (key, source, from) => new Set([...db.rows.values()].filter((r) => r.key === key && r.source === source && r.date >= from).map((r) => r.date));
-  db.lastDetail = async () => detail;
   return db;
 }
 
-test('臺灣銀行 CSV：即期賣出為值；沒有即期的韓元用現金賣出並標示；0 存成 null；表頭改版時失敗', () => {
-  const q = parseBotCsv(BOT_CSV);
-  assert.deepEqual(q.map((x) => x.code), ['USD', 'JPY', 'KRW', 'ZAR']);
-  const rows = botRows(q, '2027-01-04', FX);
-  assert.deepEqual(rows.map((r) => [r.key, r.value, r.extra.basis]), [['fx:USD', 32.532, undefined], ['fx:JPY', 0.2138, undefined], ['fx:KRW', 0.0247, 'cash']]); // ZAR 不在指標清單
-  assert.equal(rows[2].extra.ss, null); assert.equal(rows[0].source, '臺灣銀行牌告匯率');
-  assert.throws(() => parseBotCsv('foo,bar\nUSD,1'), /表頭格式不符.*foo,bar/);
-  assert.throws(() => parseBotCsv('<!DOCTYPE html><html><body>Access denied</body></html>'), /回傳網頁.*Access denied/);
-  // 欄位加引號、幣別寫成「美金 (USD)」也能解析
-  const quoted = [BOT_HEAD, botRow('美金 (USD)', '32.06', '32.382', '32.41', '32.532').split(',').map((x) => `"${x}"`).join(',')].join('\n');
-  assert.deepEqual(parseBotCsv(quoted).map((x) => [x.code, x.ss]), [['USD', 32.532]]);
-  // Big5 編碼：UTF-8 解碼失敗時改用 Big5
-  const big5 = new Uint8Array([0xb9, 0xf4, 0xa7, 0x4f]); // 「幣別」的 Big5
-  assert.equal(decodeCsv(big5), '幣別'); assert.equal(decodeCsv(new TextEncoder().encode('幣別')), '幣別');
-  assert.throws(() => parseBotCsv(`${BOT_HEAD}\nUSD,x,1`), /格式不符/);
-  assert.deepEqual(parseBotCsv([BOT_HEAD, botRow('USD', '33', '0', '32', '0'), botRow('JPY', '0.2', '0', '0.21', '0')].join('\n')).map((x) => x.code), ['JPY']); // 買入高於賣出：異常列略過
-  assert.deepEqual(quotedAtFrom('attachment; filename=ExchangeRate@202701041600.csv'), { at: Date.parse('2027-01-04T16:00:00+08:00'), date: '2027-01-04' });
-  assert.equal(quotedAtFrom('attachment; filename=x.csv'), null);
-  assert.deepEqual(backfillDates(new Set(['2027-01-01']), new Set(['2026-12-31']), '2027-01-04', 3), ['2026-12-30', '2026-12-29', '2026-12-28']);
+test('報關匯率：解析', () => {
+  const codes = ['JPY', 'KRW', 'EUR'];
+  const c = parseCurrent(JSON.stringify(CUR), codes);
+  assert.deepEqual(c.rows.map((r) => [r.key, r.date, r.value, r.extra.buy, r.extra.period]), [['fx:JPY', '2027-01-01', 0.209, 0.201, '2027-01上旬'], ['fx:KRW', '2027-01-01', 0.0236, 0.0216, '2027-01上旬']]);
+  assert.equal(c.rows[0].source, '關務署 每旬報關匯率'); assert.equal(c.rows[0].extra.src, 'customs');
+  const loose = '{start:"20270111",end:"20270120",items:[{code:"JPY",buyValue:"0.2",sellValue:"0.21"}]}';
+  assert.deepEqual(parseCurrent(loose, codes).rows.map((r) => [r.date, r.extra.period]), [['2027-01-11', '2027-01中旬']]);
+  assert.throws(() => parseCurrent('<html><body>Maintenance</body></html>', codes), /回傳網頁.*Maintenance/);
+  assert.throws(() => parseCurrent('{"foo":1}', codes), /缺少 start/);
+  const h = parseHistory(HIST, codes, '2024-01-01');
+  assert.deepEqual(h.map((r) => [r.key, r.date, r.value]), [['fx:JPY', '2026-11-21', 0.209], ['fx:KRW', '2026-11-21', 0.0236], ['fx:JPY', '2026-12-21', 0.21]]); // 2023 早於起點、USD 不在清單
+  assert.throws(() => parseHistory('<html>oops</html>', codes), /格式不符.*oops/);
 });
 
-test('FinMind 暫停：匯率從臺灣銀行同步（當日＋回補），不連線 FinMind／中央銀行；無資料日記錄、下次不重抓', async () => {
+test('FinMind 暫停：美元從中央銀行、其他幣別從關務署（資料不足時下載歷史檔一次），不連線 FinMind', async () => {
   const urls = [];
   const fetchImpl = async (u) => {
     urls.push(u);
-    assert.match(u, /^https:\/\/rate\.bot\.com\.tw\/xrt\/flcsv\/0\//);
-    if (u.endsWith('/day')) return csvRes(BOT_CSV, 'attachment; filename=ExchangeRate@202701041600.csv');
-    if (u.endsWith('2027-01-01')) return csvRes(BOT_HEAD); // 假日：只有表頭
-    return csvRes(BOT_CSV);
+    if (u === CBC_USD_API) return json([{ 日期: '20261231', NTD_USD: '32.6' }]);
+    if (u === CUSTOMS_CURRENT_URL) return txtRes(JSON.stringify(CUR));
+    if (u === CUSTOMS_HISTORY_URL) return txtRes(HIST);
+    throw new Error(`unexpected ${u}`);
   };
-  const db = botDb({ noData: ['2026-12-31'] });
-  db.rows.set('fx:JPY|2027-01-04', { key: 'fx:JPY', date: '2027-01-04', value: 0.22, source: 'FinMind TaiwanExchangeRate' });
-  const r = await syncFxCommodity({ db, deps: { fetchImpl, sleep: async () => {} }, now: new Date('2027-01-04T08:30:00Z') });
-  assert.ok(!urls.some((u) => /finmind|cbc/.test(u)));
-  assert.equal(urls.filter((u) => u.endsWith('2026-12-31')).length, 0); // 上次已確認無資料
-  assert.equal(db.rows.get('fx:JPY|2027-01-04').value, 0.2138); // 同日期 FinMind 舊資料被覆蓋
-  assert.equal(db.rows.get('fx:USD|2026-12-30').source, '臺灣銀行牌告匯率');
-  assert.equal(r.detail.backfilled, 39); assert.ok(r.detail.noData.includes('2027-01-01') && r.detail.noData.includes('2026-12-31'));
-  assert.equal(r.latest, '2027-01-04'); assert.match(r.warning, /臺灣銀行/); assert.match(r.warning, /原油、黃金暫停/);
-  // 第二次：已有的日子不重抓，繼續往前回補
-  const before = urls.length;
-  const db2 = db; db2.lastDetail = async () => r.detail;
-  await syncFxCommodity({ db: db2, deps: { fetchImpl, sleep: async () => {} }, now: new Date('2027-01-04T09:00:00Z') });
-  const again = urls.slice(before).filter((u) => !u.endsWith('/day'));
-  const first = new Set(urls.slice(0, before));
-  assert.equal(again.length, 40); assert.ok(again.every((u) => !first.has(u))); // 不重抓已有或已確認無資料的日子
+  const db = fxDb();
+  db.rows.set('fx:JPY|2027-01-01', { key: 'fx:JPY', date: '2027-01-01', value: 0.22, source: 'FinMind TaiwanExchangeRate' });
+  const r = await syncFxCommodity({ db, deps: { fetchImpl, sleep: async () => {} }, now: new Date('2027-01-02T08:00:00Z') });
+  assert.ok(!urls.some((u) => /finmind|bot\.com/.test(u)));
+  assert.equal(db.rows.get('fx:USD|2026-12-31').value, 32.6);
+  assert.equal(db.rows.get('fx:JPY|2027-01-01').value, 0.209); // 同日期 FinMind 舊資料被覆蓋
+  assert.equal(db.rows.get('fx:KRW|2026-11-21').source, '關務署 每旬報關匯率');
+  assert.equal(r.rows, 1 + 2 + 3); assert.deepEqual(r.detail.customs, { period: '2027-01-01', currencies: ['JPY', 'KRW'], history: 3 });
+  assert.match(r.warning, /關務署每旬報關匯率/); assert.match(r.warning, /原油、黃金暫停/);
 });
 
-test('臺灣銀行：當日檔沒有掛牌時間不寫入當日；回補失敗不中斷；完全無法連線時美元改用中央銀行', async () => {
-  const db = botDb();
-  const r = await syncFxCommodity({ db, deps: { fetchImpl: async (u) => (u.endsWith('/day') ? csvRes(BOT_CSV) : csvRes('', null, 404)), sleep: async () => {} }, now: new Date('2027-01-04T08:30:00Z') });
-  assert.equal(r.rows, 0); assert.match(r.warning, /沒有掛牌時間/); assert.match(r.warning, /回補 .*HTTP 404/);
+test('報關匯率：歷史檔已足夠就不再下載；關務署或中央銀行失敗都不中斷，回傳警示', async () => {
+  const db = fxDb();
+  for (let i = 0; i < 90; i++) { const d = new Date(Date.UTC(2026, 11, 21) - i * 10 * 864e5).toISOString().slice(0, 10); db.rows.set(`fx:JPY|${d}`, { key: 'fx:JPY', date: d, value: 0.2, source: '關務署 每旬報關匯率' }); }
   const urls = [];
-  const r2 = await syncFxCommodity({ db: botDb(), deps: { fetchImpl: async (u) => { urls.push(u); return u === CBC_USD_API ? json([{ 日期: '20270104', NTD_USD: '32.4' }]) : csvRes('', null, 503); }, sleep: async () => {} }, now: new Date('2027-01-04T08:30:00Z') });
-  assert.equal(r2.rows, 1); assert.match(r2.warning, /臺灣銀行匯率同步失敗：臺灣銀行回應 HTTP 503/);
-  assert.equal(urls.filter((u) => u.includes('bot.com.tw')).length, 2); // 5xx 重試 1 次
+  await syncFxCommodity({ db, deps: { fetchImpl: async (u) => { urls.push(u); return u === CBC_USD_API ? json([]) : txtRes(JSON.stringify(CUR)); }, sleep: async () => {} }, now: new Date('2027-01-02T08:00:00Z') });
+  assert.ok(!urls.includes(CUSTOMS_HISTORY_URL));
+  const r = await syncFxCommodity({ db: fxDb(), deps: { fetchImpl: async () => txtRes('', 403), sleep: async () => {} }, now: new Date('2027-01-02T08:00:00Z') });
+  assert.equal(r.rows, 0); assert.match(r.warning, /中央銀行美元匯率同步失敗/); assert.match(r.warning, /關務署報關匯率同步失敗：關務署回應 HTTP 403/);
+  const r2 = await syncFxCommodity({ db: fxDb(), deps: { fetchImpl: async (u) => (u === CBC_USD_API ? json([]) : u === CUSTOMS_CURRENT_URL ? txtRes(JSON.stringify(CUR)) : txtRes('', 404)), sleep: async () => {} }, now: new Date('2027-01-02T08:00:00Z') });
+  assert.equal(r2.rows, 2); assert.match(r2.warning, /歷史匯率未補齊：關務署回應 HTTP 404/);
 });
