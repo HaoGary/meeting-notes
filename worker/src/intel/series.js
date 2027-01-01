@@ -70,7 +70,7 @@ async function syncCbcUsd({ db, deps, today }) {
 }
 
 // FinMind 免費方案為非商業授權（官方：公司的任何使用都需 Sponsor Pro），預設暫停；取得商用授權後設定環境變數 FINMIND_ENABLED=1
-export const FINMIND_PAUSED = '美元改用中央銀行銀行間收盤匯率；其他幣別、原油、黃金暫停同步（FinMind 免費方案不含商用授權），顯示的是暫停前的資料';
+export const FINMIND_PAUSED = '美元改用中央銀行銀行間收盤匯率；其他幣別、原油、黃金暫停同步（FinMind 免費方案不含商用授權），暫停前的資料不顯示';
 export async function syncFxCommodity({ db, deps, now = new Date() }) {
   const today = day(now);
   if (!deps.enabled) {

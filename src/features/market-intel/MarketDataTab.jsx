@@ -6,7 +6,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Alert, Button, CircularProgress, FormControlLabel, Paper, Stack, Switch, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import LineChart from './LineChart';
 import { Panel, Row, Conclusions, SyncSpin, UpdatedAt } from './miUi';
-import { PERIODS, change, digitsOf, fmtNum, fmtPct, fmtRevenue, previousRange, rangeOf, topMoves } from './intel';
+import { PERIODS, change, licensedSeries, digitsOf, fmtNum, fmtPct, fmtRevenue, previousRange, rangeOf, topMoves } from './intel';
 
 export default function MarketDataTab({ api, topic, canManage, industryName = {} }) {
   const [period, setPeriod] = useState('3m');
@@ -35,7 +35,7 @@ export default function MarketDataTab({ api, topic, canManage, industryName = {}
       keys.length ? api.intel.series(keys, range) : [],
       compare && keys.length ? api.intel.series(keys, previousRange(range)) : [],
       revKeys.length ? api.intel.series(revKeys, { from: revFrom, to: range.to }) : [],
-    ]).then(([cur, prev, rev]) => { if (!alive) return; setSeries(cur); setPrevSeries(prev); setRevenue(rev); })
+    ]).then(([cur, prev, rev]) => { if (!alive) return; setSeries(licensedSeries(cur)); setPrevSeries(licensedSeries(prev)); setRevenue(licensedSeries(rev)); })
       .catch((e) => alive && setErr(e.message || '讀取失敗'));
     return () => { alive = false; };
   }, [api, topic, range, compare, tick]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -95,10 +95,10 @@ export default function MarketDataTab({ api, topic, canManage, industryName = {}
             const s = series.find((x) => x.key === k); const p = prevSeries.find((x) => x.key === k); const ind = byKey[k];
             const c = change(s?.points); const last = s?.points?.[s.points.length - 1]; const d = last ? digitsOf(last[1]) : 2;
             return (
-              <Row key={k} id={`mi-${k}`} open={!!open[k]} onToggle={() => toggle(k)} name={ind?.name || k} sub={last ? `${last[0]}・${ind?.unit || ''}${last[2]?.basis === 'cash' ? '・現金賣出' : ''}` : '尚無資料'}
-                value={last ? fmtNum(last[1], d) : '—'} delta={c?.pct} deltaLabel={c ? `期間 ${fmtPct(c.pct)}` : '資料不足'}>
-                <LineChart points={s?.points} prev={compare ? p?.points : null} digits={d} label={ind?.name} unit={ind?.unit} />
-                <Typography fontSize={11.5} color="text.hint" mt={0.5}>來源：{s?.source || ind?.source}{ind?.note && (!s?.source || s.source === ind.source) ? `（${ind.note}）` : ''}{compare ? '；虛線為前一期間' : ''}</Typography>
+              <Row key={k} id={`mi-${k}`} open={!!open[k]} onToggle={() => toggle(k)} name={ind?.name || k} sub={last ? `${last[0]}・${ind?.unit || ''}${last[2]?.basis === 'cash' ? '・現金賣出' : ''}` : s?.paused ? '暫停（資料來源未取得商用授權）' : '尚無資料'}
+                value={last ? fmtNum(last[1], d) : '—'} delta={c?.pct} deltaLabel={c ? `期間 ${fmtPct(c.pct)}` : s?.paused ? '' : '資料不足'}>
+                {!s?.paused && <LineChart points={s?.points} prev={compare ? p?.points : null} digits={d} label={ind?.name} unit={ind?.unit} />}
+                <Typography fontSize={11.5} color="text.hint" mt={0.5}>{s?.paused ? '已暫停同步，暫停前的資料不顯示' : <>來源：{s?.source || ind?.source}{ind?.note && (!s?.source || s.source === ind.source) ? `（${ind.note}）` : ''}{compare ? '；虛線為前一期間' : ''}</>}</Typography>
               </Row>
             );
           })}

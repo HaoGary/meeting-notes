@@ -18,8 +18,9 @@ import { runMarketSync } from './market.js';
 import { runMarketIntel } from './intel/news.js';
 import { loadPricing } from './agents/pricing.js';
 import { sdkCallModel } from './agents/runtime.js';
+import { syncTavilyQuota } from './quota.js';
 
-export const VERSION = '0.54.5';
+export const VERSION = '0.55.0';
 process.env.CA_WORKER_VERSION = VERSION; // 跨網站 Agent 快取：版本不同就重新分析
 const AGENTS_READY = true; // Phase 5.4 測試通過（2026-12-02）：有 OPENAI_API_KEY 就回報 AI 可用
 
@@ -88,6 +89,8 @@ async function main() {
       env.MI_COLLECT === '0' ? 0 : runMarketIntel({ db: store.intel, deadline, workerId, log, model: info.models.fast, pricing: loadPricing(), callModel: sdkCallModel,
         keys: { tavily: env.TAVILY_API_KEY || '', serper: env.SERPER_API_KEY || '', openai: env.OPENAI_API_KEY || '' } }).catch((e) => { log('[intel] 錯誤', e.message); return 0; }),
     ]);
+    // 平台費用：Tavily 官方額度（每小時最多一次；失敗不影響其他工作）
+    await syncTavilyQuota({ db: store.costs, apiKey: env.TAVILY_API_KEY || '', log });
     log(`[worker] 完成 ${n} 個任務、${m} 個市場資料同步、${k} 個市場情報收集，結束`);
   } finally {
     clearInterval(beat);

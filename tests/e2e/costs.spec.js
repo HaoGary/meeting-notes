@@ -13,7 +13,7 @@ test('系統管理員可以看到平台費用總覽、圖表與明細', async ({
   for (const k of ['每日費用趨勢', '每月費用趨勢', '各服務費用占比', '各 AI 模型費用比較']) await expect(page.getByText(k, { exact: true })).toBeVisible();
   await expect(page.getByText(/Recraft：自動估算・更新於/)).toHaveCount(0); // 資料來源列已移除
   // 不顯示估算：明細沒有狀態欄、沒有「使用狀態」篩選、趨勢圖沒有估算圖例
-  const table = page.locator('table');
+  const table = page.locator('table').last(); // 費用明細（上方另有「使用中的 API」表格）
   await expect(table.locator('tbody tr').first()).toBeVisible();
   await expect(table.getByRole('columnheader', { name: '狀態' })).toHaveCount(0);
   await expect(page.getByRole('combobox', { name: '使用狀態' })).toHaveCount(0);
@@ -144,4 +144,46 @@ test('費用期間：單一欄位選擇區間（先點開始日、再點結束�
   expect(bodyScroll[0]).toBe('hidden');
   await page.keyboard.press('Escape');
   err.assertNone();
+});
+
+test('使用中的 API：本月用量、費用、額度與加值提示，連到官方帳單頁；登錄餘額後自動扣算', async ({ page }) => {
+  const err = trackErrors(page);
+  await login(page, 'costs');
+  const panel = page.getByRole('region', { name: '使用中的 API' });
+  await expect(panel.getByRole('columnheader', { name: '餘額／額度' })).toBeVisible();
+  // Tavily：官方額度 860 / 1,000（86%）→ 建議加值，上方提示
+  const tavily = panel.getByRole('row', { name: /Tavily/ });
+  await expect(tavily.getByText('860 / 1,000（86%）')).toBeVisible();
+  await expect(tavily.getByText('建議加值')).toBeVisible();
+  await expect(panel.getByRole('alert')).toContainText('Tavily');
+  const link = tavily.getByRole('link', { name: 'Tavily 帳單與加值頁（另開視窗）' });
+  await expect(link).toHaveAttribute('href', 'https://app.tavily.com/billing');
+  await expect(link).toHaveAttribute('target', '_blank');
+  await expect(link).toHaveAttribute('rel', /noopener/);
+  // Recraft：未登錄 → 登錄餘額 US$1（門檻 0.5）→ 顯示約剩
+  const recraft = panel.getByRole('row', { name: /Recraft/ });
+  await expect(recraft.getByText('未登錄餘額')).toBeVisible();
+  await recraft.getByRole('button', { name: 'Recraft 餘額設定' }).click();
+  const dlg = page.getByRole('dialog', { name: 'Recraft 餘額設定' });
+  await dlg.getByLabel('帳單／加值頁網址').fill('http://x');
+  await expect(dlg.getByText('需以 https:// 開頭')).toBeVisible();
+  await expect(dlg.getByRole('button', { name: '儲存' })).toBeDisabled();
+  await dlg.getByLabel('帳單／加值頁網址').fill('https://www.recraft.ai/app/api');
+  await dlg.getByLabel('目前餘額（USD）').fill('1');
+  await dlg.getByLabel('低於多少時提示加值（USD）').fill('0.5');
+  await dlg.getByRole('button', { name: '儲存' }).click();
+  await expect(dlg).toBeHidden();
+  await expect(recraft.getByText('約剩 USD 1.00')).toBeVisible();
+  await expect(recraft.getByText('正常')).toBeVisible();
+  err.assertNone();
+});
+
+test('使用中的 API：手機版卡片', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page, 'costs');
+  const panel = page.getByRole('region', { name: '使用中的 API' });
+  await expect(panel.getByText('860 / 1,000（86%）')).toBeVisible();
+  await expect(panel.getByRole('link', { name: 'Tavily 帳單與加值頁（另開視窗）' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await panel.screenshot({ path: 'test-results/costs-api-mobile.png' });
 });

@@ -17,6 +17,17 @@ async function tavilyPost(path, body, { apiKey, fetchImpl = fetch, sleep = wait,
   }
 }
 
+// Tavily 額度（官方 GET /usage，https://docs.tavily.com/documentation/api-reference/endpoint/usage）
+// 回傳方案名稱、本期已用、上限；方案沒有上限（null）時改用這把 Key 的額度
+export async function tavilyUsage({ apiKey, fetchImpl = fetch }) {
+  const r = await fetchImpl(`${TAVILY_URL}/usage`, { method: 'GET', headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(15_000) }).catch(() => ({ ok: false, status: 0 }));
+  if (!r.ok) throw new Error(r.status === 401 ? 'Tavily API Key 無效' : `Tavily 額度查詢失敗（HTTP ${r.status || '連線中斷'}）`);
+  const j = await r.json(); const a = j?.account || {}; const k = j?.key || {};
+  const n = (v) => (v == null || !Number.isFinite(Number(v)) ? null : Number(v));
+  const planLimit = n(a.plan_limit);
+  return { plan: a.current_plan ? String(a.current_plan).slice(0, 60) : null, used: planLimit != null ? n(a.plan_usage) : n(k.usage), limit: planLimit ?? n(k.limit) };
+}
+
 /**
  * Tavily 搜尋；預設＝新聞、台灣、近一個月（競品威脅新聞沿用）
  * withUsage: true → 回傳 { results, credits }（市場情報記錄實際額度）；否則回傳 results 陣列

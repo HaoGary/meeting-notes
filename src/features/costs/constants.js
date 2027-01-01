@@ -29,3 +29,29 @@ export const num = (n) => (n == null ? '—' : Number(n).toLocaleString('zh-TW')
 export const isoDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const addDays = (s, n) => { const [y, m, d] = s.split('-').map(Number); return isoDate(new Date(y, m - 1, d + n)); };
 export const fmtTime = (ms) => (ms ? new Date(ms).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) : '—');
+
+// ── 使用中的 API：餘額／額度狀態（資料來自 cost_api_status，migration 20270119090000） ──
+// 餘額：管理員登錄的預付餘額 − 登錄後的費用紀錄（系統估算）；低於提醒門檻（未設定時為登錄餘額的 20%）建議加值
+// 額度：官方回報（Tavily）或系統紀錄的已用量；達 80% 建議加值
+export const QUOTA_WARN = 0.8;
+export function apiStatusOf(s) {
+  if (s?.balance != null) {
+    const remaining = Math.round((Number(s.balance) - Number(s.spentSince || 0)) * 10000) / 10000;
+    const alert = s.balanceAlert != null ? Number(s.balanceAlert) : Number(s.balance) * 0.2;
+    const tone = remaining <= 0 ? 'error' : remaining <= alert ? 'warn' : 'ok';
+    return { kind: 'balance', remaining, alert, tone, label: tone === 'error' ? '可能已用完' : tone === 'warn' ? '建議加值' : '正常' };
+  }
+  if (s?.quotaLimit != null && Number(s.quotaLimit) > 0) {
+    const used = Number(s.quotaUsed || 0); const limit = Number(s.quotaLimit);
+    const pct = Math.round((used / limit) * 1000) / 10;
+    const tone = used >= limit ? 'error' : used / limit >= QUOTA_WARN ? 'warn' : 'ok';
+    return { kind: 'quota', used, limit, pct, official: !!s.quotaAt, tone, label: tone === 'error' ? '額度已用完' : tone === 'warn' ? '建議加值' : '正常' };
+  }
+  return { kind: 'none', tone: 'default', label: '未登錄餘額' };
+}
+const API_UNIT = { tavily: '額度', serper: '次搜尋', recraft: '次', higgsfield: '張', 'google-gemini': '次' };
+export function usageText(s) {
+  if (Number(s?.monthTokens) > 0) { const t = Number(s.monthTokens); return t >= 1e6 ? `${(t / 1e6).toFixed(2)}M tokens` : `${(t / 1e3).toFixed(1)}K tokens`; }
+  if (!Number(s?.monthCount)) return '本月未使用';
+  return `${Number(s.monthCount).toLocaleString('zh-TW')} ${s.unitLabel || API_UNIT[s.id] || '次'}`;
+}

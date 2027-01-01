@@ -24,6 +24,7 @@ import { ConfirmDialog, loadErrorMessage, useToast, outlinedIconSx } from '../..
 import { DateRangeInput } from '../../components/common/pickers';
 import { useDevice } from '../../hooks/useDevice';
 import { BarTrend, Donut, HBars, useTrendData } from '../../features/costs/Charts';
+import ApiStatusPanel from '../../features/costs/ApiStatusPanel';
 import { RatesDialog, RecordDialog, ServicesDialog, ImportDialog, HiggsfieldTestDialog } from '../../features/costs/Dialogs';
 import { CATEGORIES, CATEGORY, SOURCE, addDays, fmtTime, isoDate, money, num, twd } from '../../features/costs/constants';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
@@ -129,6 +130,10 @@ export default function CostsPage({ api }) {
   const fetchTo = to > today() ? to : today();
 
   const loadOverview = useCallback(() => api.costs.overview().then(setOverview), [api]);
+  // 使用中的 API：讀取失敗（例如資料庫尚未更新）只影響這個區塊
+  const [apiList, setApiList] = useState(null);
+  const [apiErr, setApiErr] = useState('');
+  const loadApis = useCallback(() => (api.costs.apiStatus ? api.costs.apiStatus().then((l) => { setApiList(l); setApiErr(''); }).catch((e) => setApiErr(e.message || '讀取失敗')) : Promise.resolve()), [api]);
   const loadRows = useCallback(() => api.costs.list({ from: fetchFrom, to: fetchTo, category, model, status }).then(setRows), [api, fetchFrom, fetchTo, category, model, status]);
   const loadMeta = useCallback(() => Promise.all([api.costs.services().then(setServices), api.costs.models().then(setModels)]), [api]);
   const fail = (e) => setError(loadErrorMessage(e, { forbidden: '只有系統管理員可以查看平台費用。', fallback: '讀取費用資料失敗' }));
@@ -141,13 +146,13 @@ export default function CostsPage({ api }) {
       try { await api.imageStudio?.reconcile?.(); } catch { /* 略過 */ }
       try { await api.costs.sync(); } catch (e) { if (e.status === 403) { fail(e); return; } }
       if (!alive) return;
-      Promise.all([loadOverview(), loadMeta()]).catch(fail);
+      Promise.all([loadOverview(), loadMeta(), loadApis()]).catch(fail);
     })();
     return () => { alive = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setRows(null); loadRows().catch(fail); setPage(0); }, [loadRows]);  
 
-  const refreshAll = () => Promise.all([loadOverview(), loadRows(), loadMeta(), loadPoints(), loadTopups()]).catch(fail);
+  const refreshAll = () => Promise.all([loadOverview(), loadRows(), loadMeta(), loadPoints(), loadTopups(), loadApis()]).catch(fail);
   const sync = async () => {
     setSyncing(true);
     try { const r = await api.costs.sync(); toast(`已重新同步，更新 ${r.records} 筆自動計算的費用`); await refreshAll(); } catch (e) { toast(e.message, 'error'); } finally { setSyncing(false); }
@@ -218,6 +223,8 @@ export default function CostsPage({ api }) {
           {topups !== null && <Kpi loading={topups === undefined} label="手動加值總額" value={topups ? twd(topups.month) : ''} sub={topups && `本月・累計 ${twd(topups.all)}（${topups.count} 筆）`}
             hint="管理員在帳號管理為使用者加值的金額（不含調整）" />}
         </Box>
+
+        <ApiStatusPanel api={api} list={apiList} error={apiErr} isMobile={isMobile} onChanged={loadApis} />
 
         {/* 篩選 */}
         <Paper variant="outlined" sx={{ borderRadius: 1.5, p: 1.5 }}>

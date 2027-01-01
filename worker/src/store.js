@@ -292,5 +292,10 @@ export function createSupabaseStore({ url, key }) {
         }
       },
     },
+    // ── 平台費用：服務商官方額度（src/quota.js；欄位見 migration 20270119090000_cost_api_status.sql） ──
+    costs: {
+      async quotaAt(id) { const r = ok(await sb.from('cost_services').select('quota_at').eq('id', id).limit(1), 'cost_services quota'); return r[0]?.quota_at || null; },
+      async setQuota(id, row) { ok(await sb.from('cost_services').update(row).eq('id', id), 'cost_services quota update'); },
+    },
   };
 }

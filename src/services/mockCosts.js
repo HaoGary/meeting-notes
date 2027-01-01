@@ -9,12 +9,13 @@ const uid = () => `c${Math.random().toString(36).slice(2, 10)}`;
 // 示範資料：近 5 個月（各類別都有，方便預覽圖表）；示範用服務在名稱中標示
 export function buildCostSeed(now = Date.now()) {
   const services = [
-    { id: 'recraft', name: 'Recraft', category: 'third_party', billing: 'usage', currency: 'USD', unitPrice: 0.01, unitLabel: '次', autoSource: 'recraft_vectorize', note: 'AI 圖片向量化；自動依使用紀錄估算', active: true },
-    { id: 'higgsfield', name: 'Higgsfield', category: 'ai_model', billing: 'usage', currency: 'USD', unitPrice: null, unitLabel: '張', autoSource: 'higgsfield_image', note: 'AI 圖像工作室生圖；依生成紀錄的官方預估金額自動估算', active: true },
-    { id: 'google-gemini', name: 'Google Gemini API', category: 'ai_model', billing: 'usage', currency: 'USD', unitPrice: null, unitLabel: '張', autoSource: 'gemini_image', note: 'AI 圖像工作室 Nano Banana 3；依生成紀錄的預估金額自動估算', active: true },
+    { id: 'recraft', name: 'Recraft', category: 'third_party', billing: 'usage', currency: 'USD', unitPrice: 0.01, unitLabel: '次', autoSource: 'recraft_vectorize', note: 'AI 圖片向量化；自動依使用紀錄估算', active: true, billingUrl: 'https://www.recraft.ai/app/api' },
+    { id: 'higgsfield', name: 'Higgsfield', category: 'ai_model', billing: 'usage', currency: 'USD', unitPrice: null, unitLabel: '張', autoSource: 'higgsfield_image', note: 'AI 圖像工作室生圖；依生成紀錄的官方預估金額自動估算', active: true, billingUrl: 'https://cloud.higgsfield.ai' },
+    { id: 'google-gemini', name: 'Google Gemini API', category: 'ai_model', billing: 'usage', currency: 'USD', unitPrice: null, unitLabel: '張', autoSource: 'gemini_image', note: 'AI 圖像工作室 Nano Banana 3；依生成紀錄的預估金額自動估算', active: true, billingUrl: 'https://aistudio.google.com/billing' },
     { id: 'supabase', name: 'Supabase', category: 'database', billing: 'subscription', currency: 'USD', unitPrice: null, unitLabel: '月', autoSource: null, note: '資料庫、驗證、Edge Functions；請依帳單登錄', active: true },
     { id: 'github-pages', name: 'GitHub Pages', category: 'hosting', billing: 'subscription', currency: 'USD', unitPrice: null, unitLabel: '月', autoSource: null, note: '網站主機（目前免費）', active: true },
-    { id: 'claude-api', name: 'Claude API（示範）', category: 'ai_model', billing: 'usage', currency: 'USD', unitPrice: null, unitLabel: '1M tokens', autoSource: null, note: '示範資料', active: true },
+    { id: 'claude-api', name: 'Claude API（示範）', category: 'ai_model', billing: 'usage', currency: 'USD', unitPrice: null, unitLabel: '1M tokens', autoSource: null, note: '示範資料', active: true, balance: 200, balanceAt: now - 3 * DAY, balanceAlert: 30 },
+    { id: 'tavily', name: 'Tavily', category: 'third_party', billing: 'usage', currency: 'USD', unitPrice: 0.008, unitLabel: null, autoSource: 'tavily', note: '新聞搜尋；依使用額度自動估算', active: true, billingUrl: 'https://app.tavily.com/billing', quotaLimit: 1000, quotaUsed: 860, quotaAt: now - 3600e3, quotaPlan: 'Researcher', quotaPeriod: 'month' },
     { id: 'firecrawl', name: 'Firecrawl（示範）', category: 'crawler', billing: 'subscription', currency: 'USD', unitPrice: null, unitLabel: '月', autoSource: null, note: '示範資料', active: true },
     { id: 'agents', name: 'Agents 執行（示範）', category: 'agents', billing: 'usage', currency: 'USD', unitPrice: null, unitLabel: '次', autoSource: null, note: '示範資料', active: true },
     { id: 'sendgrid', name: '郵件寄送（示範）', category: 'other', billing: 'subscription', currency: 'TWD', unitPrice: null, unitLabel: '月', autoSource: null, note: '示範資料', active: true },
@@ -156,6 +157,34 @@ export function createCostsApi({ getDb, persist, me, delay, ApiError }) {
       return [...new Set(store().records.map((r) => r.model).filter(Boolean))].sort();
     },
     async services() { await delay(60); await guard(); return store().services.map((s) => ({ ...s })); },
+    // 使用中的 API（規則同 SQL cost_api_status）：用量計費且有紀錄、帳單網址或餘額的服務
+    async apiStatus() {
+      await delay(80); await guard();
+      const c = store(); const today = iso(Date.now()); const month = `${today.slice(0, 8)}01`;
+      const rows = c.records.map((r) => enrich(c, r));
+      return c.services.filter((s) => s.active && s.billing === 'usage').map((s) => {
+        const mine = rows.filter((r) => r.serviceId === s.id); const m = mine.filter((r) => r.date >= month && r.date <= today);
+        const sum = (list, f) => list.reduce((a, r) => a + (Number(f(r)) || 0), 0);
+        const since = s.balanceAt ? iso(s.balanceAt) : null;
+        return { id: s.id, name: s.name, category: s.category, billing: s.billing, currency: s.currency, unitLabel: s.unitLabel, billingUrl: s.billingUrl || null, autoSource: s.autoSource,
+          monthAmount: sum(m, (r) => r.amount), monthTwd: Math.round(sum(m, (r) => r.amountTwd) * 100) / 100, monthCount: sum(m, (r) => r.count), monthTokens: sum(m, (r) => r.tokens),
+          totalAmount: sum(mine, (r) => r.amount), totalTwd: Math.round(sum(mine, (r) => r.amountTwd) * 100) / 100, totalCount: sum(mine, (r) => r.count), totalTokens: sum(mine, (r) => r.tokens),
+          lastUsed: mine.map((r) => r.date).sort().pop() || null, balance: s.balance ?? null, balanceAt: s.balanceAt || null, balanceAlert: s.balanceAlert ?? null,
+          spentSince: since ? sum(mine.filter((r) => r.date > since), (r) => r.amount) : null,
+          quotaPlan: s.quotaPlan || null, quotaLimit: s.quotaLimit ?? null, quotaAt: s.quotaAt || null, quotaPeriod: s.quotaPeriod || null,
+          quotaUsed: s.quotaLimit == null ? null : s.quotaAt ? s.quotaUsed : sum(s.quotaPeriod === 'month' ? m : mine, (r) => r.count),
+          _has: mine.length > 0 || !!s.billingUrl || s.balance != null };
+      }).filter((x) => x._has).map(({ _has, ...x }) => x).sort((a, b) => b.monthTwd - a.monthTwd || a.name.localeCompare(b.name));
+    },
+    async saveBalance(id, { balance, balanceAlert, billingUrl }) {
+      await delay(100); await guard();
+      if (billingUrl && !/^https:\/\//.test(billingUrl)) throw new ApiError(422, '帳單網址需以 https:// 開頭');
+      if (balanceAlert != null && balanceAlert < 0) throw new ApiError(422, '提醒門檻不能小於 0');
+      const c = store(); const svc = c.services.find((x) => x.id === id);
+      if (!svc) throw new ApiError(404, '找不到服務');
+      Object.assign(svc, { balance: balance ?? null, balanceAt: balance == null ? null : Date.now(), balanceAlert: balanceAlert ?? null, billingUrl: billingUrl || null });
+      persist();
+    },
     async saveService(svc, { isNew } = {}) {
       await delay(120); await guard();
       const c = store();

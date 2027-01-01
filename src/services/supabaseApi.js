@@ -391,6 +391,21 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
         if (isNew) await run(sb.from('cost_services').insert(row));
         else { const { id, ...rest } = row; await run(sb.from('cost_services').update(rest).eq('id', id)); }
       },
+      // 使用中的 API：用量、費用、餘額／額度（migration 20270119090000_cost_api_status.sql）
+      async apiStatus() {
+        const rows = await rpc('cost_api_status').catch((e) => {
+          if (/Could not find the function|PGRST202|schema cache/i.test(`${e.message} ${e.code || ''}`)) throw new ApiError(503, '資料庫尚未更新：請先在 SQL Editor 執行 20270119090000_cost_api_status.sql', { code: 'DB_OUTDATED' });
+          throw e;
+        });
+        const n = (v) => (v == null ? null : Number(v));
+        return (rows || []).map((r) => ({ ...r, monthAmount: n(r.monthAmount), monthTwd: n(r.monthTwd), monthCount: n(r.monthCount), monthTokens: n(r.monthTokens), totalAmount: n(r.totalAmount), totalTwd: n(r.totalTwd),
+          totalCount: n(r.totalCount), totalTokens: n(r.totalTokens), balance: n(r.balance), balanceAlert: n(r.balanceAlert), spentSince: n(r.spentSince), quotaUsed: n(r.quotaUsed), quotaLimit: n(r.quotaLimit) }));
+      },
+      // 只更新餘額相關欄位（登錄時間以伺服器時間為準）；清空餘額時一併清除登錄時間
+      async saveBalance(id, { balance, balanceAlert, billingUrl }) {
+        const row = { balance: balance ?? null, balance_at: balance == null ? null : new Date().toISOString(), balance_alert: balanceAlert ?? null, billing_url: billingUrl || null };
+        await run(sb.from('cost_services').update(row).eq('id', id));
+      },
       async saveRecord(rec) {
         const row = { usage_date: rec.date, service_id: rec.serviceId, item: rec.item, model: rec.model || null, usage_count: rec.count ?? null, tokens: rec.tokens ?? null,
           unit_cost: rec.unitCost ?? null, amount: rec.amount, currency: rec.currency, status: rec.status, source: rec.source === 'import' ? 'import' : 'manual', note: rec.note || null };

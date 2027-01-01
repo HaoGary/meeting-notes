@@ -24,6 +24,9 @@ export function change(points) {
 export const average = (points) => { const v = (points || []).map((x) => Number(x[1])).filter(Number.isFinite); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
 
 // 核心結論（最多 3 點）：期間變化幅度最大的指標；只用實際數值，不做預測
+// 無商用授權的資料來源（FinMind 免費方案為非商業授權）：舊資料保留在資料庫，畫面不顯示，標示 paused
+const UNLICENSED = /^FinMind/;
+export const licensedSeries = (list) => (list || []).map((s) => (UNLICENSED.test(s?.source || '') ? { ...s, points: [], paused: true } : s));
 export function topMoves(series, indicators, limit = 3) {
   const name = Object.fromEntries((indicators || []).map((i) => [i.key, i]));
   return (series || []).map((s) => ({ key: s.key, c: change(s.points) })).filter((x) => x.c && x.c.pct != null && name[x.key])

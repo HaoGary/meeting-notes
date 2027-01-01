@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { change, previousRange, rangeOf, suggestIndicators, topMoves, fmtPct, fmtRevenue, average, topItems, trendRows, impactOf, evidenceOf, matrixOf, topActions } from '../../src/features/market-intel/intel';
+import { change, previousRange, rangeOf, suggestIndicators, topMoves, fmtPct, fmtRevenue, average, topItems, trendRows, impactOf, evidenceOf, matrixOf, topActions, licensedSeries } from '../../src/features/market-intel/intel';
 
 describe('市場情報：數值計算', () => {
   it('期間變化：第一筆與最後一筆；資料不足回傳 null', () => {
@@ -76,5 +76,17 @@ describe('市場情報：機會與風險（程式計算）', () => {
     expect(topActions(l, 'risk').map((x) => x.action)).toEqual(['A', 'D', 'B']);
     expect(matrixOf([...l, ...l], 'risk').enough).toBe(true);
     expect(topActions([...l, { ...l[0], id: 'dup' }], 'risk').map((x) => x.action)).toEqual(['A', 'D', 'B']); // 同標題只取一則
+  });
+});
+
+describe('licensedSeries：無商用授權來源（FinMind）的舊資料隱藏', () => {
+  it('FinMind 來源清空資料點並標示暫停；其他來源不變', () => {
+    const out = licensedSeries([
+      { key: 'fx:JPY', source: 'FinMind TaiwanExchangeRate', points: [['2026-12-30', 0.21]] },
+      { key: 'fx:USD', source: '中央銀行 銀行間收盤匯率', points: [['2026-12-30', 32.5]] },
+      { key: 'gold', source: null, points: [] },
+    ]);
+    expect(out.map((s) => [s.key, s.points.length, !!s.paused])).toEqual([['fx:JPY', 0, true], ['fx:USD', 1, false], ['gold', 0, false]]);
+    expect(topMoves(out, []).map((m) => m.key)).not.toContain('fx:JPY');
   });
 });
