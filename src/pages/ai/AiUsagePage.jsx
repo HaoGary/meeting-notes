@@ -17,7 +17,7 @@ import { fmtTwd, TOOL_LABEL } from '../../features/wallet/wallet';
 import { fmtTpeFull, fmtTpeShort } from '../../utils/format';
 
 const STATUS = { completed: ['完成', 'success'], failed: ['失敗', 'error'], error: ['錯誤', 'error'], nsfw: ['內容不符規範', 'warning'], canceled: ['已取消', 'default'], in_progress: ['處理中', 'info'], queued: ['排隊中', 'info'] };
-const TOOLS = [['', '所有工具'], ['image_studio', 'AI 圖像工作室'], ['vectorize', '圖轉向量'], ['competitor', '競品分析']];
+const TOOLS = [['', '全部'], ['image_studio', 'AI 圖像工作室'], ['vectorize', '圖轉向量'], ['competitor', '競品分析']];
 const RANGES = [['month', '本月'], ['last-month', '上個月'], ['7d', '近 7 天'], ['30d', '近 30 天'], ['all', '全部期間'], ['custom', '自訂期間']];
 const tpe = (t = Date.now()) => new Date(t + 8 * 3600e3).toISOString().slice(0, 10);
 function rangeOf(key, custom) {
@@ -85,11 +85,11 @@ export default function AiUsagePage({ api, users = [] }) {
   const showUser = all && !userId;
 
   const filters = [
-    ...(all ? [<TextField key="user" select fullWidth value={userId} onChange={(e) => setUserId(e.target.value)} slotProps={{ select: { displayEmpty: true, SelectDisplayProps: { 'aria-label': '使用者篩選' } } }}>
-      <MenuItem value="">所有使用者</MenuItem>
+    ...(all ? [<TextField key="user" select fullWidth value={userId} onChange={(e) => setUserId(e.target.value)} label="使用者" slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true, SelectDisplayProps: { 'aria-label': '使用者篩選' } } }}>
+      <MenuItem value="">全部</MenuItem>
       {people.map(([id, name]) => <MenuItem key={id} value={id}>{name}</MenuItem>)}
     </TextField>] : []),
-    <TextField key="tool" select fullWidth value={tool} onChange={(e) => setTool(e.target.value)} slotProps={{ select: { displayEmpty: true, SelectDisplayProps: { 'aria-label': '工具篩選' } } }}>
+    <TextField key="tool" select fullWidth value={tool} onChange={(e) => setTool(e.target.value)} label="工具" slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true, SelectDisplayProps: { 'aria-label': '工具篩選' } } }}>
       {TOOLS.map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
     </TextField>,
     <TextField key="range" select fullWidth value={range} onChange={(e) => setRange(e.target.value)} slotProps={{ select: { SelectDisplayProps: { 'aria-label': '期間' } } }}>

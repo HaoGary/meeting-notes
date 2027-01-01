@@ -229,12 +229,12 @@ export default function CostsPage({ api }) {
             <Box sx={{ width: { xs: '100%', md: 'auto' } }}>
               <DateRangeInput value={[from, to]} onChange={([a, b]) => { setPreset(''); setRange([a, b]); }} width={{ xs: '100%', md: 270 }} ariaLabel="費用期間" />
             </Box>
-            <TextField select value={category} onChange={(e) => setCategory(e.target.value)} sx={{ width: { xs: 'calc(50% - 5px)', md: 168 } }} slotProps={{ select: { displayEmpty: true, SelectDisplayProps: { 'aria-label': '服務類型' } } }}>
-              <MenuItem value="">所有服務類型</MenuItem>
+            <TextField select value={category} onChange={(e) => setCategory(e.target.value)} sx={{ width: { xs: 'calc(50% - 5px)', md: 168 } }} label="服務類型" slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true, SelectDisplayProps: { 'aria-label': '服務類型' } } }}>
+              <MenuItem value="">全部</MenuItem>
               {CATEGORIES.map((c) => <MenuItem key={c.key} value={c.key}>{c.label}</MenuItem>)}
             </TextField>
-            <TextField select value={model} onChange={(e) => setModel(e.target.value)} sx={{ width: { xs: 'calc(50% - 5px)', md: 156 } }} slotProps={{ select: { displayEmpty: true, SelectDisplayProps: { 'aria-label': 'AI 模型' } } }}>
-              <MenuItem value="">所有模型／API</MenuItem>
+            <TextField select value={model} onChange={(e) => setModel(e.target.value)} sx={{ width: { xs: 'calc(50% - 5px)', md: 156 } }} label="AI 模型" slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true, SelectDisplayProps: { 'aria-label': 'AI 模型' } } }}>
+              <MenuItem value="">全部</MenuItem>
               {models.map((m) => <MenuItem key={m} value={m}>{m}</MenuItem>)}
             </TextField>
             {filtered && <Button color="inherit" sx={{ color: 'text.secondary' }} onClick={() => { setCategory(''); setModel(''); setStatus(''); setPreset('month'); setRange(PRESETS[0][2]()); }}>清除篩選</Button>}

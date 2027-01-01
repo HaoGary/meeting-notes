@@ -189,8 +189,8 @@ function DateRangeInputInner({ value = [null, null], onChange, label, width = 26
         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown') { e.preventDefault(); setAnchor(e.currentTarget); } }} />
       <Popover open={!!anchor} anchorEl={anchor} onClose={close} anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }} transformOrigin={{ vertical: 'top', horizontal: 'left' }}
         slotProps={{ paper: { role: 'dialog', 'aria-label': '選擇日期區間', sx: { mt: 0.75, borderRadius: 3, border: '1px solid #e5e7eb', boxShadow: '0 8px 24px rgba(17,24,39,.12)' } } }}>
-        <Typography fontSize={12.5} color="text.secondary" sx={{ px: 2.5, pt: 1.75 }} aria-live="polite">
-          {draft ? `開始日 ${fmtDay(draft)}，請點選結束日` : '點選開始日與結束日'}
+        <Typography fontSize={12.5} color="text.secondary" sx={{ px: 2.5, pt: draft ? 1.75 : 0 }} aria-live="polite">
+          {draft ? `開始日 ${fmtDay(draft)}，請點選結束日` : ''}
         </Typography>
         <DateCalendar value={start ? dayjs(start) : null} referenceDate={dayjs(start || undefined)} onChange={(v) => v && v.isValid() && pick(v)} showDaysOutsideCurrentMonth
           dayOfWeekFormatter={(d) => d.format('dd')}

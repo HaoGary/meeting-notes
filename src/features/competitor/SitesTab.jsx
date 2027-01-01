@@ -61,8 +61,8 @@ export default function SitesTab({ project: p, pages, onManual, onRemoveManual, 
                 {onManual && <Button size="small" onClick={() => onManual(site)} sx={{ flex: 'none' }}>{/^shots:/.test(site.url || site.origin || '') ? '上傳截圖' : '手動上傳'}</Button>}
               </Stack>
               <Stack direction="row" gap={1} mt={1.5}>
-                <TextField select size="small" fullWidth value={cat} onChange={(e) => setCat(e.target.value)} slotProps={{ select: { displayEmpty: true, SelectDisplayProps: { 'aria-label': '頁面分類' } } }}>
-                  <MenuItem value="">所有分類（{all.length}）</MenuItem>
+                <TextField select size="small" fullWidth value={cat} onChange={(e) => setCat(e.target.value)} label="分類" slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true, SelectDisplayProps: { 'aria-label': '頁面分類' } } }}>
+                  <MenuItem value="">全部（{all.length}）</MenuItem>
                   {Object.entries(PAGE_CATEGORIES).filter(([k]) => counts[k]).map(([k, l]) => <MenuItem key={k} value={k}>{l}（{counts[k]}）</MenuItem>)}
                 </TextField>
                 <TextField select size="small" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ width: { xs: 112, sm: 140 }, flex: 'none' }} slotProps={{ select: { displayEmpty: true, SelectDisplayProps: { 'aria-label': '擷取狀態' } } }}>

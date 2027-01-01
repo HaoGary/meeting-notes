@@ -128,13 +128,13 @@ export default function MeetingListPage({ api, onOpenShare, meetings, loading, u
               slotProps={{ input: { startAdornment: <InputAdornment position="start"><Search fontSize="small" /></InputAdornment> } }} />}
             filters={[
               <TextField key="type" select fullWidth value={type} onChange={resetPage((e) => setType(e.target.value))}
-                slotProps={{ select: { displayEmpty: true }, htmlInput: { 'aria-label': '會議類型' } }}>
-                <MenuItem value="">所有類型</MenuItem>
+                label="類型" slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true }, htmlInput: { 'aria-label': '會議類型' } }}>
+                <MenuItem value="">全部</MenuItem>
                 {MEETING_TYPES.map((t) => <MenuItem key={t} value={t}>{t}</MenuItem>)}
               </TextField>,
               <TextField key="host" select fullWidth value={host} onChange={resetPage((e) => setHost(e.target.value))}
-                slotProps={{ select: { displayEmpty: true }, htmlInput: { 'aria-label': '主持人' } }}>
-                <MenuItem value="">所有主持人</MenuItem>
+                label="主持人" slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true }, htmlInput: { 'aria-label': '主持人' } }}>
+                <MenuItem value="">全部</MenuItem>
                 {users.map((u) => <MenuItem key={u.id} value={u.id}>{u.name}</MenuItem>)}
               </TextField>,
               // 手機版沒有表頭可點，改用下拉選單排序

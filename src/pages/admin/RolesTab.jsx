@@ -130,11 +130,11 @@ export default function RolesTab({ api, onChanged }) {
         </Table>
       </TableContainer>
 
-      {/* 未儲存變更列 */}
+      {/* 未儲存變更列：與卡片同寬，捲動時吸附在畫面底部 */}
       <Slide direction="up" in={changeCount > 0} mountOnEnter unmountOnExit>
-        <Paper elevation={10} sx={{ position: 'fixed', zIndex: 1200, bottom: { xs: 12, sm: 24 }, left: { xs: 12, sm: '50%' }, right: { xs: 12, sm: 'auto' },
-          transform: { sm: 'translateX(-50%) !important' }, px: 2, py: 1.25, borderRadius: 3, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: { xs: 1, sm: 2 }, bgcolor: '#111827', color: '#fff' }}>
-          <Typography fontSize={14} sx={{ flex: { xs: '1 1 100%', sm: 'none' } }}>有 <b>{changeCount}</b> 項權限變更尚未儲存</Typography>
+        <Paper elevation={0} sx={{ position: 'sticky', zIndex: 3, bottom: 0, width: '100%', boxSizing: 'border-box',
+          px: { xs: 1.5, sm: 2 }, py: 1.25, borderRadius: 0, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: { xs: 1, sm: 2 }, bgcolor: '#111827', color: '#fff' }}>
+          <Typography fontSize={14} sx={{ flex: { xs: '1 1 100%', sm: 1 } }}>有 <b>{changeCount}</b> 項權限變更尚未儲存</Typography>
           <Button size="small" sx={{ color: '#d1d5db', ml: { xs: 'auto', sm: 0 } }} onClick={() => setDraft({})} disabled={saving}>捨棄</Button>
           <Button size="small" variant="contained" onClick={save} disabled={saving}>{saving ? '儲存中…' : '儲存變更'}</Button>
         </Paper>

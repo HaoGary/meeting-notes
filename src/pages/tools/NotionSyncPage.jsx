@@ -189,8 +189,8 @@ export default function NotionSyncPage({ api }) {
             search={<TextField fullWidth placeholder="搜尋任務、Notion 頁面或資料夾" value={q} onChange={(e) => setQ(e.target.value)}
               slotProps={{ input: { startAdornment: <InputAdornment position="start"><Search fontSize="small" /></InputAdornment> }, htmlInput: { 'aria-label': '搜尋同步任務' } }} />}
             filters={[
-              <TextField key="s" select fullWidth value={filter} onChange={(e) => setFilter(e.target.value)} slotProps={{ select: { displayEmpty: true, SelectDisplayProps: { 'aria-label': '狀態篩選' } } }}>
-                <MenuItem value="">所有狀態</MenuItem>
+              <TextField key="s" select fullWidth value={filter} onChange={(e) => setFilter(e.target.value)} label="狀態" slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true, SelectDisplayProps: { 'aria-label': '狀態篩選' } } }}>
+                <MenuItem value="">全部</MenuItem>
                 {Object.entries(TASK_STATUS).map(([k, s]) => <MenuItem key={k} value={k}>{s.label}</MenuItem>)}
               </TextField>,
             ]}

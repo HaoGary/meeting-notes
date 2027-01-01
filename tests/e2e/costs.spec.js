@@ -131,7 +131,7 @@ test('費用期間：單一欄位選擇區間（先點開始日、再點結束�
   await expect(field).toHaveValue(/^\d{4}\/\d{2}\/01 – \d{4}\/\d{2}\/\d{2}$/); // 預設本月
   await field.click();
   const dlg = page.getByRole('dialog', { name: '選擇日期區間' });
-  await expect(dlg).toContainText('點選開始日與結束日');
+  await expect(dlg).not.toContainText('點選開始日與結束日');
   await dlg.getByRole('gridcell', { name: '10', exact: true }).first().click();
   await expect(dlg).toContainText('請點選結束日');
   await dlg.getByRole('gridcell', { name: '5', exact: true }).first().click(); // 早於開始日 → 自動對調

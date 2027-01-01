@@ -14,11 +14,15 @@ import { Field, PasswordChecklist, PasswordField } from '../../components/auth/A
 import WalletLedger from '../../features/wallet/WalletLedger';
 import { useWallet, fmtTwd, fmtLastDay } from '../../features/wallet/wallet';
 
-function Section({ title, desc, children }) {
+// action：區塊的主要按鈕，放在標題同一行右側
+function Section({ title, desc, action, children }) {
   return (
     <Paper variant="outlined" sx={{ borderRadius: 1.5, overflow: 'hidden' }}>
       <Box sx={{ px: { xs: 2.5, sm: 3 }, pt: '18px', pb: { xs: '14px', sm: 2 }, borderBottom: 1, borderColor: 'divider' }}>
-        <Typography fontWeight={650} fontSize={{ xs: 15, sm: 16 }}>{title}</Typography>
+        <Stack direction="row" alignItems="center" gap={1} sx={{ minHeight: action ? 36 : 0 }}>
+          <Typography fontWeight={650} fontSize={{ xs: 15, sm: 16 }} flex={1} minWidth={0}>{title}</Typography>
+          {action && <Stack direction="row" alignItems="center" gap={1} sx={{ flex: 'none' }}>{action}</Stack>}
+        </Stack>
         {desc && <Typography fontSize={{ xs: 12.5, sm: 13 }} color="text.secondary" mt={0.25}>{desc}</Typography>}
       </Box>
       <Box sx={{ px: { xs: 2.5, sm: 3 }, pt: { xs: '18px', sm: 2.5 }, pb: { xs: 2.5, sm: 3 } }}>{children}</Box>
@@ -73,7 +77,11 @@ function ProfileSection({ api, user, onUpdated }) {
     catch (e) { if (e.data?.fields) Object.entries(e.data.fields).forEach(([k, m]) => form.setFieldError(k, m)); else toast(e.message, 'error'); }
   });
   return (
-    <Section title="個人資料">
+    <Section title="個人資料" action={<>
+      {dirty && <Button color="inherit" onClick={() => form.reset({ name: user.name })}>取消</Button>}
+      <Button type="submit" form="acc-profile-form" variant="contained" disabled={!dirty || form.submitting}
+        startIcon={form.submitting && <CircularProgress size={16} sx={{ color: 'inherit' }} />}>{form.submitting ? '儲存中…' : '儲存變更'}</Button>
+    </>}>
       <Stack direction="row" alignItems="center" gap={1.75} mb={{ xs: 2, sm: 2.25 }}>
         <UserAvatar user={{ ...user, name: form.values.name || user.name }} size={56} />
         <Box>
@@ -81,7 +89,7 @@ function ProfileSection({ api, user, onUpdated }) {
           <Typography fontSize={13} color="text.secondary">{user.roleName}</Typography>
         </Box>
       </Stack>
-      <Stack component="form" noValidate onSubmit={submit} gap={{ xs: 2, sm: 2.25 }}>
+      <Stack component="form" id="acc-profile-form" noValidate onSubmit={submit} gap={{ xs: 2, sm: 2.25 }}>
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: { xs: 2, sm: 2.5 } }}>
           <Box>
             <Typography component="label" htmlFor="acc-name" fontSize={13} fontWeight={600} sx={{ display: 'block', mb: 1 }}>姓名</Typography>
@@ -97,11 +105,6 @@ function ProfileSection({ api, user, onUpdated }) {
             {pendingEmail && <Typography fontSize={12.5} color="warning.dark" mt={0.75}>已寄出確認信到 {pendingEmail}，點擊信中連結後才會變更</Typography>}
           </Box>
         </Box>
-        <Stack direction="row" justifyContent="flex-end" gap={1}>
-          {dirty && <Button color="inherit" onClick={() => form.reset({ name: user.name })}>取消</Button>}
-          <Button type="submit" variant="contained" disabled={!dirty || form.submitting}
-            startIcon={form.submitting && <CircularProgress size={16} sx={{ color: 'inherit' }} />}>{form.submitting ? '儲存中…' : '儲存變更'}</Button>
-        </Stack>
       </Stack>
       <EmailDialog api={api} open={emailOpen} onClose={() => setEmailOpen(false)} onDone={(r) => {
         setEmailOpen(false);
@@ -124,15 +127,13 @@ function PasswordSection({ api, onChanged }) {
     } catch (e) { if (e.data?.fields) Object.entries(e.data.fields).forEach(([k, m]) => form.setFieldError(k, m)); else toast(e.message, 'error'); }
   });
   return (
-    <Section title="變更密碼">
-      <Stack component="form" noValidate onSubmit={submit} gap={{ xs: 2, sm: 2.25 }}>
+    <Section title="變更密碼" action={
+      <Button type="submit" form="acc-password-form" variant="contained" disabled={form.submitting}
+        startIcon={form.submitting && <CircularProgress size={16} sx={{ color: 'inherit' }} />}>{form.submitting ? '處理中…' : '變更密碼'}</Button>}>
+      <Stack component="form" id="acc-password-form" noValidate onSubmit={submit} gap={{ xs: 2, sm: 2.25 }}>
         <PasswordField id="acc-current" label="目前密碼" autoComplete="current-password" {...form.field('current')} />
         <PasswordField id="acc-new" label="新密碼" autoComplete="new-password" {...form.field('password')} below={<PasswordChecklist value={form.values.password} />} />
         <PasswordField id="acc-confirm" label="確認新密碼" autoComplete="new-password" {...form.field('confirm')} />
-        <Stack direction="row" justifyContent="flex-end">
-          <Button type="submit" variant="contained" disabled={form.submitting}
-            startIcon={form.submitting && <CircularProgress size={16} sx={{ color: 'inherit' }} />}>{form.submitting ? '處理中…' : '變更密碼'}</Button>
-        </Stack>
       </Stack>
     </Section>
   );
@@ -153,7 +154,7 @@ function SessionsSection({ api, refreshKey }) {
   };
   const others = (list || []).filter((s) => !s.current).length;
   return (
-    <Section title="登入裝置">
+    <Section title="登入裝置" action={list && <Button color="error" variant="outlined" disabled={!others} onClick={() => setConfirmAll(true)}>全部登出{others ? `（${others}）` : ''}</Button>}>
       {!list ? <Stack alignItems="center" py={2}><CircularProgress size={22} /></Stack> : (
         <>
           <List disablePadding sx={{ border: 1, borderColor: 'divider', borderRadius: 2 }}>
@@ -173,9 +174,6 @@ function SessionsSection({ api, refreshKey }) {
               </ListItem>
             ))}
           </List>
-          <Stack direction="row" justifyContent="flex-end" mt={2}>
-            <Button color="error" variant="outlined" disabled={!others} onClick={() => setConfirmAll(true)}>全部登出{others ? `（${others}）` : ''}</Button>
-          </Stack>
         </>
       )}
       <ConfirmDialog open={confirmAll} title="全部登出" onClose={() => setConfirmAll(false)}

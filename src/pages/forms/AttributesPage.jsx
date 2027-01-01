@@ -95,12 +95,12 @@ export default function AttributesPage({ api }) {
             search={<TextField fullWidth placeholder="搜尋名稱、代碼或說明" value={q} onChange={(e) => setQ(e.target.value)}
               slotProps={{ input: { startAdornment: <InputAdornment position="start"><Search fontSize="small" /></InputAdornment> }, htmlInput: { 'aria-label': '搜尋屬性' } }} />}
             filters={[
-              <TextField key="type" select fullWidth value={type} onChange={(e) => setType(e.target.value)} slotProps={{ select: { displayEmpty: true, SelectDisplayProps: { 'aria-label': '類型篩選' } } }}>
-                <MenuItem value="">所有類型</MenuItem>
+              <TextField key="type" select fullWidth value={type} onChange={(e) => setType(e.target.value)} label="類型" slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true, SelectDisplayProps: { 'aria-label': '類型篩選' } } }}>
+                <MenuItem value="">全部</MenuItem>
                 {ATTRIBUTE_TYPES.map((t) => <MenuItem key={t.type} value={t.type}>{t.label}</MenuItem>)}
               </TextField>,
-              <TextField key="status" select fullWidth value={status} onChange={(e) => setStatus(e.target.value)} slotProps={{ select: { displayEmpty: true, SelectDisplayProps: { 'aria-label': '狀態篩選' } } }}>
-                <MenuItem value="">所有狀態</MenuItem><MenuItem value="active">啟用</MenuItem><MenuItem value="inactive">停用</MenuItem><MenuItem value="unused">未被表單使用</MenuItem>
+              <TextField key="status" select fullWidth value={status} onChange={(e) => setStatus(e.target.value)} label="狀態" slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true, SelectDisplayProps: { 'aria-label': '狀態篩選' } } }}>
+                <MenuItem value="">全部</MenuItem><MenuItem value="active">啟用</MenuItem><MenuItem value="inactive">停用</MenuItem><MenuItem value="unused">未被表單使用</MenuItem>
               </TextField>,
             ]}
             action={<Button variant="contained" startIcon={<Add />} onClick={() => setEditor({ attribute: null })} fullWidth={isMobile}>新增屬性</Button>} />

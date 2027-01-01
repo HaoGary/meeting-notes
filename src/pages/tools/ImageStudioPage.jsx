@@ -50,7 +50,6 @@ import PortraitOutlined from '@mui/icons-material/PortraitOutlined';
 import LockOutlined from '@mui/icons-material/LockOutlined';
 import LockOpenOutlined from '@mui/icons-material/LockOpenOutlined';
 import PersonAddAltOutlined from '@mui/icons-material/PersonAddAltOutlined';
-import { APPBAR_H } from '../../components/layout/AppShell';
 import SortableList from '../../features/forms/Sortable';
 import PageHeader from '../../components/common/PageHeader';
 import { AppDialog, ConfirmDialog, useToast } from '../../components/common/ui';
@@ -677,18 +676,8 @@ export default function ImageStudioPage({ api, currentUserId }) {
   // 生成中（送出中、排隊中、生成中，含 Nano Banana 3 等待回應）：鎖住生成鈕與參數選項，全部完成、失敗或取消後才恢復
   const generating = busy || jobs.some((j) => j.status === 'queued' || j.status === 'in_progress');
   const showDetail = !!current && (detailOpen ?? isLg);
-  // 桌機檢視面板高度＝從面板目前的頂端到視窗底部（保留 16px）：頁面未捲動時面板較低也不會被切掉；直接改 style 不觸發重繪
+  // 桌機：作品牆與右側成果預覽各自捲動（外層不捲動），捲動作品時預覽不會跟著移動
   const pageRef = useRef(null);
-  useEffect(() => {
-    const page = pageRef.current; const el = canvasRef.current;
-    if (!isLg || !showDetail || !page || !el) return undefined;
-    let raf = 0;
-    const fit = () => { raf = 0; const top = Math.max(el.getBoundingClientRect().top, APPBAR_H + 16); el.style.maxHeight = `${Math.max(240, Math.floor(window.innerHeight - top - 16))}px`; };
-    const queue = () => { if (!raf) raf = requestAnimationFrame(fit); };
-    fit();
-    page.addEventListener('scroll', queue, { passive: true }); window.addEventListener('resize', queue);
-    return () => { page.removeEventListener('scroll', queue); window.removeEventListener('resize', queue); if (raf) cancelAnimationFrame(raf); };
-  }, [isLg, showDetail]);
   const openDetail = (key) => { setSelected(key); setDetailOpen(true); };
   // 輸入框按 Ctrl／⌘ + Enter 直接生成
   const submitKey = (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); generate(); } };
@@ -967,7 +956,7 @@ export default function ImageStudioPage({ api, currentUserId }) {
   );
   const copyPrompt = async () => { try { await navigator.clipboard.writeText(promptText); toast('已複製提示詞'); } catch { toast('無法複製，請手動選取文字', 'warning'); } };
   const detail = current && (
-    <Paper ref={canvasRef} variant="outlined" component="section" aria-label="成果預覽" sx={{ borderRadius: 2, p: 2, display: 'flex', flexDirection: 'column', gap: 1.5, '& > *': { flexShrink: 0 }, ...(isLg ? { position: 'sticky', top: 16, maxHeight: `calc(100vh - ${APPBAR_H + 32}px)`, overflowY: 'auto', overscrollBehavior: 'contain', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } } : { border: 0, borderRadius: 0, minHeight: '100%', flexShrink: 0 }),
+    <Paper ref={canvasRef} variant="outlined" component="section" aria-label="成果預覽" sx={{ borderRadius: 2, p: 2, display: 'flex', flexDirection: 'column', gap: 1.5, '& > *': { flexShrink: 0 }, ...(isLg ? { height: '100%', minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } } : { border: 0, borderRadius: 0, minHeight: '100%', flexShrink: 0 }),
       // 底部預留間距（捲動容器的 padding-bottom 在部分瀏覽器會被忽略，改用尾端留白）；版面隔離減少捲動時重繪
       // 手機（滑出面板）由外層捲動：不可加 paint containment，否則超出的內容被裁掉、無法捲動
       '&::after': { content: '""', display: 'block', minHeight: 4 }, ...(isLg ? { contain: 'layout paint' } : {}) }}>
@@ -1211,13 +1200,13 @@ export default function ImageStudioPage({ api, currentUserId }) {
   );
 
   return (
-    <Box ref={pageRef} sx={{ flex: 1, overflow: 'auto', display: 'flex', flexDirection: 'column' }}>
+    <Box ref={pageRef} sx={{ flex: 1, minHeight: 0, overflow: isLg ? 'hidden' : 'auto', display: 'flex', flexDirection: 'column' }}>
       <PageHeader crumbs={[{ label: 'AI工具' }, { label: 'AI 圖像工作室' }]} title="AI 圖像工作室"
         actions={quota?.canConfigure ? <Button variant="outlined" size="small" startIcon={<TuneOutlined />} onClick={() => setSettingsOpen(true)}>資源設定</Button> : null} />
       {/* 版面撐滿頁面高度：圖片少時生成控制面板仍在畫面底部，捲動時吸附在底部 */}
-      <Box sx={{ flex: '1 0 auto', px: { xs: 1.5, sm: 2, md: 3 }, pb: { xs: 2, md: 3 }, display: 'grid', gap: 2.5, gridTemplateColumns: { xs: '1fr', lg: showDetail ? 'minmax(0, 1fr) 400px' : '1fr' }, alignItems: 'start' }}>
-        <Stack gap={2} sx={{ minWidth: 0, alignSelf: 'stretch' }}>
-          <Box sx={{ flex: 1 }}>{wall}</Box>
+      <Box sx={{ flex: isLg ? '1 1 0' : '1 0 auto', minHeight: 0, px: { xs: 1.5, sm: 2, md: 3 }, pb: { xs: 2, md: 3 }, display: 'grid', gap: 2.5, gridTemplateColumns: { xs: '1fr', lg: showDetail ? 'minmax(0, 1fr) 400px' : '1fr' }, gridTemplateRows: isLg ? 'minmax(0, 1fr)' : 'auto', alignItems: isLg ? 'stretch' : 'start' }}>
+        <Stack gap={2} sx={{ minWidth: 0, alignSelf: 'stretch', ...(isLg ? { minHeight: 0 } : {}) }}>
+          <Box sx={isLg ? { flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', mr: -1, pr: 1 } : { flex: 1 }} data-testid="is-wall-scroll">{wall}</Box>
           {composer}{chPopover}
         </Stack>
         {isLg && showDetail && detail}

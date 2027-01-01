@@ -302,8 +302,8 @@ export default function FormsPage({ api, onDesign, canViewData, onData }) {
             search={<TextField fullWidth placeholder={tabName ? `在「${tabName}」中搜尋` : '搜尋表單名稱、代碼或說明'} value={q} onChange={(e) => setQ(e.target.value)}
               slotProps={{ input: { startAdornment: <InputAdornment position="start"><Search fontSize="small" /></InputAdornment> }, htmlInput: { 'aria-label': '搜尋表單' } }} />}
             filters={[
-              <TextField key="status" select fullWidth value={status} onChange={(e) => setStatus(e.target.value)} slotProps={{ select: { displayEmpty: true, SelectDisplayProps: { 'aria-label': '狀態篩選' } } }}>
-                <MenuItem value="">所有狀態</MenuItem>
+              <TextField key="status" select fullWidth value={status} onChange={(e) => setStatus(e.target.value)} label="狀態" slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true, SelectDisplayProps: { 'aria-label': '狀態篩選' } } }}>
+                <MenuItem value="">全部</MenuItem>
                 {Object.entries(STATUS).map(([k, s]) => <MenuItem key={k} value={k}>{s.label}</MenuItem>)}
               </TextField>,
             ]}

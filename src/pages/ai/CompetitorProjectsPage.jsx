@@ -108,8 +108,8 @@ export default function CompetitorProjectsPage({ api, canManage, onOpen }) {
             search={<TextField fullWidth placeholder="搜尋專案名稱、說明或網址" value={q} onChange={(e) => setQ(e.target.value)}
               slotProps={{ input: { startAdornment: <InputAdornment position="start"><Search fontSize="small" /></InputAdornment> }, htmlInput: { 'aria-label': '搜尋分析專案' } }} />}
             filters={[
-              <TextField key="s" select fullWidth value={status} onChange={(e) => setStatus(e.target.value)} slotProps={{ select: { displayEmpty: true, SelectDisplayProps: { 'aria-label': '狀態篩選' } } }}>
-                <MenuItem value="">所有狀態</MenuItem>
+              <TextField key="s" select fullWidth value={status} onChange={(e) => setStatus(e.target.value)} label="狀態" slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true, SelectDisplayProps: { 'aria-label': '狀態篩選' } } }}>
+                <MenuItem value="">全部</MenuItem>
                 {Object.entries(PROJECT_STATUS).map(([k, s]) => <MenuItem key={k} value={k}>{s.label}</MenuItem>)}
               </TextField>,
             ]}

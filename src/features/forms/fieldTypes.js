@@ -44,7 +44,7 @@ export const TEXT_FORMATS = [
 ];
 export const CURRENCIES = ['TWD', 'USD', 'JPY', 'EUR', 'CNY', 'HKD'];
 export const FILE_ACCEPTS = [
-  ['', '所有檔案'], ['.pdf', 'PDF'], ['.doc,.docx', 'Word'], ['.xls,.xlsx,.csv', 'Excel／CSV'], ['.pdf,.doc,.docx,.xls,.xlsx', '常見文件'],
+  ['', '全部'], ['.pdf', 'PDF'], ['.doc,.docx', 'Word'], ['.xls,.xlsx,.csv', 'Excel／CSV'], ['.pdf,.doc,.docx,.xls,.xlsx', '常見文件'],
 ];
 
 // 新屬性的預設設定

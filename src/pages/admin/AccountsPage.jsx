@@ -26,7 +26,7 @@ import FilterBar from '../../components/common/FilterBar';
 import { useDevice } from '../../hooks/useDevice';
 import { tableHeadCellSx } from '../../components/common/tableStyles';
 
-const STATUS = [['', '所有狀態'], ['active', '啟用中'], ['locked', '已鎖定'], ['pending', '待設定密碼／未驗證'], ['disabled', '已停用']]
+const STATUS = [['', '全部'], ['active', '啟用中'], ['locked', '已鎖定'], ['pending', '待設定密碼／未驗證'], ['disabled', '已停用']]
   .filter(([k]) => k !== 'locked' || features.loginLock); // Supabase 版不做登入鎖定
 
 function FormField({ label, id, ...props }) {
@@ -223,12 +223,12 @@ export default function AccountsPage({ api, currentUser, canSetRole, canWallet =
               slotProps={{ input: { startAdornment: <InputAdornment position="start"><Search fontSize="small" /></InputAdornment> } }} />}
             filters={[
               <TextField key="role" select fullWidth value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}
-                slotProps={{ select: { displayEmpty: true }, htmlInput: { 'aria-label': '角色篩選' } }}>
-                <MenuItem value="">所有角色</MenuItem>
+                label="角色" slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true }, htmlInput: { 'aria-label': '角色篩選' } }}>
+                <MenuItem value="">全部</MenuItem>
                 {roles.map((r) => <MenuItem key={r.id} value={r.id}>{r.name}</MenuItem>)}
               </TextField>,
               <TextField key="status" select fullWidth value={status} onChange={(e) => setStatus(e.target.value)}
-                slotProps={{ select: { displayEmpty: true }, htmlInput: { 'aria-label': '狀態篩選' } }}>
+                label="狀態" slotProps={{ inputLabel: { shrink: true }, select: { displayEmpty: true }, htmlInput: { 'aria-label': '狀態篩選' } }}>
                 {STATUS.map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
               </TextField>,
             ]}
