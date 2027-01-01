@@ -3,7 +3,7 @@
 // - 期間比較：與前一個同長度期間對照（虛線）
 // - 列表只顯示重點數值，點選展開圖表與來源
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { Alert, Box, Button, Chip, CircularProgress, FormControlLabel, Stack, Switch, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import { Alert, Box, Button, CircularProgress, FormControlLabel, Paper, Stack, Switch, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import SyncIcon from '@mui/icons-material/Sync';
 import LineChart from './LineChart';
 import { Panel, Row, Conclusions } from './miUi';
@@ -66,7 +66,9 @@ export default function MarketDataTab({ api, topic, canManage, industryName = {}
     <Stack gap={2}>
       <Conclusions loading={!series} items={conclusions} empty={nothing ? '這個主題還沒有選擇指標、上市公司或產業，請編輯追蹤主題。' : '資料不足，尚無法比較期間變化。'} />
 
-      <Stack direction="row" alignItems="center" gap={1.5} flexWrap="wrap">
+      {err && <Alert severity="error">{err}</Alert>}
+      <Paper variant="outlined" sx={{ borderRadius: 1.5, overflow: 'hidden' }}>
+      <Stack direction="row" alignItems="center" gap={1.5} flexWrap="wrap" sx={{ px: 2, py: 1.25 }}>
         <ToggleButtonGroup exclusive size="small" value={period} onChange={(_, x) => x && setPeriod(x)} aria-label="期間">
           {PERIODS.map(([k, l]) => <ToggleButton key={k} value={k} sx={{ px: 1.25, py: 0.25, fontSize: 13 }}>{l}</ToggleButton>)}
         </ToggleButtonGroup>
@@ -75,10 +77,9 @@ export default function MarketDataTab({ api, topic, canManage, industryName = {}
         <Typography fontSize={12} color="text.hint">{lastRun ? `指標更新：${fmtTpe(lastRun.finishedAt)}` : '指標尚未同步'}</Typography>
         {canManage && <Button size="small" startIcon={<SyncIcon />} onClick={requestSync}>同步</Button>}
       </Stack>
-      {err && <Alert severity="error">{err}</Alert>}
 
       {!!keys.length && (
-        <Panel title="匯率與原物料" hint="匯率為臺灣銀行即期賣出價；原油為現貨價（約延遲一週）">
+        <Panel flat title="匯率與原物料" hint="匯率為臺灣銀行即期賣出價；原油為現貨價（約延遲一週）">
           {!series ? <Stack alignItems="center" py={2}><CircularProgress size={20} /></Stack> : keys.map((k) => {
             const s = series.find((x) => x.key === k); const p = prevSeries.find((x) => x.key === k); const ind = byKey[k];
             const c = change(s?.points); const last = s?.points?.[s.points.length - 1]; const d = last ? digitsOf(last[1]) : 2;
@@ -94,7 +95,7 @@ export default function MarketDataTab({ api, topic, canManage, industryName = {}
       )}
 
       {!!companies.length && (
-        <Panel title="上市公司月營收" hint="公司依規定公告的月營收（臺灣證券交易所）；增減率為官方公布值">
+        <Panel flat title="上市公司月營收" hint="公司依規定公告的月營收（臺灣證券交易所）；增減率為官方公布值">
           {!series ? <Stack alignItems="center" py={2}><CircularProgress size={20} /></Stack> : companies.map((code) => {
             const s = revenue.find((x) => x.key === `rev:${code}`); const last = s?.points?.[s.points.length - 1]; const meta = last?.[2] || {};
             return (
@@ -110,7 +111,7 @@ export default function MarketDataTab({ api, topic, canManage, industryName = {}
       )}
 
       {!!topic.industries.length && (
-        <Panel title="產業消費（電子發票）" hint="財政部電子發票開立金額（電子發票口徑，不等於營業額），與競品分析共用">
+        <Panel flat title="產業消費（電子發票）" hint="財政部電子發票開立金額（電子發票口徑，不等於營業額），與競品分析共用">
           {!industryRows.length ? <Typography fontSize={13} color="text.hint" sx={{ px: 2, pb: 1.5 }}>所選產業沒有電子發票消費資料，或尚未同步。</Typography> : industryRows.map((r) => {
             const last = r.rows[r.rows.length - 1];
             return (
@@ -125,7 +126,7 @@ export default function MarketDataTab({ api, topic, canManage, industryName = {}
           })}
         </Panel>
       )}
-      {sync?.preview && <Chip size="small" variant="outlined" label="預覽模式：數值為示範資料（非真實數值）" sx={{ alignSelf: 'flex-start' }} />}
+      </Paper>
     </Stack>
   );
 }

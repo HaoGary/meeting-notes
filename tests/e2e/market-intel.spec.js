@@ -41,7 +41,7 @@ test('追蹤主題：建立（產業、地區、品牌、指標建議、上市�
   await page.getByRole('button', { name: '1 年' }).click();
   await expect(page.getByRole('region', { name: '上市公司月營收' }).getByRole('button', { name: /雄獅（2731）/ })).toBeVisible();
   await expect(page.getByRole('region', { name: '產業消費（電子發票）' })).toContainText('旅行');
-  await expect(page.getByText('預覽模式：數值為示範資料（非真實數值）')).toBeVisible();
+  await expect(page.getByText(/情報與指標數值為示範資料/)).toBeVisible();
   // 其他分頁：說明開發階段，不顯示假資料
   await page.getByRole('tab', { name: 'AI 深度研究' }).click();
   await expect(page.getByTestId('mi-next')).toContainText('第 4 階段');
@@ -93,8 +93,8 @@ test('手機版：不爆版、主題與分頁可操作', async ({ page }) => {
   await dlg.getByLabel('品牌及企業').fill('台積電'); await page.keyboard.press('Enter');
   await dlg.getByRole('button', { name: '儲存' }).click();
   await page.getByRole('button', { name: '立即更新' }).click();
-  await expect(page.getByRole('region', { name: '情報列表' }).getByRole('button').first()).toBeVisible();
-  await page.getByRole('region', { name: '情報列表' }).getByRole('button').first().click();
+  await expect(page.getByRole('region', { name: '情報列表' }).getByRole('button', { name: /【示範】/ }).first()).toBeVisible();
+  await page.getByRole('region', { name: '情報列表' }).getByRole('button', { name: /【示範】/ }).first().click();
   await expect(page.getByText('發生什麼').first()).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.getByRole('tab', { name: '產業趨勢' }).click();
@@ -133,7 +133,7 @@ test('情報總覽與產業趨勢：立即更新、核心結論最多 3 則、�
   const list = page.getByRole('region', { name: '情報列表' });
   const first = list.getByRole('button', { name: /【示範】/ }).first();
   await first.click();
-  await expect(list.getByText('事實', { exact: true }).first()).toBeVisible();
+  await expect(list.getByText('發生什麼').first()).toBeVisible();
   await expect(list.getByText('AI 推論').first()).toBeVisible();
   await expect(list.getByRole('link', { name: /示範報導/ }).first()).toHaveAttribute('rel', /noopener/);
   // 篩選：重要性低 → 都是低；未確認標示
@@ -157,8 +157,8 @@ test('情報總覽與產業趨勢：立即更新、核心結論最多 3 則、�
   const heat = page.getByRole('region', { name: '類別熱度' });
   await expect(heat).toBeVisible();
   await expect(heat.getByText(/升溫|持平|新出現|降溫/).first()).toBeVisible();
-  await heat.getByRole('button').first().click();
-  await expect(heat.getByRole('button', { name: /【示範】/ }).first()).toBeVisible();
+  await heat.getByRole('button', { name: /近 4 週/ }).first().click();
+  await expect(heat.getByText(/【示範】/).first()).toBeVisible();
   await expect(heat.getByText('不代表市場需求', { exact: false })).toBeVisible();
   // 會議管理者（只有檢視權限）：看得到共用主題的情報，沒有更新與上限設定
   await page.getByRole('banner').getByText('Gary Chen').click(); await page.getByRole('menuitem', { name: '登出' }).click();

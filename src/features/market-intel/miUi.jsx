@@ -1,10 +1,11 @@
 // 市場情報中心共用版面：區塊、可展開列、核心結論（最多 3 點）
-import { Box, ButtonBase, CircularProgress, Collapse, Stack, Typography } from '@mui/material';
+import { Box, ButtonBase, Chip, CircularProgress, Collapse, Stack, Typography } from '@mui/material';
 import KeyboardArrowDown from '@mui/icons-material/KeyboardArrowDown';
 
 export const tone = (v) => (v == null ? 'text.secondary' : v > 0 ? 'success.main' : v < 0 ? 'error.main' : 'text.secondary');
-export const Panel = ({ title, hint, children, action }) => (
-  <Box component="section" aria-label={title} sx={{ bgcolor: 'background.paper', borderRadius: 1.5, border: 1, borderColor: 'divider', overflow: 'hidden' }}>
+// flat：放在同一張卡片內的區段（上方以線分隔，不再另加外框）
+export const Panel = ({ title, hint, children, action, flat }) => (
+  <Box component="section" aria-label={title} sx={flat ? { borderTop: 1, borderColor: 'divider' } : { bgcolor: 'background.paper', borderRadius: 1.5, border: 1, borderColor: 'divider', overflow: 'hidden' }}>
     <Stack direction="row" alignItems="center" gap={1} sx={{ px: 2, pt: 1.75, pb: hint ? 0.25 : 1 }}>
       <Typography fontWeight={650} fontSize={15} flex={1}>{title}</Typography>{action}
     </Stack>
@@ -44,3 +45,9 @@ export function Conclusions({ loading, items = [], empty, note }) {
     </Box>
   );
 }
+
+// 統一的小標籤：與系統狀態標籤（StatusChip）同樣的填色樣式，只用顏色區分
+const TAG_TONE = { default: ['#eceef1', '#5b6170'], warning: ['#fef3c7', '#92400e'], success: ['#d1fae5', '#065f46'], error: ['#fee2e2', '#991b1b'] };
+export const Tag = ({ tone = 'default', children }) => (
+  <Chip size="small" label={children} sx={{ bgcolor: TAG_TONE[tone][0], color: TAG_TONE[tone][1], fontWeight: 600, height: 22, fontSize: 12 }} />
+);

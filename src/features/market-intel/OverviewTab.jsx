@@ -3,40 +3,48 @@
 // - 篩選：期間、地區、重要性、類別；列表只顯示標題與重點，點選展開事實、推論與來源
 // - 事實摘自來源；「AI 推論」另外標示；單一來源標示「未確認」
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Box, Button, ButtonBase, Chip, CircularProgress, Collapse, Link, MenuItem, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import { Alert, Box, Button, ButtonBase, CircularProgress, Collapse, Link, MenuItem, Paper, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import KeyboardArrowDown from '@mui/icons-material/KeyboardArrowDown';
 import VisibilityOffOutlined from '@mui/icons-material/VisibilityOffOutlined';
 import ArticleOutlined from '@mui/icons-material/ArticleOutlined';
 import { Empty } from '../competitor/common';
 import CollectBar from './CollectBar';
-import { Conclusions } from './miUi';
-import { CATEGORIES, CATEGORY_LABEL, ITEM_DAYS, LEVELS, LEVEL_LABEL, REGION_LABEL, STANCE_LABEL, topItems } from './intel';
+import { Conclusions, Tag } from './miUi';
+import { CATEGORIES, CATEGORY_LABEL, ITEM_DAYS, LEVELS, LEVEL_LABEL, REGION_LABEL, topItems } from './intel';
 import { useToast } from '../../components/common/ui';
 
-const LEVEL_COLOR = { high: 'error.main', medium: 'warning.main', low: 'text.disabled' };
-const STANCE_COLOR = { opportunity: 'success.dark', risk: 'error.dark', mixed: 'warning.dark', neutral: 'text.hint' };
+const LEVEL_COLOR = { high: 'error.main', medium: 'warning.main', low: 'grey.400' };
+const fmtDay = (d) => (d ? `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}` : '');
 
-const Section = ({ label, tag, children }) => (children ? (
+const Section = ({ label, ai, children }) => (children ? (
   <Box>
     <Typography fontSize={12} fontWeight={650} color="text.secondary" mb={0.25}>
-      {label}{tag && <Typography component="span" fontSize={11} color="text.hint" fontWeight={500} ml={0.75}>{tag}</Typography>}
+      {label}{ai && <Typography component="span" fontSize={11} color="text.hint" fontWeight={500} ml={0.75}>AI 推論</Typography>}
     </Typography>
-    <Typography fontSize={13.5} lineHeight={1.65}>{children}</Typography>
+    <Typography component="div" fontSize={13.5} lineHeight={1.65}>{children}</Typography>
   </Box>
 ) : null);
 
-export function ItemRow({ item, open, onToggle, canManage, onHide }) {
+// 一則情報：標題＋日期；第二行標籤（類別、地區、未確認、機會／風險）；展開後左邊事實與來源、右邊 AI 推論
+export function ItemRow({ item, open, onToggle, canManage, onHide, showRegion }) {
   const id = `mi-item-${item.id}`;
+  const impact = [item.why, item.impact].filter(Boolean).join('');
+  const oppRisk = [item.opportunity && `機會：${item.opportunity}`, item.risk && `風險：${item.risk}`].filter(Boolean);
   return (
     <Box sx={{ borderTop: 1, borderColor: 'divider' }}>
       <ButtonBase onClick={onToggle} aria-expanded={open} aria-controls={`${id}-detail`} sx={{ width: '100%', textAlign: 'left', px: 2, py: 1.25, display: 'flex', gap: 1.25, alignItems: 'flex-start', '&:hover': { bgcolor: 'action.hover' } }}>
         <Box aria-label={`重要性${LEVEL_LABEL[item.importance]}`} role="img" sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: LEVEL_COLOR[item.importance], mt: 0.9, flexShrink: 0 }} />
         <Box flex={1} minWidth={0}>
-          <Typography fontSize={14} fontWeight={600} lineHeight={1.5}>{item.title}</Typography>
-          <Stack direction="row" alignItems="center" gap={0.75} flexWrap="wrap" mt={0.25}>
-            <Typography fontSize={12} color="text.hint">{CATEGORY_LABEL[item.category]}・{REGION_LABEL[item.region] || item.region}・{item.lastSeen || '日期不明'}・{item.sources.length} 個來源</Typography>
-            {!item.confirmed && <Chip label="未確認" size="small" variant="outlined" color="warning" sx={{ height: 18, fontSize: 11 }} />}
-            {item.stance !== 'neutral' && <Typography fontSize={12} fontWeight={600} sx={{ color: STANCE_COLOR[item.stance] }}>{STANCE_LABEL[item.stance]}</Typography>}
+          <Stack direction="row" alignItems="baseline" gap={1}>
+            <Typography fontSize={14} fontWeight={600} lineHeight={1.5} flex={1} minWidth={0}>{item.title}</Typography>
+            <Typography fontSize={12} color="text.hint" noWrap sx={{ fontVariantNumeric: 'tabular-nums' }}>{fmtDay(item.lastSeen)}</Typography>
+          </Stack>
+          <Stack direction="row" gap={0.5} flexWrap="wrap" mt={0.5}>
+            <Tag>{CATEGORY_LABEL[item.category]}</Tag>
+            {showRegion && <Tag>{REGION_LABEL[item.region] || item.region}</Tag>}
+            {!item.confirmed && <Tag tone="warning">未確認</Tag>}
+            {item.stance === 'opportunity' && <Tag tone="success">機會</Tag>}
+            {item.stance === 'risk' && <Tag tone="error">風險</Tag>}
           </Stack>
         </Box>
         <KeyboardArrowDown fontSize="small" sx={{ color: 'text.hint', mt: 0.25, transition: 'transform .2s', transform: open ? 'rotate(180deg)' : 'none' }} />
@@ -44,10 +52,11 @@ export function ItemRow({ item, open, onToggle, canManage, onHide }) {
       <Collapse in={open} unmountOnExit id={`${id}-detail`}>
         <Box sx={{ px: 2, pl: { xs: 2, sm: 4.25 }, pb: 2, display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' } }}>
           <Stack gap={1.25}>
-            <Section label="發生什麼" tag="事實">{item.fact}</Section>
-            {item.gap && <Section label="未確認" tag="資料不足之處">{item.gap}</Section>}
-            <Box>
-              <Typography fontSize={12} fontWeight={650} color="text.secondary" mb={0.25}>來源</Typography>
+            <Section label="發生什麼">
+              {item.fact}
+              {item.gap && <Typography fontSize={12} color="warning.dark" mt={0.5}>{item.gap}</Typography>}
+            </Section>
+            <Section label={`來源（${item.sources.length}）`}>
               <Stack component="ul" gap={0.5} sx={{ m: 0, pl: 2 }}>
                 {item.sources.map((s) => (
                   <Typography component="li" key={s.url} fontSize={12.5} lineHeight={1.5}>
@@ -56,14 +65,12 @@ export function ItemRow({ item, open, onToggle, canManage, onHide }) {
                   </Typography>
                 ))}
               </Stack>
-            </Box>
+            </Section>
           </Stack>
           <Stack gap={1.25}>
-            <Section label="為什麼重要" tag="AI 推論">{item.why}</Section>
-            <Section label="可能影響" tag="AI 推論">{item.impact}</Section>
-            <Section label="機會" tag="AI 推論">{item.opportunity}</Section>
-            <Section label="風險" tag="AI 推論">{item.risk}</Section>
-            <Section label="建議行動" tag="AI 推論">{item.action}</Section>
+            <Section label="影響" ai>{impact}</Section>
+            <Section label="機會與風險" ai>{oppRisk.length ? oppRisk.map((x) => <Box key={x}>{x}</Box>) : null}</Section>
+            <Section label="建議行動" ai>{item.action}</Section>
             {canManage && <Box><Button size="small" color="inherit" startIcon={<VisibilityOffOutlined fontSize="small" />} onClick={() => onHide(item)} sx={{ color: 'text.secondary' }}>{item.hidden ? '恢復顯示' : '標為不相關'}</Button></Box>}
           </Stack>
         </Box>
@@ -86,6 +93,7 @@ export default function OverviewTab({ api, topic, canManage }) {
     api.intel.items(topic.id, { days: 30 }).then((l) => setTop(topItems(l))).catch(() => setTop([]));
   }, [api, topic.id, days, f]);
   useEffect(() => { setItems(null); setOpen({}); load(); }, [load]);
+  const multi = topic.regions.length > 1;
   const hide = async (item) => { try { await api.intel.hideItem(item.id, !item.hidden); toast(item.hidden ? '已恢復顯示' : '已標為不相關，不再顯示'); load(); } catch (e) { toast(e.message, 'error'); } };
   const sel = (k, label, options) => (
     <TextField select size="small" label={label} value={f[k]} onChange={(e) => setF((x) => ({ ...x, [k]: e.target.value }))}
@@ -96,22 +104,24 @@ export default function OverviewTab({ api, topic, canManage }) {
   return (
     <Stack gap={2}>
       {!!top?.length && <Conclusions items={top.map((i) => ({ key: i.id, node: <><b>{i.title}</b>{i.why ? `：${i.why}` : ''}{!i.confirmed && <Typography component="span" fontSize={12} color="warning.dark">（未確認）</Typography>}</> }))} />}
-      <CollectBar api={api} topic={topic} onDone={load}>
-        <ToggleButtonGroup exclusive size="small" value={days} onChange={(_, x) => x && setDays(x)} aria-label="期間">
-          {ITEM_DAYS.map(([v, l]) => <ToggleButton key={v} value={v} sx={{ px: 1.25, py: 0.25, fontSize: 13 }}>{l}</ToggleButton>)}
-        </ToggleButtonGroup>
-        <Box sx={{ display: { xs: 'grid', sm: 'flex' }, gridTemplateColumns: `repeat(${topic.regions.length > 1 ? 3 : 2}, 1fr)`, gap: 1, width: { xs: '100%', sm: 'auto' } }}>
-          {topic.regions.length > 1 && sel('region', '地區', topic.regions.map((r) => [r, REGION_LABEL[r] || r]))}
-          {sel('importance', '重要性', LEVELS)}
-          {sel('category', '類別', CATEGORIES)}
-        </Box>
-      </CollectBar>
       {err && <Alert severity="error">{err}</Alert>}
-      <Box component="section" aria-label="情報列表" sx={{ bgcolor: 'background.paper', borderRadius: 1.5, border: 1, borderColor: 'divider', overflow: 'hidden', '& > div:first-of-type': { borderTop: 0 } }}>
-        {!items ? <Stack alignItems="center" py={3}><CircularProgress size={20} /></Stack> : !items.length ? (
-          <Empty icon={ArticleOutlined} title={Object.values(f).some(Boolean) ? '沒有符合條件的情報' : '這段期間沒有情報'} />
-        ) : items.map((i) => <ItemRow key={i.id} item={i} open={!!open[i.id]} onToggle={() => setOpen((o) => ({ ...o, [i.id]: !o[i.id] }))} canManage={canManage} onHide={hide} />)}
-      </Box>
+      <Paper variant="outlined" component="section" aria-label="情報列表" sx={{ borderRadius: 1.5, overflow: 'hidden' }}>
+        <Box sx={{ px: 2, py: 1.25 }}>
+          <CollectBar api={api} topic={topic} onDone={load}>
+            <ToggleButtonGroup exclusive size="small" value={days} onChange={(_, x) => x && setDays(x)} aria-label="期間">
+              {ITEM_DAYS.map(([v, l]) => <ToggleButton key={v} value={v} sx={{ px: 1.25, py: 0.25, fontSize: 13 }}>{l}</ToggleButton>)}
+            </ToggleButtonGroup>
+            <Box sx={{ display: { xs: 'grid', sm: 'flex' }, gridTemplateColumns: `repeat(${multi ? 3 : 2}, 1fr)`, gap: 1, width: { xs: '100%', sm: 'auto' } }}>
+              {multi && sel('region', '地區', topic.regions.map((r) => [r, REGION_LABEL[r] || r]))}
+              {sel('importance', '重要性', LEVELS)}
+              {sel('category', '類別', CATEGORIES)}
+            </Box>
+          </CollectBar>
+        </Box>
+        {!items ? <Stack alignItems="center" py={3} sx={{ borderTop: 1, borderColor: 'divider' }}><CircularProgress size={20} /></Stack> : !items.length ? (
+          <Box sx={{ borderTop: 1, borderColor: 'divider' }}><Empty icon={ArticleOutlined} title={Object.values(f).some(Boolean) ? '沒有符合條件的情報' : '這段期間沒有情報'} /></Box>
+        ) : items.map((i) => <ItemRow key={i.id} item={i} showRegion={multi} open={!!open[i.id]} onToggle={() => setOpen((o) => ({ ...o, [i.id]: !o[i.id] }))} canManage={canManage} onHide={hide} />)}
+      </Paper>
     </Stack>
   );
 }
