@@ -68,10 +68,18 @@ Deno.serve(async (req) => {
     const { error: permErr } = await user.rpc(market ? 'mi_sync_status' : 'ca_config');
     if (permErr) return json(permErr.code === 'PT401' ? 401 : 403, { error: { message: permErr.message, code: permErr.hint || 'FORBIDDEN' } });
 
-    const { count: queued } = await admin.from(queue).select('id', { count: 'exact', head: true }).eq('status', 'queued');
+    // 市場情報：新聞收集（mi_runs）與指標同步（mk_sync_runs 的 fx_commodity、twse_revenue）都算
+    const count = async (table: string, status: string, fresh?: string) => {
+      let q = admin.from(table).select('id', { count: 'exact', head: true }).eq('status', status);
+      if (table === 'mk_sync_runs') q = q.in('dataset', ['fx_commodity', 'twse_revenue']);
+      if (fresh) q = q.gte('heartbeat_at', fresh);
+      return (await q).count || 0;
+    };
+    const tables = market ? ['mi_runs', 'mk_sync_runs'] : [queue];
+    let queued = 0; for (const t of tables) queued += await count(t, 'queued');
     if (!queued) return json(200, { started: false, reason: 'no_jobs' });
     const fresh = new Date(Date.now() - RUNNING_FRESH_MS).toISOString();
-    const { count: running } = await admin.from(queue).select('id', { count: 'exact', head: true }).eq('status', 'running').gte('heartbeat_at', fresh);
+    let running = 0; for (const t of tables) running += await count(t, 'running', fresh);
     if (running) return json(200, { started: false, reason: 'worker_running' });
 
     const { data: last } = await admin.from('app_settings').select('value').eq('key', 'ca_dispatch').maybeSingle();

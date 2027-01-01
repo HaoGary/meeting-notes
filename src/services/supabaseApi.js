@@ -437,7 +437,7 @@ export function createApi(_getToken, { onUnauthorized, onSignedOut } = {}) {
       companies: (q, codes = null) => rpc('mi_company_search', { p_q: q || null, p_codes: codes }),
       industryOptions: () => rpc('mk_industry_list'),
       syncStatus: () => rpc('mi_sync_status'),
-      requestSync: () => rpc('mi_request_sync'),
+      requestSync: async () => { const r = await rpc('mi_request_sync'); await sb.functions.invoke('competitor-dispatch', { body: { source: 'market' } }).catch(() => {}); return r; },
       // 第 2 階段：新聞情報（migration 20270117090000_market_intel_news.sql）
       items: (topicId, { days = 30, region = null, importance = null, category = null, hidden = false } = {}) => miRpc('mi_items_list', { p_topic: topicId, p_days: days, p_region: region || null, p_importance: importance || null, p_category: category || null, p_hidden: hidden }),
       trends: (topicId, weeks = 26) => miRpc('mi_trends', { p_topic: topicId, p_weeks: weeks }),

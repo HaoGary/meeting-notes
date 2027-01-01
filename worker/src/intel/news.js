@@ -218,7 +218,7 @@ export function applyAnalysis(out, spec, { topic, model }) {
     const src = arts.map((a) => `${a.title} ${a.snippet}`).join(' ');
     const f = scrubFact(clip(g.fact, 120), src);
     const title = clip(g.title, 60); if (!title || !f.text) { arts.forEach((a) => used.delete(a.id)); continue; }
-    const gaps = [clip(g.gap, 60), s.domains < 2 && !s.official && !/單一/.test(g.gap || '') ? '目前只有單一來源報導' : '', f.removed ? '部分數字未能在來源中確認，已移除' : ''].filter(Boolean);
+    const gaps = [clip(g.gap, 60).replace(/[。；;，,\s]+$/, ''), s.domains < 2 && !s.official && !/單一/.test(g.gap || '') ? '目前只有單一來源報導' : '', f.removed ? '部分數字未能在來源中確認，已移除' : ''].filter(Boolean);
     newItems.push({ articleIds: arts.map((a) => a.id), row: {
       topic_id: topic.id, title, category: CATEGORIES[g.category] ? g.category : 'competitor', region: topic.regions.includes(g.region) ? g.region : topic.regions[0] || 'TW',
       fact: f.text, why: scrubInference(clip(g.why, 80)), impact: scrubInference(clip(g.impact, 80)), opportunity: scrubInference(clip(g.opportunity, 60)), risk: scrubInference(clip(g.risk, 60)),
