@@ -1,4 +1,4 @@
-// AI 使用歷程：圖轉向量、AI 圖像工作室、競品分析的使用紀錄與扣點
+// AI 使用歷程：圖轉向量、AI 圖像工作室、競品分析、AI 市場情報的使用紀錄與扣點
 // - 有「檢視 AI 使用歷程」者：看所有人、依使用者查詢、每人用量彙總、美金成本
 // - 其他有 AI 工具權限的人：只看自己的紀錄與扣點
 import { useEffect, useMemo, useState } from 'react';
@@ -17,7 +17,7 @@ import { fmtTwd, TOOL_LABEL } from '../../features/wallet/wallet';
 import { fmtTpeFull, fmtTpeShort } from '../../utils/format';
 
 const STATUS = { completed: ['完成', 'success'], failed: ['失敗', 'error'], error: ['錯誤', 'error'], nsfw: ['內容不符規範', 'warning'], canceled: ['已取消', 'default'], in_progress: ['處理中', 'info'], queued: ['排隊中', 'info'] };
-const TOOLS = [['', '全部'], ['image_studio', 'AI 圖像工作室'], ['vectorize', '圖轉向量'], ['competitor', '競品分析']];
+const TOOLS = [['', '全部'], ['image_studio', 'AI 圖像工作室'], ['vectorize', '圖轉向量'], ['competitor', '競品分析'], ['market_intel', 'AI 市場情報']];
 const RANGES = [['month', '本月'], ['last-month', '上個月'], ['7d', '近 7 天'], ['30d', '近 30 天'], ['all', '全部期間'], ['custom', '自訂期間']];
 const tpe = (t = Date.now()) => new Date(t + 8 * 3600e3).toISOString().slice(0, 10);
 function rangeOf(key, custom) {
@@ -34,7 +34,7 @@ const when = fmtTpeShort;
 // 表格欄位名稱帶單位（例如「扣點（NT$）」），數值不重複單位
 const usdNum = (n) => Number(n || 0).toFixed(4).replace(/(\.\d{2}\d*?)0+$/, '$1');
 const twdNum = (n) => Number(n || 0).toLocaleString('zh-TW', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const qtyText = (r) => (r.tool === 'image_studio' && r.item !== '圖片辨識' ? `${r.qty} 張` : r.tool === 'competitor' && r.tokens != null ? `${r.tokens.toLocaleString()} tokens` : `${r.qty} 次`);
+const qtyText = (r) => (r.tool === 'image_studio' && r.item !== '圖片辨識' ? `${r.qty} 張` : (r.tool === 'competitor' || r.tool === 'market_intel') && r.tokens != null ? `${r.tokens.toLocaleString()} tokens` : `${r.qty} 次`);
 
 function Stat({ label, value, hint }) {
   return (
@@ -105,7 +105,7 @@ export default function AiUsagePage({ api, users = [] }) {
   return (
     <Box sx={{ flex: 1, overflow: 'auto' }}>
       <PageHeader crumbs={[{ label: 'AI工具' }, { label: 'AI 使用歷程' }]} title="AI 使用歷程"
-        subtitle={all ? '所有人的 AI 工具使用紀錄與扣點，可依使用者、工具與期間查詢。競品分析依專案建立者歸屬。' : '你的 AI 工具使用紀錄與扣點。'} />
+        subtitle={all ? '所有人的 AI 工具使用紀錄與扣點，可依使用者、工具與期間查詢。競品分析依專案建立者歸屬；AI 市場情報的排程更新歸主題建立者。' : '你的 AI 工具使用紀錄與扣點。'} />
       <Stack gap={2} sx={{ px: { xs: 1.5, sm: 2, md: 3 }, pb: 12 }}>
         {error && <Alert severity="error">{error}</Alert>}
         <Stack direction="row" flexWrap="wrap" gap={1.5} data-testid="usage-stats">
@@ -124,6 +124,7 @@ export default function AiUsagePage({ api, users = [] }) {
                   {!isMobile && <TableCell sx={tableHeadCellSx} align="right">圖像工作室</TableCell>}
                   {!isMobile && <TableCell sx={tableHeadCellSx} align="right">圖轉向量</TableCell>}
                   {!isMobile && <TableCell sx={tableHeadCellSx} align="right">競品分析</TableCell>}
+                  {!isMobile && <TableCell sx={tableHeadCellSx} align="right">市場情報</TableCell>}
                   <TableCell sx={tableHeadCellSx} align="right">扣點（NT$）</TableCell>
                   {!isMobile && <TableCell sx={tableHeadCellSx} align="right">美金成本（US$）</TableCell>}
                 </TableRow></TableHead>
@@ -138,6 +139,7 @@ export default function AiUsagePage({ api, users = [] }) {
                         {!isMobile && <TableCell align="right">{s.image_studio}</TableCell>}
                         {!isMobile && <TableCell align="right">{s.vectorize}</TableCell>}
                         {!isMobile && <TableCell align="right">{s.competitor}</TableCell>}
+                        {!isMobile && <TableCell align="right">{s.market_intel ?? 0}</TableCell>}
                         <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>{twdNum(s.twd)}</TableCell>
                         {!isMobile && <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', color: 'text.secondary' }}>{usdNum(s.usd)}</TableCell>}
                       </TableRow>

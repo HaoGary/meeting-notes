@@ -113,7 +113,7 @@ export function createIntelApi({ getDb, persist, me, delay, ApiError, can, userN
       const u = await guard('market.manage'); await delay(300); const t = topicOf(u, topicId); const s = store();
       const fresh = demoItems(t, s.items.some((i) => i.topicId === topicId));
       s.items.push(...fresh);
-      s.collect.push({ id: `mr${Date.now()}`, topicId, status: 'done', trigger: 'manual', searches: 6, found: fresh.length * 2, newArticles: fresh.length * 2, analyzed: fresh.length * 2, itemsNew: fresh.length, itemsUpdated: 0,
+      s.collect.push({ id: `mr${Date.now()}`, topicId, status: 'done', trigger: 'manual', requestedBy: u.id, model: 'gpt-6.1-terra', costUsd: 0, searches: 6, found: fresh.length * 2, newArticles: fresh.length * 2, analyzed: fresh.length * 2, itemsNew: fresh.length, itemsUpdated: 0,
         note: '預覽模式：示範情報（非真實新聞）', createdAt: Date.now(), finishedAt: Date.now(), historyFrom: Date.now() - 20 * 7 * DAY });
       persist(); return { id: 'preview', preview: true };
     },

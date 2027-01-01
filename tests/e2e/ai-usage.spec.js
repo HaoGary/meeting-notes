@@ -72,3 +72,33 @@ test('沒有 AI 工具權限：選單沒有入口，直接開網址顯示無權�
   await page.goto('./#ai-usage');
   await expect(page.getByText(/沒有.*權限|無權限/).first()).toBeVisible();
 });
+
+test('AI 市場情報：新聞收集（手動／排程）與深度研究記錄在使用歷程，不扣點', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page);
+  await seed(page);
+  await page.evaluate((k) => {
+    const db = JSON.parse(localStorage.getItem(k)); const now = Date.now();
+    db.intel = db.intel || { topics: [], runs: [] };
+    db.intel.topics = [...(db.intel.topics || []), { id: 'tp1', name: '旅遊業', owner: 'u1', shared: false, sources: ['news'], regions: ['TW'], industries: [], brands: [], products: [], keywords: [], excludes: [], indicators: [], companies: [], active: true }];
+    db.intel.items = db.intel.items || []; db.intel.settings = db.intel.settings || { dailySearchCap: 40, monthlyCostCap: 15, retentionDays: 180 };
+    db.intel.collect = [{ id: 'mr1', topicId: 'tp1', status: 'done', trigger: 'manual', requestedBy: 'u2', model: 'gpt-6.1-terra', costUsd: 0.08, createdAt: now - 50e3 },
+      { id: 'mr2', topicId: 'tp1', status: 'done', trigger: 'schedule', model: 'gpt-6.1-terra', costUsd: 0.03, createdAt: now - 40e3 },
+      { id: 'mr3', topicId: 'tp1', status: 'skipped', trigger: 'schedule', costUsd: 0, createdAt: now - 30e3 }];
+    db.intel.research = { cap: 20, items: [{ id: 'rs1', topicId: 'tp1', question: '台灣出境旅遊 2027 年的需求變化與主要旅行社的價格策略', status: 'done', agent: 'deep-research-preview-04-2026', requestedById: 'u1', costUsd: 1.2, createdAt: now - 20e3, startedAt: now - 20e3, sources: [] }] };
+    localStorage.setItem(k, JSON.stringify(db));
+  }, DB_KEY);
+  await page.reload();
+  await page.locator('[aria-label="主選單"]').getByText('AI 使用歷程').click();
+  await page.getByRole('combobox', { name: '工具篩選' }).click(); await page.getByRole('option', { name: 'AI 市場情報' }).click();
+  await expect(rows(page)).toHaveCount(3); // 「未執行」的排程不列入
+  await expect(rows(page).filter({ hasText: '深度研究' })).toContainText('Gary Chen');
+  await expect(rows(page).filter({ hasText: '旅遊業・新聞收集（排程）' })).toContainText('Gary Chen'); // 排程歸主題建立者
+  await expect(rows(page).filter({ hasText: /旅遊業・新聞收集$|旅遊業・新聞收集[^（]/ })).toContainText('林怡君');
+  await expect(page.getByTestId('usage-stats')).toContainText('1.31'); // 0.08 + 0.03 + 1.2
+  await page.getByRole('button', { name: '清除條件' }).click();
+  const sum = page.getByRole('table', { name: '每人用量' });
+  await expect(sum.getByRole('columnheader', { name: '市場情報' })).toBeVisible();
+  await expect(sum.getByRole('row', { name: /林怡君/ })).toContainText('1');
+  errors.assertNone();
+});
