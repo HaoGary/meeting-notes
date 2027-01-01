@@ -25,12 +25,15 @@ export const average = (points) => { const v = (points || []).map((x) => Number(
 
 // 核心結論（最多 3 點）：期間變化幅度最大的指標；只用實際數值，不做預測
 // 無商用授權的資料來源（FinMind 免費方案為非商業授權）：舊資料保留在資料庫，畫面不顯示，標示 paused
-// 美元以外的匯率改用關務署每旬報關匯率後（點的 extra.src = 'customs'）：同一指標只顯示報關匯率的點，不混入 FinMind 舊資料
+// FinMind 暫停後改用的授權來源（點的 extra.src 標記）：同一指標只顯示新來源的點，不混入 FinMind 舊資料
+//   customs：關務署每旬報關匯率（美元以外的匯率）；eia：美國能源資訊署原油現貨價（經 FRED）
 const UNLICENSED = /^FinMind/;
 export const CUSTOMS_SOURCE = '關務署 每旬報關匯率';
-const isCustoms = (p) => p?.[2]?.src === 'customs';
+export const OIL_SOURCE = '美國能源資訊署 EIA（經 FRED）';
+const SRC = { customs: CUSTOMS_SOURCE, eia: OIL_SOURCE };
 export const licensedSeries = (list) => (list || []).map((s) => {
-  if (s?.points?.some(isCustoms)) return { ...s, source: CUSTOMS_SOURCE, points: s.points.filter(isCustoms) };
+  const src = s?.points?.map((p) => p?.[2]?.src).find((x) => SRC[x]);
+  if (src) return { ...s, source: SRC[src], points: s.points.filter((p) => p?.[2]?.src === src) };
   return UNLICENSED.test(s?.source || '') ? { ...s, points: [], paused: true } : s;
 });
 export function topMoves(series, indicators, limit = 3) {

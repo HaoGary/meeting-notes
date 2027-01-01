@@ -98,5 +98,9 @@ describe('licensedSeries：無商用授權來源（FinMind）的舊資料隱藏'
     expect([jpy.source, jpy.paused, jpy.points.map((p) => p[0])]).toEqual(['關務署 每旬報關匯率', undefined, ['2026-12-11', '2026-12-21']]);
     expect(usd.points.length).toBe(1);
   });
+  it('原油改用 EIA：只保留 EIA 的點，來源改為 EIA', () => {
+    const [oil] = licensedSeries([{ key: 'oil:Brent', source: 'FinMind CrudeOilPrices', points: [['2026-12-28', 70], ['2026-12-30', 62.5, { src: 'eia' }]] }]);
+    expect([oil.source, oil.paused, oil.points.length]).toEqual(['美國能源資訊署 EIA（經 FRED）', undefined, 1]);
+  });
 
 });

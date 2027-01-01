@@ -1,7 +1,8 @@
 // 市場情報中心 › 市場數據：指標時間序列同步（寫入 mi_series，見 migration 20270116100000_market_intel.sql）
 //   fx_commodity  FinMind：臺灣銀行即期賣出匯率、布蘭特／西德州原油現貨價、黃金（每日取最後一筆）
 //                 FinMind 暫停時：美元用中央銀行「銀行間市場新臺幣對美元收盤匯率」（政府資料開放授權，data.gov.tw 7232，每日）
-//                 其他幣別用關務署「每旬報關匯率」（政府資料開放授權，data.gov.tw 6708，每 10 天，見 ./customs.js）；原油、黃金暫停
+//                 其他幣別用關務署「每旬報關匯率」（政府資料開放授權，data.gov.tw 6708，每 10 天，見 ./customs.js）
+//                 原油用美國能源資訊署 EIA 現貨價（經 FRED CSV，公有領域，見 ./oil.js）；黃金暫停
 //   twse_revenue  臺灣證券交易所 OpenAPI：上市公司每月營業收入（千元）與產業合計
 // 規則：
 //   * 只寫入官方提供的數值，不推估、不補值；無效值（例如 -99）略過。
@@ -10,6 +11,7 @@
 //   * FinMind 預設暫停（授權），FINMIND_ENABLED=1 才同步；上市公司月營收（TWSE OpenAPI）不受影響。
 import { getJson } from '../market.js';
 import { syncCustoms } from './customs.js';
+import { syncOil } from './oil.js';
 
 export const FINMIND_API = 'https://api.finmindtrade.com/api/v4/data';
 // 中央銀行 WebAPI：回傳 2008 年起全部日資料 [{ 日期: 'YYYYMMDD', NTD_USD: '32.443' }]
@@ -72,7 +74,7 @@ async function syncCbcUsd({ db, deps, today }) {
 }
 
 // FinMind 免費方案為非商業授權（官方：公司的任何使用都需 Sponsor Pro），預設暫停；取得商用授權後設定環境變數 FINMIND_ENABLED=1
-export const FINMIND_PAUSED = '美元使用中央銀行每日收盤匯率；其他幣別使用關務署每旬報關匯率（每 10 天一筆）；原油、黃金暫停同步（FinMind 免費方案不含商用授權），暫停前的資料不顯示';
+export const FINMIND_PAUSED = '美元使用中央銀行每日收盤匯率；其他幣別使用關務署每旬報關匯率（每 10 天一筆）；原油使用美國能源資訊署 EIA 現貨價；黃金暫停同步（FinMind 免費方案不含商用授權），暫停前的資料不顯示';
 export async function syncFxCommodity({ db, deps, now = new Date() }) {
   const today = day(now);
   if (!deps.enabled) {
@@ -84,6 +86,8 @@ export async function syncFxCommodity({ db, deps, now = new Date() }) {
       rows += c.rows; Object.assign(detail, { customs: { period: c.period, currencies: c.currencies, history: c.history } });
       if (c.historyError) warn.push(`關務署歷史匯率未補齊：${c.historyError}`);
     } catch (e) { warn.push(`關務署報關匯率同步失敗：${e.message}`); }
+    const o = await syncOil({ db, deps, today });
+    rows += o.rows; Object.assign(detail, o.detail); if (o.errors.length) warn.push(`原油同步失敗：${o.errors.join('、')}`);
     return { rows, latest: today, warning: warn.join('；').slice(0, 300), detail };
   }
   const startOf = async (key, kind) => { const l = await db.seriesLatest(key); return l ? addDays(l, 1) : addDays(today, -BACKFILL_DAYS[kind]); };

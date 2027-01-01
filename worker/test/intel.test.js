@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CBC_USD_API, FX, OIL, cbcUsdRows, fxRows, goldRows, oilRows, revenueRows, syncFxCommodity, syncTwseRevenue } from '../src/intel/series.js';
+import { fredCsvUrl, parseFredCsv } from '../src/intel/oil.js';
 import { CUSTOMS_CURRENT_URL, CUSTOMS_HISTORY_URL, parseCurrent, parseHistory } from '../src/intel/customs.js';
 
 const json = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
@@ -99,6 +100,7 @@ test('runMarketSync：FinMind 暫停時 fx_commodity 完成並附警示；月營
 const CUR = { start: '20270101', end: '20270110', items: [{ code: 'JPY', buyValue: '0.2010', sellValue: '0.2090' }, { code: 'KRW', buyValue: '0.0216', sellValue: '0.0236' },
   { code: 'USD', buyValue: '32.41', sellValue: '32.51' }, { code: 'ZAR', buyValue: '1.7', sellValue: '1.8' }, { code: 'EUR', buyValue: '-', sellValue: '' }] };
 const HIST = ['JPY1151130002010000020900', 'KRW1151130000216000002360', 'JPY1121210099999999999999', 'JPY1151230002020000021000', '', 'USD1151210032400003250000'].join('\r\n');
+const BRENT = 'observation_date,DCOILBRENTEU\r\n2023-12-29,77.6\r\n2026-12-29,.\r\n2026-12-30,62.5\r\n2026-12-31,63.0\r\n';
 const txtRes = (text, status = 200) => ({ ok: status < 400, status, text: async () => text });
 function fxDb() {
   const db = memDb();
@@ -127,6 +129,7 @@ test('FinMind 暫停：美元從中央銀行、其他幣別從關務署（資料
     if (u === CBC_USD_API) return json([{ 日期: '20261231', NTD_USD: '32.6' }]);
     if (u === CUSTOMS_CURRENT_URL) return txtRes(JSON.stringify(CUR));
     if (u === CUSTOMS_HISTORY_URL) return txtRes(HIST);
+    if (u.startsWith('https://fred.stlouisfed.org/')) return txtRes(u.includes('BRENT') ? BRENT : 'observation_date,DCOILWTICO\n2026-12-30,60.1\n');
     throw new Error(`unexpected ${u}`);
   };
   const db = fxDb();
@@ -136,8 +139,21 @@ test('FinMind 暫停：美元從中央銀行、其他幣別從關務署（資料
   assert.equal(db.rows.get('fx:USD|2026-12-31').value, 32.6);
   assert.equal(db.rows.get('fx:JPY|2027-01-01').value, 0.209); // 同日期 FinMind 舊資料被覆蓋
   assert.equal(db.rows.get('fx:KRW|2026-11-21').source, '關務署 每旬報關匯率');
-  assert.equal(r.rows, 1 + 2 + 3); assert.deepEqual(r.detail.customs, { period: '2027-01-01', currencies: ['JPY', 'KRW'], history: 3 });
-  assert.match(r.warning, /關務署每旬報關匯率/); assert.match(r.warning, /原油、黃金暫停/);
+  assert.equal(r.rows, 1 + 2 + 3 + 2 + 1); assert.deepEqual(r.detail.customs, { period: '2027-01-01', currencies: ['JPY', 'KRW'], history: 3 });
+  assert.ok(urls.includes(fredCsvUrl('DCOILBRENTEU', '2024-01-03'))); // 第一次回補 3 年
+  assert.equal(db.rows.get('oil:Brent|2026-12-30').value, 62.5); assert.equal(db.rows.get('oil:Brent|2026-12-30').extra.src, 'eia');
+  // 第二次：從 EIA 最新日期隔天開始
+  urls.length = 0;
+  await syncFxCommodity({ db, deps: { fetchImpl, sleep: async () => {} }, now: new Date('2027-01-02T08:00:00Z') });
+  assert.ok(urls.includes(fredCsvUrl('DCOILBRENTEU', '2027-01-01')));
+  assert.match(r.warning, /關務署每旬報關匯率/); assert.match(r.warning, /原油使用美國能源資訊署/); assert.match(r.warning, /黃金暫停/); assert.doesNotMatch(r.warning, /失敗/);
+});
+
+test('原油（EIA 經 FRED）：缺值「.」略過、早於起點略過；表頭不符或回傳網頁時失敗並附內容', () => {
+  assert.deepEqual(parseFredCsv(BRENT, 'Brent', '2024-01-01').map((r) => [r.key, r.date, r.value]), [['oil:Brent', '2026-12-30', 62.5], ['oil:Brent', '2026-12-31', 63]]);
+  assert.deepEqual(parseFredCsv('DATE,DCOILWTICO\n2026-12-30,60.1', 'WTI').map((r) => r.value), [60.1]);
+  assert.throws(() => parseFredCsv('DATE,FOO\n', 'Brent'), /表頭格式不符.*FOO/);
+  assert.throws(() => parseFredCsv('<html>blocked</html>', 'Brent'), /回傳網頁.*blocked/);
 });
 
 test('報關匯率：歷史檔已足夠就不再下載；關務署或中央銀行失敗都不中斷，回傳警示', async () => {
