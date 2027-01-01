@@ -99,18 +99,15 @@ async function call(method, path, { apiKey, fetchImpl, body }) {
   throw new Error(r.status === 401 || r.status === 403 ? `Gemini 拒絕存取（HTTP ${r.status}）：請確認 GEMINI_API_KEY 與帳單狀態` : `Gemini API 失敗（HTTP ${r.status || '連線中斷'}）${msg ? `：${msg}` : ''}`);
 }
 
-async function finish(db, job, patch) { await db.update(job.id, { ...patch, finished_at: new Date().toISOString(), heartbeat_at: new Date().toISOString() }); }
-
-// 平台費用：研究結束（已寫回結果）後由資料庫函式 mi_research_record_cost 依 mi_research.cost_usd 寫入；
-// 失敗只記錄，不影響研究結果（費用紀錄受 cost_records_guard 保護，Worker 不直接寫入）
-async function recordCost(db, job, cost, log) {
-  if (!(cost > 0)) return;
-  try { await db.recordCost(job.id); } catch (e) { log('[research] 平台費用寫入失敗', e.message); }
+// 結束：先寫回結果，再由資料庫記錄平台費用並結算 AI 點數（每個結束狀態都呼叫，失敗只記錄）
+async function finish(db, job, patch, log = () => {}) {
+  await db.update(job.id, { ...patch, finished_at: new Date().toISOString(), heartbeat_at: new Date().toISOString() });
+  try { await db.recordCost(job.id); } catch (e) { log('[research] 平台費用／點數結算失敗', e.message); }
 }
 
 async function runOne(job, { db, apiKey, fetchImpl, sleep, deadline, pollMs, log }) {
   const withMetrics = (u) => (u ? { ...u, metrics: researchMetrics(u, job.started_at) } : null);
-  if (!apiKey) { await finish(db, job, { status: 'failed', error: 'Worker 沒有設定 GEMINI_API_KEY，無法執行深度研究' }); return; }
+  if (!apiKey) { await finish(db, job, { status: 'failed', error: 'Worker 沒有設定 GEMINI_API_KEY，無法執行深度研究' }, log); return; }
   const opts = { apiKey, fetchImpl };
   let id = job.interaction_id;
   try {
@@ -128,24 +125,24 @@ async function runOne(job, { db, apiKey, fetchImpl, sleep, deadline, pollMs, log
         await call('POST', `/interactions/${id}/cancel`, opts).catch((e) => log('[research] 取消失敗', e.message));
         const it = await call('GET', `/interactions/${id}`, opts).catch(() => null);
         const cost = costOfUsage(it?.usage);
-        await finish(db, job, { status: 'cancelled', usage: withMetrics(it?.usage), cost_usd: cost }); await recordCost(db, job, cost, log); return;
+        await finish(db, job, { status: 'cancelled', usage: withMetrics(it?.usage), cost_usd: cost }, log); return;
       }
       const it = await call('GET', `/interactions/${id}`, opts);
       if (it.status === 'completed') {
         const report = cleanReport(extractReport(it));
         const cost = costOfUsage(it.usage);
-        if (!report) await finish(db, job, { status: 'failed', error: 'Gemini 回傳的報告是空的', usage: withMetrics(it.usage), cost_usd: cost });
-        else await finish(db, job, { status: 'done', report: report.slice(0, 200000), sources: extractSources(report), usage: withMetrics(it.usage), cost_usd: cost, error: null });
-        await recordCost(db, job, cost, log); return;
+        if (!report) await finish(db, job, { status: 'failed', error: 'Gemini 回傳的報告是空的', usage: withMetrics(it.usage), cost_usd: cost }, log);
+        else await finish(db, job, { status: 'done', report: report.slice(0, 200000), sources: extractSources(report), usage: withMetrics(it.usage), cost_usd: cost, error: null }, log);
+        return;
       }
       if (it.status === 'failed' || it.status === 'cancelled') {
         const cost = costOfUsage(it.usage);
         const msg = String(it.error?.message || it.errors?.[0]?.message || '研究失敗').replace(/AIza[0-9A-Za-z_-]+/g, '***');
-        await finish(db, job, { status: 'failed', error: `Gemini：${msg}`.slice(0, 500), usage: withMetrics(it.usage), cost_usd: cost }); await recordCost(db, job, cost, log); return;
+        await finish(db, job, { status: 'failed', error: `Gemini：${msg}`.slice(0, 500), usage: withMetrics(it.usage), cost_usd: cost }, log); return;
       }
       if (Date.now() - started > MAX_MINUTES * 60_000) {
         await call('POST', `/interactions/${id}/cancel`, opts).catch(() => {});
-        await finish(db, job, { status: 'failed', error: `研究逾時（超過 ${MAX_MINUTES} 分鐘），已取消` }); return;
+        await finish(db, job, { status: 'failed', error: `研究逾時（超過 ${MAX_MINUTES} 分鐘），已取消` }, log); return;
       }
       // Worker 時間快用完：不結束研究，留給下一次 Worker 接手（3 分鐘沒有心跳就能重新領取）
       if (Date.now() + pollMs > deadline) { log(`[research] ${job.id} 仍在進行，交給下一次 Worker`); return; }
@@ -154,7 +151,7 @@ async function runOne(job, { db, apiKey, fetchImpl, sleep, deadline, pollMs, log
     }
   } catch (e) {
     log('[research] 錯誤', e.message);
-    await finish(db, job, { status: 'failed', error: String(e.message).slice(0, 500) });
+    await finish(db, job, { status: 'failed', error: String(e.message).slice(0, 500) }, log);
   }
 }
 

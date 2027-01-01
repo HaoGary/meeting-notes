@@ -262,3 +262,39 @@ test('AI 深度研究：顯示用量統計；送出相似問題時先提示既�
   await expect(page.getByRole('dialog', { name: '已有相似的研究' })).toHaveCount(0);
   errors.assertNone();
 });
+
+test('AI 點數：深度研究與手動更新扣送出者點數；點數不足時擋下並說明', async ({ page }) => {
+  const errors = trackErrors(page);
+  await login(page, 'market-intel');
+  await page.getByRole('button', { name: '新增主題' }).click();
+  const dlg = page.getByRole('dialog', { name: '新增主題' });
+  await dlg.getByLabel('主題名稱').fill('旅遊');
+  await dlg.getByLabel('品牌及企業').fill('雄獅'); await page.keyboard.press('Enter');
+  await dlg.getByRole('button', { name: '儲存' }).click();
+  await expect(page.getByRole('button', { name: /^AI 點數 / })).toContainText('500.00');
+  // 點數只剩 NT$1 → 研究預扣 US$3 不足
+  await page.evaluate(() => { const k = Object.keys(localStorage).find((x) => x.startsWith('meeting-notes-preview-db')); const db = JSON.parse(localStorage.getItem(k));
+    db.wallet.lots.filter((l) => l.userId === 'u1').forEach((l) => { l.remaining = 1; }); localStorage.setItem(k, JSON.stringify(db)); });
+  await page.reload();
+  await page.getByRole('tab', { name: 'AI 深度研究' }).click();
+  await page.getByLabel('研究問題').fill('台灣出境旅遊 2027 年的需求預估與熱門目的地');
+  await page.getByRole('button', { name: '開始研究' }).click();
+  await expect(page.getByText(/AI 點數不足/)).toBeVisible();
+  await expect(page.getByRole('region', { name: '研究列表' }).getByText('排隊中')).toHaveCount(0);
+  // 恢復 NT$500 → 送出、完成後依費用結算（示範費用 US$1.2）
+  await page.evaluate(() => { const k = Object.keys(localStorage).find((x) => x.startsWith('meeting-notes-preview-db')); const db = JSON.parse(localStorage.getItem(k));
+    db.wallet.lots.filter((l) => l.userId === 'u1').forEach((l) => { l.remaining = 500; }); localStorage.setItem(k, JSON.stringify(db)); });
+  await page.reload();
+  await page.getByRole('tab', { name: 'AI 深度研究' }).click();
+  await page.getByLabel('研究問題').fill('台灣出境旅遊 2027 年的需求預估與熱門目的地');
+  await page.getByRole('button', { name: '開始研究' }).click();
+  await expect(page.getByRole('region', { name: '研究列表' }).getByText('完成')).toBeVisible({ timeout: 20_000 });
+  await page.reload();
+  await expect(page.getByRole('button', { name: /^AI 點數 / })).not.toContainText('500.00');
+  // AI 使用歷程：市場情報有扣點
+  await page.locator('[aria-label="主選單"]').getByText('AI 使用歷程').click();
+  await page.getByRole('combobox', { name: '工具篩選' }).click(); await page.getByRole('option', { name: 'AI 市場情報' }).click();
+  const row = page.getByRole('table', { name: '使用紀錄' }).locator('tbody tr:has(button[aria-expanded])').filter({ hasText: '深度研究' });
+  await expect(row).toContainText(/4[0-9]\.\d\d/); // 1.2 × 匯率 × 1.1
+  errors.assertNone();
+});

@@ -535,7 +535,7 @@ export function createApi(getToken, { onUnauthorized } = {}) {
     competitor: createCompetitorApi({ getDb: () => db, persist, me: () => me(), can: (u, key) => permsOf(u).has(key), delay, ApiError }),
     // 市場數據（預覽模式：示範資料，非真實統計）
     market: createMarketApi({ guard: async () => { const u = await me(); if (!permsOf(u).has('market.view') && !permsOf(u).has('market.manage')) requirePerm(u, 'ai.competitor_view'); }, delay }),
-    intel: createIntelApi({ getDb: () => db, persist, me: () => me(), delay, ApiError, can: (u, key) => permsOf(u).has(key), userName: (id) => db.users.find((x) => x.id === id)?.name ?? null }),
+    intel: createIntelApi({ getDb: () => db, persist, me: () => me(), delay, ApiError, walletOps, can: (u, key) => permsOf(u).has(key), userName: (id) => db.users.find((x) => x.id === id)?.name ?? null }),
     notionSync: createNotionSyncApi({ getDb: () => db, persist, me: () => me(), can: (u, key) => permsOf(u).has(key), delay, ApiError }),
 
     // AI 圖像工作室（預覽模式：不連線 Higgsfield，回傳示範結果）

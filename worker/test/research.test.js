@@ -80,6 +80,7 @@ test('沒有 GEMINI_API_KEY：研究標記失敗並說明，不連線', async ()
   const db = memDb({ id: 'r4', question: 'q'.repeat(12), topic, interaction_id: null, started_at: new Date().toISOString() });
   await runMarketResearch({ db, apiKey: '', deadline: Date.now() + 60_000, workerId: 'w', fetchImpl: async () => { throw new Error('不應連線'); }, sleep: async () => {}, log: () => {} });
   assert.equal(db.patches.at(-1).status, 'failed'); assert.match(db.patches.at(-1).error, /GEMINI_API_KEY/);
+  assert.deepEqual(db.costs, ['r4']); // 失敗也要結算（資料庫全額退回預扣的 AI 點數）
 });
 
 test('逾時：超過 60 分鐘取消並標記失敗；Worker 時間用完時留給下一次接手', async () => {
@@ -98,7 +99,7 @@ test('平台費用寫入失敗：研究結果照常寫回（先存結果、再�
   const fetchImpl = async () => json({ id: 'int_7', status: 'completed', steps: [{ type: 'model_output', content: [{ type: 'text', text: '## 摘要\n內容' }] }], usage: { total_input_tokens: 1_000_000 } });
   await runMarketResearch({ db, apiKey: 'k', deadline: Date.now() + 60_000, workerId: 'w', fetchImpl, sleep: async () => {}, log: (...a) => logs.push(a.join(' ')) });
   assert.equal(db.patches.at(-1).status, 'done'); assert.equal(db.patches.at(-1).cost_usd, 2);
-  assert.ok(logs.some((l) => /平台費用寫入失敗/.test(l)));
+  assert.ok(logs.some((l) => /平台費用／點數結算失敗/.test(l)));
 });
 
 // ── 優化（Worker 0.57.0）：依 2027-01-01 正式環境第一份研究的實際用量調整 ──

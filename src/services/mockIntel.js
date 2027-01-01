@@ -19,7 +19,9 @@ const valueOf = (key, base, t) => { const h = hash(key); const d = t / DAY; retu
 const iso = (t) => new Date(t).toISOString().slice(0, 10);
 const LIST = (v, max, len) => [...new Map((Array.isArray(v) ? v : []).map((x) => String(x).trim().slice(0, len)).filter(Boolean).map((x) => [x.toLowerCase(), x])).values()].slice(0, max);
 
-export function createIntelApi({ getDb, persist, me, delay, ApiError, can, userName }) {
+export function createIntelApi({ getDb, persist, me, delay, ApiError, can, userName, walletOps = null }) {
+  // AI 點數（規則同 migration 20270124090000）：研究預扣 US$3、新聞收集預扣 US$0.2，完成後依費用結算，沒有費用全額退回
+  const settle = (ref, usd) => { if (!walletOps) return; if (usd > 0) walletOps.settle('market_intel', ref, usd); else walletOps.release('market_intel', ref); };
   const store = () => { const db = getDb(); if (!db.intel) { db.intel = { topics: [], runs: [] }; persist(); } if (!db.intel.items) { db.intel.items = []; db.intel.collect = []; db.intel.settings = { dailySearchCap: 40, monthlyCostCap: 15, retentionDays: 180 }; } return db.intel; };
   const guard = async (perm = 'market.view') => { const u = await me(); if (!can(u, perm) && !can(u, 'market.manage')) throw new ApiError(403, '沒有「檢視市場情報」權限', { code: 'FORBIDDEN' }); return u; };
   const json = (t, u) => ({ ...structuredClone(t), mine: t.owner === u.id, ownerName: userName(t.owner) });
@@ -111,18 +113,19 @@ export function createIntelApi({ getDb, persist, me, delay, ApiError, can, userN
     },
     async requestCollect(topicId) {
       const u = await guard('market.manage'); await delay(300); const t = topicOf(u, topicId); const s = store();
+      const runId = `mr${Date.now()}`; walletOps?.hold(u.id, 'market_intel', runId, 0.2);
       const fresh = demoItems(t, s.items.some((i) => i.topicId === topicId));
       s.items.push(...fresh);
-      s.collect.push({ id: `mr${Date.now()}`, topicId, status: 'done', trigger: 'manual', requestedBy: u.id, model: 'gpt-6.1-terra', costUsd: 0, searches: 6, found: fresh.length * 2, newArticles: fresh.length * 2, analyzed: fresh.length * 2, itemsNew: fresh.length, itemsUpdated: 0,
+      s.collect.push({ id: runId, topicId, status: 'done', trigger: 'manual', requestedBy: u.id, model: 'gpt-6.1-terra', costUsd: 0.05, searches: 6, found: fresh.length * 2, newArticles: fresh.length * 2, analyzed: fresh.length * 2, itemsNew: fresh.length, itemsUpdated: 0,
         note: '預覽模式：示範情報（非真實新聞）', createdAt: Date.now(), finishedAt: Date.now(), historyFrom: Date.now() - 20 * 7 * DAY });
-      persist(); return { id: 'preview', preview: true };
+      settle(runId, 0.05); persist(); return { id: 'preview', preview: true };
     },
     async wakeCollect() { return null; },
     // 第 4 階段：AI 深度研究（預覽模式：送出約 3 秒後產生示範報告，不連線 Gemini）
     research: {
       async list(topicId) {
         const u = await guard(); await delay(60); topicOf(u, topicId); const r = researchStore();
-        for (const x of r.items) if (['queued', 'running'].includes(x.status) && Date.now() - x.createdAt > 3000 && !x.cancelRequested) Object.assign(x, demoResearch(x));
+        for (const x of r.items) if (['queued', 'running'].includes(x.status) && Date.now() - x.createdAt > 3000 && !x.cancelRequested) { Object.assign(x, demoResearch(x)); settle(x.id, x.costUsd); }
         persist();
         return { items: r.items.filter((x) => x.topicId === topicId).sort((a, b) => b.createdAt - a.createdAt).map(({ report, sources, ...x }) => ({ ...x, sourceCount: (sources || []).length, mine: x.requestedById === u.id })),
           usage: researchUsage(), canManage: can(u, 'market.manage') };
@@ -137,7 +140,9 @@ export function createIntelApi({ getDb, persist, me, delay, ApiError, can, userN
         const us = researchUsage();
         if (us.pending >= 2) throw new ApiError(409, '已有 2 件研究在進行中，請等完成後再送出', { code: 'PENDING' });
         if (us.monthCostUsd + (us.pending + 1) * 3 > us.monthlyCapUsd) throw new ApiError(422, `本月研究費用已接近上限（已用約 US$${us.monthCostUsd.toFixed(2)}／上限 US$${us.monthlyCapUsd}），請調整上限或下個月再試`, { code: 'OVER_CAP' });
-        const x = { id: `rs${Date.now().toString(36)}`, topicId: t.id, question: q, status: 'queued', agent: 'deep-research-preview-04-2026', cancelRequested: false, costUsd: null, error: null,
+        const rid = `rs${Date.now().toString(36)}`;
+        walletOps?.hold(u.id, 'market_intel', rid, 3);
+        const x = { id: rid, topicId: t.id, question: q, status: 'queued', agent: 'deep-research-preview-04-2026', cancelRequested: false, costUsd: null, error: null,
           requestedBy: userName(u.id), requestedById: u.id, createdAt: Date.now(), startedAt: null, finishedAt: null, report: null, sources: [], usage: null };
         researchStore().items.push(x); persist(); return { id: x.id };
       },
@@ -145,7 +150,7 @@ export function createIntelApi({ getDb, persist, me, delay, ApiError, can, userN
         await guard('market.manage'); await delay(60); const x = researchStore().items.find((i) => i.id === id);
         if (!x) throw new ApiError(404, '找不到研究');
         if (!['queued', 'running'].includes(x.status)) throw new ApiError(409, '這份研究已結束');
-        Object.assign(x, { status: 'cancelled', cancelRequested: true, finishedAt: Date.now(), costUsd: 0 }); persist(); return { ok: true };
+        Object.assign(x, { status: 'cancelled', cancelRequested: true, finishedAt: Date.now(), costUsd: 0 }); settle(x.id, 0); persist(); return { ok: true };
       },
       async remove(id) {
         await guard('market.manage'); await delay(60); const r = researchStore(); const x = r.items.find((i) => i.id === id);
@@ -232,6 +237,6 @@ function demoResearch(x) {
 
 ## 資料限制
 - 預覽模式不連線 Gemini，內容不代表真實市場情況。`;
-  return { status: 'done', startedAt: x.createdAt + 500, finishedAt: Date.now(), report, sources: [{ title: '示範來源', url: 'https://example.com/a' }, { title: '示範來源', url: 'https://example.com/b' }], costUsd: 0,
+  return { status: 'done', startedAt: x.createdAt + 500, finishedAt: Date.now(), report, sources: [{ title: '示範來源', url: 'https://example.com/a' }, { title: '示範來源', url: 'https://example.com/b' }], costUsd: 1.2,
     usage: { total_input_tokens: 120000, total_cached_tokens: 12000, total_output_tokens: 9000, total_thought_tokens: 11000, total_tool_use_tokens: 40000, metrics: { searches: 12, cacheRate: 10, durationSec: 420, promptVersion: 2 } } };
 }

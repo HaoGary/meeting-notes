@@ -176,7 +176,7 @@ export default function ResearchTab({ api, topic }) {
             placeholder={`例如：${topic.name}在台灣的主要競爭者、價格策略與 2027 年需求變化`} helperText={len && len < 10 ? '至少 10 個字' : `${len}／1000`} error={!!len && len < 10} />
           <Stack direction={{ xs: 'column', sm: 'row' }} alignItems={{ sm: 'center' }} gap={1} mt={1.5}>
             <Typography fontSize={12.5} color="text.secondary" flex={1}>
-              每次約 US$1–3、5–20 分鐘・本月已用約 {usd(u?.monthCostUsd)}／上限 {usd(u?.monthlyCapUsd)}
+              每次約 US$1–3、5–20 分鐘，送出時預扣 US$3 等值 AI 點數、完成後多退少補・本月已用約 {usd(u?.monthCostUsd)}／上限 {usd(u?.monthlyCapUsd)}
               <Tooltip title="每月上限"><IconButton size="small" aria-label="深度研究每月上限" onClick={() => setCapDlg(true)} sx={{ ml: 0.5 }}><TuneOutlined fontSize="small" /></IconButton></Tooltip>
             </Typography>
             <Button variant="contained" startIcon={busy ? <CircularProgress size={16} color="inherit" /> : <TravelExploreOutlined />} onClick={trySubmit} disabled={busy || len < 10}>開始研究</Button>
@@ -210,7 +210,7 @@ export default function ResearchTab({ api, topic }) {
       <AppDialog open={!!dup} onClose={() => setDup(null)} title="已有相似的研究"
         actions={<><Button onClick={submit}>仍要重新研究</Button><Button variant="contained" onClick={() => { setOpen(dup.id); setDup(null); }}>開啟既有研究</Button></>}>
         <Typography fontSize={14}>{dup?.finishedAt ? `${fmtTpe(dup.finishedAt)} 完成` : ''}：{dup?.question}</Typography>
-        <Typography fontSize={13} color="text.secondary" mt={1}>重新研究約需 US$1–3、5–20 分鐘。內容相近時，直接看既有報告即可。</Typography>
+        <Typography fontSize={13} color="text.secondary" mt={1}>重新研究約需 US$1–3、5–20 分鐘，並會扣 AI 點數。內容相近時，直接看既有報告即可。</Typography>
       </AppDialog>
       <CapDialog open={capDlg} usage={u} api={api} onClose={() => setCapDlg(false)} onSaved={(nu) => { setCapDlg(false); setData((d) => ({ ...d, usage: nu })); }} />
     </Stack>

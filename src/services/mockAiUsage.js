@@ -30,17 +30,17 @@ export function createAiUsageApi({ getDb, me, delay, ApiError, can }) {
       out.push({ tool: 'competitor', ref: r.id, user_id: p?.createdBy ?? null, at: r.startedAt || r.finishedAt || p?.createdAt, item: [p?.name || '已刪除專案', r.agent].join('・'),
         model: r.model, qty: 1, tokens: (r.tokensIn || 0) + (r.tokensOut || 0), status: STATUS[r.status] || r.status, usd: Number(r.costUsd) || 0, noCharge: true });
     });
-    // AI 市場情報：新聞收集（手動歸送出者、排程歸主題建立者）與深度研究；不扣點
+    // AI 市場情報：新聞收集（手動歸送出者、排程歸主題建立者）與深度研究；扣點（migration 20270124090000）
     const it = db.intel; const topicOf = (id) => it?.topics?.find((t) => t.id === id);
     (it?.collect || []).filter((r) => r.status !== 'skipped').forEach((r) => {
       const t = topicOf(r.topicId);
       out.push({ tool: 'market_intel', ref: r.id, user_id: r.requestedBy ?? t?.owner ?? null, at: r.createdAt, item: [t?.name || '已刪除主題', r.trigger === 'manual' ? '新聞收集' : '新聞收集（排程）'].join('・'),
-        model: r.model || null, qty: 1, tokens: null, status: STATUS[r.status] || r.status, usd: Number(r.costUsd) || 0, noCharge: true });
+        model: r.model || null, qty: 1, tokens: null, status: STATUS[r.status] || r.status, usd: Number(r.costUsd) || 0 });
     });
     (it?.research?.items || []).forEach((d) => {
       const t = topicOf(d.topicId);
       out.push({ tool: 'market_intel', ref: d.id, user_id: d.requestedById ?? null, at: d.startedAt || d.createdAt, item: `${t?.name || '已刪除主題'}・深度研究：${d.question.slice(0, 40)}`,
-        model: d.agent, qty: 1, tokens: null, status: d.status === 'cancelled' ? 'canceled' : d.status === 'queued' || d.status === 'running' ? 'in_progress' : STATUS[d.status] || d.status, usd: Number(d.costUsd) || 0, noCharge: true });
+        model: d.agent, qty: 1, tokens: null, status: d.status === 'cancelled' ? 'canceled' : d.status === 'queued' || d.status === 'running' ? 'in_progress' : STATUS[d.status] || d.status, usd: Number(d.costUsd) || 0 });
     });
     return out.map(({ noCharge, ...x }) => ({ ...x, twd: noCharge ? null : twd(x.usd, x.status), user_name: name(x.user_id), at: new Date(x.at).toISOString() }));
   };
