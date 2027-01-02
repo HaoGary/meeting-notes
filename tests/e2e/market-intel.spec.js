@@ -298,3 +298,24 @@ test('AI 點數：深度研究與手動更新扣送出者點數；點數不足�
   await expect(row).toContainText(/4[0-9]\.\d\d/); // 1.2 × 匯率 × 1.1
   errors.assertNone();
 });
+
+test('市場數據：同步一直停在排隊中時每 70 秒再喚醒 Worker（最多 5 次）', async ({ page }) => {
+  await login(page);
+  await expect(page.getByRole('heading', { name: '會議紀錄' })).toBeVisible();
+  await page.evaluate(() => { location.hash = 'market-intel'; });
+  await page.getByRole('button', { name: '新增主題' }).click();
+  const dlg = page.getByRole('dialog', { name: '新增主題' });
+  await dlg.getByLabel('主題名稱').fill('旅遊');
+  await dlg.getByRole('button', { name: '儲存' }).click();
+  await expect(dlg).toBeHidden();
+  // 模擬佇列停在排隊中（預覽資料庫）
+  await page.evaluate(() => { const k = 'meeting-notes-preview-db-v7'; const db = JSON.parse(localStorage.getItem(k)); db.intel.runs.push({ dataset: 'fx_commodity', status: 'queued', createdAt: Date.now() }); db.intel.wakes = 0; localStorage.setItem(k, JSON.stringify(db)); });
+  await page.clock.install();
+  await page.reload();
+  await page.getByRole('tab', { name: '市場數據' }).click();
+  await expect(page.getByText('更新中…')).toBeVisible();
+  const wakes = () => page.evaluate(() => JSON.parse(localStorage.getItem('meeting-notes-preview-db-v7')).intel.wakes || 0);
+  await page.clock.runFor(69_000); expect(await wakes()).toBe(0);
+  await page.clock.runFor(2_000); await expect.poll(wakes).toBe(1);
+  await page.clock.runFor(70_000 * 6); await expect.poll(wakes).toBe(5); // 最多 5 次
+});

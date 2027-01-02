@@ -84,6 +84,7 @@ export function createIntelApi({ getDb, persist, me, delay, ApiError, can, userN
       const u = await guard(); await delay(40);
       return { canManage: can(u, 'market.manage'), sources: [{ key: 'fx_commodity', name: '匯率、原油、黃金' }, { key: 'twse_revenue', name: '上市公司每月營業收入' }], runs: store().runs.slice(-10).reverse(), preview: true };
     },
+    async wake() { const s = store(); s.wakes = (s.wakes || 0) + 1; persist(); return { started: false, preview: true }; }, // 預覽：只記錄次數（測試用）
     async requestSync() {
       await guard('market.manage'); await delay(80); const s = store();
       s.runs.push({ dataset: 'fx_commodity', status: 'done', rows: 0, createdAt: Date.now(), finishedAt: Date.now(), warning: '預覽模式不連線 FinMind／TWSE' }); persist();

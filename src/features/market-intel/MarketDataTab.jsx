@@ -2,7 +2,7 @@
 // - 核心結論（最多 3 點）由程式依期間變化計算，不經 AI、不預測
 // - 期間比較：與前一個同長度期間對照（虛線）
 // - 列表只顯示重點數值，點選展開圖表與來源
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, CircularProgress, FormControlLabel, Paper, Stack, Switch, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import LineChart from './LineChart';
 import { Panel, Row, Conclusions, SyncSpin, UpdatedAt } from './miUi';
@@ -62,8 +62,19 @@ export default function MarketDataTab({ api, topic, canManage, industryName = {}
   // 指標說明（note）描述的是指標預設來源；改用其他來源（例如美元改用中央銀行）時只顯示實際來源，不附說明
   const fxNote = sync?.runs?.find((r) => r.dataset === 'fx_commodity' && r.status === 'done')?.warning || '';
   const pending = !!sync?.runs?.some((r) => r.status === 'queued' || r.status === 'running');
+  const syncRef = useRef(sync); syncRef.current = sync;
   const requestSync = async () => { setBusy(true); try { await api.intel.requestSync(); setSync(await api.intel.syncStatus()); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
   // 同步排隊或執行中：每 5 秒查詢一次，完成後更新時間與數據自動刷新
+  // 一直停在「排隊中」（Worker 沒被喚醒）：每 70 秒再喚醒一次，最多 5 次；已在執行就不喚醒
+  useEffect(() => {
+    if (!pending) return undefined;
+    let tries = 0;
+    const w = setInterval(() => {
+      const runs = syncRef.current?.runs || [];
+      if (tries < 5 && runs.some((r) => r.status === 'queued') && !runs.some((r) => r.status === 'running')) { tries++; api.intel.wake?.(); }
+    }, 70_000);
+    return () => clearInterval(w);
+  }, [pending, api]);
   useEffect(() => {
     if (!pending) return undefined;
     const t = setInterval(() => api.intel.syncStatus().then((s) => { setSync(s); if (!s.runs?.some((r) => r.status === 'queued' || r.status === 'running')) { api.intel.indicators().then(setIndicators).catch(() => {}); setTick((n) => n + 1); } }).catch(() => {}), 5000);
