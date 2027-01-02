@@ -122,11 +122,11 @@ export default function MarketDataTab({ api, topic, canManage, industryName = {}
             const when = !last ? '' : freq === '月' ? `${last[0].slice(0, 4)} 年 ${Number(last[0].slice(5, 7))} 月平均` : freq === '旬' ? `${last[2].period.slice(0, 7)} ${last[2].period.slice(7)}` : last[0];
             return (
               <Row key={k} id={`mi-${k}`} open={!!open[k]} onToggle={() => toggle(k)} name={ind?.name || k}
-                sub={last ? `${when}・${ind?.unit || ''}${last[2]?.basis === 'cash' ? '・現金賣出' : ''}${freq ? `・每${freq}更新` : ''}` : s?.paused ? '暫停（資料來源未取得商用授權）' : '尚無資料'}
+                sub={last ? `${when}・${ind?.unit || ''}${last[2]?.basis === 'cash' ? '・現金賣出' : ''}${freq ? `・每${freq}更新` : ''}` : '尚無資料'}
                 value={last ? fmtNum(last[1], d) : '—'} delta={c?.pct}
-                deltaLabel={c ? (freq ? `較上${freq} ${fmtPct(c.pct)}` : `期間 ${fmtPct(c.pct)}`) : s?.paused ? '' : '資料不足'}>
-                {!s?.paused && <LineChart points={s?.points} prev={compare ? p?.points : null} digits={d} label={ind?.name} unit={ind?.unit} />}
-                <Typography fontSize={11.5} color="text.hint" mt={0.5}>{s?.paused ? '已暫停同步，暫停前的資料不顯示' : <>來源：{s?.source || ind?.source}{s?.source === CUSTOMS_SOURCE ? '（臺灣銀行賣出匯率，每旬公告一次，點的日期為該旬第一天）' : s?.source === OIL_SOURCE ? '（現貨價，約延遲數個工作天）' : s?.source === GOLD_SOURCE ? '（月平均價，每月初公布上個月；CC BY 4.0）' : ind?.note && (!s?.source || s.source === ind.source) ? `（${ind.note}）` : ''}{freq ? `；每${freq}一筆，圖表固定顯示近 3 年` : compare ? '；虛線為前一期間' : ''}</>}</Typography>
+                deltaLabel={c ? (freq ? `較上${freq} ${fmtPct(c.pct)}` : `期間 ${fmtPct(c.pct)}`) : '資料不足'}>
+                <LineChart points={s?.points} prev={compare ? p?.points : null} digits={d} label={ind?.name} unit={ind?.unit} />
+                <Typography fontSize={11.5} color="text.hint" mt={0.5}><>來源：{s?.source || ind?.source}{s?.source === CUSTOMS_SOURCE ? '（臺灣銀行賣出匯率，每旬公告一次，點的日期為該旬第一天）' : s?.source === OIL_SOURCE ? '（現貨價，約延遲數個工作天）' : s?.source === GOLD_SOURCE ? '（月平均價，每月初公布上個月；CC BY 4.0）' : ind?.note && (!s?.source || s.source === ind.source) ? `（${ind.note}）` : ''}{freq ? `；每${freq}一筆，圖表固定顯示近 3 年` : compare ? '；虛線為前一期間' : ''}</></Typography>
               </Row>
             );
           })}

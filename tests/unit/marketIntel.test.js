@@ -79,29 +79,20 @@ describe('市場情報：機會與風險（程式計算）', () => {
   });
 });
 
-describe('licensedSeries：無商用授權來源（FinMind）的舊資料隱藏', () => {
-  it('FinMind 來源清空資料點並標示暫停；其他來源不變', () => {
-    const out = licensedSeries([
-      { key: 'fx:JPY', source: 'FinMind TaiwanExchangeRate', points: [['2026-12-30', 0.21]] },
-      { key: 'fx:USD', source: '中央銀行 銀行間收盤匯率', points: [['2026-12-30', 32.5]] },
-      { key: 'gold', source: null, points: [] },
-    ]);
-    expect(out.map((s) => [s.key, s.points.length, !!s.paused])).toEqual([['fx:JPY', 0, true], ['fx:USD', 1, false], ['gold', 0, false]]);
-    expect(topMoves(out, []).map((m) => m.key)).not.toContain('fx:JPY');
-  });
-  it('關務署每旬報關匯率：只保留報關匯率的點（不混入同指標的 FinMind 舊資料），來源改為關務署', () => {
+describe('licensedSeries：同一指標只顯示目前來源的點', () => {
+  it('關務署每旬報關匯率：只保留報關匯率的點（不混入同指標的舊資料），來源改為關務署', () => {
     const c = (period) => ({ src: 'customs', buy: 0.2, sell: 0.21, period });
     const [jpy, usd] = licensedSeries([
-      { key: 'fx:JPY', source: 'FinMind TaiwanExchangeRate', points: [['2026-12-29', 0.22], ['2026-12-11', 0.21, c('2026-12中旬')], ['2026-12-21', 0.211, c('2026-12下旬')]] },
+      { key: 'fx:JPY', source: '舊來源', points: [['2026-12-29', 0.22], ['2026-12-11', 0.21, c('2026-12中旬')], ['2026-12-21', 0.211, c('2026-12下旬')]] },
       { key: 'fx:USD', source: '中央銀行 銀行間收盤匯率', points: [['2026-12-30', 32.5]] },
     ]);
     expect([jpy.source, jpy.paused, jpy.points.map((p) => p[0])]).toEqual(['關務署 每旬報關匯率', undefined, ['2026-12-11', '2026-12-21']]);
     expect(usd.points.length).toBe(1);
   });
   it('原油改用 EIA：只保留 EIA 的點，來源改為 EIA', () => {
-    const [oil] = licensedSeries([{ key: 'oil:Brent', source: 'FinMind CrudeOilPrices', points: [['2026-12-28', 70], ['2026-12-30', 62.5, { src: 'eia' }]] }]);
+    const [oil] = licensedSeries([{ key: 'oil:Brent', source: '舊來源', points: [['2026-12-28', 70], ['2026-12-30', 62.5, { src: 'eia' }]] }]);
     expect([oil.source, oil.paused, oil.points.length]).toEqual(['美國能源資訊署 EIA（經 FRED）', undefined, 1]);
-    const [gold] = licensedSeries([{ key: 'gold', source: 'FinMind GoldPrice', points: [['2026-12-30', 4300], ['2026-11-01', 4087.5, { src: 'wb', period: '2026-11' }]] }]);
+    const [gold] = licensedSeries([{ key: 'gold', source: '舊來源', points: [['2026-12-30', 4300], ['2026-11-01', 4087.5, { src: 'wb', period: '2026-11' }]] }]);
     expect([gold.source, gold.points.map((p) => p[0])]).toEqual(['世界銀行 商品價格（Pink Sheet）', ['2026-11-01']]);
   });
 
@@ -123,7 +114,7 @@ describe('市場數據：同步警示與月營收比較', () => {
     expect(b.bars[1][0]).toBe('2025-12（上月）');
     expect(revenueCompare(['2026-11-01', 100, {}]).bars.map((x) => x[1])).toEqual([null, null, 100]);
   });
-  it('美元中央銀行資料帶 cbc 標記時，排除同指標的 FinMind 舊點', () => {
+  it('美元中央銀行資料帶 cbc 標記時，排除同指標的舊點', () => {
     const [usd] = licensedSeries([{ key: 'fx:USD', source: '中央銀行 銀行間收盤匯率', points: [['2026-10-23', 32.9], ['2026-10-24', 32.5, { src: 'cbc' }]] }]);
     expect(usd.points.map((p) => p[0])).toEqual(['2026-10-24']);
   });
