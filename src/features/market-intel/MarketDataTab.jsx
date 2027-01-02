@@ -14,6 +14,7 @@ export default function MarketDataTab({ api, topic, canManage, industryName = {}
   const [indicators, setIndicators] = useState([]);
   const [series, setSeries] = useState(null);
   const [prevSeries, setPrevSeries] = useState([]);
+  const [wide, setWide] = useState([]); // 近 3 年：月資料（黃金）、旬資料（報關匯率）點數少，固定看長期
   const [revenue, setRevenue] = useState([]);
   const [industryRows, setIndustryRows] = useState([]);
   const [open, setOpen] = useState({});
@@ -35,7 +36,8 @@ export default function MarketDataTab({ api, topic, canManage, industryName = {}
       keys.length ? api.intel.series(keys, range) : [],
       compare && keys.length ? api.intel.series(keys, previousRange(range)) : [],
       revKeys.length ? api.intel.series(revKeys, { from: revFrom, to: range.to }) : [],
-    ]).then(([cur, prev, rev]) => { if (!alive) return; setSeries(licensedSeries(cur)); setPrevSeries(licensedSeries(prev)); setRevenue(licensedSeries(rev)); })
+      keys.length && period !== '3y' ? api.intel.series(keys, { from: revFrom, to: range.to }) : null,
+    ]).then(([cur, prev, rev, w]) => { if (!alive) return; setSeries(licensedSeries(cur)); setPrevSeries(licensedSeries(prev)); setRevenue(licensedSeries(rev)); setWide(licensedSeries(w || cur)); })
       .catch((e) => alive && setErr(e.message || '讀取失敗'));
     return () => { alive = false; };
   }, [api, topic, range, compare, tick]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -103,13 +105,20 @@ export default function MarketDataTab({ api, topic, canManage, industryName = {}
       {!!keys.length && (
         <Panel flat title="匯率與原物料">
           {!series ? <Stack alignItems="center" py={2}><CircularProgress size={20} /></Stack> : keys.map((k) => {
-            const s = series.find((x) => x.key === k); const p = prevSeries.find((x) => x.key === k); const ind = byKey[k];
-            const c = change(s?.points); const last = s?.points?.[s.points.length - 1]; const d = last ? digitsOf(last[1]) : 2;
+            const ind = byKey[k]; const w = wide.find((x) => x.key === k);
+            // 低頻資料（世界銀行每月、關務署每旬）：期間內點數太少，改看近 3 年，漲跌改為「較上月／較上旬」
+            const freq = { wb: '月', customs: '旬' }[w?.points?.[w.points.length - 1]?.[2]?.src];
+            const s = freq ? w : series.find((x) => x.key === k); const p = freq ? null : prevSeries.find((x) => x.key === k);
+            const last = s?.points?.[s.points.length - 1]; const d = last ? digitsOf(last[1]) : 2;
+            const c = freq ? change(s.points.slice(-2)) : change(s?.points);
+            const when = !last ? '' : freq === '月' ? `${last[0].slice(0, 4)} 年 ${Number(last[0].slice(5, 7))} 月平均` : freq === '旬' ? `${last[2].period.slice(0, 7)} ${last[2].period.slice(7)}` : last[0];
             return (
-              <Row key={k} id={`mi-${k}`} open={!!open[k]} onToggle={() => toggle(k)} name={ind?.name || k} sub={last ? `${last[2]?.period || last[0]}・${ind?.unit || ''}${last[2]?.basis === 'cash' ? '・現金賣出' : ''}` : s?.paused ? '暫停（資料來源未取得商用授權）' : '尚無資料'}
-                value={last ? fmtNum(last[1], d) : '—'} delta={c?.pct} deltaLabel={c ? `期間 ${fmtPct(c.pct)}` : s?.paused ? '' : '資料不足'}>
+              <Row key={k} id={`mi-${k}`} open={!!open[k]} onToggle={() => toggle(k)} name={ind?.name || k}
+                sub={last ? `${when}・${ind?.unit || ''}${last[2]?.basis === 'cash' ? '・現金賣出' : ''}${freq ? `・每${freq}更新` : ''}` : s?.paused ? '暫停（資料來源未取得商用授權）' : '尚無資料'}
+                value={last ? fmtNum(last[1], d) : '—'} delta={c?.pct}
+                deltaLabel={c ? (freq ? `較上${freq} ${fmtPct(c.pct)}` : `期間 ${fmtPct(c.pct)}`) : s?.paused ? '' : '資料不足'}>
                 {!s?.paused && <LineChart points={s?.points} prev={compare ? p?.points : null} digits={d} label={ind?.name} unit={ind?.unit} />}
-                <Typography fontSize={11.5} color="text.hint" mt={0.5}>{s?.paused ? '已暫停同步，暫停前的資料不顯示' : <>來源：{s?.source || ind?.source}{s?.source === CUSTOMS_SOURCE ? '（臺灣銀行賣出匯率，每旬公告一次，點的日期為該旬第一天）' : s?.source === OIL_SOURCE ? '（現貨價，約延遲數個工作天）' : s?.source === GOLD_SOURCE ? '（月平均價，每月初公布上個月；CC BY 4.0）' : ind?.note && (!s?.source || s.source === ind.source) ? `（${ind.note}）` : ''}{compare ? '；虛線為前一期間' : ''}</>}</Typography>
+                <Typography fontSize={11.5} color="text.hint" mt={0.5}>{s?.paused ? '已暫停同步，暫停前的資料不顯示' : <>來源：{s?.source || ind?.source}{s?.source === CUSTOMS_SOURCE ? '（臺灣銀行賣出匯率，每旬公告一次，點的日期為該旬第一天）' : s?.source === OIL_SOURCE ? '（現貨價，約延遲數個工作天）' : s?.source === GOLD_SOURCE ? '（月平均價，每月初公布上個月；CC BY 4.0）' : ind?.note && (!s?.source || s.source === ind.source) ? `（${ind.note}）` : ''}{freq ? `；每${freq}一筆，圖表固定顯示近 3 年` : compare ? '；虛線為前一期間' : ''}</>}</Typography>
               </Row>
             );
           })}

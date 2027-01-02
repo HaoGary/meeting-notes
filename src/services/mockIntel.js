@@ -64,7 +64,11 @@ export function createIntelApi({ getDb, persist, me, delay, ApiError, can, userN
       return (keys || []).slice(0, 20).map((key) => {
         const ind = INDICATORS.find((i) => i[0] === key); const co = key.startsWith('rev:') ? COMPANIES.find((c) => `rev:${c[0]}` === key) : null;
         const points = [];
-        if (ind) { for (let t = t0; t <= t1; t += DAY) if (new Date(t).getUTCDay() % 6) points.push([iso(t), Math.round(valueOf(key, ind[4], t) * 1e4) / 1e4, null]); }
+        // 測試用（只在預覽模式）：localStorage mock.intel.lowfreq = '1' 時，黃金改為每月一點、日圓改為每旬一點（模擬世界銀行、關務署的低頻資料）
+        let lowfreq = false; try { lowfreq = localStorage.getItem('mock.intel.lowfreq') === '1'; } catch { /* ignore */ }
+        if (ind && lowfreq && key === 'gold') { for (let t = t0; t <= t1; t += DAY) { const d = iso(t); if (d.endsWith('-01') && t < t1 - 30 * DAY) points.push([d, Math.round(valueOf(key, ind[4], t) * 100) / 100, { src: 'wb', period: d.slice(0, 7) }]); } }
+        else if (ind && lowfreq && key === 'fx:JPY') { for (let t = t0; t <= t1; t += DAY) { const d = iso(t); const dd = d.slice(8); if (['01', '11', '21'].includes(dd)) points.push([d, Math.round(valueOf(key, ind[4], t) * 1e4) / 1e4, { src: 'customs', period: `${d.slice(0, 7)}${{ '01': '上旬', 11: '中旬', 21: '下旬' }[dd]}` }]); } }
+        else if (ind) { for (let t = t0; t <= t1; t += DAY) if (new Date(t).getUTCDay() % 6) points.push([iso(t), Math.round(valueOf(key, ind[4], t) * 1e4) / 1e4, null]); }
         if (co) {
           const d = new Date(t0); d.setUTCDate(1);
           for (let t = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); t <= t1; t = Date.UTC(new Date(t).getUTCFullYear(), new Date(t).getUTCMonth() + 1, 1)) {

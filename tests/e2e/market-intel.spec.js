@@ -319,3 +319,29 @@ test('市場數據：同步一直停在排隊中時每 30 秒再喚醒 Worker（
   await page.clock.runFor(2_000); await expect.poll(wakes).toBe(1);
   await page.clock.runFor(30_000 * 10); await expect.poll(wakes).toBe(8); // 最多 8 次
 });
+
+test('市場數據：低頻資料（黃金每月、報關匯率每旬）顯示「X 年 X 月平均／旬別」「較上月／較上旬」，圖表固定近 3 年', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('mock.intel.lowfreq', '1'));
+  await login(page);
+  await expect(page.getByRole('heading', { name: '會議紀錄' })).toBeVisible();
+  await page.evaluate(() => { location.hash = 'market-intel'; });
+  await page.getByRole('button', { name: '新增主題' }).click();
+  const dlg = page.getByRole('dialog', { name: '新增主題' });
+  await dlg.getByLabel('主題名稱').fill('金飾');
+  await dlg.getByLabel('黃金').check(); await dlg.getByLabel('日圓／新台幣').check(); await dlg.getByLabel('美元／新台幣').check();
+  await dlg.getByRole('button', { name: '儲存' }).click();
+  await expect(dlg).toBeHidden();
+  await page.getByRole('tab', { name: '市場數據' }).click();
+  const fx = page.getByRole('region', { name: '匯率與原物料' });
+  const gold = fx.getByRole('button', { name: /黃金/ });
+  await expect(gold).toContainText(/\d{4} 年 \d{1,2} 月平均・USD\/盎司・每月更新/);
+  await expect(gold).toContainText(/較上月 [+-]\d/);
+  await expect(gold).not.toContainText('資料不足');
+  await expect(fx.getByRole('button', { name: /日圓／新台幣/ })).toContainText(/\d{4}-\d{2} [上中下]旬・TWD・每旬更新/);
+  await expect(fx.getByRole('button', { name: /日圓／新台幣/ })).toContainText(/較上旬/);
+  await expect(fx.getByRole('button', { name: /美元／新台幣/ })).toContainText(/期間 /); // 每日資料維持期間變化
+  await gold.click();
+  await expect(fx.getByRole('img', { name: /黃金/ })).toBeVisible();
+  await expect(fx.getByText(/每月一筆，圖表固定顯示近 3 年/)).toBeVisible();
+  await fx.screenshot({ path: 'test-results/lowfreq.png' });
+});
