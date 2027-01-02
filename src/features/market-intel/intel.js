@@ -154,3 +154,24 @@ export function revenueCompare(point) {
   const pm = m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
   return { estimated, bars: [[`${y - 1}-${String(m).padStart(2, '0')}（去年同月）`, ly], [`${pm}（上月）`, prev], [`${date.slice(0, 7)}（本月）`, cur]] };
 }
+
+// 市場快照（情報總覽最上方，程式計算、不呼叫 AI）：30 秒掌握「發生什麼、機會／風險、指標變化、接下來關注什麼」
+// items：近 30 天情報（mi_items_list）；series：主題指標近 1 個月（licensedSeries 之後）；indicators：指標目錄（名稱）
+export function marketSnapshot(items = [], series = [], indicators = [], now = Date.now()) {
+  const d7 = isoDay(now - 7 * DAY); const d14 = isoDay(now - 14 * DAY);
+  const list = items || [];
+  const week = list.filter((i) => (i.firstSeen || '') >= d7).length;
+  const prevWeek = list.filter((i) => (i.firstSeen || '') >= d14 && (i.firstSeen || '') < d7).length;
+  const opp = list.filter((i) => i.stance === 'opportunity' || i.stance === 'mixed').length;
+  const risk = list.filter((i) => i.stance === 'risk' || i.stance === 'mixed').length;
+  const confirmed = list.filter((i) => i.confirmed).length;
+  // 本週最多的類別（至少 2 則才算「集中」）
+  const byCat = {}; for (const i of list) if ((i.firstSeen || '') >= d7) byCat[i.category] = (byCat[i.category] || 0) + 1;
+  const [hotCat, hotN] = Object.entries(byCat).sort((a, b) => b[1] - a[1])[0] || [];
+  // 指標：期間內至少 2 點才比較，取變化幅度最大的 2 個
+  const moves = topMoves(series, indicators, 2).filter((m) => Math.abs(m.pct) >= 0.1);
+  // 接下來關注：重點情報的建議行動（去重），再補指標
+  const key = topItems(list, 3);
+  const watch = [...new Set(key.map((i) => (i.action || '').trim()).filter(Boolean))].slice(0, 3);
+  return { total: list.length, week, prevWeek, opp, risk, confirmed, hot: hotN >= 2 ? { category: hotCat, n: hotN } : null, moves, key, watch };
+}

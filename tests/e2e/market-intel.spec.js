@@ -115,7 +115,7 @@ test('情報總覽與產業趨勢：立即更新、核心結論最多 3 則、�
   await dlg.getByRole('checkbox', { name: /與其他有市場情報權限的同事共用/ }).check();
   await dlg.getByRole('button', { name: '儲存' }).click();
   await expect(page.getByText('尚未更新')).toBeVisible();
-  await expect(page.getByRole('region', { name: '核心結論' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: '市場快照' })).toHaveCount(0);
   await expect(page.getByText('這段期間沒有情報')).toBeVisible();
   // 用量上限
   await page.getByRole('button', { name: '用量上限' }).click();
@@ -127,9 +127,17 @@ test('情報總覽與產業趨勢：立即更新、核心結論最多 3 則、�
   // 更新
   await page.getByRole('button', { name: '更新', exact: true }).click();
   await expect(page.getByLabel(/^更新：\d/).first()).toBeVisible();
-  const concl = page.getByRole('region', { name: '核心結論' }).locator('li');
-  await expect(concl.first()).toBeVisible();
-  expect(await concl.count()).toBeLessThanOrEqual(3);
+  // 市場快照：四個數字、本期重點最多 3 則、接下來關注
+  const snap = page.getByRole('region', { name: '市場快照' });
+  await expect(snap.getByText('本週新情報')).toBeVisible();
+  await expect(snap.getByText('機會／風險')).toBeVisible();
+  await expect(snap.getByText('多來源確認')).toBeVisible();
+  await expect(snap.getByText('指標最大變動')).toBeVisible();
+  const key = snap.locator('ol li');
+  await expect(key.first()).toBeVisible();
+  expect(await key.count()).toBeLessThanOrEqual(3);
+  await expect(snap.getByText('接下來關注', { exact: true })).toBeVisible();
+  await snap.screenshot({ path: '/mnt/user-data/outputs/shots/市場快照.png' });
   const list = page.getByRole('region', { name: '情報列表' });
   const first = list.getByRole('button', { name: /【示範】/ }).first();
   await first.click();
@@ -374,7 +382,7 @@ test('效能：市場數據只補抓低頻指標的近 3 年；情報總覽預�
   await expect(page.getByRole('region', { name: '情報列表' })).toBeVisible();
   await page.waitForTimeout(800);
   const items = await page.evaluate(() => (window.__miCalls || []).filter((c) => c[0] === 'items').length);
-  expect(items).toBe(1); // 原本 2 次（列表＋核心結論）
+  expect(items).toBe(1); // 原本 2 次（列表＋市場快照）
   await page.evaluate(() => { window.__miCalls = []; });
   await page.getByRole('tab', { name: '市場數據' }).click();
   await expect(page.getByRole('region', { name: '匯率與原物料' }).getByRole('button', { name: /日圓／新台幣/ })).toContainText('較上旬');

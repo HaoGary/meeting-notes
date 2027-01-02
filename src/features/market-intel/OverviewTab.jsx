@@ -8,8 +8,8 @@ import KeyboardArrowDown from '@mui/icons-material/KeyboardArrowDown';
 import ArticleOutlined from '@mui/icons-material/ArticleOutlined';
 import { Empty } from '../competitor/common';
 import CollectBar from './CollectBar';
-import { Conclusions, Tag } from './miUi';
-import { CATEGORIES, CATEGORY_LABEL, ITEM_DAYS, LEVELS, LEVEL_LABEL, REGION_LABEL, topItems } from './intel';
+import { Tag } from './miUi';
+import { CATEGORIES, CATEGORY_LABEL, ITEM_DAYS, LEVELS, LEVEL_LABEL, REGION_LABEL, fmtPct, licensedSeries, marketSnapshot, rangeOf } from './intel';
 
 const LEVEL_COLOR = { high: 'error.main', medium: 'warning.main', low: 'grey.400' };
 const fmtDay = (d) => (d ? `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}` : '');
@@ -43,6 +43,7 @@ export function ItemRow({ item, open, onToggle, showRegion }) {
             {!item.confirmed && <Tag tone="warning">未確認</Tag>}
             {item.stance === 'opportunity' && <Tag tone="success">機會</Tag>}
             {item.stance === 'risk' && <Tag tone="error">風險</Tag>}
+            {item.stance === 'mixed' && <Tag tone="warning">機會與風險</Tag>}
           </Stack>
         </Box>
         <KeyboardArrowDown fontSize="small" sx={{ color: 'text.hint', mt: 0.25, transition: 'transform .2s', transform: open ? 'rotate(180deg)' : 'none' }} />
@@ -80,7 +81,9 @@ export default function OverviewTab({ api, topic }) {
   const [days, setDays] = useState(30);
   const [f, setF] = useState({ region: '', importance: '', category: '' });
   const [items, setItems] = useState(null);
-  const [top, setTop] = useState(null);
+  const [month, setMonth] = useState(null); // 近 30 天全部情報（市場快照用）
+  const [snapSeries, setSnapSeries] = useState([]);
+  const [indicators, setIndicators] = useState([]);
   const [open, setOpen] = useState({});
   const [err, setErr] = useState('');
   const load = useCallback(() => {
@@ -89,9 +92,18 @@ export default function OverviewTab({ api, topic }) {
     const same = days === 30 && !Object.values(f).some(Boolean);
     const list = api.intel.items(topic.id, { days, ...f });
     list.then(setItems).catch((e) => { setErr(e.message || '讀取失敗'); setItems([]); });
-    (same ? list : api.intel.items(topic.id, { days: 30 })).then((l) => setTop(topItems(l))).catch(() => setTop([]));
+    (same ? list : api.intel.items(topic.id, { days: 30 })).then(setMonth).catch(() => setMonth([]));
   }, [api, topic.id, days, f]);
   useEffect(() => { setItems(null); setOpen({}); load(); }, [load]);
+  // 市場快照的指標變化：主題指標近 1 個月（每個主題載入一次，不隨篩選重抓）
+  useEffect(() => {
+    let alive = true; setSnapSeries([]);
+    if (topic.indicators?.length) {
+      api.intel.series(topic.indicators, rangeOf('1m')).then((l) => alive && setSnapSeries(licensedSeries(l))).catch(() => {});
+      api.intel.indicators().then((l) => alive && setIndicators(l)).catch(() => {});
+    }
+    return () => { alive = false; };
+  }, [api, topic.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const multi = topic.regions.length > 1;
   const sel = (k, label, options) => (
     <TextField select size="small" label={label} value={f[k]} onChange={(e) => setF((x) => ({ ...x, [k]: e.target.value }))}
@@ -101,7 +113,7 @@ export default function OverviewTab({ api, topic }) {
   );
   return (
     <Stack gap={2}>
-      {!!top?.length && <Conclusions items={top.map((i) => ({ key: i.id, node: <><b>{i.title}</b>{i.why ? `：${i.why}` : ''}{!i.confirmed && <Typography component="span" fontSize={12} color="warning.dark">（未確認）</Typography>}</> }))} />}
+      {month && <Snapshot snap={marketSnapshot(month, snapSeries, indicators)} />}
       {err && <Alert severity="error">{err}</Alert>}
       <Paper variant="outlined" component="section" aria-label="情報列表" sx={{ borderRadius: 1.5, overflow: 'hidden' }}>
         <Box sx={{ px: 2, py: 1.25 }}>
@@ -122,5 +134,52 @@ export default function OverviewTab({ api, topic }) {
         ) : items.map((i) => <ItemRow key={i.id} item={i} showRegion={multi} open={!!open[i.id]} onToggle={() => setOpen((o) => ({ ...o, [i.id]: !o[i.id] }))}/>)}
       </Paper>
     </Stack>
+  );
+}
+
+// 市場快照：四個數字＋本期重點＋接下來關注（全部程式計算，點選重點可在下方列表展開細節）
+function Stat({ label, value, sub, tone }) {
+  return (
+    <Box sx={{ minWidth: 0 }}>
+      <Typography fontSize={12} color="text.secondary" noWrap>{label}</Typography>
+      <Typography fontSize={20} fontWeight={700} lineHeight={1.3} color={tone} sx={{ fontVariantNumeric: 'tabular-nums' }} noWrap>{value}</Typography>
+      {sub && <Typography fontSize={11.5} color="text.hint" noWrap>{sub}</Typography>}
+    </Box>
+  );
+}
+function Snapshot({ snap }) {
+  if (!snap.total) return null;
+  const diff = snap.week - snap.prevWeek;
+  const mv = snap.moves[0];
+  return (
+    <Box component="section" aria-label="市場快照" sx={{ bgcolor: 'primary.light', borderRadius: 1.5, px: 2, py: 1.5 }}>
+      <Typography fontSize={13} fontWeight={650} color="primary.dark" mb={1}>市場快照（近 30 天）</Typography>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0,1fr))', sm: 'repeat(4, minmax(0,1fr))' }, gap: 1.5, mb: 1.5 }}>
+        <Stat label="本週新情報" value={`${snap.week} 則`} sub={`較上週 ${diff === 0 ? '持平' : `${diff > 0 ? '+' : ''}${diff}`}${snap.hot ? `・${CATEGORY_LABEL[snap.hot.category]}最多` : ''}`} />
+        <Stat label="機會／風險" value={`${snap.opp}／${snap.risk}`} sub="含機會與風險並存" />
+        <Stat label="多來源確認" value={`${snap.confirmed}／${snap.total}`} sub={snap.confirmed < snap.total / 2 ? '多數僅單一來源，需再確認' : '過半有 2 個以上媒體'} tone={snap.confirmed < snap.total / 2 ? 'warning.dark' : undefined} />
+        <Stat label="指標最大變動" value={mv ? fmtPct(mv.pct) : '—'} sub={mv ? `${mv.name}・近 1 個月` : '未設定指標或資料不足'} tone={mv ? (mv.pct >= 0 ? 'success.dark' : 'error.dark') : undefined} />
+      </Box>
+      {!!snap.key.length && (
+        <Box mb={snap.watch.length ? 1.25 : 0}>
+          <Typography fontSize={12.5} fontWeight={650} color="text.primary" mb={0.25}>本期重點</Typography>
+          <Box component="ol" sx={{ m: 0, pl: 2.5, '& li': { fontSize: 14, lineHeight: 1.7 } }}>
+            {snap.key.map((i) => (
+              <li key={i.id}><b>{i.title}</b>{i.impact ? `：${i.impact}` : i.why ? `：${i.why}` : ''}{!i.confirmed && <Typography component="span" fontSize={12} color="warning.dark">（單一來源）</Typography>}</li>
+            ))}
+          </Box>
+        </Box>
+      )}
+      {!!snap.watch.length && (
+        <Box>
+          <Typography fontSize={12.5} fontWeight={650} color="text.primary" mb={0.25}>接下來關注</Typography>
+          <Box component="ul" sx={{ m: 0, pl: 2.5, '& li': { fontSize: 13.5, lineHeight: 1.7 } }}>
+            {snap.watch.map((w) => <li key={w}>{w}</li>)}
+            {snap.moves.map((m) => <li key={m.key}>{m.name}近 1 個月 {fmtPct(m.pct)}（{m.firstDate.slice(5)} → {m.lastDate.slice(5)}）</li>)}
+          </Box>
+        </Box>
+      )}
+      <Typography fontSize={11.5} color="text.hint" mt={0.75}>數字由系統統計；「本期重點」的影響說明與「接下來關注」來自 AI 對各則情報的推論，請以來源為準</Typography>
+    </Box>
   );
 }

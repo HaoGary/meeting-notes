@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { syncNotes, revenueCompare, change, previousRange, rangeOf, suggestIndicators, topMoves, fmtPct, fmtRevenue, average, topItems, trendRows, impactOf, evidenceOf, matrixOf, topActions, licensedSeries } from '../../src/features/market-intel/intel';
+import { marketSnapshot, syncNotes, revenueCompare, change, previousRange, rangeOf, suggestIndicators, topMoves, fmtPct, fmtRevenue, average, topItems, trendRows, impactOf, evidenceOf, matrixOf, topActions, licensedSeries } from '../../src/features/market-intel/intel';
 
 describe('市場情報：數值計算', () => {
   it('期間變化：第一筆與最後一筆；資料不足回傳 null', () => {
@@ -117,5 +117,28 @@ describe('市場數據：同步警示與月營收比較', () => {
   it('美元中央銀行資料帶 cbc 標記時，排除同指標的舊點', () => {
     const [usd] = licensedSeries([{ key: 'fx:USD', source: '中央銀行 銀行間收盤匯率', points: [['2026-10-23', 32.9], ['2026-10-24', 32.5, { src: 'cbc' }]] }]);
     expect(usd.points.map((p) => p[0])).toEqual(['2026-10-24']);
+  });
+});
+
+describe('marketSnapshot：市場快照（程式計算）', () => {
+  const now = Date.parse('2027-01-10T04:00:00Z');
+  const it_ = (o) => ({ id: o.id, title: o.id, category: 'competitor', importance: 'low', stance: 'neutral', confirmed: false, firstSeen: '2027-01-08', lastSeen: '2027-01-08', action: '', ...o });
+  it('本週／上週新情報、機會風險（並存兩邊都算）、多來源、熱門類別、接下來關注去重', () => {
+    const items = [
+      it_({ id: 'a', importance: 'medium', stance: 'opportunity', confirmed: true, action: '盤點產品' }),
+      it_({ id: 'b', importance: 'medium', stance: 'mixed', action: '盤點產品' }),
+      it_({ id: 'c', stance: 'risk', firstSeen: '2027-01-01', category: 'policy' }),
+      it_({ id: 'd', importance: 'high', firstSeen: '2026-12-20', action: '追蹤政策' }),
+    ];
+    const series = [{ key: 'fx:JPY', points: [['2026-12-11', 0.21], ['2027-01-01', 0.2]] }, { key: 'fx:USD', points: [['2026-12-11', 32], ['2027-01-09', 32.1]] }];
+    const s = marketSnapshot(items, series, [{ key: 'fx:JPY', name: '日圓' }, { key: 'fx:USD', name: '美元' }], now);
+    expect([s.total, s.week, s.prevWeek, s.opp, s.risk, s.confirmed]).toEqual([4, 2, 1, 2, 2, 1]);
+    expect(s.hot).toEqual({ category: 'competitor', n: 2 });
+    expect(s.key.map((i) => i.id)).toEqual(['d', 'a', 'b']);
+    expect(s.watch).toEqual(['追蹤政策', '盤點產品']);
+    expect(s.moves.map((m) => m.key)).toEqual(['fx:JPY', 'fx:USD']);
+  });
+  it('沒有情報：total 0（畫面不顯示快照）', () => {
+    expect(marketSnapshot([], [], [], now).total).toBe(0);
   });
 });
