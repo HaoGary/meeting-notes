@@ -1,5 +1,5 @@
 // 市場數據「匯率與原物料」：原油現貨價（美國能源資訊署 EIA，經聖路易聯準銀行 FRED 提供 CSV，不需金鑰）
-// EIA 為美國政府資料（公有領域）；FinMind 暫停期間取代 FinMind CrudeOilPrices
+// EIA 為美國政府資料（公有領域）
 //   布蘭特 DCOILBRENTEU、西德州 DCOILWTICO，單位美元／桶，每個營業日一筆（EIA 約延遲數個工作天）
 //   CSV：表頭「observation_date,<代碼>」（舊版為 DATE），缺值為「.」或空白 → 略過，不補值
 export const FRED_HOST = 'fred.stlouisfed.org';
@@ -37,7 +37,7 @@ export async function fetchFred(url, { fetchImpl = fetch, sleep = (ms) => new Pr
   }
 }
 
-// 增量：從 EIA 來源最新日期的隔天開始；第一次回補 3 年（覆蓋同日期的 FinMind 舊資料）
+// 增量：從 EIA 來源最新日期的隔天開始；第一次回補 3 年
 export async function syncOil({ db, deps, today }) {
   const detail = {}; const errors = []; let rows = 0;
   // 兩種原油同時抓（互不相依）

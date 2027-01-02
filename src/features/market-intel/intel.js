@@ -1,7 +1,7 @@
 // AI 市場情報：共用常數與數值計算（程式計算，不經 AI；資料不足時回傳 null，由畫面標示）
 export const REGIONS = [['TW', '台灣'], ['JP', '日本'], ['CN', '中國'], ['US', '美國'], ['KR', '韓國'], ['SEA', '東南亞'], ['EU', '歐洲'], ['GLOBAL', '國際']];
 export const REGION_LABEL = Object.fromEntries(REGIONS);
-export const SOURCES = [['news', '新聞（Tavily）'], ['web', 'Google 搜尋補充（Serper）'], ['gov', '政府開放資料'], ['finance', '金融數據（FinMind、TWSE）']];
+export const SOURCES = [['news', '新聞（Tavily）'], ['web', 'Google 搜尋補充（Serper）'], ['gov', '政府開放資料'], ['finance', '金融數據（證交所、中央銀行等公開資料）']];
 export const FREQUENCIES = [['daily', '每天'], ['weekly', '每週'], ['manual', '手動']];
 export const IMPORTANCE = [['', '不通知'], ['high', '重大事件'], ['medium', '中度以上']];
 export const PERIODS = [['1m', '1 個月', 30], ['3m', '3 個月', 91], ['6m', '6 個月', 182], ['1y', '1 年', 365], ['3y', '3 年', 1095]];
@@ -24,8 +24,8 @@ export function change(points) {
 export const average = (points) => { const v = (points || []).map((x) => Number(x[1])).filter(Number.isFinite); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
 
 // 核心結論（最多 3 點）：期間變化幅度最大的指標；只用實際數值，不做預測
-// 無商用授權的資料來源（FinMind 免費方案為非商業授權）：舊資料保留在資料庫，畫面不顯示，標示 paused
-// FinMind 暫停後改用的授權來源（點的 extra.src 標記）：同一指標只顯示新來源的點，不混入 FinMind 舊資料
+// 資料來源（點的 extra.src 標記）：同一指標只顯示目前來源的點
+// 已移除的 FinMind（無商用授權）若資料庫仍有殘留舊資料，一律不顯示（資料庫端也已排除，見 SQL 20270128090000）
 //   customs：關務署每旬報關匯率（美元以外的匯率）；eia：美國能源資訊署原油現貨價（經 FRED）；wb：世界銀行黃金月平均價；cbc：中央銀行美元收盤匯率
 const UNLICENSED = /^FinMind/;
 export const CUSTOMS_SOURCE = '關務署 每旬報關匯率';

@@ -103,18 +103,9 @@ gcloud run jobs update ca-worker --region=$REGION --update-secrets=SERPER_API_KE
 
 選填環境變數：`CA_SERPER_MONTHLY_MAX`（每月搜尋上限，預設 500）、`CA_PRICE_DOMAINS`（官方線上點餐平台網域，逗號分隔，預設 `nidin.shop`；外送平台不採用）。不設定金鑰時只統計官網價格，其他功能照常。
 
-### 市場情報指標（FinMind，選填）
+### 市場情報指標（不需金鑰）
 
-AI 市場情報的匯率、原油、黃金由 Worker 每天從 FinMind 同步（上市公司月營收來自臺灣證券交易所 OpenAPI，不需要金鑰）。FinMind 暫停期間（預設），美元用中央銀行每日收盤匯率，其他幣別用關務署每旬報關匯率（政府資料開放授權、不需金鑰，見 `worker/src/intel/customs.js`），原油用美國能源資訊署 EIA 現貨價（經 FRED CSV，公有領域、不需金鑰，見 `worker/src/intel/oil.js`），黃金用世界銀行 Pink Sheet 月平均價（CC BY 4.0，見 `worker/src/intel/gold.js`）。FinMind 不設定 Token 也能使用，但次數上限較低；建議到 FinMind 免費註冊取得 Token：
-
-```bash
-printf '%s' '你的 FinMind Token' | gcloud secrets create ca-finmind-token --data-file=-
-gcloud secrets add-iam-policy-binding ca-finmind-token \
-  --member="serviceAccount:ca-worker@$PROJECT_ID.iam.gserviceaccount.com" --role="roles/secretmanager.secretAccessor"
-gcloud run jobs update ca-worker --region=$REGION --update-secrets=FINMIND_TOKEN=ca-finmind-token:latest
-```
-
-同步沿用市場數據佇列（`mk_sync_runs`）：匯率商品每 20 小時、月營收每 3 天檢查一次；只在 Worker 執行時處理（由競品任務或「7. 市場數據定期同步」排程喚醒）。
+AI 市場情報的指標由 Worker 每天從公開資料同步，都不需要金鑰：美元（中央銀行）、其他匯率（關務署每旬報關匯率）、原油（美國能源資訊署 EIA，經 FRED）、黃金（世界銀行 Pink Sheet 月平均價）、上市公司月營收（臺灣證券交易所 OpenAPI）。FinMind 已移除（免費方案不含商用授權），原本的 `FINMIND_TOKEN`、`FINMIND_ENABLED` 環境變數與 `ca-finmind-token` Secret 可以刪除。
 
 ## 5. 建立 Cloud Run Job
 
@@ -395,6 +386,7 @@ gcloud scheduler jobs update http ca-market-sync --location=$REGION --schedule="
 - 0.61.0：FinMind 暫停期間，黃金改用世界銀行商品價格 Pink Sheet 月平均價（CMO-Historical-Data-Monthly.xlsx，工作表 Monthly Prices 的 Gold 欄，CC BY 4.0）；下載網址每年換路徑，先從 Commodity Markets 頁面找連結；只在缺少上個月時下載（第一次補 3 年）；xlsx 以 Node 內建 zlib 解壓縮，不新增套件。XAUS 經查沒有正式使用條款、每日歷史來自 COMEX 期貨價（授權不明），不採用。不需 SQL
 - 0.61.1：FinMind 暫停期間的 4 個來源（中央銀行、關務署、EIA 原油、世界銀行黃金）改為同時執行，兩種原油也同時抓；FRED 逾時 30→20 秒、世界銀行 60→45 秒。正式環境實測 0.61.0 依序執行時 FRED 逾時使整次同步 2 分鐘
 - 0.62.0：市場數據健檢修正：美元（中央銀行）每次寫入近 3 年並標記 extra.src = 'cbc'，畫面排除同指標殘留的 4 筆 FinMind 舊資料（授權）；同步警示只記真正的失敗，資料來源說明改放 detail.note（畫面不再一直顯示警示圖示）；上市公司月營收 extra 加入官方上月、去年同月營收（prev、ly）供畫面比較。不需 SQL
+- 0.63.0：移除 FinMind（免費方案不含商用授權，已不使用）：刪除 FinMind 同步程式與 FINMIND_TOKEN／FINMIND_ENABLED；指標同步固定使用中央銀行、關務署、EIA、世界銀行四個來源。資料庫殘留的 FinMind 舊資料由 SQL 20270128090000 在查詢時排除（資料未刪除）
 - 「分析結果」與報告／PDF 同一順序：1 整體分析摘要 → 2 競品關鍵差異比較 → 3 各競品主要優勢與待改善 → 4 響應式、功能及流程重點發現 → 5 優先改善建議；PDF 附錄 A 網站概覽、B 評分理由與依據、C 完整功能檢核、D 資料不足與分析限制
 - AI 輸出精簡：摘要 1–3 句＋最多 3 個重點；矩陣 3–6 個有差異的面向、每格 20 字內；優劣各最多 3 條；建議 3–8 條、標題相同自動合併
 - 不重複：compare 結果記錄已引用的單站發現（cited），第 4 節不再列出

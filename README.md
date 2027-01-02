@@ -63,7 +63,7 @@ Edge Function 金鑰（只存在 Supabase → Edge Functions → Secrets，**不
 
 `SUPABASE_URL`、`SUPABASE_SECRET_KEYS` 由 Supabase 自動提供。
 
-競品分析與市場情報的 Worker 金鑰（Cloud Run Secret）：`OPENAI_API_KEY`、`TAVILY_API_KEY`、`SERPER_API_KEY`、`FINMIND_TOKEN`（選填，市場情報的匯率、原油、黃金），設定方式見 `docs/worker-deploy.md`（市場情報新聞收集見第 8 節）。
+競品分析與市場情報的 Worker 金鑰（Cloud Run Secret）：`OPENAI_API_KEY`、`TAVILY_API_KEY`、`SERPER_API_KEY`，設定方式見 `docs/worker-deploy.md`（市場情報新聞收集見第 8 節）。
 
 ## 專案結構
 

@@ -301,7 +301,7 @@ export async function* fetchLines(url, { fetchImpl = fetch } = {}) {
 }
 
 // ── 同步迴圈 ────────────────────────────────────────────────────────
-export async function runMarketSync({ db, deadline, workerId, log = console.log, fetchImpl = fetch, sleep, finmindToken = process.env.FINMIND_TOKEN || '', finmindEnabled = process.env.FINMIND_ENABLED === '1' }) {
+export async function runMarketSync({ db, deadline, workerId, log = console.log, fetchImpl = fetch, sleep }) {
   let handled = 0;
   try { const q = await db.enqueueDue(); if (q?.queued?.length) log(`[market] 排入同步：${q.queued.join('、')}`); } catch (e) { log('[market] 排程檢查失敗', e.message); }
   while (Date.now() < deadline) {
@@ -311,7 +311,7 @@ export async function runMarketSync({ db, deadline, workerId, log = console.log,
     const touch = () => db.touch(run.id).catch(() => {});
     const deps = { fetchImpl, touch, ...(sleep ? { sleep } : {}) };
     try {
-      const r = run.dataset === 'fx_commodity' ? await syncFxCommodity({ db, deps: { ...deps, token: finmindToken, enabled: finmindEnabled } })
+      const r = run.dataset === 'fx_commodity' ? await syncFxCommodity({ db, deps })
         : run.dataset === 'twse_revenue' ? await syncTwseRevenue({ db, deps })
         : run.dataset === 'industries' ? await syncIndustries({ db, deps })
         : run.dataset === 'consumption' ? await syncConsumption({ db, deps, runId: run.id })

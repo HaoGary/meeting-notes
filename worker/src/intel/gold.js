@@ -1,5 +1,5 @@
 // 市場數據「匯率與原物料」：黃金（世界銀行商品價格 Pink Sheet，CC BY 4.0，可商用、需註明出處，不需金鑰）
-// FinMind 暫停期間取代 FinMind GoldPrice；每月一筆（月平均價，美元／金衡盎司），點的日期為該月 1 日
+// 每月一筆（月平均價，美元／金衡盎司），點的日期為該月 1 日
 // 來源檔：Commodity Markets 頁面上的「CMO-Historical-Data-Monthly.xlsx」（工作表 Monthly Prices，A 欄為 1960M01 格式）
 //   下載網址每年會換路徑 → 先從 Commodity Markets 頁面找連結，找不到才用已知網址
 // 只在資料庫缺少上個月時才下載（每月初公布上月，公布前每天最多試一次）；不推估、不補值

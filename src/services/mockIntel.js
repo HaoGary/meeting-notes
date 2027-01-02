@@ -1,6 +1,6 @@
 // 預覽模式：AI 市場情報（第 1、2 階段）
 // - 追蹤主題 CRUD 規則同 migration 20270116100000_market_intel.sql（每人 10 個、清單去重限長、只能改自己的；管理者可改全部）
-// - 指標數值為「預覽模式示範資料（非真實數值）」：以固定公式產生，畫面標示來源，正式環境由 FinMind／TWSE 同步
+// - 指標數值為「預覽模式示範資料（非真實數值）」：以固定公式產生，畫面標示來源，正式環境由中央銀行、關務署、EIA、世界銀行、證交所同步
 // - 新聞情報：管理者按「立即更新」時產生示範情報（標題前加【示範】、來源為 example.com），正式環境由 Worker 搜尋與 AI 分析
 import { MOCK_INDUSTRIES } from './mockCompetitor';
 
@@ -96,7 +96,7 @@ export function createIntelApi({ getDb, persist, me, delay, ApiError, can, userN
     async wake() { const s = store(); s.wakes = (s.wakes || 0) + 1; persist(); return { started: false, preview: true }; }, // 預覽：只記錄次數（測試用）
     async requestSync() {
       await guard('market.manage'); await delay(80); const s = store();
-      s.runs.push({ dataset: 'fx_commodity', status: 'done', rows: 0, createdAt: Date.now(), finishedAt: Date.now(), warning: '預覽模式不連線 FinMind／TWSE' }); persist();
+      s.runs.push({ dataset: 'fx_commodity', status: 'done', rows: 0, createdAt: Date.now(), finishedAt: Date.now(), warning: '預覽模式不連線外部資料來源' }); persist();
       return { queued: ['fx_commodity', 'twse_revenue'], preview: true };
     },
     // ── 第 2 階段：新聞情報 ──

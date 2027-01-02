@@ -68,7 +68,7 @@ export default function MarketDataTab({ api, topic, canManage, industryName = {}
   ];
   const toggle = (k) => setOpen((o) => ({ ...o, [k]: !o[k] }));
   const lastRun = sync?.runs?.find((r) => r.status === 'done');
-  // 匯率、原油、黃金的同步若被暫停（FinMind 授權），在更新時間旁顯示警示與原因
+  // 匯率、原油、黃金的同步若有來源失敗，在更新時間旁顯示警示與原因
   // 指標說明（note）描述的是指標預設來源；改用其他來源（例如美元改用中央銀行）時只顯示實際來源，不附說明
   const fxNote = syncNotes(sync?.runs?.find((r) => r.dataset === 'fx_commodity' && r.status === 'done')?.warning);
   const pending = !!sync?.runs?.some((r) => r.status === 'queued' || r.status === 'running');

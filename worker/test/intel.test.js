@@ -1,55 +1,21 @@
-// 市場情報中心：指標同步（FinMind 匯率／原油／黃金、TWSE 月營收）；以假的 fetch 與記憶體資料庫測試
+// 市場情報中心：指標同步（中央銀行、關務署、EIA 原油、世界銀行黃金、TWSE 月營收）；以假的 fetch 與記憶體資料庫測試
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CBC_USD_API, FX, OIL, cbcUsdRows, fxRows, goldRows, oilRows, revenueRows, syncFxCommodity, syncTwseRevenue } from '../src/intel/series.js';
+import { CBC_USD_API, cbcUsdRows, revenueRows, syncFxCommodity, syncTwseRevenue } from '../src/intel/series.js';
 import { fredCsvUrl, parseFredCsv } from '../src/intel/oil.js';
 import { WB_FALLBACK, WB_PAGE, goldMonthly, readSheet } from '../src/intel/gold.js';
 import { deflateRawSync } from 'node:zlib';
 import { CUSTOMS_CURRENT_URL, CUSTOMS_HISTORY_URL, parseCurrent, parseHistory } from '../src/intel/customs.js';
 
 const json = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
-function memDb(latest = {}) {
+function memDb() {
   const rows = new Map();
   return {
     rows,
-    async seriesLatest(key, source) { return latest[source ? `${key}|${source}` : key] || [...rows.values()].filter((r) => r.key === key && (!source || r.source === source)).map((r) => r.date).sort().pop() || null; },
+    async seriesLatest(key, source) { return [...rows.values()].filter((r) => r.key === key && (!source || r.source === source)).map((r) => r.date).sort().pop() || null; },
     async upsert(table, list, conflict) { assert.equal(table, 'mi_series'); assert.equal(conflict, 'key,date'); for (const r of list) rows.set(`${r.key}|${r.date}`, r); },
   };
 }
-
-test('匯率：只取即期賣出，-99 等無效值略過；原油、黃金每日取最後一筆', () => {
-  assert.deepEqual(fxRows([{ date: '2026-12-01', spot_sell: 32.1 }, { date: '2026-12-02', spot_sell: -99 }], 'USD').map((r) => [r.key, r.date, r.value]), [['fx:USD', '2026-12-01', 32.1]]);
-  assert.deepEqual(oilRows([{ date: '2026-12-01', name: 'WTI', price: 61.2 }, { date: '2026-12-02', price: null }], 'WTI').map((r) => r.value), [61.2]);
-  const g = goldRows([{ date: '2026-12-01 23:55:01', Price: 2010 }, { date: '2026-12-01 00:00:01', Price: 2000 }, { date: '2026-12-02 10:00:00', Price: 2020 }, { date: 'bad', Price: 1 }]);
-  assert.deepEqual(g.map((r) => [r.date, r.value]), [['2026-12-01', 2010], ['2026-12-02', 2020]]);
-});
-
-test('FinMind 同步：增量（從最新日期隔天開始）、帶 Token、寫入各指標', async () => {
-  const urls = []; const auths = [];
-  const fetchImpl = async (url, opts) => {
-    urls.push(String(url)); auths.push(opts?.headers?.Authorization);
-    const u = new URL(url); const ds = u.searchParams.get('dataset');
-    if (ds === 'TaiwanExchangeRate') return json({ status: 200, data: [{ date: '2026-12-30', spot_sell: 1.5 }, { date: '2026-12-31', spot_sell: 1.6 }] });
-    if (ds === 'CrudeOilPrices') return json({ status: 200, data: [{ date: '2026-12-24', price: 70 }] });
-    return json({ status: 200, data: [{ date: '2026-12-31 12:00:00', Price: 2600 }] });
-  };
-  const db = memDb({ 'fx:USD': '2026-12-29', gold: '2026-12-30' });
-  const r = await syncFxCommodity({ db, deps: { fetchImpl, token: 'tkn', enabled: true, sleep: async () => {} }, now: new Date('2026-12-31T08:00:00Z') });
-  const usd = urls.find((u) => u.includes('data_id=USD'));
-  assert.match(usd, /start_date=2026-12-30/);
-  assert.match(urls.find((u) => u.includes('data_id=JPY')), /start_date=2024-01-01/); // 沒有資料：回補 3 年（3 × 365 天）
-  assert.match(urls.find((u) => u.includes('GoldPrice')), /start_date=2026-12-31/);
-  assert.ok(auths.every((a) => a === 'Bearer tkn'));
-  assert.equal(r.detail['fx:USD'], 2);
-  assert.equal(db.rows.get('gold|2026-12-31').value, 2600);
-  assert.equal(urls.filter((u) => u.includes('CrudeOilPrices')).length, OIL.length);
-  assert.equal(urls.filter((u) => u.includes('TaiwanExchangeRate')).length, FX.length);
-});
-
-test('FinMind 回傳錯誤狀態：同步失敗並說明', async () => {
-  const fetchImpl = async () => json({ status: 402, msg: 'Requests reach the upper limit' });
-  await assert.rejects(syncFxCommodity({ db: memDb(), deps: { fetchImpl, enabled: true, sleep: async () => {} } }), /upper limit/);
-});
 
 const twse = [
   { 資料年月: '11511', 公司代號: '2731', 公司名稱: '雄獅', 產業別: '觀光餐旅', '營業收入-當月營收': '3000000', '營業收入-上月營收': '2500000', '營業收入-去年當月營收': '2000000', '營業收入-上月比較增減(%)': '20.0', '營業收入-去年同月增減(%)': '50.0', '累計營業收入-當月累計營收': '30000000', '累計營業收入-前期比較增減(%)': '10.5' },
@@ -71,13 +37,6 @@ test('TWSE 同步：寫入並回傳最新月份；沒有資料時失敗', async 
   await assert.rejects(syncTwseRevenue({ db, deps: { fetchImpl: async () => json([]), sleep: async () => {} } }), /沒有資料/);
 });
 
-test('匯率：沒有即期報價的幣別（韓元）整個改用現金賣出並標示，不混用', () => {
-  const krw = fxRows([{ date: '2026-12-01', spot_sell: -99, cash_sell: 0.0245 }, { date: '2026-12-02', spot_sell: -99, cash_sell: 0.0246 }], 'KRW');
-  assert.deepEqual(krw.map((r) => [r.value, r.extra?.basis]), [[0.0245, 'cash'], [0.0246, 'cash']]);
-  const usd = fxRows([{ date: '2026-12-01', spot_sell: 32.1, cash_sell: 32.5 }, { date: '2026-12-02', spot_sell: -99, cash_sell: 32.6 }], 'USD');
-  assert.deepEqual(usd.map((r) => [r.value, r.extra]), [[32.1, undefined]]);
-});
-
 test('中央銀行美元收盤匯率：日期轉換、無效值略過', () => {
   const rows = cbcUsdRows([{ 日期: '20261230', NTD_USD: '32.512' }, { 日期: '20261231', NTD_USD: '-' }, { 日期: 'bad', NTD_USD: '1' }, { 日期: '20261229', NTD_USD: '0' }]);
   assert.deepEqual(rows.map((r) => [r.key, r.date, r.value]), [['fx:USD', '2026-12-30', 32.512]]);
@@ -89,16 +48,16 @@ test('中央銀行連線失敗：同步不中斷，回傳警示', async () => {
   assert.equal(r.rows, 0); assert.match(r.warning, /中央銀行.*HTTP 403/);
 });
 
-test('runMarketSync：FinMind 暫停時 fx_commodity 完成；有來源失敗才附警示', async () => {
+test('runMarketSync：fx_commodity 完成；有來源失敗才附警示', async () => {
   const { runMarketSync } = await import('../src/market.js');
   const finished = []; let n = 0;
   const mdb = { enqueueDue: async () => ({}), claim: async () => (n++ ? null : { id: 'r', dataset: 'fx_commodity', attempts: 1 }), touch: async () => {}, finish: async (id, status, p) => finished.push([status, p.warning]),
     seriesLatest: async () => null, upsert: async () => {} };
-  await runMarketSync({ db: mdb, deadline: Date.now() + 60_000, workerId: 'w', log: () => {}, fetchImpl: async () => json([{ 日期: '20261231', NTD_USD: '32.6' }]), finmindEnabled: false });
+  await runMarketSync({ db: mdb, deadline: Date.now() + 60_000, workerId: 'w', log: () => {}, fetchImpl: async () => json([{ 日期: '20261231', NTD_USD: '32.6' }]) });
   assert.equal(finished[0][0], 'done'); assert.match(finished[0][1], /失敗/); // 測試的假回應讓關務署、原油、黃金失敗
 });
 
-// ── 關務署每旬報關匯率（FinMind 暫停時，美元以外的匯率） ──
+// ── 關務署每旬報關匯率（美元以外的匯率） ──
 const CUR = { start: '20270101', end: '20270110', items: [{ code: 'JPY', buyValue: '0.2010', sellValue: '0.2090' }, { code: 'KRW', buyValue: '0.0216', sellValue: '0.0236' },
   { code: 'USD', buyValue: '32.41', sellValue: '32.51' }, { code: 'ZAR', buyValue: '1.7', sellValue: '1.8' }, { code: 'EUR', buyValue: '-', sellValue: '' }] };
 const HIST = ['JPY1151130002010000020900', 'KRW1151130000216000002360', 'JPY1121210099999999999999', 'JPY1151230002020000021000', '', 'USD1151210032400003250000'].join('\r\n');
@@ -145,7 +104,7 @@ test('報關匯率：解析', () => {
   assert.throws(() => parseHistory('<html>oops</html>', codes), /格式不符.*oops/);
 });
 
-test('FinMind 暫停：美元從中央銀行、其他幣別從關務署（資料不足時下載歷史檔一次），不連線 FinMind', async () => {
+test('指標同步：美元從中央銀行、其他幣別從關務署（資料不足時下載歷史檔一次）、原油 EIA、黃金世界銀行', async () => {
   const urls = [];
   const fetchImpl = async (u) => {
     urls.push(u);
@@ -158,11 +117,10 @@ test('FinMind 暫停：美元從中央銀行、其他幣別從關務署（資料
     throw new Error(`unexpected ${u}`);
   };
   const db = fxDb();
-  db.rows.set('fx:JPY|2027-01-01', { key: 'fx:JPY', date: '2027-01-01', value: 0.22, source: 'FinMind TaiwanExchangeRate' });
+  db.rows.set('fx:JPY|2027-01-01', { key: 'fx:JPY', date: '2027-01-01', value: 0.22, source: '舊資料' });
   const r = await syncFxCommodity({ db, deps: { fetchImpl, sleep: async () => {} }, now: new Date('2027-01-02T08:00:00Z') });
-  assert.ok(!urls.some((u) => /finmind|bot\.com/.test(u)));
   assert.equal(db.rows.get('fx:USD|2026-12-31').value, 32.6);
-  assert.equal(db.rows.get('fx:JPY|2027-01-01').value, 0.209); // 同日期 FinMind 舊資料被覆蓋
+  assert.equal(db.rows.get('fx:JPY|2027-01-01').value, 0.209); // 同日期舊資料被覆蓋
   assert.equal(db.rows.get('fx:KRW|2026-11-21').source, '關務署 每旬報關匯率');
   assert.equal(r.rows, 1 + 2 + 3 + 2 + 1 + 2); assert.equal(db.rows.get('gold|2026-11-01').value, 4087.5);
   assert.ok(urls.includes('https://thedocs.worldbank.org/en/doc/x-0050012027/related/CMO-Historical-Data-Monthly.xlsx')); // 從頁面找到新年度的網址 assert.deepEqual(r.detail.customs, { period: '2027-01-01', currencies: ['JPY', 'KRW'], history: 3 });
@@ -206,7 +164,7 @@ test('報關匯率：歷史檔已足夠就不再下載；關務署或中央銀�
   assert.equal(r2.rows, 2); assert.match(r2.warning, /歷史匯率未補齊：關務署回應 HTTP 404/);
 });
 
-test('FinMind 暫停：四個來源同時執行（一個來源慢不拖累其他）', async () => {
+test('指標同步：四個來源同時執行（一個來源慢不拖累其他）', async () => {
   const started = [];
   const fetchImpl = async (u) => {
     started.push(u); await new Promise((r) => setTimeout(r, 80));
