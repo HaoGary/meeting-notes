@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { change, previousRange, rangeOf, suggestIndicators, topMoves, fmtPct, fmtRevenue, average, topItems, trendRows, impactOf, evidenceOf, matrixOf, topActions, licensedSeries } from '../../src/features/market-intel/intel';
+import { syncNotes, revenueCompare, change, previousRange, rangeOf, suggestIndicators, topMoves, fmtPct, fmtRevenue, average, topItems, trendRows, impactOf, evidenceOf, matrixOf, topActions, licensedSeries } from '../../src/features/market-intel/intel';
 
 describe('市場情報：數值計算', () => {
   it('期間變化：第一筆與最後一筆；資料不足回傳 null', () => {
@@ -105,4 +105,26 @@ describe('licensedSeries：無商用授權來源（FinMind）的舊資料隱藏'
     expect([gold.source, gold.points.map((p) => p[0])]).toEqual(['世界銀行 商品價格（Pink Sheet）', ['2026-11-01']]);
   });
 
+});
+
+describe('市場數據：同步警示與月營收比較', () => {
+  it('syncNotes：只有失敗才算警示；說明文字不觸發警示', () => {
+    expect(syncNotes('美元使用中央銀行每日收盤匯率；原油使用 EIA')).toEqual({ warn: false, lines: ['美元使用中央銀行每日收盤匯率', '原油使用 EIA'] });
+    expect(syncNotes('美元使用中央銀行；原油同步失敗：無法連線 FRED')).toEqual({ warn: true, lines: ['原油同步失敗：無法連線 FRED'] });
+    expect(syncNotes(null)).toEqual({ warn: false, lines: [] });
+  });
+  it('revenueCompare：有官方上月、去年同月就直接用；沒有時依增減率推算並標示', () => {
+    const a = revenueCompare(['2026-11-01', 3000000, { prev: 2500000, ly: 2000000, mom: 20, yoy: 50 }]);
+    expect(a.estimated).toBe(false);
+    expect(a.bars).toEqual([['2025-11（去年同月）', 2000000], ['2026-10（上月）', 2500000], ['2026-11（本月）', 3000000]]);
+    const b = revenueCompare(['2026-01-01', 3000000, { mom: 20, yoy: 50 }]);
+    expect(b.estimated).toBe(true);
+    expect(b.bars.map((x) => x[1])).toEqual([2000000, 2500000, 3000000]);
+    expect(b.bars[1][0]).toBe('2025-12（上月）');
+    expect(revenueCompare(['2026-11-01', 100, {}]).bars.map((x) => x[1])).toEqual([null, null, 100]);
+  });
+  it('美元中央銀行資料帶 cbc 標記時，排除同指標的 FinMind 舊點', () => {
+    const [usd] = licensedSeries([{ key: 'fx:USD', source: '中央銀行 銀行間收盤匯率', points: [['2026-10-23', 32.9], ['2026-10-24', 32.5, { src: 'cbc' }]] }]);
+    expect(usd.points.map((p) => p[0])).toEqual(['2026-10-24']);
+  });
 });

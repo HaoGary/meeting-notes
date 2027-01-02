@@ -26,12 +26,13 @@ export const average = (points) => { const v = (points || []).map((x) => Number(
 // 核心結論（最多 3 點）：期間變化幅度最大的指標；只用實際數值，不做預測
 // 無商用授權的資料來源（FinMind 免費方案為非商業授權）：舊資料保留在資料庫，畫面不顯示，標示 paused
 // FinMind 暫停後改用的授權來源（點的 extra.src 標記）：同一指標只顯示新來源的點，不混入 FinMind 舊資料
-//   customs：關務署每旬報關匯率（美元以外的匯率）；eia：美國能源資訊署原油現貨價（經 FRED）；wb：世界銀行黃金月平均價
+//   customs：關務署每旬報關匯率（美元以外的匯率）；eia：美國能源資訊署原油現貨價（經 FRED）；wb：世界銀行黃金月平均價；cbc：中央銀行美元收盤匯率
 const UNLICENSED = /^FinMind/;
 export const CUSTOMS_SOURCE = '關務署 每旬報關匯率';
 export const OIL_SOURCE = '美國能源資訊署 EIA（經 FRED）';
 export const GOLD_SOURCE = '世界銀行 商品價格（Pink Sheet）';
-const SRC = { customs: CUSTOMS_SOURCE, eia: OIL_SOURCE, wb: GOLD_SOURCE };
+export const CBC_SOURCE = '中央銀行 銀行間收盤匯率';
+const SRC = { customs: CUSTOMS_SOURCE, eia: OIL_SOURCE, wb: GOLD_SOURCE, cbc: CBC_SOURCE };
 export const licensedSeries = (list) => (list || []).map((s) => {
   const src = s?.points?.map((p) => p?.[2]?.src).find((x) => SRC[x]);
   if (src) return { ...s, source: SRC[src], points: s.points.filter((p) => p?.[2]?.src === src) };
@@ -136,4 +137,23 @@ export function topActions(items, kind, limit = 3) {
   return (items || []).filter((i) => String(i[kind] || '').trim() && i.action)
     .sort((a, b) => priorityOf(b) - priorityOf(a) || String(b.lastSeen || '').localeCompare(String(a.lastSeen || '')))
     .filter((i) => !seen.has(i.title) && seen.add(i.title)).slice(0, limit);
+}
+
+// 同步警示：只有「失敗、未補齊、無法連線」才算警示；其他是資料來源說明（舊版 Worker 會把說明放在警示裡）
+export function syncNotes(warning) {
+  const parts = String(warning || '').split('；').map((x) => x.trim()).filter(Boolean);
+  const problems = parts.filter((x) => /失敗|未補齊|無法/.test(x));
+  return { warn: problems.length > 0, lines: problems.length ? problems : parts };
+}
+
+// 月營收比較（去年同月、上月、本月）：官方公布的上月、去年同月營收；舊資料沒有時依官方增減率推算並標示
+export function revenueCompare(point) {
+  const [date, cur, x = {}] = point || [];
+  if (cur == null) return null;
+  const back = (pct) => (pct == null || pct <= -100 ? null : Math.round(cur / (1 + pct / 100)));
+  const prev = x.prev ?? back(x.mom); const ly = x.ly ?? back(x.yoy);
+  const estimated = (x.prev == null && prev != null) || (x.ly == null && ly != null);
+  const y = Number(date.slice(0, 4)); const m = Number(date.slice(5, 7));
+  const pm = m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
+  return { estimated, bars: [[`${y - 1}-${String(m).padStart(2, '0')}（去年同月）`, ly], [`${pm}（上月）`, prev], [`${date.slice(0, 7)}（本月）`, cur]] };
 }

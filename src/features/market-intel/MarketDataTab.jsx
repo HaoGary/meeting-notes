@@ -3,10 +3,10 @@
 // - 期間比較：與前一個同長度期間對照（虛線）
 // - 列表只顯示重點數值，點選展開圖表與來源
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, CircularProgress, FormControlLabel, Paper, Stack, Switch, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
+import { Alert, Box, Button, CircularProgress, FormControlLabel, Paper, Stack, Switch, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import LineChart from './LineChart';
 import { Panel, Row, Conclusions, SyncSpin, UpdatedAt } from './miUi';
-import { CUSTOMS_SOURCE, GOLD_SOURCE, OIL_SOURCE, PERIODS, change, licensedSeries, digitsOf, fmtNum, fmtPct, fmtRevenue, previousRange, rangeOf, topMoves } from './intel';
+import { CUSTOMS_SOURCE, GOLD_SOURCE, MIN_POINTS, OIL_SOURCE, PERIODS, change, licensedSeries, revenueCompare, syncNotes, digitsOf, fmtNum, fmtPct, fmtRevenue, previousRange, rangeOf, topMoves } from './intel';
 
 export default function MarketDataTab({ api, topic, canManage, industryName = {} }) {
   const [period, setPeriod] = useState('3m');
@@ -62,7 +62,7 @@ export default function MarketDataTab({ api, topic, canManage, industryName = {}
   const lastRun = sync?.runs?.find((r) => r.status === 'done');
   // 匯率、原油、黃金的同步若被暫停（FinMind 授權），在更新時間旁顯示警示與原因
   // 指標說明（note）描述的是指標預設來源；改用其他來源（例如美元改用中央銀行）時只顯示實際來源，不附說明
-  const fxNote = sync?.runs?.find((r) => r.dataset === 'fx_commodity' && r.status === 'done')?.warning || '';
+  const fxNote = syncNotes(sync?.runs?.find((r) => r.dataset === 'fx_commodity' && r.status === 'done')?.warning);
   const pending = !!sync?.runs?.some((r) => r.status === 'queued' || r.status === 'running');
   const syncRef = useRef(sync); syncRef.current = sync;
   const requestSync = async () => { setBusy(true); try { await api.intel.requestSync(); setSync(await api.intel.syncStatus()); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
@@ -97,7 +97,7 @@ export default function MarketDataTab({ api, topic, canManage, industryName = {}
         </ToggleButtonGroup>
         <FormControlLabel sx={{ m: 0, gap: 0.75 }} control={<Switch size="small" checked={compare} onChange={(e) => setCompare(e.target.checked)} />} label={<Typography fontSize={13}>比較前期</Typography>} />
         <Stack direction="row" alignItems="center" gap={1} sx={{ ml: 'auto' }}>
-          <UpdatedAt at={lastRun?.finishedAt} text={busy || pending ? '更新中…' : lastRun ? '' : '尚未更新'} warn={!!fxNote} detail={fxNote ? [fxNote] : []} />
+          <UpdatedAt at={lastRun?.finishedAt} text={busy || pending ? '更新中…' : lastRun ? '' : '尚未更新'} warn={fxNote.warn} detail={fxNote.lines} />
           {canManage && <Button size="small" startIcon={<SyncSpin spin={busy || pending} />} onClick={requestSync} disabled={busy || pending}>更新</Button>}
         </Stack>
       </Stack>
@@ -133,7 +133,8 @@ export default function MarketDataTab({ api, topic, canManage, industryName = {}
               <Row key={code} id={`mi-rev-${code}`} open={!!open[code]} onToggle={() => toggle(code)} name={`${meta.name || code}（${code}）`}
                 sub={last ? `${last[0].slice(0, 7)}・${meta.industry || ''}` : '尚無月營收資料'} value={last ? fmtRevenue(last[1]) : '—'}
                 delta={meta.yoy} deltaLabel={last ? `年增 ${fmtPct(meta.yoy)}・月增 ${fmtPct(meta.mom)}` : ''}>
-                <LineChart points={s?.points?.map((x) => [x[0].slice(0, 7), x[1] / 1e5])} digits={2} label={`${meta.name || code} 月營收`} unit="億元" />
+                {(s?.points?.length || 0) >= MIN_POINTS ? <LineChart points={s?.points?.map((x) => [x[0].slice(0, 7), x[1] / 1e5])} digits={2} label={`${meta.name || code} 月營收`} unit="億元" />
+                  : <RevenueBars data={revenueCompare(last)} label={`${meta.name || code} 月營收比較`} />}
                 <Typography fontSize={11.5} color="text.hint" mt={0.5}>來源：{s?.source}；單位億元（原始資料為千元）</Typography>
               </Row>
             );
@@ -158,6 +159,26 @@ export default function MarketDataTab({ api, topic, canManage, industryName = {}
         </Panel>
       )}
       </Paper>
+    </Stack>
+  );
+}
+
+// 月營收歷史不足 5 個月時（證交所 OpenAPI 只提供最新一期，之後每月累積）：改以長條比較去年同月、上月、本月
+function RevenueBars({ data, label }) {
+  if (!data) return null;
+  const max = Math.max(...data.bars.map((b) => b[1] || 0)) || 1;
+  return (
+    <Stack gap={0.75} sx={{ py: 1 }} role="img" aria-label={`${label}：${data.bars.map(([k, v]) => `${k} ${v == null ? '無資料' : fmtRevenue(v)}`).join('、')}`}>
+      {data.bars.map(([k, v], i) => (
+        <Stack key={k} direction="row" alignItems="center" gap={1}>
+          <Typography fontSize={12} color="text.secondary" sx={{ width: 132, flexShrink: 0 }}>{k}</Typography>
+          <Box sx={{ flex: 1, minWidth: 0, height: 14, bgcolor: 'action.hover', borderRadius: 0.5, overflow: 'hidden' }}>
+            {v != null && <Box sx={{ width: `${Math.max(2, (v / max) * 100)}%`, height: '100%', bgcolor: i === 2 ? 'primary.main' : 'text.disabled', borderRadius: 0.5 }} />}
+          </Box>
+          <Typography fontSize={12.5} sx={{ width: 76, textAlign: 'right', flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>{v == null ? '—' : fmtRevenue(v)}</Typography>
+        </Stack>
+      ))}
+      <Typography fontSize={11.5} color="text.hint">累積 {MIN_POINTS} 個月後改為折線圖{data.estimated ? '；上月、去年同月依官方增減率推算' : ''}</Typography>
     </Stack>
   );
 }

@@ -394,6 +394,7 @@ gcloud scheduler jobs update http ca-market-sync --location=$REGION --schedule="
 - 0.60.0：FinMind 暫停期間，布蘭特、西德州原油改用美國能源資訊署 EIA 現貨價（FRED fredgraph.csv，DCOILBRENTEU／DCOILWTICO，公有領域、不需金鑰）；第一次回補 3 年，之後從最新日期隔天增量；黃金仍暫停。不需 SQL
 - 0.61.0：FinMind 暫停期間，黃金改用世界銀行商品價格 Pink Sheet 月平均價（CMO-Historical-Data-Monthly.xlsx，工作表 Monthly Prices 的 Gold 欄，CC BY 4.0）；下載網址每年換路徑，先從 Commodity Markets 頁面找連結；只在缺少上個月時下載（第一次補 3 年）；xlsx 以 Node 內建 zlib 解壓縮，不新增套件。XAUS 經查沒有正式使用條款、每日歷史來自 COMEX 期貨價（授權不明），不採用。不需 SQL
 - 0.61.1：FinMind 暫停期間的 4 個來源（中央銀行、關務署、EIA 原油、世界銀行黃金）改為同時執行，兩種原油也同時抓；FRED 逾時 30→20 秒、世界銀行 60→45 秒。正式環境實測 0.61.0 依序執行時 FRED 逾時使整次同步 2 分鐘
+- 0.62.0：市場數據健檢修正：美元（中央銀行）每次寫入近 3 年並標記 extra.src = 'cbc'，畫面排除同指標殘留的 4 筆 FinMind 舊資料（授權）；同步警示只記真正的失敗，資料來源說明改放 detail.note（畫面不再一直顯示警示圖示）；上市公司月營收 extra 加入官方上月、去年同月營收（prev、ly）供畫面比較。不需 SQL
 - 「分析結果」與報告／PDF 同一順序：1 整體分析摘要 → 2 競品關鍵差異比較 → 3 各競品主要優勢與待改善 → 4 響應式、功能及流程重點發現 → 5 優先改善建議；PDF 附錄 A 網站概覽、B 評分理由與依據、C 完整功能檢核、D 資料不足與分析限制
 - AI 輸出精簡：摘要 1–3 句＋最多 3 個重點；矩陣 3–6 個有差異的面向、每格 20 字內；優劣各最多 3 條；建議 3–8 條、標題相同自動合併
 - 不重複：compare 結果記錄已引用的單站發現（cited），第 4 節不再列出

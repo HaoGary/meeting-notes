@@ -59,7 +59,7 @@ const twse = [
 test('TWSE 月營收：民國年月轉換、官方增減率；產業合計只在同一批公司都有去年資料時才算年增率', () => {
   const rows = revenueRows(twse);
   const lion = rows.find((r) => r.key === 'rev:2731');
-  assert.deepEqual([lion.date, lion.value, lion.extra.yoy, lion.extra.name], ['2026-11-01', 3000000, 50, '雄獅']);
+  assert.deepEqual([lion.date, lion.value, lion.extra.yoy, lion.extra.name, lion.extra.prev, lion.extra.ly], ['2026-11-01', 3000000, 50, '雄獅', 2500000, 2000000]);
   const ind = rows.find((r) => r.key === 'revind:觀光餐旅');
   assert.deepEqual([ind.value, ind.extra.companies, ind.extra.mom, ind.extra.yoy], [4000000, 2, 14.29, null]); // 華園去年同月為 0 → 不算年增率
   assert.equal(rows.length, 3);
@@ -89,13 +89,13 @@ test('中央銀行連線失敗：同步不中斷，回傳警示', async () => {
   assert.equal(r.rows, 0); assert.match(r.warning, /中央銀行.*HTTP 403/);
 });
 
-test('runMarketSync：FinMind 暫停時 fx_commodity 完成並附警示；月營收不受影響', async () => {
+test('runMarketSync：FinMind 暫停時 fx_commodity 完成；有來源失敗才附警示', async () => {
   const { runMarketSync } = await import('../src/market.js');
   const finished = []; let n = 0;
   const mdb = { enqueueDue: async () => ({}), claim: async () => (n++ ? null : { id: 'r', dataset: 'fx_commodity', attempts: 1 }), touch: async () => {}, finish: async (id, status, p) => finished.push([status, p.warning]),
     seriesLatest: async () => null, upsert: async () => {} };
   await runMarketSync({ db: mdb, deadline: Date.now() + 60_000, workerId: 'w', log: () => {}, fetchImpl: async () => json([{ 日期: '20261231', NTD_USD: '32.6' }]), finmindEnabled: false });
-  assert.equal(finished[0][0], 'done'); assert.match(finished[0][1], /商用授權/);
+  assert.equal(finished[0][0], 'done'); assert.match(finished[0][1], /失敗/); // 測試的假回應讓關務署、原油、黃金失敗
 });
 
 // ── 關務署每旬報關匯率（FinMind 暫停時，美元以外的匯率） ──
@@ -173,7 +173,9 @@ test('FinMind 暫停：美元從中央銀行、其他幣別從關務署（資料
   await syncFxCommodity({ db, deps: { fetchImpl, sleep: async () => {} }, now: new Date('2027-01-02T08:00:00Z') });
   assert.ok(urls.includes(fredCsvUrl('DCOILBRENTEU', '2027-01-01')));
   assert.ok(!urls.some((u) => u.endsWith('.xlsx'))); // 已有上個月（2026-12）黃金：不再下載
-  assert.match(r.warning, /關務署每旬報關匯率/); assert.match(r.warning, /原油使用美國能源資訊署/); assert.match(r.warning, /黃金使用世界銀行/); assert.doesNotMatch(r.warning, /失敗/);
+  assert.equal(r.warning, null); // 全部成功：不附警示
+  assert.match(r.detail.note, /關務署每旬報關匯率/); assert.match(r.detail.note, /原油使用美國能源資訊署/); assert.match(r.detail.note, /黃金使用世界銀行/);
+  assert.equal(db.rows.get('fx:USD|2026-12-31').extra.src, 'cbc');
 });
 
 test('原油（EIA 經 FRED）：缺值「.」略過、早於起點略過；表頭不符或回傳網頁時失敗並附內容', () => {

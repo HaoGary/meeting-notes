@@ -62,14 +62,14 @@ export function goldRows(rows) {
 
 // 中央銀行美元收盤匯率（新台幣／美元）；非數值（例如 '-'）略過
 export const cbcUsdRows = (list) => (Array.isArray(list) ? list : [])
-  .map((r) => { const m = /^(\d{4})(\d{2})(\d{2})$/.exec(String(r?.['日期'] || '').trim()); return { key: 'fx:USD', date: m ? `${m[1]}-${m[2]}-${m[3]}` : null, value: num(String(r?.NTD_USD ?? '').trim() || null), source: CBC_USD_SOURCE }; })
+  .map((r) => { const m = /^(\d{4})(\d{2})(\d{2})$/.exec(String(r?.['日期'] || '').trim()); return { key: 'fx:USD', date: m ? `${m[1]}-${m[2]}-${m[3]}` : null, value: num(String(r?.NTD_USD ?? '').trim() || null), source: CBC_USD_SOURCE, extra: { src: 'cbc' } }; })
   .filter((r) => r.date && r.value != null && r.value > 0);
 
 // 美元：從中央銀行資料的最新日期隔天開始；第一次回補 3 年，覆蓋同日期的 FinMind 舊資料
 async function syncCbcUsd({ db, deps, today }) {
-  const last = await db.seriesLatest('fx:USD', CBC_USD_SOURCE);
-  const start = last ? addDays(last, 1) : addDays(today, -BACKFILL_DAYS.fx);
-  if (start > today) return 0;
+  // 中央銀行 API 一次回傳全部日資料：每次都寫入近 3 年（約 750 筆、一次請求），
+  // 讓每一筆都帶 extra.src = 'cbc'，畫面可排除同指標殘留的 FinMind 舊資料（授權）
+  const start = addDays(today, -BACKFILL_DAYS.fx);
   const out = cbcUsdRows(await getJson(CBC_USD_API, deps)).filter((r) => r.date >= start && r.date <= today);
   for (let i = 0; i < out.length; i += 500) { await db.upsert('mi_series', out.slice(i, i + 500), 'key,date'); await deps.touch?.(); }
   return out.length;
@@ -80,7 +80,8 @@ export const FINMIND_PAUSED = '美元使用中央銀行每日收盤匯率；其�
 export async function syncFxCommodity({ db, deps, now = new Date() }) {
   const today = day(now);
   if (!deps.enabled) {
-    const warn = [FINMIND_PAUSED]; const detail = { paused: true };
+    // 警示只放真正的失敗；資料來源說明放在 detail.note（畫面不再一直顯示警示圖示）
+    const warn = []; const detail = { paused: true, note: FINMIND_PAUSED };
     // 四個來源互不相依：同時執行，總時間取最慢的一個（原本依序執行，一個來源逾時會拖慢全部）
     const [usd, cus, oil, gold] = await Promise.allSettled([
       syncCbcUsd({ db, deps, today }),
@@ -96,7 +97,7 @@ export async function syncFxCommodity({ db, deps, now = new Date() }) {
     } else warn.push(`關務署報關匯率同步失敗：${cus.reason?.message}`);
     if (oil.status === 'fulfilled') { rows += oil.value.rows; Object.assign(detail, oil.value.detail); if (oil.value.errors.length) warn.push(`原油同步失敗：${oil.value.errors.join('、')}`); }
     if (gold.status === 'fulfilled') { rows += gold.value.rows; detail.gold = gold.value.skipped ? 'up-to-date' : gold.value.rows; } else warn.push(`黃金同步失敗：${gold.reason?.message}`);
-    return { rows, latest: today, warning: warn.join('；').slice(0, 300), detail };
+    return { rows, latest: today, warning: warn.length ? warn.join('；').slice(0, 300) : null, detail };
   }
   const startOf = async (key, kind) => { const l = await db.seriesLatest(key); return l ? addDays(l, 1) : addDays(today, -BACKFILL_DAYS[kind]); };
   let rows = 0; const detail = {}; const skipped = [];
@@ -138,7 +139,7 @@ export function revenueRows(list) {
     const prev = num(r['營業收入-上月營收']); const ly = num(r['營業收入-去年當月營收']);
     rows.push({ key: `rev:${code}`, date, value: cur, source: 'TWSE t187ap05_L', extra: {
       name: String(r['公司名稱'] || '').trim(), industry, mom: pct(r['營業收入-上月比較增減(%)']), yoy: pct(r['營業收入-去年同月增減(%)']),
-      ytd: num(r['累計營業收入-當月累計營收']), ytdYoy: pct(r['累計營業收入-前期比較增減(%)']) } });
+      ytd: num(r['累計營業收入-當月累計營收']), ytdYoy: pct(r['累計營業收入-前期比較增減(%)']), prev, ly } }); // prev／ly：官方公布的上月、去年同月營收（畫面比較用）
     // 產業合計：同一批公司當月、上月、去年同月都有數值才計入，增減率才可比較
     const k = `${industry}|${date}`; const g = byInd.get(k) || { industry, date, cur: 0, prev: 0, ly: 0, n: 0, nPrev: 0, nLy: 0 };
     g.cur += cur; g.n++;

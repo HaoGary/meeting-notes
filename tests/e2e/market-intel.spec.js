@@ -329,6 +329,7 @@ test('市場數據：低頻資料（黃金每月、報關匯率每旬）顯示�
   const dlg = page.getByRole('dialog', { name: '新增主題' });
   await dlg.getByLabel('主題名稱').fill('金飾');
   await dlg.getByLabel('黃金').check(); await dlg.getByLabel('日圓／新台幣').check(); await dlg.getByLabel('美元／新台幣').check();
+  await dlg.getByLabel('公司').fill('雄'); await page.getByRole('option', { name: '2731 雄獅' }).click();
   await dlg.getByRole('button', { name: '儲存' }).click();
   await expect(dlg).toBeHidden();
   await page.getByRole('tab', { name: '市場數據' }).click();
@@ -344,4 +345,10 @@ test('市場數據：低頻資料（黃金每月、報關匯率每旬）顯示�
   await expect(fx.getByRole('img', { name: /黃金/ })).toBeVisible();
   await expect(fx.getByText(/每月一筆，圖表固定顯示近 3 年/)).toBeVisible();
   await fx.screenshot({ path: 'test-results/lowfreq.png' });
+  // 月營收只有一期：改以長條比較去年同月、上月、本月
+  const rev = page.getByRole('region', { name: '上市公司月營收' });
+  await rev.getByRole('button', { name: /雄獅/ }).click();
+  await expect(rev.getByRole('img', { name: /雄獅 月營收比較：.*去年同月.*上月.*本月/ })).toBeVisible();
+  await expect(rev.getByText(/累積 5 個月後改為折線圖/)).toBeVisible();
+  await rev.screenshot({ path: 'test-results/revbars.png' });
 });

@@ -76,6 +76,7 @@ export function createIntelApi({ getDb, persist, me, delay, ApiError, can, userN
             points.push([iso(t), v, { name: co[1], industry: co[2], mom: Math.round(((v - pv) / pv) * 1e4) / 100, yoy: Math.round(((v - ly) / ly) * 1e4) / 100 }]);
           }
         }
+        if (co && lowfreq) points.splice(0, points.length - 1); // 測試：月營收只有最新一期（同正式環境剛上線時）
         return { key, source: DEMO, points };
       });
     },
