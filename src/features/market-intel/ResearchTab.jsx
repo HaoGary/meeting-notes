@@ -3,10 +3,11 @@
 // - 每月費用上限（預設 US$20）；費用為估算，實際以 Google 帳單為準
 // - 報告在畫面閱讀；「列印」用瀏覽器存成 PDF（只印報告本身）
 import { Fragment, useEffect, useRef, useState } from 'react';
-import { Alert, Box, Button, ButtonBase, CircularProgress, GlobalStyles, IconButton, Link, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Tooltip, Typography } from '@mui/material';
+import { Alert, Box, Button, ButtonBase, CircularProgress, GlobalStyles, IconButton, InputBase, Link, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Tooltip, Typography } from '@mui/material';
 import PrintOutlined from '@mui/icons-material/PrintOutlined';
 import ArrowBack from '@mui/icons-material/ArrowBack';
 import TuneOutlined from '@mui/icons-material/TuneOutlined';
+import HelpOutlineOutlined from '@mui/icons-material/HelpOutlineOutlined';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
 import TravelExploreOutlined from '@mui/icons-material/TravelExploreOutlined';
 import { AppDialog, ConfirmDialog, useToast } from '../../components/common/ui';
@@ -171,15 +172,29 @@ export default function ResearchTab({ api, topic }) {
   return (
     <Stack gap={2}>
       {data?.canManage && (
-        <Paper variant="outlined" sx={{ borderRadius: 1.5, p: 2 }}>
-          <TextField label="研究問題" multiline minRows={2} maxRows={6} fullWidth value={q} onChange={(e) => setQ(e.target.value.slice(0, 1000))}
-            placeholder={`例如：${topic.name}在台灣的主要競爭者、價格策略與 2027 年需求變化`} helperText={len && len < 10 ? '至少 10 個字' : `${len}／1000`} error={!!len && len < 10} />
-          <Stack direction={{ xs: 'column', sm: 'row' }} alignItems={{ sm: 'center' }} gap={1} mt={1.5}>
-            <Typography fontSize={12.5} color="text.secondary" flex={1}>
-              每次約 US$1–3、5–20 分鐘，送出時預扣 US$3 等值 AI 點數、完成後多退少補・本月已用約 {usd(u?.monthCostUsd)}／上限 {usd(u?.monthlyCapUsd)}
-              <Tooltip title="每月上限"><IconButton size="small" aria-label="深度研究每月上限" onClick={() => setCapDlg(true)} sx={{ ml: 0.5 }}><TuneOutlined fontSize="small" /></IconButton></Tooltip>
-            </Typography>
-            <Button variant="contained" startIcon={busy ? <CircularProgress size={16} color="inherit" /> : <TravelExploreOutlined />} onClick={trySubmit} disabled={busy || len < 10}>開始研究</Button>
+        // 輸入列：與 AI 圖像工作室相同結構（無框輸入區＋下方左側輔助資訊、右側預估與主要按鈕）
+        <Paper elevation={0} component="section" aria-label="送出研究" sx={{ borderRadius: 3, border: 1, borderColor: 'grey.300', boxShadow: '0 4px 16px rgba(17,24,39,.06), 0 1px 2px rgba(17,24,39,.04)', p: { xs: 1.25, sm: 1.75 } }}>
+          <Stack gap={1.5}>
+            <InputBase multiline minRows={2} maxRows={8} fullWidth value={q} onChange={(e) => setQ(e.target.value.slice(0, 1000))}
+              onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !busy && len >= 10) { e.preventDefault(); trySubmit(); } }}
+              placeholder={`輸入研究問題，例如：${topic.name}在台灣的主要競爭者、價格策略與 2027 年需求變化`} inputProps={{ 'aria-label': '研究問題', 'aria-describedby': 'mi-research-count' }} sx={{ fontSize: 15, px: 0.5 }} />
+            <Stack direction={{ xs: 'column', md: 'row' }} alignItems={{ xs: 'stretch', md: 'center' }} gap={1.5}>
+              <Stack direction="row" alignItems="center" gap={1} sx={{ flex: 1, minWidth: 0 }}>
+                <Typography id="mi-research-count" fontSize={12.5} color={len && len < 10 ? 'error.main' : 'text.secondary'} sx={{ px: 0.5, fontVariantNumeric: 'tabular-nums' }}>{len && len < 10 ? `至少 10 個字（${len}／1000）` : `${len}／1000`}</Typography>
+                <Button size="small" onClick={() => setCapDlg(true)} aria-label={`深度研究每月上限：本月 ${usd(u?.monthCostUsd)}／上限 ${usd(u?.monthlyCapUsd)}`} startIcon={<TuneOutlined sx={{ fontSize: '16px !important' }} />}
+                  sx={{ height: 30, borderRadius: 999, px: 1.25, fontSize: 12.5, color: 'text.secondary', bgcolor: 'grey.100', '&:hover': { bgcolor: 'grey.200' } }}>本月 {usd(u?.monthCostUsd)}／上限 {usd(u?.monthlyCapUsd)}</Button>
+              </Stack>
+              <Stack direction="row" alignItems="center" gap={0.5} sx={{ flexShrink: 0 }}>
+                {/* 費用與時間說明：放在問號圖示，滑過（或鍵盤聚焦、手機點按）顯示 */}
+                <Tooltip title="預估 US$1–3、約 5–20 分鐘；送出時預扣 US$3 等值點數，完成後多退少補" enterTouchDelay={0} leaveTouchDelay={4000}>
+                  <IconButton size="small" aria-label="費用與時間說明：預估 US$1–3、約 5–20 分鐘；送出時預扣 US$3 等值點數，完成後多退少補" sx={{ color: 'text.secondary' }}><HelpOutlineOutlined fontSize="small" /></IconButton>
+                </Tooltip>
+                <Tooltip describeChild disableTouchListener title="Ctrl／⌘ + Enter 也可送出">
+                  <Box component="span" sx={{ flex: { xs: 1, md: 'none' } }}><Button variant="contained" size="large" fullWidth startIcon={busy ? <CircularProgress size={18} color="inherit" /> : <TravelExploreOutlined />} onClick={trySubmit} disabled={busy || len < 10}
+                    sx={{ borderRadius: 2.5, px: 3, py: 1.1, fontWeight: 700 }}>開始研究</Button></Box>
+                </Tooltip>
+              </Stack>
+            </Stack>
           </Stack>
         </Paper>
       )}

@@ -103,10 +103,11 @@ export default function OverviewTab({ api, topic }) {
       <Paper variant="outlined" component="section" aria-label="情報列表" sx={{ borderRadius: 1.5, overflow: 'hidden' }}>
         <Box sx={{ px: 2, py: 1.25 }}>
           <CollectBar api={api} topic={topic} onDone={load}>
-            <ToggleButtonGroup exclusive size="small" value={days} onChange={(_, x) => x && setDays(x)} aria-label="期間">
-              {ITEM_DAYS.map(([v, l]) => <ToggleButton key={v} value={v} sx={{ px: 1.25, py: 0.25, fontSize: 13 }}>{l}</ToggleButton>)}
+            {/* 手機：期間按鈕滿寬等分；與下方篩選留出標籤的空間 */}
+            <ToggleButtonGroup exclusive size="small" value={days} onChange={(_, x) => x && setDays(x)} aria-label="期間" sx={{ width: { xs: '100%', sm: 'auto' } }}>
+              {ITEM_DAYS.map(([v, l]) => <ToggleButton key={v} value={v} sx={{ flex: { xs: 1, sm: 'none' }, px: 1.25, py: 0.25, fontSize: 13 }}>{l}</ToggleButton>)}
             </ToggleButtonGroup>
-            <Box sx={{ display: { xs: 'grid', sm: 'flex' }, gridTemplateColumns: `repeat(${multi ? 3 : 2}, 1fr)`, gap: 1, width: { xs: '100%', sm: 'auto' } }}>
+            <Box sx={{ display: { xs: 'grid', sm: 'flex' }, gridTemplateColumns: `repeat(${multi ? 3 : 2}, 1fr)`, gap: 1, width: { xs: '100%', sm: 'auto' }, mt: { xs: 0.75, sm: 0 } }}>
               {multi && sel('region', '地區', topic.regions.map((r) => [r, REGION_LABEL[r] || r]))}
               {sel('importance', '重要性', LEVELS)}
               {sel('category', '類別', CATEGORIES)}

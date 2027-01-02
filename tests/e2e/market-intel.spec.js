@@ -156,6 +156,12 @@ test('情報總覽與產業趨勢：立即更新、核心結論最多 3 則、�
   await heat.getByRole('button', { name: /近 4 週/ }).first().click();
   await expect(heat.getByText(/【示範】/).first()).toBeVisible();
   await expect(heat.getByText('不代表市場需求', { exact: false })).toBeVisible();
+  // 日期在標題前面；長條圖滑過顯示說明
+  const firstItem = heat.locator('li').first();
+  await expect(firstItem.locator('p').first()).toHaveText(/^\d{1,2}\/\d{1,2}$/);
+  await heat.getByRole('img', { name: /每週情報數/ }).first().hover();
+  await expect(page.getByRole('tooltip')).toContainText('每一根長條是一週整理出的情報則數');
+  await heat.screenshot({ path: '/mnt/user-data/outputs/shots/產業趨勢-日期與說明.png' });
   // 機會與風險：矩陣（影響 × 可信度）、點格子篩選、切換風險
   await page.getByRole('tab', { name: '機會與風險' }).click();
   const box = page.getByRole('region', { name: '機會與風險' });
@@ -191,7 +197,8 @@ test('AI 深度研究：送出研究、進行中可取消、完成後閱讀報�
   await expect(page.getByText('至少 10 個字')).toBeVisible();
   await expect(page.getByRole('button', { name: '開始研究' })).toBeDisabled();
   await q.fill('台灣出境旅遊 2027 年的需求變化與主要旅行社的價格策略');
-  await expect(page.getByText(/本月已用約 US\$0\.00／上限 US\$20\.00/)).toBeVisible();
+  await expect(page.getByRole('button', { name: /深度研究每月上限：本月 US\$0\.00／上限 US\$20\.00/ })).toBeVisible();
+  await page.getByRole('region', { name: '送出研究' }).screenshot({ path: 'test-results/research-composer.png' });
   await page.getByRole('button', { name: '開始研究' }).click();
   const list = page.getByRole('region', { name: '研究列表' });
   await expect(list.getByText('排隊中')).toBeVisible();
@@ -215,7 +222,7 @@ test('AI 深度研究：送出研究、進行中可取消、完成後閱讀報�
   await page.getByRole('dialog', { name: '刪除研究' }).getByRole('button', { name: '刪除' }).click();
   await expect(list.getByText(/台灣出境旅遊/)).toHaveCount(0);
   // 每月上限：設為 2 → 預留 US$3 超過上限，送出時提示
-  await page.getByRole('button', { name: '深度研究每月上限' }).click();
+  await page.getByRole('button', { name: /深度研究每月上限/ }).click();
   const cap = page.getByRole('dialog', { name: '深度研究每月上限' });
   await cap.getByLabel('每月上限（US$）').fill('2');
   await cap.getByRole('button', { name: '儲存' }).click();

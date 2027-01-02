@@ -3,7 +3,7 @@
 // - 熱度反映媒體關注程度，不等於市場需求
 // - 點選類別展開近 4 週的情報標題（詳細內容在情報總覽）
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Box, ButtonBase, CircularProgress, Collapse, Paper, Stack, Typography } from '@mui/material';
+import { Alert, Box, ButtonBase, CircularProgress, Collapse, Paper, Stack, Tooltip, Typography } from '@mui/material';
 import TrendingUpOutlined from '@mui/icons-material/TrendingUpOutlined';
 import { Empty } from '../competitor/common';
 import KeyboardArrowDown from '@mui/icons-material/KeyboardArrowDown';
@@ -13,13 +13,18 @@ import { CATEGORY_LABEL, DIRECTION_LABEL, TREND_MIN_WEEKS, trendRows } from './i
 
 const DIR_TONE = { up: 'warning', new: 'success', down: 'default', flat: 'default' };
 
-// 每週情報數的小長條圖（26 週）；最近 4 週加深
+// 每週情報數的小長條圖（26 週）；最近 4 週加深；
+// 滑過顯示說明：每一根是一週的情報則數，由左（26 週前）到右（本週）
 function Bars({ counts, label }) {
   const max = Math.max(1, ...counts);
+  const recent = counts.slice(-4).reduce((a, b) => a + b, 0);
+  const tip = `${label}：每一根長條是一週整理出的情報則數，由左（26 週前）到右（本週），深色為近 4 週（共 ${recent} 則）。用來看媒體關注度的變化，不代表市場需求。`;
   return (
-    <Box role="img" aria-label={`${label}每週情報數：${counts.join('、')}`} sx={{ display: 'flex', alignItems: 'flex-end', gap: '2px', height: 28, width: { xs: 104, sm: 156 } }}>
-      {counts.map((n, i) => <Box key={i} sx={{ flex: 1, height: `${Math.max(n ? 12 : 4, (n / max) * 100)}%`, borderRadius: '2px 2px 0 0', bgcolor: n ? (i >= counts.length - 4 ? 'primary.main' : 'primary.light') : 'divider' }} />)}
-    </Box>
+    <Tooltip title={tip} enterTouchDelay={0} leaveTouchDelay={5000}>
+      <Box role="img" aria-label={`${label}每週情報數（由舊到新）：${counts.join('、')}`} sx={{ display: 'flex', alignItems: 'flex-end', gap: '2px', height: 28, width: { xs: 104, sm: 156 }, cursor: 'help' }}>
+        {counts.map((n, i) => <Box key={i} sx={{ flex: 1, height: `${Math.max(n ? 12 : 4, (n / max) * 100)}%`, borderRadius: '2px 2px 0 0', bgcolor: n ? (i >= counts.length - 4 ? 'primary.main' : 'primary.light') : 'divider' }} />)}
+      </Box>
+    </Tooltip>
   );
 }
 
@@ -68,9 +73,9 @@ export default function TrendsTab({ api, topic, canManage }) {
                 {!items[r.category] ? <Box component="li"><CircularProgress size={16} /></Box> : !items[r.category].length
                   ? <Typography component="li" fontSize={13} color="text.secondary">近 4 週沒有這個類別的情報</Typography>
                   : items[r.category].map((i) => (
-                    <Stack component="li" key={i.id} direction="row" gap={1} alignItems="baseline" sx={{ py: 0.5 }}>
+                    <Stack component="li" key={i.id} direction="row" gap={1.5} alignItems="baseline" sx={{ py: 0.5 }}>
+                      <Typography fontSize={12.5} color="text.hint" noWrap sx={{ width: 40, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>{i.lastSeen ? `${Number(i.lastSeen.slice(5, 7))}/${Number(i.lastSeen.slice(8, 10))}` : ''}</Typography>
                       <Typography fontSize={13} flex={1} minWidth={0}>{i.title}</Typography>
-                      <Typography fontSize={12} color="text.hint" noWrap>{i.lastSeen ? `${Number(i.lastSeen.slice(5, 7))}/${Number(i.lastSeen.slice(8, 10))}` : ''}</Typography>
                     </Stack>
                   ))}
               </Box>

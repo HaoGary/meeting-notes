@@ -64,7 +64,7 @@ export default function CollectBar({ api, topic, onDone, children }) {
     st?.canManage && usage && `今日搜尋 ${usage.searchesToday}/${usage.dailySearchCap} 次・本月 US$${Number(usage.costMonth).toFixed(2)}/${Number(usage.monthlyCostCap)}`,
   ].filter(Boolean);
   return (
-    <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap" sx={{ minHeight: 32 }}>
+    <Stack direction="row" alignItems="center" columnGap={1} rowGap={1.5} flexWrap="wrap" sx={{ minHeight: 32 }}>
       {children}
       <Stack direction="row" alignItems="center" gap={1} sx={{ ml: 'auto', width: { xs: children ? '100%' : 'auto', sm: 'auto' }, justifyContent: { xs: 'space-between', sm: 'flex-end' } }}>
         {st && <UpdatedAt at={!st.pending && last ? last.finishedAt : null} text={text} detail={detail} warn={!!warn} />}
