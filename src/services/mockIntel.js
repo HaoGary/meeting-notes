@@ -127,6 +127,19 @@ export function createIntelApi({ getDb, persist, me, delay, ApiError, can, userN
       const runId = `mr${Date.now()}`; walletOps?.hold(u.id, 'market_intel', runId, 0.2);
       const fresh = demoItems(t, s.items.some((i) => i.topicId === topicId));
       s.items.push(...fresh);
+      // 示範綜合分析（預覽模式：引用這次的示範情報，非 AI 產出）
+      const ref = (i) => ({ id: i.id, title: i.title });
+      const mine = s.items.filter((i) => i.topicId === topicId);
+      if (mine.length >= 3) {
+        t.digest = { summary: '【示範】競品密集推出促銷，價格競爭升溫；需求面訊號仍以單一來源為主。', model: 'gpt-6.1-terra', costUsd: 0.01, at: new Date().toISOString(), items: mine.length, cited: 3,
+          themes: [{ title: '【示範】促銷集中出現', stance: 'mixed', reason: '多則情報顯示競品同期推出優惠，可能帶動比價行為。', refs: mine.slice(0, 2).map(ref), pending: false },
+            { title: '【示範】需求訊號待確認', stance: 'opportunity', reason: '需求相關消息多為單一來源，需以自家訂單驗證。', refs: mine.slice(2, 3).map(ref), pending: true }],
+          affected: [{ text: '【示範】價格敏感客群', refs: mine.slice(0, 1).map(ref), pending: false }],
+          shortTerm: [{ text: '【示範】限時優惠檔期', refs: mine.slice(0, 1).map(ref), pending: false }],
+          watch: [{ text: '【示範】促銷是否常態化', refs: mine.slice(1, 2).map(ref), pending: false }],
+          actions: [{ text: '【示範】比較自家與競品同檔期價格', refs: mine.slice(0, 2).map(ref), pending: false }] };
+        t.digestAt = Date.now();
+      }
       s.collect.push({ id: runId, topicId, status: 'done', trigger: 'manual', requestedBy: u.id, model: 'gpt-6.1-terra', costUsd: 0.05, searches: 6, found: fresh.length * 2, newArticles: fresh.length * 2, analyzed: fresh.length * 2, itemsNew: fresh.length, itemsUpdated: 0,
         note: '預覽模式：示範情報（非真實新聞）', createdAt: Date.now(), finishedAt: Date.now(), historyFrom: Date.now() - 20 * 7 * DAY });
       settle(runId, 0.05); persist(); return { id: 'preview', preview: true };

@@ -138,6 +138,19 @@ test('情報總覽與產業趨勢：立即更新、核心結論最多 3 則、�
   expect(await key.count()).toBeLessThanOrEqual(3);
   await expect(snap.getByText('接下來關注', { exact: true })).toBeVisible();
   await snap.screenshot({ path: '/mnt/user-data/outputs/shots/市場快照.png' });
+  // 本週綜合分析：主題、四個清單、點引用展開下方情報；可收合並記住
+  const dg = page.getByRole('region', { name: '本週綜合分析' });
+  await expect(dg.getByText('跨情報主題')).toBeVisible();
+  await expect(dg.getByText('建議下一步')).toBeVisible();
+  await expect(dg.getByText('（待確認）').first()).toBeVisible();
+  await dg.screenshot({ path: '/mnt/user-data/outputs/shots/本週綜合分析.png' });
+  const refBtn = dg.locator('button', { hasText: '【示範】' }).nth(1);
+  const refTitle = (await refBtn.innerText()).trim();
+  await refBtn.click();
+  await expect(page.getByRole('region', { name: '情報列表' }).getByRole('button', { name: refTitle }).first()).toHaveAttribute('aria-expanded', 'true');
+  await dg.getByRole('button', { name: /本週綜合分析/ }).click();
+  await expect(dg.getByText('跨情報主題')).toHaveCount(0);
+  await dg.getByRole('button', { name: /本週綜合分析/ }).click();
   const list = page.getByRole('region', { name: '情報列表' });
   const first = list.getByRole('button', { name: /【示範】/ }).first();
   await first.click();

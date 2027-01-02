@@ -80,7 +80,7 @@ export default function MarketIntelPage({ api, canManage, tab: tabProp, onTab })
               {TABS.map(([k, l]) => <Tab key={k} value={k} label={l} />)}
             </Tabs>
             {tab === 'data' ? <MarketDataTab api={api} topic={topic} canManage={canManage} industryName={industryName} />
-              : tab === 'overview' ? <OverviewTab api={api} topic={topic} canManage={canManage} />
+              : tab === 'overview' ? <OverviewTab api={api} topic={topic} canManage={canManage} onTopicChange={load} />
               : tab === 'trends' ? <TrendsTab api={api} topic={topic} canManage={canManage} />
               : tab === 'opportunity' ? <OpportunityTab api={api} topic={topic} canManage={canManage} />
               : <ResearchTab api={api} topic={topic} />}

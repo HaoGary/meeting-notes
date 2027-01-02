@@ -153,3 +153,40 @@ test('收集：分別記錄 Tavily 額度、Serper 次數與使用的模型（�
   assert.ok(r.serperSearches >= 1 && r.tavilyCredits >= 2);
   assert.equal(r.model, null, '沒有呼叫 AI 就不記模型');
 });
+
+// ── 每週 AI 綜合分析 ──
+test('綜合分析：每週一次、至少 3 則情報；引用無效的項目刪除、數字要出現在引用情報、單一來源標待確認；費用併入這次收集', async () => {
+  const { applyDigest, buildDigestSpec, indicatorMoves } = await import('../src/intel/digest.js');
+  const items = [
+    { id: 'a', title: '觀光振興計畫', fact: '行政院推動跨部會觀光振興計畫。', impact: '', category: 'policy', region: 'TW', domains: 2, last_seen: '2026-12-30' },
+    { id: 'b', title: '峇里島預訂成長', fact: '峇里島預訂量年增101.8%。', impact: '', category: 'demand', region: 'SEA', domains: 1, last_seen: '2026-12-30' },
+    { id: 'c', title: '國旅補助用罄', fact: '國旅補助全數用罄。', impact: '', category: 'policy', region: 'TW', domains: 1, last_seen: '2026-12-31' },
+  ];
+  const moves = indicatorMoves([{ key: 'fx:JPY', date: '2026-12-01', value: 0.21 }, { key: 'fx:JPY', date: '2026-12-21', value: 0.2 }, { key: 'gold', date: '2026-11-01', value: 3821 }], { 'fx:JPY': '日圓' });
+  assert.deepEqual(moves.map((m) => [m.name, m.pct]), [['日圓', -4.8]]); // 只有 1 點的指標不比較
+  const spec = buildDigestSpec({ topic: topic(), items, moves, model: 'm' });
+  const d = applyDigest({
+    summary: '政策利多但補助退場。峇里島預訂年增 101.8%。出境增加 50%。',
+    themes: [{ title: '政策支撐國旅', stance: 'mixed', reason: '振興計畫為中長期利多，補助用罄使短期需求回落。', refs: ['I1', 'I3'] }, { title: '無依據', stance: 'risk', reason: 'x', refs: ['I9'] }],
+    affected: [{ text: '國旅住宿業者', refs: ['I3'] }],
+    shortTerm: [{ text: '補助用罄', refs: ['I3'] }], watch: [{ text: '東南亞需求', refs: ['I2'] }],
+    actions: [{ text: '比較自家峇里島訂單，訂單成長 30%', refs: ['I2'] }, { text: '檢查國旅訂單變化', refs: ['i3'] }],
+  }, spec);
+  assert.equal(d.summary, '政策利多但補助退場。峇里島預訂年增 101.8%。'); // 50% 不在情報中：刪除該句
+  assert.equal(d.themes.length, 1); assert.equal(d.themes[0].pending, false); assert.deepEqual(d.themes[0].refs.map((r) => r.id), ['a', 'c']);
+  assert.equal(d.watch[0].pending, true); // 只有單一來源
+  assert.deepEqual(d.actions.map((a) => a.text), ['檢查國旅訂單變化']); // 含未出現的數字被刪；編號大小寫容錯
+  assert.equal(d.cited, 3); assert.equal(d.items, 3);
+
+  // 收集流程：沒有新文章也會產生；一週內不重複
+  const saved = [];
+  const db = { ...fakeDb({ t: topic({ indicators: ['fx:JPY'] }) }), upsertArticles: async () => ({ fresh: [], added: 0, duplicates: 0 }),
+    digestItems: async () => items, seriesSince: async () => [], indicatorNames: async () => ({}), saveDigest: async (id, v) => saved.push(v) };
+  const names = [];
+  const callModel = async (s) => { names.push(s.name); return { output: { summary: '政策利多。', themes: [{ title: '政策', stance: 'mixed', reason: '振興與補助並存。', refs: ['I1', 'I3'] }], affected: [], shortTerm: [], watch: [], actions: [] }, usage }; };
+  const args = { db, run: { id: 'r', topic_id: 't' }, keys, model: 'gpt-6.1-terra', pricing: DEFAULT_PRICING, callModel, search: search([{ url: 'https://a.com/1', title: 't', snippet: '' }]), now: new Date('2027-01-05T00:00:00Z') };
+  const r = await collectTopic(args);
+  assert.deepEqual(names, ['mi_digest']); assert.equal(saved.length, 1); assert.equal(saved[0].costUsd, 0.008); assert.equal(r.aiUsd, 0.008); assert.match(r.note, /已產生綜合分析/);
+  const r2 = await collectTopic({ ...args, db: { ...db, topic: async () => topic({ digest_at: '2027-01-02T00:00:00Z' }) } });
+  assert.equal(names.length, 1); assert.doesNotMatch(r2.note || '', /綜合分析/); // 7 天內不重複產生
+});

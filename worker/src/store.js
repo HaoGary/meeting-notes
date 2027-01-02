@@ -213,6 +213,15 @@ export function createSupabaseStore({ url, key }) {
         const rows = ok(await sb.from('mk_industries').select('code, name').in('code', codes), 'mk_industries');
         return codes.map((c) => rows.find((r) => r.code === c)?.name).filter(Boolean);
       },
+      // 每週綜合分析（./intel/digest.js）
+      async digestItems(topicId, from) {
+        const rank = { high: 0, medium: 1, low: 2 };
+        const rows = ok(await sb.from('mi_items').select('id, title, fact, impact, category, region, domains, importance, last_seen').eq('topic_id', topicId).eq('hidden', false).gte('last_seen', from).order('last_seen', { ascending: false }).limit(80), 'mi_items digest');
+        return rows.sort((a, b) => (rank[a.importance] ?? 3) - (rank[b.importance] ?? 3) || String(b.last_seen).localeCompare(String(a.last_seen)));
+      },
+      async seriesSince(keys, from) { return ok(await sb.from('mi_series').select('key, date, value').in('key', keys).gte('date', from).order('date').limit(2000), 'mi_series digest'); },
+      async indicatorNames(keys) { return Object.fromEntries(ok(await sb.from('mi_indicators').select('key, name').in('key', keys), 'mi_indicators').map((r) => [r.key, r.name])); },
+      async saveDigest(id, digest) { ok(await withRetry(() => sb.from('mi_topics').update({ digest, digest_at: digest.at }).eq('id', id)), 'mi_topics digest'); },
       async saveQueryTerms(id, v) { ok(await sb.from('mi_topics').update({ query_terms: v }).eq('id', id), 'mi_topics query_terms'); },
       async lastDoneAt(topicId) { const r = ok(await sb.from('mi_runs').select('finished_at').eq('topic_id', topicId).eq('status', 'done').order('finished_at', { ascending: false }).limit(1), 'mi_runs last'); return r[0]?.finished_at || null; },
       // 寫入文章並關聯到主題；回傳 { fresh: 待分析的文章, added: 這次新關聯數, duplicates }

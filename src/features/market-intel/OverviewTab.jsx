@@ -29,7 +29,7 @@ export function ItemRow({ item, open, onToggle, showRegion }) {
   const impact = [item.why, item.impact].filter(Boolean).join('');
   const oppRisk = [item.opportunity && `機會：${item.opportunity}`, item.risk && `風險：${item.risk}`].filter(Boolean);
   return (
-    <Box sx={{ borderTop: 1, borderColor: 'divider' }}>
+    <Box id={id} sx={{ borderTop: 1, borderColor: 'divider', scrollMarginTop: 80 }}>
       <ButtonBase onClick={onToggle} aria-expanded={open} aria-controls={`${id}-detail`} sx={{ width: '100%', textAlign: 'left', px: 2, py: 1.25, display: 'flex', gap: 1.25, alignItems: 'flex-start', '&:hover': { bgcolor: 'action.hover' } }}>
         <Box aria-label={`重要性${LEVEL_LABEL[item.importance]}`} role="img" sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: LEVEL_COLOR[item.importance], mt: 0.9, flexShrink: 0 }} />
         <Box flex={1} minWidth={0}>
@@ -77,7 +77,7 @@ export function ItemRow({ item, open, onToggle, showRegion }) {
   );
 }
 
-export default function OverviewTab({ api, topic }) {
+export default function OverviewTab({ api, topic, onTopicChange }) {
   const [days, setDays] = useState(30);
   const [f, setF] = useState({ region: '', importance: '', category: '' });
   const [items, setItems] = useState(null);
@@ -114,10 +114,11 @@ export default function OverviewTab({ api, topic }) {
   return (
     <Stack gap={2}>
       {month && <Snapshot snap={marketSnapshot(month, snapSeries, indicators)} />}
+      {topic.digest && <Digest d={topic.digest} at={topic.digestAt} onRef={(id) => { setOpen((o) => ({ ...o, [id]: true })); setTimeout(() => document.getElementById(`mi-item-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); }} />}
       {err && <Alert severity="error">{err}</Alert>}
       <Paper variant="outlined" component="section" aria-label="情報列表" sx={{ borderRadius: 1.5, overflow: 'hidden' }}>
         <Box sx={{ px: 2, py: 1.25 }}>
-          <CollectBar api={api} topic={topic} onDone={load}>
+          <CollectBar api={api} topic={topic} onDone={() => { load(); onTopicChange?.(); }}>
             {/* 手機：期間按鈕滿寬等分；與下方篩選留出標籤的空間 */}
             <ToggleButtonGroup exclusive size="small" value={days} onChange={(_, x) => x && setDays(x)} aria-label="期間" sx={{ width: { xs: '100%', sm: 'auto' } }}>
               {ITEM_DAYS.map(([v, l]) => <ToggleButton key={v} value={v} sx={{ flex: { xs: 1, sm: 'none' }, px: 1.25, py: 0.25, fontSize: 13 }}>{l}</ToggleButton>)}
@@ -181,5 +182,76 @@ function Snapshot({ snap }) {
       )}
       <Typography fontSize={11.5} color="text.hint" mt={0.75}>數字由系統統計；「本期重點」的影響說明與「接下來關注」來自 AI 對各則情報的推論，請以來源為準</Typography>
     </Box>
+  );
+}
+
+// 本週 AI 綜合分析（Worker 每週產生；每一點附引用情報，點引用可在下方列表展開）
+const STANCE_TAG = { opportunity: ['success', '機會'], risk: ['error', '風險'], mixed: ['warning', '機會與風險'] };
+function Refs({ refs, onRef }) {
+  return (
+    <Stack direction="row" gap={0.5} flexWrap="wrap" mt={0.5}>
+      {refs.map((r) => (
+        <ButtonBase key={r.id} onClick={() => onRef(r.id)} sx={{ fontSize: 12, color: 'text.secondary', bgcolor: 'grey.100', borderRadius: 1, px: 0.75, py: 0.125, maxWidth: 260, '&:hover': { bgcolor: 'grey.200' } }}>
+          <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.title}</Box>
+        </ButtonBase>
+      ))}
+    </Stack>
+  );
+}
+const Pending = ({ on }) => (on ? <Typography component="span" fontSize={12} color="warning.dark">（待確認）</Typography> : null);
+function DigestList({ title, list, onRef }) {
+  if (!list?.length) return null;
+  return (
+    <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, px: 1.5, py: 1.25, minWidth: 0 }}>
+      <Typography fontSize={12.5} fontWeight={650} mb={0.5}>{title}</Typography>
+      <Stack component="ul" gap={0.75} sx={{ m: 0, pl: 2.25 }}>
+        {list.map((x) => <Typography component="li" key={x.text} fontSize={13.5} lineHeight={1.6}>{x.text}<Pending on={x.pending} /><Refs refs={x.refs} onRef={onRef} /></Typography>)}
+      </Stack>
+    </Box>
+  );
+}
+function Digest({ d, at, onRef }) {
+  const [open, setOpenState] = useState(() => { try { return localStorage.getItem('mi.digest.open') !== '0'; } catch { return true; } });
+  const toggle = () => setOpenState((v) => { try { localStorage.setItem('mi.digest.open', v ? '0' : '1'); } catch { /* 略過 */ } return !v; });
+  const when = at ? new Date(at).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Taipei' }) : '';
+  return (
+    <Paper variant="outlined" component="section" aria-label="本週綜合分析" sx={{ borderRadius: 1.5, overflow: 'hidden' }}>
+      <ButtonBase onClick={toggle} aria-expanded={open} sx={{ width: '100%', textAlign: 'left', px: 2, py: 1.25, display: 'flex', gap: 1, alignItems: 'center', '&:hover': { bgcolor: 'action.hover' } }}>
+        <Tag>AI</Tag>
+        <Typography fontWeight={650} fontSize={15} sx={{ flexShrink: 0 }}>本週綜合分析</Typography>
+        <Typography fontSize={13} color="text.secondary" noWrap sx={{ flex: 1, minWidth: 0, display: open ? 'none' : 'block' }}>{d.summary}</Typography>
+        {open && <Typography fontSize={12} color="text.hint" noWrap sx={{ flex: 1, textAlign: 'right', display: { xs: 'none', sm: 'block' } }}>{when}・引用 {d.cited} 則{d.costUsd != null ? `・US$${Number(d.costUsd).toFixed(2)}` : ''}</Typography>}
+        <KeyboardArrowDown fontSize="small" sx={{ color: 'text.hint', transition: 'transform .2s', transform: open ? 'rotate(180deg)' : 'none' }} />
+      </ButtonBase>
+      <Collapse in={open} unmountOnExit>
+        <Stack gap={1.5} sx={{ px: 2, pb: 1.5, pt: 0.25 }}>
+          {d.summary && <Typography fontSize={14.5} lineHeight={1.75} sx={{ bgcolor: 'grey.50', borderRadius: 1, px: 1.5, py: 1 }}>{d.summary}</Typography>}
+          {!!d.themes?.length && (
+            <Box>
+              <Typography fontSize={12.5} fontWeight={650} mb={0.75}>跨情報主題</Typography>
+              <Stack gap={1}>
+                {d.themes.map((t) => (
+                  <Box key={t.title} sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, px: 1.5, py: 1.25 }}>
+                    <Stack direction="row" gap={1} alignItems="center" flexWrap="wrap">
+                      <Typography fontSize={14} fontWeight={650}>{t.title}</Typography>
+                      {STANCE_TAG[t.stance] && <Tag tone={STANCE_TAG[t.stance][0]}>{STANCE_TAG[t.stance][1]}</Tag>}
+                    </Stack>
+                    <Typography fontSize={13.5} lineHeight={1.7} color="text.secondary" mt={0.5}>{t.reason}<Pending on={t.pending} /></Typography>
+                    <Refs refs={t.refs} onRef={onRef} />
+                  </Box>
+                ))}
+              </Stack>
+            </Box>
+          )}
+          <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' } }}>
+            <DigestList title="可能受影響" list={d.affected} onRef={onRef} />
+            <DigestList title="短期事件" list={d.shortTerm} onRef={onRef} />
+            <DigestList title="持續觀察" list={d.watch} onRef={onRef} />
+            <DigestList title="建議下一步" list={d.actions} onRef={onRef} />
+          </Box>
+          <Typography fontSize={11.5} color="text.hint">AI 推論，每點附引用情報；數字只來自引用的情報</Typography>
+        </Stack>
+      </Collapse>
+    </Paper>
   );
 }

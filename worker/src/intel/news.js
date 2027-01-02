@@ -15,6 +15,7 @@ import { estimateTextTokens } from '../agents/context.js';
 import { costOf, maxCostOf } from '../agents/pricing.js';
 import { callWithRetry } from '../agents/runtime.js';
 import { tavilySearch, serperSearch } from '../search.js';
+import { DIGEST, applyDigest, buildDigestSpec, digestDue, indicatorMoves } from './digest.js';
 
 export const MI = { maxQueries: 8, maxResults: 10, maxAnalyze: 40, batch: 20, recentItems: 30, firstDays: 30, snippet: 300, tavilyUsdPerCredit: 0.008, serperUsdPerSearch: 0.001 };
 export const CATEGORIES = { competitor: '競爭動態', product: '產品與服務', price: '價格', demand: '需求與消費', policy: '法規政策', supply: '供應鏈', macro: '總體經濟', tech: '技術' };
@@ -246,6 +247,23 @@ export async function collectTopic({ db, run, keys, model, pricing, callModel, l
   if (left <= 0) return done('skipped', { note: `已達每日搜尋上限 ${usage.dailySearchCap} 次` });
   const overCap = (worst) => spentBefore + st.searchUsd + st.aiUsd + worst > cap;
   const charge = (res) => { const c = costOf(pricing, model, res.usage); st.aiUsd += c; st.tokensIn += res.usage.input; st.tokensCached += res.usage.cached; st.tokensOut += res.usage.output; };
+  // 每週 AI 綜合分析（見 ./digest.js）：收集結束前產生；失敗不影響這次收集
+  const digest = async () => {
+    if (!keys.openai || process.env.MI_DIGEST === '0' || !digestDue(topic, now.getTime())) return;
+    try {
+      const items = await db.digestItems(topic.id, addDays(day(now), -DIGEST.days));
+      if (items.length < DIGEST.minItems) return;
+      const moves = topic.indicators?.length ? indicatorMoves(await db.seriesSince(topic.indicators, addDays(day(now), -31)), await db.indicatorNames(topic.indicators)) : [];
+      const spec = buildDigestSpec({ topic, items, moves, model });
+      if (overCap(maxCostOf(pricing, model, { input: spec.estInputTokens, maxOutput: spec.maxOutputTokens }))) { notes.push('已達每月費用上限，未產生綜合分析'); return; }
+      const before = st.aiUsd;
+      const res = await callWithRetry(callModel, spec, { sleepFn: sleep }); charge(res);
+      const d = applyDigest(res.output, spec);
+      if (!d.summary && !d.themes.length) { notes.push('綜合分析沒有可用內容'); return; }
+      await db.saveDigest(topic.id, { ...d, model, costUsd: round(st.aiUsd - before), at: now.toISOString() });
+      notes.push('已產生綜合分析');
+    } catch (e) { notes.push(`綜合分析失敗：${String(e?.message || e).slice(0, 120)}`); }
+  };
 
   const industryNames = await db.industryNames(topic.industries);
   const terms = termsOf(topic, industryNames);
@@ -291,7 +309,7 @@ export async function collectTopic({ db, run, keys, model, pricing, callModel, l
   const linked = await db.upsertArticles(topic.id, list);
   st.newArticles = linked.added;
   if (linked.duplicates) notes.push(`轉載去重 ${linked.duplicates} 則`);
-  if (!linked.fresh.length) return done('done', { note: '沒有新文章' });
+  if (!linked.fresh.length) { await digest(); return done('done', { note: '沒有新文章' }); }
   if (!keys.openai) return done('done', { note: '沒有 OPENAI_API_KEY，新文章未分析' });
 
   // 分析（每批 20 則，最多 40 則；超過的留到下次）
@@ -310,6 +328,7 @@ export async function collectTopic({ db, run, keys, model, pricing, callModel, l
     st.analyzed += articles.length; st.itemsNew += r.newItems.length; st.itemsUpdated += r.updates.length;
     await db.touch(run.id);
   }
+  await digest();
   log(`[intel] ${topic.name}：搜尋 ${st.searches} 次、${st.found} 則、新文章 ${st.newArticles}、分析 ${st.analyzed}、新情報 ${st.itemsNew}、更新 ${st.itemsUpdated}、US$${(st.searchUsd + st.aiUsd).toFixed(4)}`);
   return done('done');
 }
