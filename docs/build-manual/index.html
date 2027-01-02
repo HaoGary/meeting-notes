@@ -249,6 +249,7 @@ ${ul(['.gitignore 已排除 node_modules、dist、dist-mock、preview、測試�
 <h3>尚未完成／待確認 ${tg('Q')}</h3>${ul(['20261203、20261205 的執行方式；20261206、20261207、20261208 是否已執行。','Worker 0.11.0／0.11.1 是否已部署；OPENAI_API_KEY 的設定方式。','GitHub commit 紀錄與最後一次推送內容。','CSP 警告的來源。','Notion 文件同步：20261209 是否已執行、3 支函式是否已部署、真實帳號測試結果。'])}
 <h3>建議做法 ${tg('S')}</h3>${ul(['每個建置階段至少一個 commit，訊息寫「模組：做了什麼」。','部署時把指令與輸出貼到 Figma「說明」區或 docs/。','worker/package.json 的 version 與 VERSION 一致；更新 worker-deploy.md 第 5 節版本號。','費用頁 E2E 測試放寬等待時間。'])}`],
 ['changelog','更新紀錄',()=>`<p>系統每次改動後，在最上方加一筆，並同步修改相關章節。</p><div class="scroll log"><table style="--n:4"><thead><tr><th>日期</th><th>改動</th><th>影響範圍</th><th>使用者端要做的事</th></tr></thead><tbody>${[
+['2027/01/02','Worker 0.61.0：市場數據的黃金改用世界銀行商品價格（Pink Sheet）月平均價（CC BY 4.0、免金鑰，第一次補 3 年，之後每月初更新），畫面標示月份、來源與授權；不新增套件。XAUS 每日金價經查無正式使用條款、資料來自 COMEX 期貨價，不採用','Worker、前端','Worker intel 14、unit 市場情報 12、E2E 市場情報 8'],
 ['2027/01/02','修正瀏覽器 DevTools「Incorrect use of <label for>」：所有下拉選單（TextField select）的標籤不再以 for 指向選單的 div（由 MUI Theme 統一處理，選單仍以 aria-labelledby 連到標籤）；實測 22 個頁面／分頁與新增主題視窗已無此問題','前端','掃描 22 頁、unit 225、E2E 全部 199'],
 ['2027/01/01','Worker 0.60.0：市場數據的布蘭特、西德州原油改用美國能源資訊署 EIA 現貨價（經 FRED CSV，公有領域、免金鑰），第一次回補 3 年；畫面同指標不混入 FinMind 舊資料；黃金仍暫停（沒有免費且可商用的官方來源）','Worker、前端','Worker intel 13、unit 市場情報 12、E2E 市場情報 8'],
 ['2027/01/01','Worker 0.59.0：臺灣銀行牌告網站擋下伺服器連線（機器人驗證，不繞過），市場數據的匯率改為：美元中央銀行每日收盤匯率；日圓、人民幣、歐元、韓元、港幣、泰銖、新加坡幣用關務署每旬報關匯率（政府資料開放授權、每 10 天一筆，第一次自動補近 3 年歷史）；畫面標示旬別與來源，同指標不混入 FinMind 舊資料','Worker、前端','Worker intel 12、unit 市場情報 11、E2E 市場情報 8'],

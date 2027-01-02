@@ -105,7 +105,7 @@ gcloud run jobs update ca-worker --region=$REGION --update-secrets=SERPER_API_KE
 
 ### 市場情報指標（FinMind，選填）
 
-AI 市場情報的匯率、原油、黃金由 Worker 每天從 FinMind 同步（上市公司月營收來自臺灣證券交易所 OpenAPI，不需要金鑰）。FinMind 暫停期間（預設），美元用中央銀行每日收盤匯率，其他幣別用關務署每旬報關匯率（政府資料開放授權、不需金鑰，見 `worker/src/intel/customs.js`），原油用美國能源資訊署 EIA 現貨價（經 FRED CSV，公有領域、不需金鑰，見 `worker/src/intel/oil.js`），黃金暫停。FinMind 不設定 Token 也能使用，但次數上限較低；建議到 FinMind 免費註冊取得 Token：
+AI 市場情報的匯率、原油、黃金由 Worker 每天從 FinMind 同步（上市公司月營收來自臺灣證券交易所 OpenAPI，不需要金鑰）。FinMind 暫停期間（預設），美元用中央銀行每日收盤匯率，其他幣別用關務署每旬報關匯率（政府資料開放授權、不需金鑰，見 `worker/src/intel/customs.js`），原油用美國能源資訊署 EIA 現貨價（經 FRED CSV，公有領域、不需金鑰，見 `worker/src/intel/oil.js`），黃金用世界銀行 Pink Sheet 月平均價（CC BY 4.0，見 `worker/src/intel/gold.js`）。FinMind 不設定 Token 也能使用，但次數上限較低；建議到 FinMind 免費註冊取得 Token：
 
 ```bash
 printf '%s' '你的 FinMind Token' | gcloud secrets create ca-finmind-token --data-file=-
@@ -392,6 +392,7 @@ gcloud scheduler jobs update http ca-market-sync --location=$REGION --schedule="
 - 0.58.1：正式環境第一次同步回報「臺灣銀行 CSV 表頭格式不符」→ 解析放寬（欄位引號、「美金 (USD)」寫法、中英文買賣標記）、UTF-8 解碼失敗時改用 Big5、回傳網頁時明確提示；格式仍不符時錯誤訊息附上實際開頭內容以便判斷
 - 0.59.0：臺灣銀行牌告網站對伺服器連線有機器人驗證（0.58.1 回報 Challenge Validation），不繞過、移除臺灣銀行來源；美元恢復中央銀行每日收盤匯率，日圓、人民幣、歐元、韓元、港幣、泰銖、新加坡幣改用關務署「每旬報關匯率」（data.gov.tw 6708，臺灣銀行賣出匯率，每 10 天一筆）；近 3 年不足 80 旬時下載關務署歷史文字檔補齊一次。不需 SQL
 - 0.60.0：FinMind 暫停期間，布蘭特、西德州原油改用美國能源資訊署 EIA 現貨價（FRED fredgraph.csv，DCOILBRENTEU／DCOILWTICO，公有領域、不需金鑰）；第一次回補 3 年，之後從最新日期隔天增量；黃金仍暫停。不需 SQL
+- 0.61.0：FinMind 暫停期間，黃金改用世界銀行商品價格 Pink Sheet 月平均價（CMO-Historical-Data-Monthly.xlsx，工作表 Monthly Prices 的 Gold 欄，CC BY 4.0）；下載網址每年換路徑，先從 Commodity Markets 頁面找連結；只在缺少上個月時下載（第一次補 3 年）；xlsx 以 Node 內建 zlib 解壓縮，不新增套件。XAUS 經查沒有正式使用條款、每日歷史來自 COMEX 期貨價（授權不明），不採用。不需 SQL
 - 「分析結果」與報告／PDF 同一順序：1 整體分析摘要 → 2 競品關鍵差異比較 → 3 各競品主要優勢與待改善 → 4 響應式、功能及流程重點發現 → 5 優先改善建議；PDF 附錄 A 網站概覽、B 評分理由與依據、C 完整功能檢核、D 資料不足與分析限制
 - AI 輸出精簡：摘要 1–3 句＋最多 3 個重點；矩陣 3–6 個有差異的面向、每格 20 字內；優劣各最多 3 條；建議 3–8 條、標題相同自動合併
 - 不重複：compare 結果記錄已引用的單站發現（cited），第 4 節不再列出

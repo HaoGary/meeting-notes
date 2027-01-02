@@ -101,6 +101,8 @@ describe('licensedSeries：無商用授權來源（FinMind）的舊資料隱藏'
   it('原油改用 EIA：只保留 EIA 的點，來源改為 EIA', () => {
     const [oil] = licensedSeries([{ key: 'oil:Brent', source: 'FinMind CrudeOilPrices', points: [['2026-12-28', 70], ['2026-12-30', 62.5, { src: 'eia' }]] }]);
     expect([oil.source, oil.paused, oil.points.length]).toEqual(['美國能源資訊署 EIA（經 FRED）', undefined, 1]);
+    const [gold] = licensedSeries([{ key: 'gold', source: 'FinMind GoldPrice', points: [['2026-12-30', 4300], ['2026-11-01', 4087.5, { src: 'wb', period: '2026-11' }]] }]);
+    expect([gold.source, gold.points.map((p) => p[0])]).toEqual(['世界銀行 商品價格（Pink Sheet）', ['2026-11-01']]);
   });
 
 });

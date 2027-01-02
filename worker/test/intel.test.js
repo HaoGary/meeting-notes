@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CBC_USD_API, FX, OIL, cbcUsdRows, fxRows, goldRows, oilRows, revenueRows, syncFxCommodity, syncTwseRevenue } from '../src/intel/series.js';
 import { fredCsvUrl, parseFredCsv } from '../src/intel/oil.js';
+import { WB_FALLBACK, WB_PAGE, goldMonthly, readSheet } from '../src/intel/gold.js';
+import { deflateRawSync } from 'node:zlib';
 import { CUSTOMS_CURRENT_URL, CUSTOMS_HISTORY_URL, parseCurrent, parseHistory } from '../src/intel/customs.js';
 
 const json = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
@@ -100,6 +102,27 @@ test('runMarketSync：FinMind 暫停時 fx_commodity 完成並附警示；月營
 const CUR = { start: '20270101', end: '20270110', items: [{ code: 'JPY', buyValue: '0.2010', sellValue: '0.2090' }, { code: 'KRW', buyValue: '0.0216', sellValue: '0.0236' },
   { code: 'USD', buyValue: '32.41', sellValue: '32.51' }, { code: 'ZAR', buyValue: '1.7', sellValue: '1.8' }, { code: 'EUR', buyValue: '-', sellValue: '' }] };
 const HIST = ['JPY1151130002010000020900', 'KRW1151130000216000002360', 'JPY1121210099999999999999', 'JPY1151230002020000021000', '', 'USD1151210032400003250000'].join('\r\n');
+// 最小 xlsx（zip）產生器：測試用
+function zip(files) {
+  const parts = []; const dir = []; let off = 0;
+  for (const [name, text] of Object.entries(files)) {
+    const data = deflateRawSync(Buffer.from(text)); const nb = Buffer.from(name);
+    const lh = Buffer.alloc(30); lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(8, 8); lh.writeUInt32LE(data.length, 18); lh.writeUInt16LE(nb.length, 26);
+    const ch = Buffer.alloc(46); ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(8, 10); ch.writeUInt32LE(data.length, 20); ch.writeUInt16LE(nb.length, 28); ch.writeUInt32LE(off, 42);
+    parts.push(lh, nb, data); dir.push(ch, nb); off += 30 + nb.length + data.length;
+  }
+  const cd = Buffer.concat(dir); const e = Buffer.alloc(22); e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(dir.length / 2, 10); e.writeUInt32LE(cd.length, 12); e.writeUInt32LE(off, 16);
+  const b = Buffer.concat([...parts, cd, e]); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length);
+}
+const cell = (r, v) => (typeof v === 'number' ? `<c r="${r}"><v>${v}</v></c>` : `<c r="${r}" t="s"><v>${v.slice(1)}</v></c>`); // 's3' = 共用字串第 3 筆
+const WB_XLSX = zip({
+  'xl/workbook.xml': '<workbook><sheets><sheet name="Description" sheetId="1" r:id="rId1"/><sheet name="Monthly Prices" sheetId="2" r:id="rId2"/></sheets></workbook>',
+  'xl/_rels/workbook.xml.rels': '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="worksheets/sheet2.xml"/></Relationships>',
+  'xl/sharedStrings.xml': '<sst><si><t>Crude oil, Brent</t></si><si><t>Gold</t></si><si><r><t>2023</t></r><r><t>M12</t></r></si><si><t>2026M11</t></si><si><t>2026M12</t></si><si><t>…</t></si><si><t>($/troy oz)</t></si></sst>',
+  'xl/worksheets/sheet2.xml': `<worksheet><sheetData><row r="5">${cell('B5', 's0')}${cell('C5', 's1')}</row><row r="6">${cell('C6', 's6')}</row>`
+    + `<row r="7">${cell('A7', 's2')}${cell('B7', 77.6)}${cell('C7', 2026.1)}</row><row r="8">${cell('A8', 's3')}${cell('B8', 63.6)}${cell('C8', 4087.5)}</row><row r="9">${cell('A9', 's4')}${cell('B9', 62)}${cell('C9', 4309.25)}</row><row r="10">${cell('A10', 's5')}${cell('C10', 's5')}</row></sheetData></worksheet>`,
+});
+
 const BRENT = 'observation_date,DCOILBRENTEU\r\n2023-12-29,77.6\r\n2026-12-29,.\r\n2026-12-30,62.5\r\n2026-12-31,63.0\r\n';
 const txtRes = (text, status = 200) => ({ ok: status < 400, status, text: async () => text });
 function fxDb() {
@@ -130,6 +153,8 @@ test('FinMind 暫停：美元從中央銀行、其他幣別從關務署（資料
     if (u === CUSTOMS_CURRENT_URL) return txtRes(JSON.stringify(CUR));
     if (u === CUSTOMS_HISTORY_URL) return txtRes(HIST);
     if (u.startsWith('https://fred.stlouisfed.org/')) return txtRes(u.includes('BRENT') ? BRENT : 'observation_date,DCOILWTICO\n2026-12-30,60.1\n');
+    if (u === WB_PAGE) return txtRes('<a href="https://thedocs.worldbank.org/en/doc/x-0050012027/related/CMO-Historical-Data-Monthly.xlsx">Monthly prices</a>');
+    if (u.endsWith('CMO-Historical-Data-Monthly.xlsx')) return { ok: true, status: 200, url: u, arrayBuffer: async () => WB_XLSX };
     throw new Error(`unexpected ${u}`);
   };
   const db = fxDb();
@@ -139,14 +164,16 @@ test('FinMind 暫停：美元從中央銀行、其他幣別從關務署（資料
   assert.equal(db.rows.get('fx:USD|2026-12-31').value, 32.6);
   assert.equal(db.rows.get('fx:JPY|2027-01-01').value, 0.209); // 同日期 FinMind 舊資料被覆蓋
   assert.equal(db.rows.get('fx:KRW|2026-11-21').source, '關務署 每旬報關匯率');
-  assert.equal(r.rows, 1 + 2 + 3 + 2 + 1); assert.deepEqual(r.detail.customs, { period: '2027-01-01', currencies: ['JPY', 'KRW'], history: 3 });
+  assert.equal(r.rows, 1 + 2 + 3 + 2 + 1 + 2); assert.equal(db.rows.get('gold|2026-11-01').value, 4087.5);
+  assert.ok(urls.includes('https://thedocs.worldbank.org/en/doc/x-0050012027/related/CMO-Historical-Data-Monthly.xlsx')); // 從頁面找到新年度的網址 assert.deepEqual(r.detail.customs, { period: '2027-01-01', currencies: ['JPY', 'KRW'], history: 3 });
   assert.ok(urls.includes(fredCsvUrl('DCOILBRENTEU', '2024-01-03'))); // 第一次回補 3 年
   assert.equal(db.rows.get('oil:Brent|2026-12-30').value, 62.5); assert.equal(db.rows.get('oil:Brent|2026-12-30').extra.src, 'eia');
   // 第二次：從 EIA 最新日期隔天開始
   urls.length = 0;
   await syncFxCommodity({ db, deps: { fetchImpl, sleep: async () => {} }, now: new Date('2027-01-02T08:00:00Z') });
   assert.ok(urls.includes(fredCsvUrl('DCOILBRENTEU', '2027-01-01')));
-  assert.match(r.warning, /關務署每旬報關匯率/); assert.match(r.warning, /原油使用美國能源資訊署/); assert.match(r.warning, /黃金暫停/); assert.doesNotMatch(r.warning, /失敗/);
+  assert.ok(!urls.some((u) => u.endsWith('.xlsx'))); // 已有上個月（2026-12）黃金：不再下載
+  assert.match(r.warning, /關務署每旬報關匯率/); assert.match(r.warning, /原油使用美國能源資訊署/); assert.match(r.warning, /黃金使用世界銀行/); assert.doesNotMatch(r.warning, /失敗/);
 });
 
 test('原油（EIA 經 FRED）：缺值「.」略過、早於起點略過；表頭不符或回傳網頁時失敗並附內容', () => {
@@ -154,6 +181,15 @@ test('原油（EIA 經 FRED）：缺值「.」略過、早於起點略過；表�
   assert.deepEqual(parseFredCsv('DATE,DCOILWTICO\n2026-12-30,60.1', 'WTI').map((r) => r.value), [60.1]);
   assert.throws(() => parseFredCsv('DATE,FOO\n', 'Brent'), /表頭格式不符.*FOO/);
   assert.throws(() => parseFredCsv('<html>blocked</html>', 'Brent'), /回傳網頁.*blocked/);
+});
+
+test('黃金（世界銀行 Pink Sheet）：讀 Monthly Prices 的 Gold 欄；早於起點略過；找不到工作表或欄位時失敗', () => {
+  const rows = readSheet(WB_XLSX, 'Monthly Prices');
+  assert.equal(rows['7'].A, '2023M12'); // 共用字串有多段文字（<r>）也能合併
+  assert.deepEqual(goldMonthly(WB_XLSX, '2024-01-01').map((r) => [r.key, r.date, r.value, r.extra.period, r.source]), [['gold', '2026-11-01', 4087.5, '2026-11', '世界銀行 商品價格（Pink Sheet）'], ['gold', '2026-12-01', 4309.25, '2026-12', '世界銀行 商品價格（Pink Sheet）']]);
+  assert.throws(() => readSheet(WB_XLSX, 'Nope'), /找不到工作表/);
+  assert.throws(() => readSheet(new ArrayBuffer(10), 'x'), /不是有效的 xlsx/);
+  assert.ok(WB_FALLBACK.startsWith('https://thedocs.worldbank.org/'));
 });
 
 test('報關匯率：歷史檔已足夠就不再下載；關務署或中央銀行失敗都不中斷，回傳警示', async () => {
