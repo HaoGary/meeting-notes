@@ -8,6 +8,8 @@ import LineChart from './LineChart';
 import { Panel, Row, Conclusions, SyncSpin, UpdatedAt } from './miUi';
 import { CUSTOMS_SOURCE, GOLD_SOURCE, MIN_POINTS, OIL_SOURCE, PERIODS, change, licensedSeries, revenueCompare, syncNotes, digitsOf, fmtNum, fmtPct, fmtRevenue, previousRange, rangeOf, topMoves } from './intel';
 
+const LOW_FREQ = ['wb', 'customs']; // 世界銀行（每月）、關務署（每旬）
+
 export default function MarketDataTab({ api, topic, canManage, industryName = {} }) {
   const [period, setPeriod] = useState('3m');
   const [compare, setCompare] = useState(false);
@@ -36,8 +38,14 @@ export default function MarketDataTab({ api, topic, canManage, industryName = {}
       keys.length ? api.intel.series(keys, range) : [],
       compare && keys.length ? api.intel.series(keys, previousRange(range)) : [],
       revKeys.length ? api.intel.series(revKeys, { from: revFrom, to: range.to }) : [],
-      keys.length && period !== '3y' ? api.intel.series(keys, { from: revFrom, to: range.to }) : null,
-    ]).then(([cur, prev, rev, w]) => { if (!alive) return; setSeries(licensedSeries(cur)); setPrevSeries(licensedSeries(prev)); setRevenue(licensedSeries(rev)); setWide(licensedSeries(w || cur)); })
+    ]).then(async ([cur, prev, rev]) => {
+      const c = licensedSeries(cur);
+      // 近 3 年只補抓低頻指標（月、旬資料，或期間內沒有點的指標），每日指標不重抓（實測 6 個指標 133KB → 只抓需要的）
+      const low = period === '3y' ? [] : keys.filter((k) => { const x = c.find((y) => y.key === k); return !x?.points?.length || x.points.some((pt) => LOW_FREQ.includes(pt?.[2]?.src)); });
+      const w = low.length ? licensedSeries(await api.intel.series(low, { from: revFrom, to: range.to })) : [];
+      if (!alive) return;
+      setSeries(c); setPrevSeries(licensedSeries(prev)); setRevenue(licensedSeries(rev)); setWide(period === '3y' ? c : w);
+    })
       .catch((e) => alive && setErr(e.message || '讀取失敗'));
     return () => { alive = false; };
   }, [api, topic, range, compare, tick]); // eslint-disable-line react-hooks/exhaustive-deps

@@ -359,3 +359,25 @@ test('市場數據：低頻資料（黃金每月、報關匯率每旬）顯示�
   await expect(rev.getByText(/累積 5 個月後改為折線圖/)).toBeVisible();
   await rev.screenshot({ path: 'test-results/revbars.png' });
 });
+
+test('效能：市場數據只補抓低頻指標的近 3 年；情報總覽預設條件不重複查詢', async ({ page }) => {
+  await page.addInitScript(() => { localStorage.setItem('mock.intel.lowfreq', '1'); localStorage.setItem('mock.intel.track', '1'); });
+  await login(page);
+  await expect(page.getByRole('heading', { name: '會議紀錄' })).toBeVisible();
+  await page.evaluate(() => { location.hash = 'market-intel'; });
+  await page.getByRole('button', { name: '新增主題' }).click();
+  const dlg = page.getByRole('dialog', { name: '新增主題' });
+  await dlg.getByLabel('主題名稱').fill('效能');
+  await dlg.getByLabel('美元／新台幣').check(); await dlg.getByLabel('日圓／新台幣').check(); await dlg.getByLabel('布蘭特原油').check();
+  await dlg.getByRole('button', { name: '儲存' }).click();
+  await expect(dlg).toBeHidden();
+  await expect(page.getByRole('region', { name: '情報列表' })).toBeVisible();
+  await page.waitForTimeout(800);
+  const items = await page.evaluate(() => (window.__miCalls || []).filter((c) => c[0] === 'items').length);
+  expect(items).toBe(1); // 原本 2 次（列表＋核心結論）
+  await page.evaluate(() => { window.__miCalls = []; });
+  await page.getByRole('tab', { name: '市場數據' }).click();
+  await expect(page.getByRole('region', { name: '匯率與原物料' }).getByRole('button', { name: /日圓／新台幣/ })).toContainText('較上旬');
+  const series = await page.evaluate(() => (window.__miCalls || []).filter((c) => c[0] === 'series').map((c) => c[1]));
+  expect(series).toEqual([['fx:USD', 'fx:JPY', 'oil:Brent'], ['fx:JPY']]); // 近 3 年只補抓日圓（每旬），每日指標不重抓
+});

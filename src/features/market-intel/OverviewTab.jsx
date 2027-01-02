@@ -85,8 +85,11 @@ export default function OverviewTab({ api, topic }) {
   const [err, setErr] = useState('');
   const load = useCallback(() => {
     setErr('');
-    api.intel.items(topic.id, { days, ...f }).then(setItems).catch((e) => { setErr(e.message || '讀取失敗'); setItems([]); });
-    api.intel.items(topic.id, { days: 30 }).then((l) => setTop(topItems(l))).catch(() => setTop([]));
+    // 核心結論固定看近 30 天全部情報：篩選條件剛好相同（30 天、無篩選）時共用同一次請求，不重複查詢
+    const same = days === 30 && !Object.values(f).some(Boolean);
+    const list = api.intel.items(topic.id, { days, ...f });
+    list.then(setItems).catch((e) => { setErr(e.message || '讀取失敗'); setItems([]); });
+    (same ? list : api.intel.items(topic.id, { days: 30 })).then((l) => setTop(topItems(l))).catch(() => setTop([]));
   }, [api, topic.id, days, f]);
   useEffect(() => { setItems(null); setOpen({}); load(); }, [load]);
   const multi = topic.regions.length > 1;

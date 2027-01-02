@@ -73,7 +73,6 @@ export const CATEGORIES = [['competitor', '競爭動態'], ['product', '產品�
 export const CATEGORY_LABEL = Object.fromEntries(CATEGORIES);
 export const LEVELS = [['high', '高'], ['medium', '中'], ['low', '低']];
 export const LEVEL_LABEL = Object.fromEntries(LEVELS);
-export const STANCE_LABEL = { opportunity: '機會', risk: '風險', mixed: '機會與風險', neutral: '中性' };
 export const ITEM_DAYS = [[7, '7 天'], [30, '30 天'], [90, '90 天']];
 const RANK = { high: 0, medium: 1, low: 2 };
 

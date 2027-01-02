@@ -19,6 +19,9 @@ const valueOf = (key, base, t) => { const h = hash(key); const d = t / DAY; retu
 const iso = (t) => new Date(t).toISOString().slice(0, 10);
 const LIST = (v, max, len) => [...new Map((Array.isArray(v) ? v : []).map((x) => String(x).trim().slice(0, len)).filter(Boolean).map((x) => [x.toLowerCase(), x])).values()].slice(0, max);
 
+// 測試用（只在預覽模式）：localStorage mock.intel.track = '1' 時記錄 API 呼叫到 window.__miCalls（驗證沒有重複請求）
+const track = (name, arg) => { try { if (localStorage.getItem('mock.intel.track') === '1') (window.__miCalls ||= []).push([name, arg]); } catch { /* ignore */ } };
+
 export function createIntelApi({ getDb, persist, me, delay, ApiError, can, userName, walletOps = null }) {
   // AI 點數（規則同 migration 20270124090000）：研究預扣 US$3、新聞收集預扣 US$0.2，完成後依費用結算，沒有費用全額退回
   const settle = (ref, usd) => { if (!walletOps) return; if (usd > 0) walletOps.settle('market_intel', ref, usd); else walletOps.release('market_intel', ref); };
@@ -59,6 +62,7 @@ export function createIntelApi({ getDb, persist, me, delay, ApiError, can, userN
       return INDICATORS.map(([key, category, name, unit, base]) => ({ key, category, name, unit, source: DEMO, note: null, latest: Math.round(valueOf(key, base, t) * 1e4) / 1e4, latestDate: iso(t) }));
     },
     async series(keys, { from, to } = {}) {
+      track('series', keys);
       await guard(); await delay(120);
       const t1 = Date.parse(`${to || iso(Date.now() - DAY)}T00:00:00Z`); const t0 = Date.parse(`${from || iso(t1 - 365 * DAY)}T00:00:00Z`);
       return (keys || []).slice(0, 20).map((key) => {
@@ -97,6 +101,7 @@ export function createIntelApi({ getDb, persist, me, delay, ApiError, can, userN
     },
     // ── 第 2 階段：新聞情報 ──
     async items(topicId, { days = 30, region = null, importance = null, category = null, hidden = false } = {}) {
+      track('items', { days, region, importance, category });
       const u = await guard(); await delay(80); topicOf(u, topicId); const since = iso(Date.now() - days * DAY);
       return store().items.filter((i) => i.topicId === topicId && !!i.hidden === (hidden && can(u, 'market.manage')) && i.lastSeen >= since && (!region || i.region === region) && (!importance || i.importance === importance) && (!category || i.category === category))
         .sort((a, b) => ({ high: 0, medium: 1, low: 2 })[a.importance] - ({ high: 0, medium: 1, low: 2 })[b.importance] || b.lastSeen.localeCompare(a.lastSeen)).map((i) => structuredClone(i));
