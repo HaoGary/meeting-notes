@@ -84,7 +84,7 @@ async function get(url, deps, asBuffer) {
   if (!allowed(url)) throw new Error('只允許連線世界銀行官方網站');
   for (let i = 0; ; i++) {
     let res = null;
-    try { res = await deps.fetchImpl(url, { signal: AbortSignal.timeout(60_000), redirect: 'follow' }); } catch { res = null; }
+    try { res = await deps.fetchImpl(url, { signal: AbortSignal.timeout(45_000), redirect: 'follow' }); } catch { res = null; }
     if (res?.ok) {
       if (res.url && !allowed(res.url)) throw new Error('世界銀行網址轉到其他網站，已停止');
       if (!asBuffer) return await res.text();

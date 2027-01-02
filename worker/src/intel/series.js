@@ -81,16 +81,21 @@ export async function syncFxCommodity({ db, deps, now = new Date() }) {
   const today = day(now);
   if (!deps.enabled) {
     const warn = [FINMIND_PAUSED]; const detail = { paused: true };
+    // 四個來源互不相依：同時執行，總時間取最慢的一個（原本依序執行，一個來源逾時會拖慢全部）
+    const [usd, cus, oil, gold] = await Promise.allSettled([
+      syncCbcUsd({ db, deps, today }),
+      syncCustoms({ db, deps, codes: FX.filter((x) => x !== 'USD'), now: now.getTime() }),
+      syncOil({ db, deps, today }),
+      syncGold({ db, deps, today }),
+    ]);
     let rows = 0;
-    try { const n = await syncCbcUsd({ db, deps, today }); rows += n; detail['fx:USD'] = n; } catch (e) { warn.push(`中央銀行美元匯率同步失敗：${e.message}`); }
-    try {
-      const c = await syncCustoms({ db, deps, codes: FX.filter((x) => x !== 'USD'), now: now.getTime() });
-      rows += c.rows; Object.assign(detail, { customs: { period: c.period, currencies: c.currencies, history: c.history } });
+    if (usd.status === 'fulfilled') { rows += usd.value; detail['fx:USD'] = usd.value; } else warn.push(`中央銀行美元匯率同步失敗：${usd.reason?.message}`);
+    if (cus.status === 'fulfilled') {
+      const c = cus.value; rows += c.rows; detail.customs = { period: c.period, currencies: c.currencies, history: c.history };
       if (c.historyError) warn.push(`關務署歷史匯率未補齊：${c.historyError}`);
-    } catch (e) { warn.push(`關務署報關匯率同步失敗：${e.message}`); }
-    const o = await syncOil({ db, deps, today });
-    rows += o.rows; Object.assign(detail, o.detail); if (o.errors.length) warn.push(`原油同步失敗：${o.errors.join('、')}`);
-    try { const g = await syncGold({ db, deps, today }); rows += g.rows; detail.gold = g.skipped ? 'up-to-date' : g.rows; } catch (e) { warn.push(`黃金同步失敗：${e.message}`); }
+    } else warn.push(`關務署報關匯率同步失敗：${cus.reason?.message}`);
+    if (oil.status === 'fulfilled') { rows += oil.value.rows; Object.assign(detail, oil.value.detail); if (oil.value.errors.length) warn.push(`原油同步失敗：${oil.value.errors.join('、')}`); }
+    if (gold.status === 'fulfilled') { rows += gold.value.rows; detail.gold = gold.value.skipped ? 'up-to-date' : gold.value.rows; } else warn.push(`黃金同步失敗：${gold.reason?.message}`);
     return { rows, latest: today, warning: warn.join('；').slice(0, 300), detail };
   }
   const startOf = async (key, kind) => { const l = await db.seriesLatest(key); return l ? addDays(l, 1) : addDays(today, -BACKFILL_DAYS[kind]); };

@@ -65,14 +65,14 @@ export default function MarketDataTab({ api, topic, canManage, industryName = {}
   const syncRef = useRef(sync); syncRef.current = sync;
   const requestSync = async () => { setBusy(true); try { await api.intel.requestSync(); setSync(await api.intel.syncStatus()); } catch (e) { setErr(e.message); } finally { setBusy(false); } };
   // 同步排隊或執行中：每 5 秒查詢一次，完成後更新時間與數據自動刷新
-  // 一直停在「排隊中」（Worker 沒被喚醒）：每 70 秒再喚醒一次，最多 5 次；已在執行就不喚醒
+  // 一直停在「排隊中」（Worker 沒被喚醒）：每 30 秒再喚醒一次，最多 8 次；已在執行就不喚醒（喚醒服務本身 60 秒內不重複啟動）
   useEffect(() => {
     if (!pending) return undefined;
     let tries = 0;
     const w = setInterval(() => {
       const runs = syncRef.current?.runs || [];
-      if (tries < 5 && runs.some((r) => r.status === 'queued') && !runs.some((r) => r.status === 'running')) { tries++; api.intel.wake?.(); }
-    }, 70_000);
+      if (tries < 8 && runs.some((r) => r.status === 'queued') && !runs.some((r) => r.status === 'running')) { tries++; api.intel.wake?.(); }
+    }, 30_000);
     return () => clearInterval(w);
   }, [pending, api]);
   useEffect(() => {

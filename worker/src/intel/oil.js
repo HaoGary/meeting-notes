@@ -24,13 +24,13 @@ export function parseFredCsv(text, name, from) {
   return out;
 }
 
-// 只連線 FRED 官方 HTTPS 網域；逾時 30 秒；連線中斷或 5xx 重試 1 次；不跟隨轉址
+// 只連線 FRED 官方 HTTPS 網域；逾時 20 秒；連線中斷或 5xx 重試 1 次；不跟隨轉址
 export async function fetchFred(url, { fetchImpl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   const u = new URL(url);
   if (u.protocol !== 'https:' || u.hostname !== FRED_HOST) throw new Error('只允許連線 FRED 官方網站');
   for (let i = 0; ; i++) {
     let res = null;
-    try { res = await fetchImpl(url, { headers: { Accept: 'text/csv' }, signal: AbortSignal.timeout(30_000), redirect: 'error' }); } catch { res = null; }
+    try { res = await fetchImpl(url, { headers: { Accept: 'text/csv' }, signal: AbortSignal.timeout(20_000), redirect: 'error' }); } catch { res = null; }
     if (res?.ok) return await res.text();
     if (i === 0 && (!res || res.status >= 500)) { await sleep(2000); continue; }
     throw new Error(res ? `FRED 回應 HTTP ${res.status}` : '無法連線 FRED');
@@ -40,15 +40,16 @@ export async function fetchFred(url, { fetchImpl = fetch, sleep = (ms) => new Pr
 // 增量：從 EIA 來源最新日期的隔天開始；第一次回補 3 年（覆蓋同日期的 FinMind 舊資料）
 export async function syncOil({ db, deps, today }) {
   const detail = {}; const errors = []; let rows = 0;
-  for (const name of Object.keys(OIL_SERIES)) {
+  // 兩種原油同時抓（互不相依）
+  await Promise.all(Object.keys(OIL_SERIES).map(async (name) => {
     try {
       const last = await db.seriesLatest(`oil:${name}`, OIL_SOURCE);
       const from = last ? new Date(Date.parse(`${last}T00:00:00Z`) + 864e5).toISOString().slice(0, 10) : new Date(Date.parse(`${today}T00:00:00Z`) - 1095 * 864e5).toISOString().slice(0, 10);
-      if (from > today) { detail[`oil:${name}`] = 0; continue; }
+      if (from > today) { detail[`oil:${name}`] = 0; return; }
       const out = parseFredCsv(await fetchFred(fredCsvUrl(OIL_SERIES[name], from), { fetchImpl: deps.fetchImpl, sleep: deps.sleep }), name, from);
       for (let i = 0; i < out.length; i += 500) await db.upsert('mi_series', out.slice(i, i + 500), 'key,date');
       rows += out.length; detail[`oil:${name}`] = out.length; await deps.touch?.();
     } catch (e) { errors.push(`${name === 'Brent' ? '布蘭特' : '西德州'}原油：${e.message}`); }
-  }
+  }));
   return { rows, detail, errors };
 }

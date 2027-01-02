@@ -299,7 +299,7 @@ test('AI 點數：深度研究與手動更新扣送出者點數；點數不足�
   errors.assertNone();
 });
 
-test('市場數據：同步一直停在排隊中時每 70 秒再喚醒 Worker（最多 5 次）', async ({ page }) => {
+test('市場數據：同步一直停在排隊中時每 30 秒再喚醒 Worker（最多 8 次）', async ({ page }) => {
   await login(page);
   await expect(page.getByRole('heading', { name: '會議紀錄' })).toBeVisible();
   await page.evaluate(() => { location.hash = 'market-intel'; });
@@ -315,7 +315,7 @@ test('市場數據：同步一直停在排隊中時每 70 秒再喚醒 Worker（
   await page.getByRole('tab', { name: '市場數據' }).click();
   await expect(page.getByText('更新中…')).toBeVisible();
   const wakes = () => page.evaluate(() => JSON.parse(localStorage.getItem('meeting-notes-preview-db-v7')).intel.wakes || 0);
-  await page.clock.runFor(69_000); expect(await wakes()).toBe(0);
+  await page.clock.runFor(29_000); expect(await wakes()).toBe(0);
   await page.clock.runFor(2_000); await expect.poll(wakes).toBe(1);
-  await page.clock.runFor(70_000 * 6); await expect.poll(wakes).toBe(5); // 最多 5 次
+  await page.clock.runFor(30_000 * 10); await expect.poll(wakes).toBe(8); // 最多 8 次
 });

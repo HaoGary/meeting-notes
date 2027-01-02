@@ -393,6 +393,7 @@ gcloud scheduler jobs update http ca-market-sync --location=$REGION --schedule="
 - 0.59.0：臺灣銀行牌告網站對伺服器連線有機器人驗證（0.58.1 回報 Challenge Validation），不繞過、移除臺灣銀行來源；美元恢復中央銀行每日收盤匯率，日圓、人民幣、歐元、韓元、港幣、泰銖、新加坡幣改用關務署「每旬報關匯率」（data.gov.tw 6708，臺灣銀行賣出匯率，每 10 天一筆）；近 3 年不足 80 旬時下載關務署歷史文字檔補齊一次。不需 SQL
 - 0.60.0：FinMind 暫停期間，布蘭特、西德州原油改用美國能源資訊署 EIA 現貨價（FRED fredgraph.csv，DCOILBRENTEU／DCOILWTICO，公有領域、不需金鑰）；第一次回補 3 年，之後從最新日期隔天增量；黃金仍暫停。不需 SQL
 - 0.61.0：FinMind 暫停期間，黃金改用世界銀行商品價格 Pink Sheet 月平均價（CMO-Historical-Data-Monthly.xlsx，工作表 Monthly Prices 的 Gold 欄，CC BY 4.0）；下載網址每年換路徑，先從 Commodity Markets 頁面找連結；只在缺少上個月時下載（第一次補 3 年）；xlsx 以 Node 內建 zlib 解壓縮，不新增套件。XAUS 經查沒有正式使用條款、每日歷史來自 COMEX 期貨價（授權不明），不採用。不需 SQL
+- 0.61.1：FinMind 暫停期間的 4 個來源（中央銀行、關務署、EIA 原油、世界銀行黃金）改為同時執行，兩種原油也同時抓；FRED 逾時 30→20 秒、世界銀行 60→45 秒。正式環境實測 0.61.0 依序執行時 FRED 逾時使整次同步 2 分鐘
 - 「分析結果」與報告／PDF 同一順序：1 整體分析摘要 → 2 競品關鍵差異比較 → 3 各競品主要優勢與待改善 → 4 響應式、功能及流程重點發現 → 5 優先改善建議；PDF 附錄 A 網站概覽、B 評分理由與依據、C 完整功能檢核、D 資料不足與分析限制
 - AI 輸出精簡：摘要 1–3 句＋最多 3 個重點；矩陣 3–6 個有差異的面向、每格 20 字內；優劣各最多 3 條；建議 3–8 條、標題相同自動合併
 - 不重複：compare 結果記錄已引用的單站發現（cited），第 4 節不再列出

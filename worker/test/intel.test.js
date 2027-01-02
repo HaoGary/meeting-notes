@@ -203,3 +203,17 @@ test('報關匯率：歷史檔已足夠就不再下載；關務署或中央銀�
   const r2 = await syncFxCommodity({ db: fxDb(), deps: { fetchImpl: async (u) => (u === CBC_USD_API ? json([]) : u === CUSTOMS_CURRENT_URL ? txtRes(JSON.stringify(CUR)) : txtRes('', 404)), sleep: async () => {} }, now: new Date('2027-01-02T08:00:00Z') });
   assert.equal(r2.rows, 2); assert.match(r2.warning, /歷史匯率未補齊：關務署回應 HTTP 404/);
 });
+
+test('FinMind 暫停：四個來源同時執行（一個來源慢不拖累其他）', async () => {
+  const started = [];
+  const fetchImpl = async (u) => {
+    started.push(u); await new Promise((r) => setTimeout(r, 80));
+    if (u === CBC_USD_API) return json([]);
+    if (u === CUSTOMS_CURRENT_URL) return txtRes(JSON.stringify(CUR));
+    return txtRes('', 404);
+  };
+  const t0 = Date.now();
+  await syncFxCommodity({ db: fxDb(), deps: { fetchImpl, sleep: async () => {} }, now: new Date('2027-01-02T08:00:00Z') });
+  assert.ok(started.length >= 5);
+  assert.ok(Date.now() - t0 < 80 * 4, `應同時執行，實際 ${Date.now() - t0}ms`); // 依序執行至少 5 × 80ms
+});
